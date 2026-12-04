@@ -210,11 +210,18 @@ static inline const ta_token *ta_after_record_type(const ta_tokens *source, cons
 
 enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
+/* A formal parameter beyond a plain name: the one-based tokens of its pattern
+ * and of its initializer, 0 for none. */
+typedef struct { uint32_t pattern, initializer; } ta_parameter_form;
+
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
     uint8_t parameter_types[TA_MAX_PARAMETERS];
     const ta_token **parameter_shapes; /* Lazily allocated source-only layout suggestions. */
+    ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
+    uint32_t parameter_head; /* The first token of the parameter list. */
+    uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
     uint8_t local_types[TA_MAX_LOCALS];
     uint32_t parameter_count;
     uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */

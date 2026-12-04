@@ -33,19 +33,3 @@ export function text(count: number): number {
     const both = joined + doubled + upper;
     return both.length + (upper.indexOf("x") === -1 ? 0 : 1000000000);
 }
-
-
-// A record made key by key, so it takes layouts of the session's own.
-export function makeOrder(id: number): { [key: string]: number } {
-    const made: { [key: string]: number } = {};
-    made.id = id;
-    made.lines = 2;
-    made.total = id * 2;
-    made.paid = 1;
-    return made;
-}
-
-// The sum of an order's values.
-export function orderTotal(made: { [key: string]: number }): number {
-    return made.id + made.lines + made.total + made.paid;
-}

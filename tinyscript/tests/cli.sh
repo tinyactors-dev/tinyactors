@@ -149,16 +149,13 @@ test "$("$binary" run tests/array-reorder.js)" = 0
 test "$("$binary" run tests/array-splice.js)" = 0
 test "$("$binary" run tests/array-sort.js)" = 0
 test "$("$binary" run tests/array-from.js)" = 0
-test "$("$binary" run tests/array-flat-map.js)" = 0
-test "$("$binary" run tests/array-to-locale-string.js)" = 0
-test "$("$binary" run tests/array-unscopables.js)" = 0
-test "$("$binary" run tests/object-group-by.js)" = 0
 test "$("$binary" run tests/object-from-entries.js)" = 0
 test "$("$binary" run tests/array-concat.js)" = 0
 test "$("$binary" run tests/json-raw.js)" = 0
 test "$("$binary" run tests/logical-assignment.js)" = 0
 test "$("$binary" run tests/destructuring-declarations.js)" = 0
 test "$("$binary" run tests/destructuring-heads.js)" = 0
+test "$("$binary" run tests/destructuring-parameters.js)" = 0
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0

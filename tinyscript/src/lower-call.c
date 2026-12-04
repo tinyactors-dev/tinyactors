@@ -516,7 +516,7 @@ bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expres
         uint32_t count = expression->depth - marker.base;
         if (count != marker.commas + (expression->wants_operand ? 0u : 1u))
             return ta_error(reader, "invalid function arguments");
-        bool specialized = count == function->parameter_count;
+        bool specialized = count == function->parameter_count && ta_plain_parameters(function);
         for (uint32_t i = 0; specialized && i < count; ++i)
             specialized = function->parameter_types[i] == expression->types[marker.base + i];
         if (specialized && marker.targets.first) specialized = ta_selected_call(body, &marker);

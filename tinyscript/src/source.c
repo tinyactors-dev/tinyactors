@@ -93,7 +93,9 @@ static bool ta_valid_escaped_name(ta_bytes raw, bool binding)
         "break", "case", "catch", "class", "const", "continue", "debugger", "default",
         "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
         "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
-        "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with"
+        "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
+        /* Reserved in strict code, the only code Tinyscript compiles (d-strict). */
+        "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"
     };
     uint8_t spelling[10];
     size_t count = 0, pos = raw.length && raw.data[0] == '#' ? 1u : 0u;

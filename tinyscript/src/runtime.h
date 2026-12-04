@@ -193,14 +193,11 @@ struct ta_tinyscript_executor {
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
-    bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
+    uint32_t layout_buckets[TA_LAYOUT_BUCKETS]; /* Weak links, rebuilt from live layouts after GC. */
+    bool has_layouts;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot; int32_t name; } layout_fields[TA_FIELD_CACHE_SIZE];
-    /* The current session's layouts by parent and last key: weak links, rebuilt from its live
-     * layouts after a collection, and at its first new layout after it is swapped in. */
-    uint32_t layout_buckets[TA_LAYOUT_BUCKETS];
-    bool layouts_indexed;
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */

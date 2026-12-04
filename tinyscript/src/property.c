@@ -336,24 +336,6 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
     ta_map_pair iterator = {.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits};
     iterator.key.hidden = true;
     if (!ta_map_put(&array->elements, &iterator, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    /* Array.prototype[@@unscopables] (ECMA-262 23.1.3.41): a record with a null prototype naming,
-     * each true, the methods a with statement does not bind; read-only, hidden, configurable. */
-    static const uint8_t unscopable[] = {TA_NATIVE_ARRAY_AT, TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_ARRAY_ENTRIES,
-        TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_FIND, TA_NATIVE_PROTO_ARRAY_FINDINDEX, TA_NATIVE_PROTO_ARRAY_FINDLAST,
-        TA_NATIVE_PROTO_ARRAY_FINDLASTINDEX, TA_NATIVE_PROTO_ARRAY_FLAT, TA_NATIVE_PROTO_ARRAY_FLATMAP, TA_NATIVE_ARRAY_INCLUDES,
-        TA_NATIVE_ARRAY_KEYS, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_PROTO_ARRAY_TOSORTED, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
-        TA_NATIVE_ARRAY_VALUES};
-    if (!ta_new_record(state, NULL, NULL)) return false;
-    uint32_t names = (uint32_t)ta_pop(state);
-    ta_record *list = ta_new_record_at(state, names);
-    for (size_t i = 0; i < sizeof unscopable; ++i) {
-        ta_map_pair name = {.key = ta_native_key(unscopable[i]), .value = ta_pack_value(TA_BOOLEAN, 1).bits};
-        if (!ta_record_put(list, &name, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    }
-    ta_map_pair unscopables = {.key = ta_protocol_key(TA_WELL_KNOWN_UNSCOPABLES), .value = ta_pack_value(TA_RECORD, names).bits};
-    unscopables.key.hidden = unscopables.key.read_only = true;
-    ta_note_read_only_field(state);
-    if (!ta_map_put(&array->elements, &unscopables, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits};
     constructor.key.hidden = true;
     if (!ta_map_put(&array->elements, &constructor, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

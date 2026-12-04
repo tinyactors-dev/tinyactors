@@ -122,7 +122,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     </xsl:for-each>
     <xsl:for-each select="$prototype-functions">
       <xsl:variable name="name" select="wasm:member-name(@path)"/>
-      <xsl:value-of select="'    [TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @prototype-length || ', 0, 0, TA_' || (if (starts-with(@path, 'Object.')) then 'RECORD' else upper-case(substring-before(@path, '.'))) || ' },&#xA;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_')) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @prototype-length || ', 0, 0, TA_' || upper-case(substring-before(@path, '.')) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT] = { &quot;next&quot;, 8, {110,0,101,0,120,0,116,0}, 0, 0, TA_DYNAMIC, TA_ITERATOR },&#xA;'"/>
@@ -139,7 +139,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="array-visitors/method">
-      <xsl:value-of select="'    [TA_NATIVE_' || (@native, 'PROTO_ARRAY_' || upper-case(@name))[1] || '] = ' || (if (@direct = 'false') then position() + 128 else position()) || ',&#xA;'"/>
+      <xsl:value-of select="'    [TA_NATIVE_PROTO_ARRAY_' || upper-case(@name) || '] = ' || position() || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>

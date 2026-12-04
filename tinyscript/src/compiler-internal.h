@@ -133,7 +133,6 @@ typedef struct {
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
     uint32_t definitions, closure_count, array_visitor, species_result;
     bool dynamic_visitors;
-    bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;
     ta_private_worker **workers;
     uint32_t import_count;
@@ -503,6 +502,12 @@ bool ta_pattern_head(ta_token token);
 void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
 bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind);
 bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
+bool ta_pattern_binds(const ta_tokens *source, uint32_t open, ta_bytes name);
+bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index);
+bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index);
+bool ta_plain_parameters(const ta_function *function);
+uint32_t ta_parameter_length(const ta_function *function);
+bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *source);
 void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method);
 void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key);
 void ta_transfer_completion(ta_body *body);

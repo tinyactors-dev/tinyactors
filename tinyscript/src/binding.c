@@ -231,11 +231,12 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     bool grouped = ta_take(reader, "(");
     while (!grouped || !ta_take(reader, ")")) {
         uint32_t i = fn->source.parameter_count;
-        if (i == TA_SOURCE_PARAMETERS || !ta_identifier(reader, &fn->source.parameters[i]))
-            return ta_error(reader, "unsupported callback parameter list");
-        for (uint32_t j = 0; j < i; ++j)
+        if (i == TA_SOURCE_PARAMETERS) return ta_error(reader, "unsupported callback parameter list");
+        if (!(grouped ? ta_parameter_target(reader, &fn->source, i) : ta_identifier(reader, &fn->source.parameters[i]))) return false;
+        for (uint32_t j = 0; j < i && fn->source.parameters[i].length; ++j)
             if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_error(reader, "duplicate parameter");
         if (!ta_parameter_type(reader, &fn->source, i, TA_DYNAMIC, NULL)) return false;
+        if (grouped && !ta_parameter_initializer(reader, &fn->source, i)) return false;
         ++fn->source.parameter_count;
         if (!grouped || !ta_take(reader, ",")) {
             if (grouped && !ta_expect(reader, ")")) return false;
@@ -529,14 +530,21 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
     if (!fn->declaration && fn->source.name.length && ta_equal(fn->source.name, name)) return false;
     for (uint32_t i = 0; i < fn->source.parameter_count; ++i)
         if (ta_equal(fn->source.parameters[i], name)) return false;
-    const ta_token *tokens = program->sources[fn->source.source]->tokens;
+    const ta_tokens *source = program->sources[fn->source.source];
+    const ta_token *tokens = source->tokens;
+    for (uint32_t i = 0; fn->source.parameter_forms && i < fn->source.parameter_count; ++i) {
+        uint32_t pattern = fn->source.parameter_forms[i].pattern;
+        if (pattern && ta_pattern_binds(source, pattern - 1, name)) return false;
+    }
     for (uint32_t i = fn->source.body; i < fn->source.end; ++i) {
         if (tokens[i].closure) { i = program->closures[tokens[i].closure - 1]->after - 1; continue; }
         if (tokens[i].function_var && ta_equal(tokens[i].text, name)) return false;
     }
-    for (uint32_t i = fn->source.body; i < fn->source.end; ++i)
+    /* Initializers and patterns' defaults are read in the function's scope too. */
+    uint32_t first = fn->source.parameter_forms ? fn->source.parameter_head : fn->source.body;
+    for (uint32_t i = first; i < fn->source.end; ++i)
         if (tokens[i].kind == TA_WORD && ta_equal(tokens[i].text, name) &&
-            (i == fn->source.body || !ta_is(tokens[i - 1], "."))) return true;
+            (i == first || !ta_is(tokens[i - 1], "."))) return true;
     return false;
 }
 
