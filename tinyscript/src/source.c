@@ -53,7 +53,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
     unsigned template_depth = 0;
     bool function_var = false;
-    uint32_t declarator_end = 0, statement_end = 0;
+    uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0;
     uint8_t form = TA_FORM_NONE;
@@ -94,6 +94,15 @@ static bool ta_scan_one(ta_scan_operation operation)
         }
         if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")))
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
+        if (ta_equal(name, ta_text("switch_case")) || ta_equal(name, ta_text("switch_default"))) {
+            statement_end = tinyparse_tree_cursor_end_byte(cursor);
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
+            if (tinyparse_tree_cursor_goto_first_child(child)) do {
+                uint32_t begin = tinyparse_tree_cursor_start_byte(child), end = tinyparse_tree_cursor_end_byte(child);
+                if (end == begin + 1 && text.data[begin] == ':') { case_colon = begin; break; }
+            } while (tinyparse_tree_cursor_goto_next_sibling(child));
+        }
         bool declarator = ta_equal(name, ta_text("variable_declarator"));
         if (declarator) declarator_end = tinyparse_tree_cursor_end_byte(cursor);
         if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
@@ -134,8 +143,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .statement_end = statement_end, .declarator_end = declarator_end, .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
-            statement_end = declarator_end = 0;
+                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
+            statement_end = declarator_end = case_colon = 0;
             try_clauses = 0;
             function_var = false;
             if (template_depth) {

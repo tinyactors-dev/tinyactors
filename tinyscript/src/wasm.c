@@ -13,6 +13,7 @@ enum {
     TA_VALUE_DEPTH = 4096,
     TA_FRAME_DEPTH = 128,
     TA_NO_TARGET = UINT32_MAX,
+    TA_TABLE_TARGET = UINT32_MAX - 1,
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
 };
@@ -29,10 +30,12 @@ typedef struct {
     uint8_t result;
 } ta_type;
 
+typedef struct { uint32_t target, base; } ta_jump;
+
 typedef struct {
     uint32_t argument;
     uint32_t target;
-    union { double number; uint64_t bits; };
+    union { double number; uint64_t bits; ta_jump *jumps; };
     union { uint32_t block_end; uint32_t table_index; uint32_t global_slot; };
     uint8_t opcode;
     bool starts_empty;
@@ -43,7 +46,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -188,6 +191,7 @@ typedef struct {
     ta_tinyscript_module *module;
     ta_prepared_function *function;
     ta_instruction *instructions;
+    uint8_t *jump_top; /* Temporary destinations grow down in the reserved instruction space. */
     uint8_t values[TA_VALUE_DEPTH];
     ta_control control[TA_CONTROL_DEPTH];
     uint32_t value_count;
@@ -557,12 +561,13 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             if (argument >= state->module->tag_count || !ta_validate_call(state, state->module->tags[argument])) return false;
             return ta_control_instruction(state, instruction);
         case TA_OP_TRY_TABLE: case TA_OP_UNREACHABLE: case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF:
-        case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_RETURN:
+        case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_BR_TABLE: case TA_OP_RETURN:
             return ta_control_instruction(state, instruction);
         case TA_OP_CALL: {
             if (argument >= state->module->function_count) return false;
             if (argument < state->module->import_count) {
                 switch (state->module->imports[argument]) {
+                    case TA_INTRINSIC_NUMBER_CASE_INDEX: instruction->register_opcode = TA_REG_CASE_INDEX; break;
                     case TA_INTRINSIC_NUMBER_REMAINDER: instruction->register_opcode = TA_REG_REMAINDER; break;
                     case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
                     case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
@@ -682,6 +687,33 @@ static bool ta_decode_handlers(ta_input *input, ta_validation *state, ta_arena *
     return !input->failed;
 }
 
+static bool ta_decode_jump_table(ta_input *input, ta_validation *state, ta_instruction *op)
+{
+    uint32_t count = ta_unsigned(input);
+    if (input->failed || count >= input->bytes.length - input->position || !ta_pop_type(state, TA_BOOLEAN))
+        return false;
+    size_t entries = (size_t)count + 1;
+    const uint8_t *limit = (uint8_t *)(state->instructions + state->count + 1);
+    if (limit > state->jump_top || entries > (size_t)(state->jump_top - limit) / sizeof(ta_jump)) return false;
+    state->jump_top -= entries * sizeof(ta_jump);
+    op->argument = count;
+    op->jumps = (ta_jump *)(void *)state->jump_top;
+    uint8_t result = TA_VOID;
+    for (uint32_t i = 0; i <= count; ++i) {
+        uint32_t depth = ta_unsigned(input);
+        if (depth >= state->control_count || input->failed) return false;
+        uint32_t level = state->control_count - depth - 1;
+        const ta_control *label = &state->control[level];
+        bool loop = level && state->instructions[label->instruction].opcode == TA_OP_LOOP;
+        uint8_t lane = loop ? TA_VOID : label->result;
+        if (i && lane != result) return false;
+        result = lane;
+        op->jumps[i] = (ta_jump){level ? label->instruction : TA_NO_TARGET, label->base};
+    }
+    op->carries_value = result != TA_VOID;
+    return result == TA_VOID || ta_pop_type(state, result);
+}
+
 static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_arena *arena)
 {
     uint8_t opcode = ta_byte(input);
@@ -689,6 +721,9 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_aren
     ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET,
                                   .starts_empty = state->value_count == 0};
     switch (ta_instructions[opcode].operand) {
+        case TA_LABELS:
+            if (!ta_decode_jump_table(input, state, &instruction)) return false;
+            break;
         case TA_INDIRECT:
             instruction.argument = ta_unsigned(input);
             instruction.table_index = ta_unsigned(input);
@@ -713,7 +748,8 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_aren
         }
         default: break;
     }
-    if (input->failed || !ta_validate_instruction(state, &instruction)) return false;
+    if (input->failed || (uint8_t *)(state->instructions + state->count + 1) > state->jump_top ||
+        !ta_validate_instruction(state, &instruction)) return false;
     state->instructions[state->count++] = instruction;
     return true;
 }
@@ -747,7 +783,7 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     bool unary = opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
     bool binary = opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
-        opcode == TA_REG_REMAINDER || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
+        opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
     bool write = opcode == TA_REG_ARRAY_WRITE;
     if ((!unary && !binary && !write) || builder->operation_count == TA_REGION_OPERATIONS ||
         builder->operand_count < (write ? 3u : unary ? 1u : 2u)) return false;
@@ -916,7 +952,8 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         const ta_instruction *terminal = &fn->instructions[end];
         bool jump_store = terminal->opcode == TA_OP_BR && terminal->carries_value &&
             !terminal->trims_stack && fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET;
-        bool branch = terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
+        bool table = terminal->opcode == TA_OP_BR_TABLE && !terminal->carries_value;
+        bool branch = table || terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
             !terminal->trims_stack && !terminal->carries_value);
         bool discard = terminal->opcode == TA_OP_DROP;
         if (!jump_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
@@ -924,6 +961,14 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         if (!ta_register_expression(pool, block, &expression, &result)) return false;
         block->cost += end - pc + 1 - skipped;
         pc = end + 1;
+        if (table) {
+            block->condition = result;
+            block->extended = true;
+            block->taken = TA_TABLE_TARGET;
+            block->next = end;
+            block->linear_end = pc;
+            return true;
+        }
         if (branch) {
             block->condition = result;
             block->branch_on_zero = terminal->opcode == TA_OP_IF;
@@ -963,6 +1008,8 @@ static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
     bool have_space = true;
     for (uint32_t i = 0; i < fn->count; ++i) {
         ta_instruction *op = &fn->instructions[i];
+        if (op->opcode == TA_OP_BR_TABLE)
+            for (uint32_t k = 0; k <= op->argument; ++k) fn->instructions[op->jumps[k].target].block_entry = true;
         if (op->opcode == TA_OP_IF || op->opcode == TA_OP_ELSE || op->opcode == TA_OP_BR || op->opcode == TA_OP_BR_IF)
             fn->instructions[op->target].block_entry = true;
         if ((op->opcode == TA_OP_IF || op->opcode == TA_OP_BR_IF) && i + 1 < fn->count)
@@ -1033,6 +1080,7 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     size_t mark = arena->used;
     state->instructions = ta_allocate(arena, capacity * sizeof(ta_instruction), _Alignof(ta_instruction));
     if (state->instructions == NULL) return false;
+    state->jump_top = (uint8_t *)(state->instructions + capacity);
     state->control_count = 1;
     state->control[0].result = function->type->result;
     while (state->control_count != 0)
@@ -1042,8 +1090,24 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
         if (instruction->opcode == TA_OP_BR || instruction->opcode == TA_OP_BR_IF)
             instruction->target = ta_label_destination(state, instruction->target);
     }
+    /* Resolve jump destinations once. Pack the temporary tables in address
+     * order so a forward copy also works when the two regions overlap. */
+    ta_jump *packed_jumps = (ta_jump *)(void *)(state->instructions + state->count);
+    size_t jump_bytes = (size_t)((uint8_t *)(state->instructions + capacity) - state->jump_top);
+    if (jump_bytes) for (uint32_t i = state->count; i; --i) {
+        ta_instruction *op = &state->instructions[i - 1];
+        if (op->opcode != TA_OP_BR_TABLE) continue;
+        for (uint32_t j = 0; j <= op->argument; ++j) {
+            ta_jump dest = op->jumps[j];
+            dest.target = ta_label_destination(state, dest.target);
+            state->instructions[dest.target].block_entry = true;
+            packed_jumps[j] = dest;
+        }
+        op->jumps = packed_jumps;
+        packed_jumps += (size_t)op->argument + 1;
+    }
     if (function->handler_count) {
-        ta_handler *packed = (ta_handler *)(void *)(state->instructions + state->count);
+        ta_handler *packed = (ta_handler *)(void *)packed_jumps;
         ta_copy(packed, function->handlers, function->handler_count * sizeof *packed);
         function->handlers = packed;
         for (uint32_t i = 0; i < function->handler_count; ++i) {
@@ -1051,7 +1115,7 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
             state->instructions[packed[i].target].block_entry = true;
         }
     }
-    arena->used -= (capacity - state->count) * sizeof(ta_instruction);
+    arena->used -= (capacity - state->count) * sizeof(ta_instruction) - jump_bytes;
     if (arena->used < mark) return false;
     function->count = state->count;
     function->instructions = state->instructions;
@@ -3514,6 +3578,14 @@ static uint32_t ta_integer_bits(double value)
     return (uint32_t)(int32_t)value;
 }
 
+/* The largest valid branch table is shorter than UINT32_MAX. A negative
+ * offset wraps past its end, just like Wasm's unsigned table selector. */
+static double ta_number_case_index(double value, double lower)
+{
+    if (!(value >= INT32_MIN && value <= INT32_MAX) || (int32_t)value != value) return -1;
+    return (int32_t)((uint32_t)(int32_t)value - ta_integer_bits(lower));
+}
+
 static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 options = {0}, message = {0};
@@ -5697,6 +5769,15 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_TRY_TABLE: case TA_OP_BLOCK: case TA_OP_LOOP: break;
         case TA_OP_IF: if (ta_pop(invocation) == 0) frame->position = operation->target; break;
         case TA_OP_ELSE: frame->position = operation->target; break;
+        case TA_OP_BR_TABLE: {
+            uint32_t index = ta_integer_bits(ta_pop(invocation));
+            ta_jump dest = operation->jumps[index < operation->argument ? index : operation->argument];
+            uint32_t base = frame->value_base + dest.base;
+            if (operation->carries_value) invocation->values[base++] = invocation->values[--invocation->value_count];
+            invocation->value_count = base;
+            frame->position = dest.target;
+            break;
+        }
         case TA_OP_BR: ta_branch(invocation, frame, operation); break;
         case TA_OP_BR_IF: if (ta_pop(invocation) != 0) ta_branch(invocation, frame, operation); break;
         case TA_OP_END:
@@ -5804,6 +5885,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN || intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) return ta_property_access(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_NUMBER_CASE_INDEX) {
+                    double lower = ta_pop(invocation), value = ta_pop(invocation);
+                    return ta_push(invocation, ta_number_case_index(value, lower));
+                }
                 if (intrinsic == TA_INTRINSIC_NUMBER_INT32) return ta_push(invocation, (int32_t)ta_number_word(ta_pop(invocation)));
                 if (intrinsic == TA_INTRINSIC_VALUE_BIT_NOT) {
                     ta_binary64 operand = invocation->values[--invocation->value_count];
@@ -5948,6 +6033,7 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
                 if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER) return false;
                 registers[op.destination] = registers[op.left];
                 continue;
+            case TA_REG_CASE_INDEX: registers[op.destination].number = ta_number_case_index(left, right); continue;
             case TA_REG_REMAINDER: registers[op.destination].number = ta_number_remainder(left, right); continue;
             case TA_REG_BOX_NUMBER: registers[op.destination] = ta_pack_value(TA_NUMBER, left); continue;
             case TA_REG_DEFAULT: {
@@ -5978,6 +6064,13 @@ static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, 
     while ((block = blocks[pc]) != NULL && block->cost <= remaining) {
         if (block->extended) {
             if (!ta_value_registers(state, registers, block)) break;
+            if (block->taken == TA_TABLE_TARGET) {
+                const ta_instruction *table = &frame->function->instructions[block->next];
+                uint32_t index = ta_integer_bits(registers[block->condition].number);
+                pc = table->jumps[index < table->argument ? index : table->argument].target;
+                remaining -= block->cost;
+                continue;
+            }
         } else {
             for (uint32_t i = 0; i < block->count; ++i) {
                 ta_register_op op = block->operations[i];
@@ -6191,7 +6284,12 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
         ta_write_text(writer, "  ");
         ta_write_text(writer, ta_instructions[instruction->opcode].name);
         uint8_t operand = ta_instructions[instruction->opcode].operand;
-        if (operand == TA_HANDLERS) {
+        if (operand == TA_LABELS) {
+            for (uint32_t i = 0; i <= instruction->argument; ++i) {
+                ta_write_text(writer, i == instruction->argument ? " default->" : " ->");
+                ta_write_decimal(writer, instruction->jumps[i].target);
+            }
+        } else if (operand == TA_HANDLERS) {
             for (uint32_t i = 0; i < function->handler_count; ++i) {
                 const ta_handler *entry = &function->handlers[i];
                 if (entry->opening != offset) continue;

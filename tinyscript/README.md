@@ -82,6 +82,12 @@ exception returns `TA_TINYSCRIPT_THROWN` to an embedder, which can read
 the result or retain it in a realm slot. A pending return, throw or loop exit
 survives a host request inside a finalizer.
 
+A `switch` evaluates its input once and tests case expressions in order. A
+matching clause falls through until a break, return or other transfer.
+Dense integer keys compile to a WebAssembly `br_table`. The table selects
+the first matching clause even if a key occurs twice. String, fractional and
+out-of-range inputs take the default path without coercion.
+
 Regular-expression literal `.test(value)` compiles to a WASM loop and a
 DFA table. Characters that have identical transitions share a table column.
 String expressions are read as UTF-16 code units. Other arguments follow
@@ -362,7 +368,7 @@ make -C tinyscript callgrind
 The default comparison uses vendored QuickJS-ng. A separate
 `callgrind-upstream` target accepts the path to Bellard’s QuickJS release.
 Both peers are benchmark-only dependencies. Each comparison checks equal
-results on sixteen workloads including a reconnect policy, a generator, string
+results on seventeen workloads including a reconnect policy, a generator, string
 construction and a telemetry subscriber that catches malformed JSON frames. The Callgrind targets count instructions inside
 prepared invocations. Set `VALGRIND` to select the profiler executable.
 

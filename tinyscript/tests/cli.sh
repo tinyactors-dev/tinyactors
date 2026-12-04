@@ -427,3 +427,7 @@ SOURCE
 "$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
+test "$("$binary" run tests/switch.js)" = 0
+"$binary" compile --out "$scratch/build/switch.wasm" tests/switch.js
+"$binary" disassemble "$scratch/build/switch.wasm" > "$scratch/assembly"
+grep -q 'br_table .*default->' "$scratch/assembly"

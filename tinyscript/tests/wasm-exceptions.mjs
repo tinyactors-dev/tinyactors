@@ -86,5 +86,23 @@ try {
     check('invalid catch_all target',handled([],any()),[],undefined,'invalid');
     check('invalid thrown operands',handled(throwTag(0),typed(0)),[],undefined,'invalid');
     check('invalid tag result type',integer(3),[],[0],'invalid');
-    console.log(checks + ' exception dispatch and validation cases matched V8');
+    const jump = (labels, fallback) => [14,...size(labels.length),...labels,...size(fallback)];
+    for (const selector of [0,1,2,7,-1]) {
+        // The middle constant must survive a branch to the inner block and
+        // disappear on a branch to the outer block or function.
+        check('table with typed labels ' + selector, [
+            ...block(i32),...integer(3),...block(i32),...integer(5),...integer(11),
+            ...integer(selector & 127),...jump([0,1],2),end,106,end,...integer(1),106
+        ]);
+    }
+    check('empty branch table', [...integer(23),...integer(0),...jump([],0)]);
+    check('large table', [...integer(32),...integer(7),...jump(Array(140).fill(0),0)]);
+    check('branch table in two handler regions', [
+        ...handled([...block(voidType),...integer(0),...jump([0],0),end,...integer(3),...throwTag(0)],typed(0)),
+        ...handled([...block(voidType),...integer(1),...jump([0],0),end,...integer(6),...throwTag(0)],typed(0)),106
+    ]);
+    check('mixed label arity', [...block(voidType),...integer(0),...jump([0],1),end,...integer(3)],[],[],'invalid');
+    check('mixed label lane', [...block(0x7e),...integer(0),...jump([0],1),end,26,...integer(3)],[],[],'invalid');
+    check('invalid branch table fallthrough', [...integer(3),...integer(0),...jump([],1)],[],[],'invalid');
+    console.log(checks + ' exception, branch and validation cases matched V8');
 } finally { rmSync(temp,{recursive:true,force:true}); }
