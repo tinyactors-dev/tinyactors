@@ -24,7 +24,7 @@ rules and how its plan is executed.
 
 ## Executing the plan in one checkout
 
-The design section "Execution" of the specification is the summary;
+The design section "Executing the plan" of the specification is the summary;
 these are the rules an agent follows.
 
 - **One checkout, no worktrees.** Agents share it, so each owns the files
