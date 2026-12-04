@@ -147,10 +147,10 @@ static bool ta_plan_holds(const ta_move_plan *plan, uintptr_t at, size_t bytes)
 /* Whether a pointer points into a payload that moves (one past a block's end does not). */
 static bool ta_plan_moves(const ta_move_plan *plan, uintptr_t at)
 {
-    if (at >= plan->begin && at < plan->end) return true;
+    if (at >= plan->moving && at < plan->end) return true;
     for (uint32_t i = 0; i < plan->block_count; ++i) {
         uintptr_t begin = (uintptr_t)plan->blocks[i].data;
-        if (at >= begin && at - begin < plan->blocks[i].bytes) return true;
+        if (at >= begin && at - begin < plan->blocks[i].bytes) return i != plan->pinned_block;
     }
     return false;
 }
@@ -396,7 +396,14 @@ bool ta_heap_plan(ta_heap_trace *trace)
         !ta_table_spans(&p, heap->symbols))) return false;
     for (uint32_t i = 0; i < trace->count; ++i)
         if (!ta_object_spans(&p, &heap->end[-(ptrdiff_t)trace->live[i]])) return false;
+    p.moving = p.begin;
+    p.pinned_block = UINT32_MAX;
     if (!ta_finish_plan(&p, &trace->live_bytes, heap->overflow_count == 0)) return false;
+    trace->pinned_live = 0;
+    uintptr_t pinned = (uintptr_t)heap->pinned.data;
+    if (heap->pinned.bytes)
+        for (size_t i = 0; i < p.count; ++i)
+            if (p.ranges[i].old - pinned < heap->pinned.bytes) trace->pinned_live += p.ranges[i].bytes;
     uint32_t high = heap->count;
     while (high && !trace->marked[high - 1]) --high;
     trace->live_high = high;
@@ -450,6 +457,28 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
     heap->overflow = NULL;
     heap->overflow_count = 0;
     return true;
+}
+
+void ta_heap_keep_pinned(ta_heap_trace *trace)
+{
+    ta_move_plan *p = &trace->plan;
+    uintptr_t pinned = (uintptr_t)trace->heap.pinned.data;
+    size_t pinned_bytes = trace->heap.pinned.bytes;
+    if (pinned == p->begin) p->moving = pinned + pinned_bytes; /* A prefix of the main block. */
+    else /* An overflow block: the plan's other blocks move. */
+        for (uint32_t i = 0; i < p->block_count; ++i)
+            if ((uintptr_t)p->blocks[i].data == pinned) p->pinned_block = i;
+    uintptr_t next = p->begin;
+    size_t kept = 0;
+    for (size_t i = 0; i < p->count; ++i) {
+        ta_heap_range range = p->ranges[i];
+        if (range.old - pinned < pinned_bytes) continue;
+        range.dest = next + ((0u - next) & (range.align - 1u));
+        next = range.dest + range.bytes;
+        p->ranges[kept++] = range;
+    }
+    p->count = kept;
+    trace->live_bytes = next - p->begin;
 }
 
 bool ta_heap_compact(ta_heap_trace *trace)

@@ -19,6 +19,7 @@ typedef struct {
     ta_ordered_table *symbols;
     const ta_heap_block *overflow; /* Payloads may also lie in these blocks. */
     uint32_t overflow_count;
+    ta_heap_block pinned; /* Payloads a young collection leaves in place (ta_heap_keep_pinned). */
 } ta_heap;
 
 /* Each entry describes an actual allocation, never a borrowed slice. Shared
@@ -38,6 +39,8 @@ typedef struct {
     const ta_heap_block *blocks;
     uint32_t block_count;
     uintptr_t base; /* Where destinations are counted from once applied. */
+    uintptr_t moving; /* Payloads of the main block at or above it move: begin, or past the pinned ones. */
+    uint32_t pinned_block; /* The block whose payloads stay, or UINT32_MAX (ta_heap_keep_pinned). */
 } ta_move_plan;
 
 typedef struct {
@@ -49,6 +52,7 @@ typedef struct {
     ta_move_plan plan;
     size_t live_bytes;   /* The live payloads, packed: known after ta_heap_plan. */
     uint32_t live_high;  /* The highest live handle: handles above it are dropped. */
+    size_t pinned_live;  /* The live payloads in heap.pinned: known after ta_heap_plan. */
 } ta_heap_trace;
 
 /* Zero denotes an image-resident identity or an empty weak reference. */
@@ -70,6 +74,10 @@ bool ta_heap_plan(ta_heap_trace *trace);
  * handles and fixes every reference. trace->heap.payload then describes the destination: its
  * capacity is the caller's to set when the payloads left the main block. */
 bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination);
+/* After ta_heap_plan, a young collection: the payloads in heap.pinned stay where they are and
+ * only the others move, packed, to the destination ta_heap_apply is given; live_bytes then counts
+ * those others only. */
+void ta_heap_keep_pinned(ta_heap_trace *trace);
 bool ta_heap_compact(ta_heap_trace *trace);
 
 #endif

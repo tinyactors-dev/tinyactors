@@ -240,6 +240,12 @@ struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. 
     uint8_t *main;        /* The main block: payloads, gap, handles, then linear memory. */
     size_t main_bytes;
     size_t total, ceiling; /* Bytes in all blocks, the record's included, and their most. */
+    /* A packed heap (ta_pack_parked) keeps its payloads pinned: the first pinned_used bytes of the
+     * main block when pinned_main, else of tail's. At rest the heap is its main block and at most
+     * tail beside it, an exact block of payloads, which a run's overflow blocks follow. */
+    ta_overflow *tail;
+    uint32_t pinned_used;
+    bool pinned_main;
     bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
 };
 
@@ -283,8 +289,10 @@ enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 }
 
 /* A parked session's heap is packed to its live bytes when its gap is above max(held / 4, this); a
  * packed session's overflow blocks wait for its next park while they hold at most
- * TA_HEAP_PACKED_OVERFLOW bytes (ta_pack_parked). */
-enum { TA_HEAP_PACK_MINIMUM = 256, TA_HEAP_PACKED_OVERFLOW = 16384 };
+ * TA_HEAP_PACKED_OVERFLOW bytes, and that park moves only the payloads outside its pinned ones,
+ * until the pinned block's dead bytes pass max(held / 8, TA_HEAP_PINNED_DEAD_MINIMUM)
+ * (ta_pack_parked, d-pinned-main). */
+enum { TA_HEAP_PACK_MINIMUM = 256, TA_HEAP_PACKED_OVERFLOW = 16384, TA_HEAP_PINNED_DEAD_MINIMUM = 64 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */

@@ -28,13 +28,20 @@ static ta_heap_overflow *ta_spill_overflow(ta_arena_spill *spill)
     return &ta_spill_session(spill)->executor->overflow;
 }
 
+/* The bytes of the blocks a heap took since its last collection: all but its record, main block and
+ * tail. */
+static size_t ta_spill_taken(ta_arena_spill *spill)
+{
+    return spill->total - spill->main_bytes - ta_spill_session(spill)->record_bytes -
+        (spill->tail ? spill->tail->bytes : 0);
+}
+
 /* Whether a safe point settles the running session's heap now that it took a block: always, but for
  * a session packed at its last park, which waits for its next park while its overflow stays within
  * TA_HEAP_PACKED_OVERFLOW. */
 static bool ta_settle_soon(const ta_tinyscript_executor *executor, ta_arena_spill *spill)
 {
-    return !executor->packed ||
-        spill->total - spill->main_bytes > TA_HEAP_PACKED_OVERFLOW + ta_spill_session(spill)->record_bytes;
+    return !executor->packed || ta_spill_taken(spill) > TA_HEAP_PACKED_OVERFLOW;
 }
 
 enum { TA_OVERFLOW_HEADER = (sizeof(ta_overflow) + 7u) & ~7u };
@@ -102,6 +109,10 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     ta_overflow *retired = (ta_overflow *)header;
     *retired = (ta_overflow){state->overflow.blocks, spill->main_bytes, old};
     state->overflow.blocks = retired;
+    if (spill->pinned_main) { /* The pinned payloads stay where they are, in the block retired. */
+        spill->tail = retired;
+        spill->pinned_main = false;
+    }
     spill->main = block;
     spill->main_bytes = total;
     spill->total += total;
@@ -147,10 +158,18 @@ static ta_binary64 *ta_session_slots(ta_tinyscript_invocation *session, const ta
 
 /* A session at rest between events: everything ta_session_kept leaves out is empty, derived from
  * its heap's main block, or the module's. */
+/* Whether the heap's blocks are its main block and at most its tail, as at rest. */
+static bool ta_heap_packed(const ta_tinyscript_executor *executor)
+{
+    const ta_overflow *blocks = executor->overflow.blocks;
+    return !executor->overflow.closed &&
+        (!blocks || (blocks == executor->hot.managed.spill->tail && !blocks->next));
+}
+
 static bool ta_at_rest(const ta_tinyscript_executor *executor)
 {
     uint32_t status = executor->hot.status;
-    return !executor->overflow.blocks && !executor->overflow.closed &&
+    return ta_heap_packed(executor) &&
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
         !executor->hot.importing_data && !executor->effect_truth_result &&
@@ -204,6 +223,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
     hot->root = kept->root;
     hot->managed = (ta_arena){main, kept->capacity, kept->used, workspace ? NULL : &session->spill};
+    if (!workspace) executor->overflow.blocks = session->spill.tail;
     if (module->table_count) {
         hot->image_slots = module->tables[0].slots;
         hot->image_slot_count = module->tables[0].length;
@@ -236,8 +256,9 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
 
 /* A session parked with no frames or values gives its heap's gap back (d-heap-sizing-small): when
  * the gap is above max(held / 4, TA_HEAP_PACK_MINIMUM) or the heap took overflow blocks, a
- * collection packs the main block to its live bytes. Its next run takes overflow blocks for what it
- * allocates, and its next park packs them again (ta_settle_soon). */
+ * collection packs the main block to its live bytes and pins them. Its next run takes overflow
+ * blocks for what it allocates (ta_settle_soon), and its next park moves only the payloads beside the
+ * pinned ones, into one tail (ta_collect_young, d-pinned-main). */
 static void ta_pack_parked(ta_tinyscript_executor *executor)
 {
     ta_arena *heap = &executor->hot.managed;
@@ -246,7 +267,7 @@ static void ta_pack_parked(ta_tinyscript_executor *executor)
     size_t held = heap->used + executor->hot.object_count * sizeof(ta_object) + memory;
     size_t gap = heap->spill->main_bytes > held ? heap->spill->main_bytes - held : 0;
     size_t bound = held / 4 > TA_HEAP_PACK_MINIMUM ? held / 4 : TA_HEAP_PACK_MINIMUM;
-    if (!executor->overflow.blocks && !executor->overflow.closed && gap <= bound) return;
+    if (ta_heap_packed(executor) && gap <= bound) return;
     executor->packing = true;
     ta_heap_settle(executor);
     executor->packing = false;
@@ -508,6 +529,7 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
     }
     if (!realm->record_bytes) return TA_TINYSCRIPT_OK;
     ta_arena_spill spill = realm->spill;
+    if (executor->current != realm && !realm->parked) overflow.blocks = spill.tail;
     ta_tinyscript_allocator allocator = executor->allocator;
     void *context = allocator.context;
     for (ta_overflow *block = overflow.blocks, *next; block; block = next) {
@@ -1219,6 +1241,72 @@ static bool ta_collect_in_place(ta_heap_overflow *overflow, ta_heap_trace *trace
     return true;
 }
 
+/* A young collection at a park: the pinned payloads stay, and the others move into one exact block.
+ * With the handles still in the pinned block (the main block), that block is the tail, of payloads
+ * only; otherwise it is the new main block, of those payloads and the handles, and the pinned block
+ * is the tail. Every other block goes back. */
+static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace)
+{
+    ta_arena_spill *spill = state->hot.managed.spill;
+    ta_tinyscript_allocator *allocator = ta_spill_allocator(spill);
+    size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
+    uint8_t *pinned = trace->heap.pinned.data;
+    bool in_main = pinned == spill->main;
+    size_t freed = in_main ? 0 : spill->main_bytes;
+    ta_overflow *keep = NULL;
+    for (ta_overflow *block = state->overflow.blocks; block; block = block->next) {
+        if (block->start == pinned) keep = block;
+        else freed += block->bytes;
+    }
+    ta_heap_keep_pinned(trace);
+    size_t young = trace->live_bytes;
+    uint32_t high = trace->live_high;
+    size_t handles = (size_t)high * sizeof(ta_object);
+    size_t bytes = in_main ? (young ? TA_OVERFLOW_HEADER + young : 0)
+                           : ((young + handles + memory + sizeof(ta_object) + 7) & ~(size_t)7);
+    if (bytes > spill->ceiling - (spill->total - freed)) return false;
+    uint8_t *block = bytes ? allocator->allocate(allocator->context, bytes, 8) : NULL;
+    if (bytes && !block) return false;
+    uint8_t *destination = !block ? spill->main : in_main ? block + TA_OVERFLOW_HEADER : block;
+    ta_object *old_objects = trace->heap.end;
+    if (!ta_heap_apply(trace, destination)) {
+        if (block) allocator->release(allocator->context, block, bytes);
+        return false;
+    }
+    void *context = allocator->context;
+    for (ta_overflow *old = state->overflow.blocks, *next; old; old = next) {
+        next = old->next;
+        if (old != keep) allocator->release(context, old->start, old->bytes);
+    }
+    if (in_main) {
+        ta_overflow *tail = block ? (ta_overflow *)(void *)block : NULL;
+        if (tail) *tail = (ta_overflow){NULL, bytes, block};
+        spill->tail = tail;
+        trace->heap.payload = (ta_arena){pinned, (size_t)((uint8_t *)(old_objects - high) - pinned),
+                                         spill->pinned_used, spill};
+    } else {
+        ta_object *objects = (ta_object *)(void *)(block + bytes - memory);
+        ta_copy(objects - high, old_objects - high, handles);
+        if (memory) ta_copy(objects, old_objects, memory);
+        allocator->release(context, spill->main, spill->main_bytes);
+        keep->next = NULL;
+        spill->tail = keep;
+        spill->main = block;
+        spill->main_bytes = bytes;
+        trace->heap.end = objects;
+        trace->heap.payload = (ta_arena){block, (size_t)((uint8_t *)(objects - high) - block), young, spill};
+        state->hot.objects = objects;
+        state->workspace_start = block;
+        state->workspace_end = block + bytes;
+    }
+    spill->total = spill->total - freed + bytes;
+    spill->oversized = false;
+    state->overflow = (ta_heap_overflow){.blocks = spill->tail};
+    state->packed = true;
+    state->collect_below = 0;
+    return true;
+}
+
 /* Where a collection puts the live payloads. A caller's workspace: down in place. A heap from the
  * allocator (d-heap-sizing): the main block stays while it is the only block and its gap is at least
  * max(live / 4, 512) and at most max(live / 2, 512) plus one rounding step, or larger only since
@@ -1232,6 +1320,22 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
     size_t handles = (size_t)trace->live_high * sizeof(ta_object);
     size_t live = trace->live_bytes + handles + memory;
+    if (trace->heap.pinned.bytes) { /* A park of a packed heap: young unless the pinned block decayed. */
+        /* The pinned block's dead bytes: its payloads that died, and, once the handles left it, the
+         * room they had at its top. */
+        size_t held = trace->heap.pinned.bytes;
+        bool found = trace->heap.pinned.data == spill->main;
+        for (const ta_overflow *block = state->overflow.blocks; block && !found; block = block->next)
+            if ((found = block->start == trace->heap.pinned.data)) held = block->bytes;
+        size_t dead = held - trace->pinned_live;
+        size_t bound = live / 8 > TA_HEAP_PINNED_DEAD_MINIMUM ? live / 8 : TA_HEAP_PINNED_DEAD_MINIMUM;
+        /* Once the plan keeps the pinned payloads, a young collection that fails leaves the heap
+         * unsettled, in its blocks, as any collection that fails does. */
+        if (dead <= bound && found) return ta_collect_young(state, trace);
+    }
+    spill->tail = NULL; /* What follows moves every payload: none stays pinned. */
+    spill->pinned_used = 0;
+    spill->pinned_main = false;
     size_t least = live / 4 > TA_HEAP_MINIMUM_FREE ? live / 4 : TA_HEAP_MINIMUM_FREE;
     /* All the ceiling leaves beside the record block. */
     size_t room = spill->ceiling - (spill->total - spill->main_bytes);
@@ -1250,6 +1354,10 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         spill->oversized = false;
     }
     state->packed = state->packing;
+    if (state->packing && trace->live_bytes <= UINT32_MAX) {
+        spill->pinned_used = (uint32_t)trace->live_bytes;
+        spill->pinned_main = true;
+    }
     if (total > room) total = room - room % 8;
     if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
@@ -1304,6 +1412,8 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         heap.overflow_count = blocks;
         scratch = (ta_buffer){scratch.data + carve.used, scratch.capacity - carve.used, 0};
     }
+    if (spill && state->packing && spill->pinned_used)
+        heap.pinned = (ta_heap_block){spill->pinned_main ? spill->main : spill->tail->start, spill->pinned_used};
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     if (state->hot.well_known[TA_WELL_KNOWN_FUNCTION_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_FUNCTION_PROTOTYPE]));
