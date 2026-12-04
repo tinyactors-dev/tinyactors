@@ -3,8 +3,9 @@
  * prologue builds from its argument lanes. */
 #include "builtin.h"
 
-/* Consumes the array's handle and pushes the object: its indices and length, and
- * Array.prototype.values as its @@iterator, the last two not enumerable. */
+/* Consumes the array's handle and pushes the object: its indices and length,
+ * Array.prototype.values as its @@iterator, and callee, an accessor whose get and
+ * set are %ThrowTypeError%; the last three not enumerable, callee not configurable. */
 bool ta_arguments_from_array(ta_tinyscript_executor *state)
 {
     double list_handle = ta_pop(state);
@@ -21,6 +22,12 @@ bool ta_arguments_from_array(ta_tinyscript_executor *state)
     }
     if (!ta_hidden_field(state, record, ta_fixed_key(TA_FIELD_LENGTH), ta_pack_value(TA_NUMBER, count)) ||
         !ta_hidden_field(state, record, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES)))
+        return false;
+    ta_binary64 thrower = ta_pack_value(TA_NATIVE, TA_NATIVE_THROW_TYPE_ERROR);
+    ta_key callee = ta_fixed_key(TA_FIELD_CALLEE);
+    callee.permanent = true;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}}) ||
+        !ta_hidden_field(state, record, callee, ta_pack_value(TA_ACCESSOR, ta_pop(state))))
         return false;
     uint32_t handle = (uint32_t)ta_pop(state);
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
