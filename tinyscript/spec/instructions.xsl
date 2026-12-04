@@ -6,7 +6,7 @@
   </xsl:function>
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
-    <xsl:text>/* Generated from spec/tinyscript.xml. */&#10;enum ta_operand { TA_NONE, TA_INDEX, TA_SIGNED, TA_SIGNED64, TA_DOUBLE, TA_BLOCK, TA_MEMORY, TA_INDIRECT };&#10;enum ta_opcode {&#10;</xsl:text>
+    <xsl:text>/* Generated from spec/tinyscript.xml. */&#10;enum ta_operand { TA_NONE, TA_INDEX, TA_SIGNED, TA_SIGNED64, TA_SINGLE, TA_DOUBLE, TA_BLOCK, TA_MEMORY, TA_INDIRECT };&#10;enum ta_opcode {&#10;</xsl:text>
     <xsl:for-each select="instructions/instruction">
       <xsl:value-of select="'    TA_OP_' || upper-case(translate(@name, '.', '_')) || ' = ' || xs:integer(@code) || ',&#10;'" xmlns:xs="http://www.w3.org/2001/XMLSchema"/>
     </xsl:for-each>

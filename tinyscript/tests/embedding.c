@@ -617,6 +617,11 @@ static int wasm_numbers(regions memory)
         uint8_t count, ops[5];
         bool trap;
     } cases[] = {
+        {16777217.0, 16777216.0, 2, {0xb6,0xbb}, false},
+        {-0.0, -0.0, 3, {0xb6,0x91,0xbb}, false},
+        {0.5, 0, 3, {0xb6,0x90,0xbb}, false}, {1.5, 2, 3, {0xb6,0x90,0xbb}, false},
+        {0x1p63, 0, 3, {0xb6,0xae,0xb9}, true},
+        {-1.0, -1.0, 4, {0xaa,0xbe,0xbc,0xb7}, false},
         {0.5, 0, 1, {0x9e}, false}, {-0.5, -0.0, 1, {0x9e}, false},
         {2.5, 2, 1, {0x9e}, false}, {-3.5, -4, 1, {0x9e}, false},
         {0x1p-1074, 0x1p-537, 1, {0x9f}, false}, {-0.0, -0.0, 1, {0x9f}, false},

@@ -1395,7 +1395,10 @@ static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *ex
         else if (input == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
         else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
         else if (input != TA_NUMBER) return ta_error(reader, "Math operand requires Number conversion");
-        if (kind == TA_MATH_UNARY || call->commas != 0) ta_write_byte(writer, opcode);
+        if (kind == TA_MATH_UNARY || call->commas != 0) {
+            ta_write_byte(writer, opcode);
+            if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(writer, TA_OP_F64_PROMOTE_F32);
+        }
     }
     return true;
 }

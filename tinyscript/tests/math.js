@@ -4,6 +4,8 @@ function observe(value) {
 }
 
 export function main() {
+  if (Math.fround(16777217) !== 16777216 || 1 / Math.fround(-0) !== -Infinity ||
+      Math.fround("3.5") !== 3.5 || Math.fround(1e40) !== Infinity || !Number.isNaN(Math.fround())) return 1;
   if (Math.sqrt(2) !== Math.SQRT2 || Math.sqrt(Number.MIN_VALUE) !== 2.2227587494850775e-162 ||
       1 / Math.sqrt(-0) !== -Infinity || !Number.isNaN(Math.sqrt(-1)) || Math.sqrt(Infinity) !== Infinity) return 1;
   console.log(Math.max(Math.floor(-0.75), Math.ceil(-1.5), false));

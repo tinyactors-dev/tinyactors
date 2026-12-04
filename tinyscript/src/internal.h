@@ -13,6 +13,7 @@ typedef struct { ta_buffer *output; bool failed; } ta_writer;
 enum {
     TA_NUMERIC_REMAINDER = 0xff, /* No floating-point remainder instruction in WASM. */
     TA_NUMBER = 0x7c,
+    TA_F32 = 0x7d,
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,

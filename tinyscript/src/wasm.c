@@ -1,3 +1,4 @@
+#include "scalar.h"
 #include "internal.h"
 #include "instructions.inc"
 #include "wire.h"
@@ -248,7 +249,7 @@ static ta_bytes ta_read_name(ta_input *input)
 
 static bool ta_value_type(uint8_t kind)
 {
-    return kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_I64;
+    return kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_I64 || kind == TA_F32;
 }
 
 static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
@@ -493,6 +494,12 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
 {
     uint32_t argument = instruction->argument;
     uint8_t opcode = instruction->opcode;
+    if (opcode >= TA_OP_F32_EQ && opcode <= TA_OP_F32_GE)
+        return ta_pop_type(state, TA_F32) && ta_pop_type(state, TA_F32) && ta_push_type(state, TA_BOOLEAN);
+    if (opcode >= TA_OP_F32_ABS && opcode <= TA_OP_F32_SQRT)
+        return ta_pop_type(state, TA_F32) && ta_push_type(state, TA_F32);
+    if (opcode >= TA_OP_F32_ADD && opcode <= TA_OP_F32_COPYSIGN)
+        return ta_pop_type(state, TA_F32) && ta_pop_type(state, TA_F32) && ta_push_type(state, TA_F32);
     if (opcode >= TA_OP_I64_EQ && opcode <= TA_OP_I64_GE_U)
         return ta_pop_type(state, TA_I64) && ta_pop_type(state, TA_I64) && ta_push_type(state, TA_BOOLEAN);
     if (opcode >= TA_OP_I64_ADD && opcode <= TA_OP_I64_ROTR)
@@ -531,6 +538,17 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                 return ta_push_type(state, state->function->local_types[argument]);
             if (!ta_pop_type(state, state->function->local_types[argument])) return false;
             return instruction->opcode == TA_OP_LOCAL_SET || ta_push_type(state, state->function->local_types[argument]);
+        case TA_OP_F32_CONST: return ta_push_type(state, TA_F32);
+        case TA_OP_F64_PROMOTE_F32: return ta_pop_type(state, TA_F32) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_F32_DEMOTE_F64: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_F32);
+        case TA_OP_I32_TRUNC_F32_S: case TA_OP_I32_TRUNC_F32_U: case TA_OP_I32_REINTERPRET_F32:
+            return ta_pop_type(state, TA_F32) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_I64_TRUNC_F32_S: case TA_OP_I64_TRUNC_F32_U:
+            return ta_pop_type(state, TA_F32) && ta_push_type(state, TA_I64);
+        case TA_OP_F32_CONVERT_I32_S: case TA_OP_F32_CONVERT_I32_U: case TA_OP_F32_REINTERPRET_I32:
+            return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_F32);
+        case TA_OP_F32_CONVERT_I64_S: case TA_OP_F32_CONVERT_I64_U:
+            return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_F32);
         case TA_OP_I64_CONST: return ta_push_type(state, TA_I64);
         case TA_OP_I64_EQZ: case TA_OP_I32_WRAP_I64: return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_BOOLEAN);
         case TA_OP_I64_EXTEND_I32_S: case TA_OP_I64_EXTEND_I32_U: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_I64);
@@ -584,6 +602,9 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state)
         case TA_INDEX: instruction.argument = ta_unsigned(input); break;
         case TA_SIGNED64: instruction.bits = ta_signed64(input); break;
         case TA_SIGNED: instruction.number = (double)ta_signed(input); break;
+        case TA_SINGLE:
+            for (unsigned i = 0; i < 4; ++i) instruction.bits |= (uint32_t)ta_byte(input) << (8 * i);
+            break;
         case TA_DOUBLE: instruction.number = ta_double(input); break;
         case TA_BLOCK:
             instruction.number = ta_byte(input);
@@ -1205,7 +1226,8 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
                 return TA_TINYSCRIPT_INVALID;
             value = (double)(int32_t)value; /* An i32 has only one zero. */
         }
-        state->values[state->value_count++].number = value;
+        if (function->type->arguments[index] == TA_F32) state->values[state->value_count++].bits = ta_demote_f64(value);
+        else state->values[state->value_count++].number = value;
     }
     if (!ta_start_frame(state, function)) return TA_TINYSCRIPT_LIMIT;
     *invocation = state;
@@ -1298,6 +1320,9 @@ static ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_invocation *s
     if (value->bytes.length != 0 && value->bytes.data == NULL) return TA_TINYSCRIPT_INVALID;
     double scalar = 0;
     switch (expected) {
+        case TA_F32:
+            if (value->kind != TA_TINYSCRIPT_NUMBER_VALUE) return TA_TINYSCRIPT_INVALID;
+            return ta_push_slot(state, (ta_binary64){.bits = ta_demote_f64(value->number)}) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
         case TA_I64: {
             if (value->kind != TA_TINYSCRIPT_I64_VALUE || value->bytes.length != 8) return TA_TINYSCRIPT_INVALID;
             uint64_t bits = 0;
@@ -1427,6 +1452,7 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
     for (uint32_t i = 0; i < request->argument_count; ++i) {
         if (request->slots[i] >= realm->slot_count) return TA_TINYSCRIPT_INVALID;
         uint8_t expected = function->source_signature ? function->source_signature[i + 1] : function->type->arguments[i];
+        if (expected == TA_F32) expected = TA_NUMBER;
         if (expected != TA_DYNAMIC && ta_tag_kind(realm->slots[request->slots[i]].bits) != expected)
             return TA_TINYSCRIPT_INVALID;
     }
@@ -1435,7 +1461,9 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
     realm->value_count = request->argument_count;
     for (uint32_t i = 0; i < request->argument_count; ++i) {
         ta_binary64 value = realm->slots[request->slots[i]];
-        realm->values[i] = function->type->arguments[i] == TA_I64 ? value : (ta_binary64){.number = ta_unpack_scalar(value)};
+        uint8_t lane = function->type->arguments[i];
+        if (lane == TA_F32) realm->values[i].bits = ta_demote_f64(value.number);
+        else realm->values[i] = lane == TA_I64 ? value : (ta_binary64){.number = ta_unpack_scalar(value)};
     }
     realm->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
     realm->result_bits = 0;
@@ -2238,7 +2266,7 @@ static ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state)
 {
     if (!state->effect.has_result) return (ta_binary64){.bits = ta_tag_prefix(TA_VOID)};
     if (state->result_type == TA_DYNAMIC) return (ta_binary64){.bits = state->result_bits};
-    return ta_pack_value(state->result_type, state->effect.number);
+    return ta_pack_value(state->result_type == TA_F32 ? TA_NUMBER : state->result_type, state->effect.number);
 }
 
 ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot)
@@ -3561,7 +3589,7 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
                 return TA_TINYSCRIPT_OK;
             }
             break;
-        case TA_NUMBER: break;
+        case TA_NUMBER: case TA_F32: break;
         default: return TA_TINYSCRIPT_TRAP;
     }
     value->kind = TA_TINYSCRIPT_NUMBER_VALUE;
@@ -3961,64 +3989,12 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
-            .number = (invocation->result_type == TA_I64 || invocation->result_type == TA_DYNAMIC) ? 0 : value.number};
+            .number = invocation->result_type == TA_F32 ? ta_promote_f32((uint32_t)value.bits) :
+                (invocation->result_type == TA_I64 || invocation->result_type == TA_DYNAMIC) ? 0 : value.number};
         invocation->status = TA_TINYSCRIPT_DONE;
         return false;
     }
     return !has_result || ta_push_slot(invocation, value);
-}
-
-/* Binary64 has 52 stored fraction bits. Clear only the fractional part,
- * retaining the sign of zero and avoiding an out-of-range integer cast. */
-static double ta_round_integral(uint8_t opcode, double number)
-{
-    ta_binary64 value = {.number = number};
-    uint32_t exponent = (uint32_t)((value.bits >> 52) & 2047);
-    if (exponent >= 1023 + 52 || number == 0) return number;
-    uint64_t mask = exponent < 1023 ? UINT64_MAX >> 1 :
-        (UINT64_C(1) << (1023 + 52 - exponent)) - 1;
-    if ((value.bits & mask) == 0) return number;
-    value.bits &= ~mask;
-    if (opcode == TA_OP_F64_NEAREST) {
-        double fraction = number - value.number;
-        double distance = fraction < 0 ? -fraction : fraction;
-        if (distance > 0.5 || (distance == 0.5 && (int64_t)value.number % 2 != 0))
-            return value.number + (fraction < 0 ? -1 : 1);
-    }
-    if (opcode == TA_OP_F64_FLOOR && number < 0) return value.number - 1;
-    if (opcode == TA_OP_F64_CEIL && number > 0) return value.number + 1;
-    return value.number;
-}
-
-/* Take the integer square root of the significand followed by 52 zero
- * bits. Bring down two bits at a time: the trial difference between
- * neighboring squares is 4 * root + 1. The final remainder determines the
- * one binary64 rounding decision, including for subnormal inputs. */
-static double ta_square_root(double number)
-{
-    ta_binary64 value = {.number = number};
-    if (number == 0) return number;
-    if (!(number > 0)) return ta_binary64_nan();
-    int exponent = (int)(value.bits >> 52) - 1023;
-    if (exponent == 1024) return number;
-    const uint64_t hidden = UINT64_C(1) << 52;
-    uint64_t significand = value.bits & (hidden - 1);
-    if (exponent == -1023) {
-        ++exponent;
-        while (significand < hidden) { significand <<= 1; --exponent; }
-    } else significand |= hidden;
-    if (exponent % 2 != 0) { significand <<= 1; --exponent; }
-    uint64_t root = 0, remainder = 0;
-    for (int pair = 52; pair >= 0; --pair) {
-        remainder <<= 2;
-        if (pair >= 26) remainder |= (significand >> (2 * (pair - 26))) & 3u;
-        uint64_t trial = (root << 2) | 1u;
-        root <<= 1;
-        if (remainder >= trial) { remainder -= trial; ++root; }
-    }
-    if (remainder > root) ++root;
-    value.bits = ((uint64_t)(exponent / 2 + 1023) << 52) + (root - hidden);
-    return value.number;
 }
 
 static double ta_extremum(uint8_t opcode, double left, double right)
@@ -4283,6 +4259,51 @@ static void ta_collect_under_pressure(ta_tinyscript_invocation *state)
     ta_collect_paused(state, scratch, &result);
     gap = state->managed.capacity - state->managed.used;
     state->collect_below = gap / 2;
+}
+
+/* Slower-path binary32 operations use raw lanes. Handle whole instruction
+ * families here so the JS binary64 register executor stays independent. */
+static bool ta_step_f32(ta_tinyscript_invocation *state, const ta_instruction *op)
+{
+    uint8_t code = op->opcode;
+    if (code == TA_OP_F32_CONST) return ta_push_slot(state, (ta_binary64){.bits = op->bits});
+    if (code >= TA_OP_F32_EQ && code <= TA_OP_F32_GE) {
+        double right = ta_promote_f32((uint32_t)state->values[--state->value_count].bits);
+        ta_binary64 *left = &state->values[state->value_count - 1];
+        left->number = ta_arithmetic((uint8_t)(TA_OP_F64_EQ + code - TA_OP_F32_EQ), ta_promote_f32((uint32_t)left->bits), right);
+        return true;
+    }
+    if (code >= TA_OP_F32_ADD && code <= TA_OP_F32_COPYSIGN) {
+        uint32_t right = (uint32_t)state->values[--state->value_count].bits;
+        ta_binary64 *left = &state->values[state->value_count - 1];
+        left->bits = ta_f32_binary(code, (uint32_t)left->bits, right);
+        return true;
+    }
+    if (!state->value_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 *top = &state->values[state->value_count - 1];
+    if (code >= TA_OP_F32_ABS && code <= TA_OP_F32_SQRT) {
+        top->bits = ta_f32_unary(code, (uint32_t)top->bits);
+        return true;
+    }
+    switch (code) {
+        case TA_OP_F32_DEMOTE_F64: top->bits = ta_demote_f64(top->number); break;
+        case TA_OP_F64_PROMOTE_F32: top->number = ta_promote_f32((uint32_t)top->bits); break;
+        case TA_OP_F32_REINTERPRET_I32: top->bits = ta_integer_bits(top->number); break;
+        case TA_OP_I32_REINTERPRET_F32: top->number = ta_integer_value((uint32_t)top->bits); break;
+        case TA_OP_F32_CONVERT_I32_U: top->bits = ta_integer_f32(ta_integer_bits(top->number), false); break;
+        case TA_OP_F32_CONVERT_I32_S: top->bits = ta_demote_f64(top->number); break;
+        case TA_OP_F32_CONVERT_I64_S: case TA_OP_F32_CONVERT_I64_U: {
+            bool negative = code == TA_OP_F32_CONVERT_I64_S && top->bits >> 63;
+            top->bits = ta_integer_f32(negative ? UINT64_C(0) - top->bits : top->bits, negative);
+            break;
+        }
+        case TA_OP_I32_TRUNC_F32_S: case TA_OP_I32_TRUNC_F32_U:
+        case TA_OP_I64_TRUNC_F32_S: case TA_OP_I64_TRUNC_F32_U:
+            top->number = ta_promote_f32((uint32_t)top->bits);
+            return ta_truncate_integer(state, (uint8_t)(code + 2));
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    return true;
 }
 
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
@@ -4572,9 +4593,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             }
             break;
         }
-        default:
-            invocation->status = TA_TINYSCRIPT_TRAP;
-            return false;
+        default: return ta_step_f32(invocation, operation);
     }
     return true;
 }
@@ -4859,12 +4878,12 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
             int32_t value = (int32_t)instruction->number;
             ta_write_text(writer, value < 0 ? " -" : " ");
             ta_write_decimal(writer, (uint32_t)(value < 0 ? -(int64_t)value : value));
-        } else if (operand == TA_DOUBLE || operand == TA_SIGNED64) {
+        } else if (operand == TA_DOUBLE || operand == TA_SINGLE || operand == TA_SIGNED64) {
             /* Render the exact float representation without a hosted formatter. */
             static const char digits[] = "0123456789abcdef";
             uint64_t bits = instruction->bits;
             ta_write_text(writer, " bits=0x");
-            for (int shift = 60; shift >= 0; shift -= 4)
+            for (int shift = operand == TA_SINGLE ? 28 : 60; shift >= 0; shift -= 4)
                 ta_write_byte(writer, (uint8_t)digits[(bits >> shift) & 15]);
         }
         if (instruction->target != TA_NO_TARGET) {

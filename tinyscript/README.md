@@ -161,7 +161,7 @@ resumes ordinary callback dispatch at that index. Borrowing methods from
 Array.prototype, subclass species constructors, and inherited indexed
 getters remain open.
 
-Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
+Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `sqrt`, `fround`, `min` and `max`
 compile directly to WASM. The eight standard Math constants become binary64
 literals. A variadic min/max call folds its arguments as they arrive. The
 specification tracks each Math member individually.
@@ -169,7 +169,9 @@ specification tracks each Math member individually.
 The runner also accepts standalone WASM modules using a supported
 instruction family, including modules without Tinyscript imports. The
 spec records coverage by instruction family and lists scenarios that
-exercise the design constraints for the remaining runtime.
+exercise the design constraints for the remaining runtime. To compare binary32 and
+binary64 arithmetic, conversions, and traps with V8 on identical WASM bytes,
+run `node tests/wasm-numeric.mjs` from the built tinyscript directory.
 
 ## Implementation and scope
 

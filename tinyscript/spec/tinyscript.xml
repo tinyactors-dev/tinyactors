@@ -104,7 +104,7 @@
     </case>
   </architecture-cases>
   <wasm-coverage>
-    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Binary64 implements nearest-even rounding, square root, copy-sign, and checked truncation to signed and unsigned 32- and 64-bit integers. Both integer widths convert back to binary64. The f32 lane and saturating conversions remain in scope.</family>
+    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Binary64 implements nearest-even rounding, square root, copy-sign, and checked truncation to signed and unsigned 32- and 64-bit integers. Both integer widths convert back to binary64. Binary32 implements scalar comparisons and arithmetic, conversions, and exact bit reinterpretation. Saturating conversions remain in scope.</family>
     <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return, direct calls and signature-checked indirect calls are implemented. Blocks may produce an i32, i64 or f64 result. Branches carry the label result and discard values above the target's stack base. Branch tables, parameterized and multi-value blocks and tail calls are in scope.</family>
     <family name="Memory, globals and tables" state="partial">Data initialization and bounded read-only loads are implemented. Defined funcref tables support active element segments, null slots and signature-checked indirect calls. Stores, globals, mutable tables, memory growth, bulk operations and multi-resource modules are in scope.</family>
     <family name="Reference and managed values" state="planned">Reference types, typed function references and the choice between WASM GC types and an explicit heap are future lowering decisions. A JS value must retain identity across suspension and inspection.</family>
@@ -158,7 +158,7 @@
     <feature name="Iterator" area="built-in" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
     <feature name="JSON" area="built-in" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. JSON.stringify serializes data properties with well-formed UTF-16 escaping, property selection, and indentation. Callable hooks remain planned.</feature>
     <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
-    <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, sqrt, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
+    <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, fround, sqrt, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
     <feature name="Object" area="built-in" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Object literals share an invocation-local Object.prototype with native toString, valueOf, hasOwnProperty, isPrototypeOf and the legacy prototype accessor. Descriptor objects, additional intrinsic prototypes and exotic receivers remain in scope.</feature>
@@ -521,7 +521,7 @@
     <method name="expm1" implementation="planned"/>
     <method name="f16round" implementation="planned"/>
     <method name="floor" implementation="unary" opcode="f64.floor"/>
-    <method name="fround" implementation="planned"/>
+    <method name="fround" implementation="unary" opcode="f32.demote_f64"/>
     <method name="hypot" implementation="planned"/>
     <method name="imul" implementation="planned"/>
     <method name="log" implementation="planned"/>
@@ -571,7 +571,9 @@
     <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Ordered Set and Map storage, SameValueZero lookup, dense Map values, promotion to keyed storage, compaction and deletion.</module>
     <module path="src/heap.h" layer="runtime" needs="src/bigint.h src/collection.h">Invocation objects, stable handles and collector interface.</module>
     <module path="src/heap.c" layer="runtime" needs="src/heap.h src/common.c">Iterative tracing and in-place compaction with caller-supplied planning scratch.</module>
-    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/json.h src/json.c src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/scalar.h" layer="runtime" needs="src/internal.h">IEEE scalar lane operations.</module>
+    <module path="src/scalar.c" layer="runtime" needs="src/scalar.h build/instructions.inc">Binary32 lane arithmetic and freestanding floating-point rounding.</module>
+    <module path="src/wasm.c" layer="runtime" needs="src/scalar.h src/scalar.c src/internal.h src/json.h src/json.c src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
     <module path="src/json.h" layer="runtime" needs="src/internal.h">JSON tokens over a UTF-16 source and their decoded string sizes.</module>
     <module path="src/json.c" layer="runtime" needs="src/json.h src/common.c">Scan the JSON grammar and unescape strings into caller storage.</module>
@@ -879,6 +881,7 @@
     <instruction code="45" name="i32.load8_u" operand="memory"/>
     <instruction code="65" name="i32.const" operand="signed" />
     <instruction code="66" name="i64.const" operand="signed64"/>
+    <instruction code="67" name="f32.const" operand="single"/>
     <instruction code="68" name="f64.const" operand="double" />
     <instruction code="69" name="i32.eqz" operand="none" />
     <instruction code="70" name="i32.eq" operand="none"/>
@@ -902,6 +905,12 @@
     <instruction code="88" name="i64.le_u" operand="none"/>
     <instruction code="89" name="i64.ge_s" operand="none"/>
     <instruction code="90" name="i64.ge_u" operand="none"/>
+    <instruction code="91" name="f32.eq" operand="none"/>
+    <instruction code="92" name="f32.ne" operand="none"/>
+    <instruction code="93" name="f32.lt" operand="none"/>
+    <instruction code="94" name="f32.gt" operand="none"/>
+    <instruction code="95" name="f32.le" operand="none"/>
+    <instruction code="96" name="f32.ge" operand="none"/>
     <instruction code="97" name="f64.eq" operand="none" />
     <instruction code="98" name="f64.ne" operand="none" />
     <instruction code="99" name="f64.lt" operand="none" />
@@ -944,6 +953,20 @@
     <instruction code="136" name="i64.shr_u" operand="none"/>
     <instruction code="137" name="i64.rotl" operand="none"/>
     <instruction code="138" name="i64.rotr" operand="none"/>
+    <instruction code="139" name="f32.abs" operand="none"/>
+    <instruction code="140" name="f32.neg" operand="none"/>
+    <instruction code="141" name="f32.ceil" operand="none"/>
+    <instruction code="142" name="f32.floor" operand="none"/>
+    <instruction code="143" name="f32.trunc" operand="none"/>
+    <instruction code="144" name="f32.nearest" operand="none"/>
+    <instruction code="145" name="f32.sqrt" operand="none"/>
+    <instruction code="146" name="f32.add" operand="none"/>
+    <instruction code="147" name="f32.sub" operand="none"/>
+    <instruction code="148" name="f32.mul" operand="none"/>
+    <instruction code="149" name="f32.div" operand="none"/>
+    <instruction code="150" name="f32.min" operand="none"/>
+    <instruction code="151" name="f32.max" operand="none"/>
+    <instruction code="152" name="f32.copysign" operand="none"/>
     <instruction code="153" name="f64.abs" operand="none"/>
     <instruction code="154" name="f64.neg" operand="none" />
     <instruction code="155" name="f64.ceil" operand="none"/>
@@ -959,17 +982,29 @@
     <instruction code="165" name="f64.max" operand="none"/>
     <instruction code="166" name="f64.copysign" operand="none"/>
     <instruction code="167" name="i32.wrap_i64" operand="none"/>
+    <instruction code="168" name="i32.trunc_f32_s" operand="none"/>
+    <instruction code="169" name="i32.trunc_f32_u" operand="none"/>
     <instruction code="170" name="i32.trunc_f64_s" operand="none"/>
     <instruction code="171" name="i32.trunc_f64_u" operand="none"/>
     <instruction code="172" name="i64.extend_i32_s" operand="none"/>
     <instruction code="173" name="i64.extend_i32_u" operand="none"/>
+    <instruction code="174" name="i64.trunc_f32_s" operand="none"/>
+    <instruction code="175" name="i64.trunc_f32_u" operand="none"/>
     <instruction code="176" name="i64.trunc_f64_s" operand="none"/>
     <instruction code="177" name="i64.trunc_f64_u" operand="none"/>
+    <instruction code="178" name="f32.convert_i32_s" operand="none"/>
+    <instruction code="179" name="f32.convert_i32_u" operand="none"/>
+    <instruction code="180" name="f32.convert_i64_s" operand="none"/>
+    <instruction code="181" name="f32.convert_i64_u" operand="none"/>
+    <instruction code="182" name="f32.demote_f64" operand="none"/>
     <instruction code="183" name="f64.convert_i32_s" operand="none"/>
     <instruction code="184" name="f64.convert_i32_u" operand="none"/>
     <instruction code="185" name="f64.convert_i64_s" operand="none"/>
     <instruction code="186" name="f64.convert_i64_u" operand="none"/>
+    <instruction code="187" name="f64.promote_f32" operand="none"/>
+    <instruction code="188" name="i32.reinterpret_f32" operand="none"/>
     <instruction code="189" name="i64.reinterpret_f64" operand="none"/>
+    <instruction code="190" name="f32.reinterpret_i32" operand="none"/>
     <instruction code="191" name="f64.reinterpret_i64" operand="none"/>
     <instruction code="192" name="i32.extend8_s" operand="none"/>
     <instruction code="193" name="i32.extend16_s" operand="none"/>
