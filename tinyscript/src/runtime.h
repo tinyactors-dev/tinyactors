@@ -225,6 +225,8 @@ typedef struct {
 
 typedef struct { uint8_t owner; const ta_key *key; } ta_property_reference;
 
+enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER };
+
 /* Return through the compiler's ordinary WASM dispatcher. The receiver and
  * the assignment result survive suspension and collection in live VM lanes. */
 typedef struct { ta_binary64 receiver, target, argument, result; bool setter; } ta_accessor_call;
@@ -265,21 +267,11 @@ bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_boolean_result(ta_tinyscript_invocation *state);
 bool ta_tagged_yield(const ta_tinyscript_invocation *state);
 ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state);
+bool ta_record_primitive(ta_tinyscript_invocation *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
 bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value, ta_key *key);
-bool ta_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
-uint64_t *ta_guarded_own_slot(ta_record *record, uint32_t slot, int32_t name, bool write);
-bool ta_accessor_pair(const ta_tinyscript_invocation *state, uint64_t raw, ta_accessor_descriptor *out);
-bool ta_call_unary(ta_tinyscript_invocation *state);
-bool ta_complete_access(ta_tinyscript_invocation *state, const ta_accessor_call *call);
-bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read);
-unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind, const ta_key *key);
-bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_reference field, ta_binary64 *value);
-bool ta_array_prototype(ta_tinyscript_invocation *state);
-bool ta_builtin_override(ta_tinyscript_invocation *state);
-bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
+uint32_t ta_regex_word(const uint8_t *p);
 bool ta_argument_length(ta_tinyscript_invocation *state, bool checked);
 bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source);
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
@@ -297,9 +289,10 @@ bool ta_instance_method(ta_tinyscript_invocation *state);
 bool ta_ordinary_instance(ta_tinyscript_invocation *state);
 bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct, bool has_receiver);
 unsigned ta_iterator_family(const ta_iterator *it);
-bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner);
+bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
 ta_record *ta_cached_function_record(const ta_tinyscript_invocation *state, ta_binary64 function);
 bool ta_install_home(ta_tinyscript_invocation *state, ta_binary64 method, ta_binary64 home);
+bool ta_function_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
 bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee, ta_binary64 new_target);
 bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, uint32_t mode);
@@ -405,6 +398,33 @@ bool ta_new_boxed_record(ta_tinyscript_invocation *state, ta_record *proto, ta_b
 bool ta_ensure_root(ta_tinyscript_invocation *state);
 bool ta_construct_literal(ta_tinyscript_invocation *state, unsigned count);
 bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
+
+/* property.c */
+bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value, ta_key *key);
+bool ta_ancestor(const ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 current);
+bool ta_prepare_parent_change(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
+const char *ta_try_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
+bool ta_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
+uint64_t *ta_guarded_own_slot(ta_record *record, uint32_t slot, int32_t name, bool write);
+bool ta_accessor_pair(const ta_tinyscript_invocation *state, uint64_t raw, ta_accessor_descriptor *out);
+bool ta_enter_accessor(ta_tinyscript_invocation *state, const ta_accessor_call *call);
+bool ta_call_unary(ta_tinyscript_invocation *state);
+bool ta_set_plan(ta_tinyscript_invocation *state, ta_accessor_call *call, ta_binary64 receiver,
+                        ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome);
+bool ta_complete_access(ta_tinyscript_invocation *state, const ta_accessor_call *call);
+bool ta_read_getter(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t *bits);
+bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read);
+unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind, const ta_key *key);
+bool ta_inherited_method(const ta_tinyscript_invocation *state, ta_property_reference field, ta_binary64 *value);
+bool ta_array_prototype(ta_tinyscript_invocation *state);
+bool ta_parent_of(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 *parent);
+bool ta_builtin_override(ta_tinyscript_invocation *state);
+bool ta_readonly_property(const ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key);
+bool ta_property_access_plan(ta_tinyscript_invocation *state, uint32_t intrinsic,
+                                    const ta_binary64 *actual, ta_accessor_call *call);
+bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
+bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_get_primitive_prototype(ta_tinyscript_invocation *state, uint8_t owner);
 
 /* Small helpers the run loop and the built-ins inline. */
 
