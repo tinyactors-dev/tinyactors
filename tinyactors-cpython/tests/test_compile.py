@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 import tinyactors
-from support import Logs, fixture
+from support import BOTH, Logs, fixture
 
 GOOD = fixture("test_compile/good.python.scxml")
 PARENT = fixture("test_compile/parent.python.scxml")
@@ -85,7 +85,7 @@ class Compile(unittest.TestCase):
         resolver = Resolver({"worker.scxml": fixture("test_compile/worker.python.scxml")})
         logs = Logs()
         with tinyactors.compile_system(("system.xml", fixture("test_compile/system.xml")), resolver) as compiled:
-            with tinyactors.Host([], system="t", log=logs, clock=tinyactors.SimulatedClock()) as host:
+            with tinyactors.Host([], system="t", log=logs, clock=tinyactors.SimulatedClock(), datamodels=BOTH) as host:
                 segment = host.add_image(compiled.image)
                 with self.assertRaises(tinyactors.StaleError):
                     host.actor("first")
@@ -140,7 +140,7 @@ class Directory(unittest.TestCase):
                           "notes.txt": "not a chart"})
         logs = Logs()
         with tinyactors.compile_dir(root) as compiled:
-            host = tinyactors.Host(compiled, system="t", log=logs)
+            host = tinyactors.Host(compiled, system="t", log=logs, datamodels=BOTH)
         with host:
             for chart in ("parent", "child", "script"):
                 host.spawn(chart)

@@ -76,7 +76,7 @@ class App:                                # an I/O processor: the actors' output
         send.answer("thanks")             # an event back to the sender
 
 with tinyactors.compile_charts([("greeter.scxml", CHART)]) as compiled:
-    host = tinyactors.Host(compiled, system="demo", io_processors={"app": App()},
+    host = tinyactors.Host(compiled, system="demo", datamodels={"python": {}}, io_processors={"app": App()},
                            log=lambda entry: print("log:", entry.text))
 with host:
     greeter = host.spawn("greeter")
@@ -211,7 +211,8 @@ class App:
 async def main():
     with tinyactors.compile_charts([("greeter.scxml", CHART)]) as compiled:
         image = compiled.image
-    async with tinyactors.Host(image, system="demo", io_processors={"app": App()}) as host:
+    async with tinyactors.Host(image, system="demo", datamodels={"python": {}},
+                               io_processors={"app": App()}) as host:
         host.spawn("greeter").send("hello", {"who": "world"})
         await host.idle()
 
@@ -1221,7 +1222,7 @@ how to use it.
 | `compile_dir(path, *, resolver=None) -> Compiled` | compiles every `*.scxml` under a directory, its `src` files read from under it |
 | `compile_charts(sources, resolver=None) -> Compiled` | compiles `(name, text)` pairs into one image; raises `CompileError` |
 | `Compiled.image`, `.diagnostics`, `.close()` | the image's bytes, copied at the first read; the warnings and notes; a context manager |
-| `Host(charts, *, system, io_processors, config, clock, store, resident, log, telemetry, services, transport, on_done, on_error, on_handler_error, migrated, migration_done)` | a host running the images, with its processors and handlers; a context manager for `with` and `async with` |
+| `Host(charts, *, system, io_processors, config, clock, store, resident, log, telemetry, services, transport, on_done, on_error, on_handler_error, migrated, migration_done, datamodels)` | a host running the images, with its processors and handlers and the datamodels it registers (`{"ecmascript": {}}` without `datamodels`); a context manager for `with` and `async with` |
 | `system` | the host's system id |
 | `spawn(chart, name=None, params=None, traceparent=None) -> Actor` | starts an actor of a chart (a name, or a `ChartRef`) |
 | `actor(session, name or address) -> Actor`, `await actors(chart=None)` | a live actor; the live actors |

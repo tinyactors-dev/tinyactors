@@ -26,7 +26,7 @@ async def run():
     clock = tinyactors.SimulatedClock()
     processors = {"chat:client": client, "spawn": tinyactors.Spawner()}
     with tinyactors.compile_dir(CHARTS) as compiled:
-        host = tinyactors.Host(compiled, system="chat", clock=clock, io_processors=processors)
+        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, io_processors=processors)
     async with host:
         workspace = host.spawn("workspace", name="workspace")
         for name in ["ada", "bob", "cat"]:

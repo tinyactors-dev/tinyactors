@@ -47,7 +47,7 @@ async def run(users=1000, online=100, resident=50):
     clock = tinyactors.SimulatedClock()
     processors = {"chat:client": client, "spawn": tinyactors.Spawner()}
     with tinyactors.compile_dir(CHARTS) as compiled:
-        host = tinyactors.Host(compiled, system="chat", clock=clock, store=store, resident=resident,
+        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, store=store, resident=resident,
                                io_processors=processors)
     lines = []
     highest = 0

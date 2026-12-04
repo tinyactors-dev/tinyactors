@@ -9,7 +9,7 @@ import unittest
 import weakref
 
 import tinyactors
-from support import APP, Logs, Processor, find, fixture, host_with, load, text
+from support import BOTH, APP, Logs, Processor, find, fixture, host_with, load, text
 
 # A chart that sends `out` with its event's data to the application's
 # processor, and logs what the answer brings.
@@ -133,7 +133,7 @@ class Bounds(unittest.TestCase):
         counter = fixture("test_host/counter.python.scxml")
         logs = Logs()
         with tinyactors.compile_charts([("counter.scxml", counter)]) as compiled:
-            host = tinyactors.Host(compiled, system="t", config={"system": {"maxEvents": 4096}}, log=logs)
+            host = tinyactors.Host(compiled, system="t", config={"system": {"maxEvents": 4096}}, log=logs, datamodels=BOTH)
         session = host.spawn("counter")
         self.assertEqual(host.send_many([(session, "inc")] * 1000 + [(session, "show")]), 1001)
         host.run_until_idle()
@@ -180,17 +180,17 @@ class Processors(unittest.TestCase):
 
     def test_a_processor_is_an_object_with_receive(self):
         with self.assertRaises(TypeError) as raised:
-            tinyactors.Host([], system="t", io_processors={"urn:fn": print})
+            tinyactors.Host([], system="t", io_processors={"urn:fn": print}, datamodels=BOTH)
         self.assertIn("urn:fn", str(raised.exception))
 
     def test_the_config_takes_neither_the_system_id_nor_the_processors(self):
         for config in ({"systemID": "t"}, {"ioProcessors": []}):
             with self.subTest(config=config), self.assertRaises(TypeError):
-                tinyactors.Host([], system="t", config=config)
+                tinyactors.Host([], system="t", config=config, datamodels=BOTH)
         with self.assertRaises(TypeError):
-            tinyactors.Host([])  # no system
+            tinyactors.Host([], datamodels=BOTH)  # no system
         with self.assertRaises(ValueError):
-            tinyactors.Host([], system="tinyactors-ask")  # ask()'s replies
+            tinyactors.Host([], system="tinyactors-ask", datamodels=BOTH)  # ask()'s replies
 
     def test_processors_make_the_configs_io_processors_in_order(self):
         class Db:
@@ -200,7 +200,7 @@ class Processors(unittest.TestCase):
                 pass
 
         got = []
-        with tinyactors.Host([], system="t", io_processors={"db": Db(), "ws": Processor(print)}) as host:
+        with tinyactors.Host([], system="t", io_processors={"db": Db(), "ws": Processor(print)}, datamodels=BOTH) as host:
             host.host_config(lambda result: got.append(result["ioProcessors"]))
             host.run_until_idle()
         self.assertEqual(got, [[{"type": "db", "location": "postgres://db"}, {"type": "ws", "location": ""}]])
@@ -318,7 +318,7 @@ class Lifetime(unittest.TestCase):
 
     def test_a_refused_config_raises_cores_error(self):
         with self.assertRaises(tinyactors.TinyactorsError) as raised:
-            tinyactors.Host([], system="t", config={"x": 1})
+            tinyactors.Host([], system="t", config={"x": 1}, datamodels=BOTH)
         self.assertEqual((raised.exception.code, raised.exception.reason, raised.exception.path), (-32602, "unknown", "x"))
 
 
@@ -374,7 +374,7 @@ class Inputs(unittest.TestCase):
         SimulatedClock reaches by that increment."""
         logs, clock = Logs(), tinyactors.SimulatedClock()
         config = {"system": {"ticksPerSecond": 1000}}
-        with tinyactors.Host([], system="t", config=config, log=logs, clock=clock) as host:
+        with tinyactors.Host([], system="t", config=config, log=logs, clock=clock, datamodels=BOTH) as host:
             self.assertIsNone(host.next_deadline)
             with tinyactors.compile_charts([("boot.scxml", fixture("test_host/boot.python.scxml"))]) as compiled:
                 segment = host.add_image(compiled.image)
@@ -396,7 +396,7 @@ class Inputs(unittest.TestCase):
         closed host refuses it."""
         logs, clock = Logs(), tinyactors.SimulatedClock()
         config = {"system": {"ticksPerSecond": 1000}}
-        with tinyactors.Host([], system="t", config=config, log=logs, clock=clock) as host:
+        with tinyactors.Host([], system="t", config=config, log=logs, clock=clock, datamodels=BOTH) as host:
             self.assertEqual(host.now(), 0.0)
             with tinyactors.compile_charts([("boot.scxml", fixture("test_host/boot.python.scxml"))]) as compiled:
                 host.boot(host.add_image(compiled.image))
@@ -409,7 +409,7 @@ class Inputs(unittest.TestCase):
         with self.assertRaises(tinyactors.TinyactorsError) as raised:
             host.now()
         self.assertEqual(raised.exception.status, "TA_ERROR_STATE")
-        with tinyactors.Host([], system="t", config=config) as host:  # the monotonic clock
+        with tinyactors.Host([], system="t", config=config, datamodels=BOTH) as host:  # the monotonic clock
             first = host.now()
             self.assertIsInstance(first, float)
             self.assertGreaterEqual(host.now(), first)
@@ -470,7 +470,7 @@ class Actors(unittest.TestCase):
         async def main():
             with tinyactors.compile_charts([("finishing.scxml", FINISHING)]) as compiled:
                 image = compiled.image
-            async with tinyactors.Host(image, system="t", io_processors={APP: Processor(lambda send: None)}) as host:
+            async with tinyactors.Host(image, system="t", io_processors={APP: Processor(lambda send: None)}, datamodels=BOTH) as host:
                 first, second = host.spawn("finishing"), host.spawn("finishing", name="second")
                 await host.idle()
                 state = await first.state()
@@ -509,7 +509,7 @@ class Ask(unittest.TestCase):
         async def run():
             with tinyactors.compile_charts([("asked.scxml", document)]) as compiled:
                 image = compiled.image
-            async with tinyactors.Host(image, system="t", transport=lambda send: transported.append(send.event)) as host:
+            async with tinyactors.Host(image, system="t", transport=lambda send: transported.append(send.event), datamodels=BOTH) as host:
                 return await main(host)
 
         result = asyncio.run(run())
@@ -643,7 +643,7 @@ class OtherSystems(unittest.TestCase):
             sends.append((send.target, send.event, send.origin, send.data, send.type))
         with tinyactors.compile_charts([("remote.scxml", fixture("test_host/remote.python.scxml"))]) as compiled:
             return tinyactors.Host(compiled, system="a", config={"system": {"ticksPerSecond": 1000}}, log=logs,
-                                   clock=tinyactors.SimulatedClock(), transport=handler if transport else None)
+                                   clock=tinyactors.SimulatedClock(), transport=handler if transport else None, datamodels=BOTH)
 
     def test_a_send_to_another_system_and_the_reply_to_its_origin(self):
         sends, logs = [], Logs()
@@ -672,7 +672,7 @@ class OtherSystems(unittest.TestCase):
 
         with tinyactors.compile_charts([("remote.scxml", fixture("test_host/remote.python.scxml"))]) as compiled:
             host = tinyactors.Host(compiled, system="a", config={"system": {"ticksPerSecond": 1000}}, log=logs,
-                                   clock=tinyactors.SimulatedClock(), transport=transport)
+                                   clock=tinyactors.SimulatedClock(), transport=transport, datamodels=BOTH)
         with host:
             session = host.spawn(host.chart("talker"), name="talker")
             host.send(session, "call")
@@ -716,7 +716,7 @@ class OtherSystems(unittest.TestCase):
         async def transport(send):
             pass
 
-        host = tinyactors.Host([], system="a", transport=transport)
+        host = tinyactors.Host([], system="a", transport=transport, datamodels=BOTH)
         with self.assertRaises(TypeError):
             host.__enter__()
         host.close()

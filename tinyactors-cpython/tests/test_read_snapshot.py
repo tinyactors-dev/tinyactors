@@ -23,7 +23,8 @@ def shop(datamodel, config=CONFIG):
     """A host whose one actor has a delayed send and an event waiting, and its snapshot."""
     clock = tinyactors.SimulatedClock()
     with tinyactors.compile_charts([("order.scxml", ORDER % datamodel)]) as compiled:
-        host = tinyactors.Host(compiled, system="t", config=config, clock=clock, telemetry=lambda signal, data: None)
+        host = tinyactors.Host(compiled, system="t", config=config, clock=clock, telemetry=lambda signal, data: None,
+                               datamodels={"python": {}, "ecmascript": {}})
     host.__enter__()
     actor = host.spawn("order", name="order-1")
     host.run_until_idle()

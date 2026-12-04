@@ -25,7 +25,7 @@ class BindingMemory(unittest.TestCase):
     def test_the_bindings_own_blocks_are_counted_and_none_is_left_after_close(self):
         for datamodel in ["python", "ecmascript"]:
             with self.subTest(datamodel=datamodel):
-                host = tinyactors.Host(image(datamodel), system="t")
+                host = tinyactors.Host(image(datamodel), system="t", datamodels={datamodel: {}})
                 with host:
                     start = tinyactors._binding_memory(host)
                     actors = [host.spawn("counter") for _ in range(1000)]

@@ -7,7 +7,7 @@ options change.
 ## A store and a bound
 
 ```python
-host = tinyactors.Host(compiled, system="chat", clock=clock, store=store, resident=50,
+host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, store=store, resident=50,
                        io_processors=processors)
 ```
 

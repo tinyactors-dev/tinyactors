@@ -257,7 +257,8 @@ class _MCP:
         given = self.tap_of(served, "a copy of a snapshot").given
         services = services or {}
         answers = []
-        keywords = {"system": given.get("system"), "config": given.get("config"), "clock": tinyactors.SimulatedClock()}
+        keywords = {"system": given.get("system"), "config": given.get("config"), "datamodels": given.get("datamodels"),
+                    "clock": tinyactors.SimulatedClock()}
 
         class StandIn:
             def __init__(self, kind, location):

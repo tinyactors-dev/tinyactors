@@ -55,6 +55,7 @@ typedef struct ta_python_module_state {
     PyObject *actor_type;     /* support.Actor: an actor of a host, made where the API returns one */
     PyObject *host_config;    /* support.host_config: Host(...)'s config and I/O processors */
     PyObject *host_actors;    /* support.actors: host.actors() */
+    PyObject *datamodels_of;  /* support.datamodels_of: Host(..., datamodels=) checked, in order */
 } ta_python_module_state;
 
 /* The state of the module that defined `type` (a method's defining class,
@@ -177,8 +178,8 @@ int ta_python_check_file(ta_python_module_state *state, PyObject *file, PyObject
 
 /* ---- the host (host.c) ------------------------------------------------------ */
 
-/* The datamodels of every host: the native one first, quickjs beside it
- * (AGENTS.md, "The "python" datamodel"). */
+/* The datamodels a host may register (Host(..., datamodels=)): the
+ * "python" datamodel and quickjs's "ecmascript". */
 enum { TA_PYTHON_DATAMODEL_PYTHON = 0, TA_PYTHON_DATAMODEL_ECMASCRIPT = 1, TA_PYTHON_DATAMODELS = 2 };
 
 /* A typed method's handlers: a row of the pending table, whose handle is
@@ -229,8 +230,12 @@ struct ta_python_host {
     ta_growable_arena arena;           /* a call's scratch, a mark per call */
     ta_allocator arena_allocator;      /* the arena's view, for a call's writer */
     ta_python_datamodel python;
-    ta_datamodel_ecmascript *ecmascript;
-    ta_datamodel_binding datamodels[TA_PYTHON_DATAMODELS];
+    ta_datamodel_ecmascript *ecmascript; /* NULL when the host registers no "ecmascript" */
+    ta_datamodel_binding datamodels[TA_PYTHON_DATAMODELS]; /* by TA_PYTHON_DATAMODEL_*: a vtable NULL when
+                                                             the host does not register it */
+    ta_datamodel_binding registered[TA_PYTHON_DATAMODELS]; /* what core gets: those of datamodels=, in order */
+    uint32_t registered_kinds[TA_PYTHON_DATAMODELS];       /* each one's TA_PYTHON_DATAMODEL_* */
+    uint32_t registered_count;
     ta_table pending;                  /* ta_python_pending_row */
     ta_table asks;                     /* ta_python_ask_row: an ask waiting for its reply */
     uint64_t acks;                     /* batches acknowledged: a view's batch */
@@ -306,8 +311,10 @@ int ta_python_host_payload(ta_python_host *host, ta_python_payload_for *payload)
 void ta_python_host_payload_release(ta_python_host *host, ta_payload payload, uint32_t datamodel);
 /* The datamodel index of a payload a session gets (TA_NIL: none known). */
 uint32_t ta_python_host_session_datamodel(ta_python_host *host, uint64_t session);
-/* A Python value of a payload of datamodel `datamodel` (an effect's):
- * the "python" row's value itself, or quickjs's decoded. New reference. */
+/* A Python value of a payload of an effect's datamodel (`datamodel`, the
+ * effect's TA_EFFECT_FIELD_DATAMODEL: its place among the host's
+ * registered datamodels): the "python" row's value itself, or quickjs's
+ * decoded. New reference. */
 typedef struct ta_python_payload_of {
     ta_payload payload;
     uint32_t datamodel;

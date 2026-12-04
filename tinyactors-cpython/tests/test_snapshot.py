@@ -5,7 +5,7 @@ import time
 import unittest
 
 import tinyactors
-from support import Logs, element, find, fixture, load, text
+from support import BOTH, Logs, element, find, fixture, load, text
 
 CONFIG = {"system": {"ticksPerSecond": 1000}}
 COUNTER = {datamodel: fixture("test_snapshot/counter.%s.scxml" % datamodel) for datamodel in ("python", "ecmascript")}
@@ -14,7 +14,7 @@ COUNTER = {datamodel: fixture("test_snapshot/counter.%s.scxml" % datamodel) for 
 def host_of(document, **options):
     options.setdefault("clock", tinyactors.SimulatedClock())
     with tinyactors.compile_charts([("counter.scxml", document)]) as compiled:
-        return tinyactors.Host(compiled, system="t", config=CONFIG, **options)
+        return tinyactors.Host(compiled, system="t", config=CONFIG, datamodels=BOTH, **options)
 
 
 class Snapshot(unittest.TestCase):
@@ -31,7 +31,7 @@ class Snapshot(unittest.TestCase):
         self.assertIsInstance(blob, bytes)
         # a new clock that starts at 0: the restored host goes on from the snapshot's time
         logs, clock = Logs(), tinyactors.SimulatedClock()
-        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock) as host:
+        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock, datamodels=BOTH) as host:
             host.send(session, "report", str(session))
             host.run_until_idle()
             self.assertEqual(logs.labelled("late"), [])
@@ -63,7 +63,7 @@ class Snapshot(unittest.TestCase):
                         host.send(session, "wait")
                     host.run_until_idle()
                     blob = host.snapshot()
-                with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, clock=clock) as host:
+                with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, clock=clock, datamodels=BOTH) as host:
                     self.assertEqual(host.snapshot(), blob)
 
     def test_a_hibernated_actor_wakes_after_a_restore(self):
@@ -74,7 +74,7 @@ class Snapshot(unittest.TestCase):
             host.run_until_idle()
             store.save(session, host.hibernate(session))
             blob = host.snapshot()
-        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, store=store, clock=tinyactors.SimulatedClock()) as host:
+        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, store=store, clock=tinyactors.SimulatedClock(), datamodels=BOTH) as host:
             host.send(session, "report", 0)
             host.run_until_idle()
         self.assertEqual(logs.labelled("n"), ["1 [1] report False"])
@@ -107,7 +107,7 @@ class Snapshot(unittest.TestCase):
 
     def test_restore_refuses_what_is_no_snapshot(self):
         with self.assertRaises(tinyactors.TinyactorsError):
-            tinyactors.Host.restore(b"\x00" * 64, [], system="t", config=CONFIG)
+            tinyactors.Host.restore(b"\x00" * 64, [], system="t", config=CONFIG, datamodels=BOTH)
         with self.assertRaises(TypeError):
             tinyactors.Host.restore()
 
@@ -117,7 +117,7 @@ class Snapshot(unittest.TestCase):
             host.run_until_idle()
             blob = host.snapshot()
         shifted = memoryview(b"x" + blob)[1:]
-        with tinyactors.Host.restore(shifted, [], system="t", config=CONFIG, clock=tinyactors.SimulatedClock()) as host:
+        with tinyactors.Host.restore(shifted, [], system="t", config=CONFIG, clock=tinyactors.SimulatedClock(), datamodels=BOTH) as host:
             self.assertEqual(host.snapshot(), blob)
 
     def test_one_image_in_two_segments_keeps_each_sessions_chart(self):
@@ -129,13 +129,13 @@ class Snapshot(unittest.TestCase):
                 document.append(element("final", id="f"))
                 with tinyactors.compile_charts([("counter.scxml", text(document))]) as compiled:
                     image = bytes(compiled.image)
-                with tinyactors.Host(image, system="t", config=CONFIG, clock=clock) as host:
+                with tinyactors.Host(image, system="t", config=CONFIG, clock=clock, datamodels=BOTH) as host:
                     first = host.spawn("counter").id
                     host.add_image(image)  # the same image again: another segment
                     second = host.spawn("counter").id
                     host.run_until_idle()
                     blob = host.snapshot()
-                with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock) as host:
+                with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock, datamodels=BOTH) as host:
                     host.send(first, "stop")
                     host.run_until_idle()
                     host.run_until_idle()  # the first segment retires
@@ -157,7 +157,7 @@ class Snapshot(unittest.TestCase):
             host.run_until_idle()
             blob = host.snapshot()
         async def restored():
-            async with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs) as host:
+            async with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, datamodels=BOTH) as host:
                 await host.idle()
                 self.assertEqual(logs.labelled("late"), [])
                 await asyncio.sleep(host.next_deadline + 0.05)  # the loop's timer fires at the deadline
@@ -180,7 +180,7 @@ class Snapshot(unittest.TestCase):
             blob = host.snapshot()
         self.assertAlmostEqual(taken, 2.5)
         logs, clock = Logs(), tinyactors.SimulatedClock()
-        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock) as host:
+        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=clock, datamodels=BOTH) as host:
             self.assertEqual(clock.now, 0.0)
             self.assertAlmostEqual(host.now(), taken)
             clock.increment(3.25 - host.now())  # a journaled input's time
@@ -202,7 +202,7 @@ class Snapshot(unittest.TestCase):
             before = host.now()
             time.sleep(0.05)
             blob = host.snapshot()
-        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, clock=tinyactors.SimulatedClock()) as host:
+        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, clock=tinyactors.SimulatedClock(), datamodels=BOTH) as host:
             # the clock ticks in milliseconds: compare those, not a float sum
             self.assertGreaterEqual(round((host.now() - before) * 1000), 50)
 
@@ -216,7 +216,7 @@ class Snapshot(unittest.TestCase):
             host.send(session, "inc", deep)
             host.run_until_idle()
             blob = host.snapshot()
-        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=tinyactors.SimulatedClock()) as host:
+        with tinyactors.Host.restore(blob, [], system="t", config=CONFIG, log=logs, clock=tinyactors.SimulatedClock(), datamodels=BOTH) as host:
             host.send(session, "report", 0)
             host.run_until_idle()
         self.assertTrue(logs.labelled("n")[0].startswith("1 [[[["))
@@ -225,7 +225,7 @@ class Snapshot(unittest.TestCase):
         with host_of(COUNTER["python"]) as host:
             blob = host.snapshot()
         with self.assertRaisesRegex(ValueError, "system t"):
-            tinyactors.Host.restore(blob, [], system="other")
+            tinyactors.Host.restore(blob, [], system="other", datamodels=BOTH)
 
     def test_restore_adds_the_charts_the_snapshot_does_not_hold(self):
         """Host.restore's charts are what the application runs now: an image
@@ -239,7 +239,7 @@ class Snapshot(unittest.TestCase):
         for charts, segments in (([], 1), (image, 1), ([image, newer], 2)):
             with self.subTest(segments=segments):
                 got = []
-                with tinyactors.Host.restore(blob, charts, system="t", config=CONFIG) as host:
+                with tinyactors.Host.restore(blob, charts, system="t", config=CONFIG, datamodels=BOTH) as host:
                     host.host_stats(lambda result: got.append(result["host"]["segments"]))
                     host.run_until_idle()
                 self.assertEqual(got, [segments])

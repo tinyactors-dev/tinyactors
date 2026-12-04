@@ -55,6 +55,7 @@ int ta_python_support_init(PyObject *module, ta_python_module_state *state) {
         state->actor_type = ta_python_support_get(namespace, "Actor");
         state->host_config = ta_python_support_get(namespace, "host_config");
         state->host_actors = ta_python_support_get(namespace, "actors");
+        state->datamodels_of = ta_python_support_get(namespace, "datamodels_of");
         PyObject *names = ta_python_support_get(namespace, "BUILTINS");
         state->builtins = PyDict_New();
         for (Py_ssize_t i = 0; names && state->builtins && i < PyTuple_Size(names); i++) {
@@ -68,7 +69,7 @@ int ta_python_support_init(PyObject *module, ta_python_module_state *state) {
         state->event_kinds = Py_BuildValue("(sss)", "platform", "internal", "external");
         state->event_key = PyUnicode_InternFromString("_event");
         if (!state->error || !state->compile_error || !state->resolve_error || !state->diagnostic || !state->attach ||
-            !state->check_file || !state->settlers || !state->actor_type || !state->host_config || !state->host_actors || !names || !state->builtins || !state->time_ns || !state->coroutine_function ||
+            !state->check_file || !state->settlers || !state->actor_type || !state->host_config || !state->host_actors || !state->datamodels_of || !names || !state->builtins || !state->time_ns || !state->coroutine_function ||
             !state->event_kinds || !state->event_key)
             status = -1;
         static const char *const exported[] = {"TinyactorsError", "StaleError", "StateError", "InvalidError",

@@ -28,6 +28,8 @@ STATUS = {
 TA_RUN_IDLE, TA_RUN_FAULT, TA_RUN_EXHAUSTED = 0, 4, 3
 # The driver's datamodel names, and the vtable names a Host answers for them.
 DATAMODELS = {"native": "python", "quickjs": "ecmascript"}
+# The datamodels every host of the adapter registers: a case's charts name either.
+HOST_DATAMODELS = {"python": {}, "ecmascript": {}}
 TYPED = {"actor.state", "actor.context", "actor.list", "actor.get", "host.stats", "host.config",
          "trace.configure", "trace.watch", "trace.unwatch", "trace.end", "trace.spans.decode"}
 
@@ -149,7 +151,7 @@ class Adapter:
         self.clock = tinyactors.SimulatedClock()
         self.sends = []
         try:
-            self.host = tinyactors.Host([], system=system, io_processors=processors, config=config,
+            self.host = tinyactors.Host([], system=system, io_processors=processors, config=config, datamodels=HOST_DATAMODELS,
                                         clock=self.clock, transport=self.receive)
         except tinyactors.TinyactorsError as error:
             result = {"status": status_of(error)}
@@ -296,7 +298,8 @@ class Scenario:
     CONFIG = {"system": {"ticksPerSecond": 1000}}
 
     def run(self, steps):
-        self.host = tinyactors.Host([], system=self.SYSTEM, config=self.CONFIG, log=self.log, clock=self.clock,
+        self.host = tinyactors.Host([], system=self.SYSTEM, config=self.CONFIG, datamodels=HOST_DATAMODELS,
+                                    log=self.log, clock=self.clock,
                                     store=self.store,
                                     migration_done=self.migration_done)
         try:
@@ -345,7 +348,7 @@ class Scenario:
             if step["restore"] not in self.snapshots:
                 raise Refused("a restore of a snapshot no step took: %s" % step["restore"])
             restored = tinyactors.Host.restore(self.snapshots[step["restore"]], [], system=self.SYSTEM,
-                                               config=self.CONFIG, log=self.log,
+                                               config=self.CONFIG, datamodels=HOST_DATAMODELS, log=self.log,
                                                clock=self.clock, store=self.store, migration_done=self.migration_done)
             host.close()
             self.host = restored  # a restart: the restored host replaces the running one
@@ -401,7 +404,8 @@ class W3C:
                   if index == 0 or document["name"].endswith(".scxml")]
         clock = tinyactors.SimulatedClock()
         self.location = self.LOCATION  # this object is the BasicHTTP processor: its location, its receive
-        host = tinyactors.Host([], system="w3c", config=self.CONFIG, io_processors={self.BASIC_HTTP: self},
+        host = tinyactors.Host([], system="w3c", config=self.CONFIG, datamodels=HOST_DATAMODELS,
+                               io_processors={self.BASIC_HTTP: self},
                                log=self.log, clock=clock)
         try:
             try:

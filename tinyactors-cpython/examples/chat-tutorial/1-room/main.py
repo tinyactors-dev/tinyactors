@@ -21,7 +21,7 @@ class Client:
 def run():
     client = Client()
     with tinyactors.compile_dir(CHARTS) as compiled:
-        host = tinyactors.Host(compiled, system="chat", io_processors={"chat:client": client})
+        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, io_processors={"chat:client": client})
     with host:
         room = host.spawn("room", name="general")
         room.send("join", {"user": "ada"})

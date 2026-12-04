@@ -111,8 +111,9 @@ Decided by the maintainer (2026-10-13); every item is in
 - **`tinyactors.Host(charts, *, system, io_processors=None, config=None,
   clock=None, store=None, resident=None, log=None, telemetry=None,
   services=None, transport=None, on_done=None, on_error=None,
-  on_handler_error=None, migrated=None, migration_done=None)`** (the
-  maintainer, 2026-11-19, changed in place). `charts` is a `Compiled`,
+  on_handler_error=None, migrated=None, migration_done=None,
+  datamodels=None)`** (the maintainer, 2026-11-19, changed in place;
+  `datamodels`, ADR 0022, 2026-12-03). `charts` is a `Compiled`,
   an image's bytes (any buffer) or a list of them, each added with
   `ta_host_add_image` in order at creation. `system` is the config's
   `systemID` (passed to core as given: core checks it; `None` leaves it
@@ -121,6 +122,18 @@ Decided by the maintainer (2026-10-13); every item is in
   `systemID` or `ioProcessors`; the config's `ioProcessors` are made from
   `io_processors` in its order (support.py's `host_config`), a system id
   of `"tinyactors-ask"` refused (reserved for `ask`'s replies).
+  **`datamodels`** is the datamodels the host registers, in its order,
+  each name with its options (support.py's `datamodels_of`):
+  `{"ecmascript": {"max_ops", "memory_limit", "stack_limit", "realm":
+  "shared" | "isolated"}, "python": {}}`, the first
+  `ta_datamodel_ecmascript_config`'s fields (0: core's default); absent,
+  `{"ecmascript": {}}` alone. An unknown name or option is a `TypeError`,
+  a value out of range a `ValueError`. It is the sandbox's boundary: a
+  host that does not name `"python"` runs no Python chart code, and a
+  chart whose datamodel the host lacks is refused when its image is added
+  (core's message, naming both). `Host.restore` takes the datamodels the
+  snapshot was taken with, in their order (core numbers a payload's
+  datamodel by its place), else `ValueError`.
   Everything is per host: the config (written as CBOR into the
   call's arena for `ta_host_create`), the handlers and the clock. A host
   has no resolver ("The resolver"). No global configuration (no
@@ -796,8 +809,8 @@ APIs:
 
 ## The "python" datamodel
 
-Registered beside quickjs, first; matched by the chart's
-`datamodel="python"`.
+Registered when `datamodels` names `"python"` (in its order); matched by
+the chart's `datamodel="python"`.
 
 - **Per chart, once, at `chart_attach`:** a class whose `__slots__` are
   the chart's `<data>` ids and `_event`, with read-only properties

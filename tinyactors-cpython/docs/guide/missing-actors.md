@@ -45,7 +45,7 @@ which the host hands to the store as a `TA_EFFECT_WAKE`
 
 ```python
 store = tinyactors.SQLiteStore("actors.db")
-host = tinyactors.Host(compiled, system="chat", store=store, resident=10_000)
+host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, store=store, resident=10_000)
 host.spawn("room", name="room.acme.general")      # once; it is there from then on
 ```
 

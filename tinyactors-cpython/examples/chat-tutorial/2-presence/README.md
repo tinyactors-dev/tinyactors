@@ -47,7 +47,7 @@ runs on a `SimulatedClock`, so 300 seconds take no time:
 
 ```python
 clock = tinyactors.SimulatedClock()
-host = tinyactors.Host(compiled, system="chat", clock=clock, io_processors={"chat:client": client})
+host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, io_processors={"chat:client": client})
 # ...
 clock.increment(300)        # runs the host until idle
 ```

@@ -136,6 +136,51 @@ def host_config(system, io_processors, config):
     return full, receivers
 
 
+# The ECMAScript datamodel's options (ta_datamodel_ecmascript_config), and
+# its realms by name (TA_DATAMODEL_ECMASCRIPT_REALM_*).
+ECMASCRIPT_OPTIONS = ("max_ops", "memory_limit", "stack_limit", "realm")
+REALMS = {"shared": 0, "isolated": 1}
+
+
+def datamodels_of(datamodels):
+    """The datamodels a host registers, in the order given: a tuple of
+    ("ecmascript", max_ops, memory_limit, stack_limit, realm) and
+    ("python",). None: {"ecmascript": {}}. A name or an option the host
+    does not know is a TypeError; a value out of range a ValueError."""
+    if datamodels is None:
+        datamodels = {"ecmascript": {}}
+    if type(datamodels) is not dict or not datamodels:
+        raise TypeError('datamodels is a dict of datamodel name -> its options, such as {"ecmascript": {}}')
+    made = []
+    for name, options in datamodels.items():
+        if type(options) is not dict:
+            raise TypeError("the options of the datamodel %r are a dict" % (name,))
+        if name == "ecmascript":
+            for key in options:
+                if key not in ECMASCRIPT_OPTIONS:
+                    raise TypeError("the \"ecmascript\" datamodel has no option %r (it has %s)"
+                                    % (key, ", ".join(ECMASCRIPT_OPTIONS)))
+            numbers = []
+            for key, top in (("max_ops", (1 << 32) - 1), ("memory_limit", (1 << 64) - 1), ("stack_limit", (1 << 64) - 1)):
+                value = options.get(key, 0)
+                if type(value) is not int:
+                    raise TypeError("the \"ecmascript\" datamodel's %s is an int" % key)
+                if value < 0 or value > top:
+                    raise ValueError("the \"ecmascript\" datamodel's %s is from 0 (the default) to %d" % (key, top))
+                numbers.append(value)
+            realm = options.get("realm", "shared")
+            if realm not in REALMS:
+                raise ValueError("the \"ecmascript\" datamodel's realm is \"shared\" or \"isolated\"")
+            made.append(("ecmascript", *numbers, REALMS[realm]))
+        elif name == "python":
+            if options:
+                raise TypeError("the \"python\" datamodel has no option %r" % (next(iter(options)),))
+            made.append(("python",))
+        else:
+            raise TypeError("no datamodel %r: a host registers \"ecmascript\" and \"python\"" % (name,))
+    return tuple(made)
+
+
 # ---- actors ------------------------------------------------------------------
 
 class Actor:

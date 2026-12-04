@@ -31,7 +31,7 @@ def compile_charts():
 def open_host(charts, database, gateway, **options):
     """A host of the chat's actors, with its processors: one per external
     system, and the binding's Spawner under the type the charts name."""
-    return tinyactors.Host(charts, system="chat",
+    return tinyactors.Host(charts, system="chat", datamodels={"python": {}},
                            io_processors={"chat:gateway": gateway,
                                           "chat:db": database,
                                           "chat:inbox": Inbox(gateway, database),

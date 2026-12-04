@@ -22,7 +22,7 @@ def run():
     client = Client()
     clock = tinyactors.SimulatedClock()
     with tinyactors.compile_dir(CHARTS) as compiled:
-        host = tinyactors.Host(compiled, system="chat", clock=clock, io_processors={"chat:client": client})
+        host = tinyactors.Host(compiled, system="chat", datamodels={"python": {}}, clock=clock, io_processors={"chat:client": client})
     with host:
         room = host.spawn("room", name="room.general")
         for name in ["ada", "bob"]:

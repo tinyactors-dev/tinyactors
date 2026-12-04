@@ -281,7 +281,7 @@ static const char ta_python_doc_compiled_close[] =
     "a fallback.";
 
 static const char ta_python_doc_host[] =
-    "Host(charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None)\n"
+    "Host(charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None)\n"
     "--\n"
     "\n"
     "A host: the object that holds actors and runs their charts, many actor\n"
@@ -327,6 +327,15 @@ static const char ta_python_doc_host[] =
     "- telemetry: handler(signal, data) with OTLP bytes, signal\n"
     "  \"traces\" or \"logs\".\n"
     "- clock: a SimulatedClock, for tests; the real clock otherwise.\n"
+    "- datamodels: the datamodels the host registers, in order, each\n"
+    "  name with its options: {\"ecmascript\": {\"max_ops\": ..., \"memory_limit\":\n"
+    "  ..., \"stack_limit\": ..., \"realm\": \"shared\" or \"isolated\"}, \"python\":\n"
+    "  {}}. Without it, {\"ecmascript\": {}}: charts of\n"
+    "  datamodel=\"ecmascript\" run on QuickJS, a sandbox bounded by those\n"
+    "  limits (0: QuickJS's default); a chart of a datamodel the host does not\n"
+    "  register is refused when its image is added, naming both. Name\n"
+    "  \"python\" for charts whose code is Python, trusted code that runs in\n"
+    "  this interpreter. An unknown name or option is a TypeError.\n"
     "\n"
     "Handlers get no host: each view and record has `.host`. A plain\n"
     "function handler gets a thin view, valid until the batch is\n"
@@ -635,13 +644,14 @@ static const char ta_python_doc_host_snapshot[] =
     "Part of operating a host (the README's \"Operating a host\").";
 
 static const char ta_python_doc_host_restore[] =
-    "restore(snapshot, charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None)\n"
+    "restore(snapshot, charts, *, system, io_processors=None, config=None, clock=None, log=None, telemetry=None, services=None, transport=None, on_done=None, on_error=None, on_handler_error=None, migrated=None, migration_done=None, store=None, resident=None, datamodels=None)\n"
     "--\n"
     "\n"
     "A new Host running a snapshot of Host.snapshot.\n"
     "\n"
     "Pass what Host() takes: the system the snapshot was taken with (its\n"
-    "id must match), its config, and the handlers. `charts` are the images\n"
+    "id must match), its config, its datamodels (each whose state the\n"
+    "snapshot holds), and the handlers. `charts` are the images\n"
     "you run now: those the snapshot holds already are kept, the others\n"
     "are added as new versions (Host.migrate moves actors to them). Its clock goes on from the snapshot's\n"
     "time. At its first run each invocation of a service that was running\n"

@@ -127,7 +127,7 @@ def stats(host):
 
 def region_of(image, system):
     """The core region of a host sized by `system`, with the image added."""
-    with tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock(),
+    with tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock(), datamodels=BOTH,
                          config={"system": system}) as host:
         return stats(host)["region"]
 
@@ -144,6 +144,10 @@ def units(tracing=True):
         return (at(2 * SMALL) - at(SMALL)) // SMALL
 
     return {"actor": unit("maxActors"), "event": unit("maxEvents"), "timer": unit("maxTimers")}
+
+
+# A chart given with --chart may be of either datamodel.
+BOTH = {"python": {}, "ecmascript": {}}
 
 
 class CountingStore:
@@ -169,7 +173,7 @@ def measure(what, count, datamodel, tracing, chart, data, unit):
     reserved = region_of(image, sizes(what, count, count, tracing)) - region_of(image, sizes(what, count, 0, tracing))
 
     # a small host first, so the code each step runs is loaded before the baseline
-    with tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock()) as warm:
+    with tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock(), datamodels=BOTH) as warm:
         warm.spawn(name).send("message", data)
         if name == "counter":
             warm.spawn(name).send("arm", data)
@@ -180,7 +184,7 @@ def measure(what, count, datamodel, tracing, chart, data, unit):
     gc.collect()
     own = resident()                              # before the host: its region counts
     hibernating = {"store": store, "resident": RESIDENT} if what == "hibernated" else {}
-    host = tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock(),
+    host = tinyactors.Host(image, system="memory", clock=tinyactors.SimulatedClock(), datamodels=BOTH,
                            config={"system": sizes(what, count, count, tracing)}, **hibernating)
     quickjs = datamodel == "ecmascript"
 
