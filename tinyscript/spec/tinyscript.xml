@@ -428,6 +428,10 @@
     <member path="Object.create" static-length="2" static-intrinsic="object_create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null, ordinary object or Array as its prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" static-length="2" static-intrinsic="object_set_prototype" status="partial" evidence="tests/mixed-prototypes.js">Ordinary objects and Arrays support mutable, mixed prototype chains and reject cycles with TypeError.</member>
     <member path="Object.getPrototypeOf" static-length="1" static-intrinsic="object_prototype" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the exact ordinary, Array or null prototype by identity.</member>
+    <member path="Object.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
+    <member path="Object.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
+    <member path="Reflect.isExtensible" static-length="1" status="implemented" evidence="tests/extensibility.js">Reads whether the object accepts a new own property.</member>
+    <member path="Reflect.preventExtensions" static-length="1" status="implemented" evidence="tests/extensibility.js">Closes the object to new own properties and prototype changes while retaining writable fields and internal slots.</member>
     <member path="Object.is" status="implemented" static-length="2" evidence="tests/same-value.js">SameValue accepts any two values, treats NaN as equal to itself, distinguishes signed zero, and compares object and symbol identities without coercion.</member>
     <member path="Object.hasOwn" status="partial" static-length="2" evidence="tests/own-properties.js">Direct and detached calls inspect own string or symbol keys, including sparse arrays, string indices, hidden built-in fields and host globals. Guest function constructor properties await constructible functions.</member>
     <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
@@ -902,6 +906,10 @@
     <entry id="118" name="STATIC_OBJECT_CREATE"/>
     <entry id="119" name="STATIC_OBJECT_SETPROTOTYPEOF"/>
     <entry id="120" name="STATIC_OBJECT_GETPROTOTYPEOF"/>
+    <entry id="121" name="STATIC_OBJECT_ISEXTENSIBLE"/>
+    <entry id="122" name="STATIC_OBJECT_PREVENTEXTENSIONS"/>
+    <entry id="123" name="STATIC_REFLECT_ISEXTENSIBLE"/>
+    <entry id="124" name="STATIC_REFLECT_PREVENTEXTENSIONS"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
