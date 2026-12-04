@@ -2,6 +2,7 @@
  * expression and assignment runs in one Tinyscript realm per SCXML session. */
 #include "tinyscript.h"
 #include <tinyactors/system.h>
+#include <stdbool.h>
 #include "compile_util.h"
 
 enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
@@ -22,6 +23,9 @@ enum {
     ORIGIN_TYPE,
     INVOKE_ID,
     RAW,
+    EVENT_DATA,
+    INIT_DATA,
+    CAPTURE,
     LOOP_BASE,
     SLOT_COUNT = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
 };
@@ -36,6 +40,8 @@ typedef struct {
 typedef struct {
     chart_code *code;
     void *memory;
+    ta_tinyscript_buffer scratch;
+    bool has_initial_data;
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
     uint32_t loops;
@@ -43,7 +49,13 @@ typedef struct {
 } chart_instance;
 
 typedef struct {
-    unsigned errors, evaluations;
+    uint32_t refs;
+    size_t size;
+    uint8_t bytes[];
+} message_data;
+
+typedef struct {
+    unsigned errors, evaluations, live_payloads;
 } observation;
 
 static ta_tinyscript_bytes text(const char *s) {
@@ -175,7 +187,10 @@ static int write_module(FILE *source, const chart_code *code) {
                 fputs("undefined,\n", source);
                 break;
             }
-            fprintf(source, "($tsValue:unknown)=>{%.*s=$tsValue;},\n", nbytes, s);
+            fprintf(source,
+                    "($tsValue:unknown,$tsWrite:unknown)=>{if($tsWrite){%.*s=$tsValue;}"
+                    "else{return (%.*s);}},\n",
+                    nbytes, s, nbytes, s);
             break;
         default:
             return 0;
@@ -197,15 +212,17 @@ static int write_module(FILE *source, const chart_code *code) {
           "export function loopLength(a:unknown){return Array.isArray(a)?Number(a.length):-1;}"
           "export function loopValue(a:unknown,i:number){return a[i];}"
           "export function read(fs:unknown,id:number){return fs[id]();}\n"
-          "export function write(fs:unknown,id:number,v:unknown){fs[id](v);}\n"
+          "export function write(fs:unknown,id:number,v:unknown){fs[id](v,true);}\n"
           "export function dictionary(){return Object.create(null);}"
+          "export function hasField(obj:unknown,key:string){return Object.hasOwn(obj,key);}"
+          "export function getField(obj:unknown,key:string){return obj[key];}"
           "export function setField(obj:unknown,key:string,v:unknown){obj[key]=v;}"
           "export function addProcessor(obj:unknown,key:string,location:string,alias:string){"
           "const entry={location};obj[key]=entry;if(alias) obj[alias]=entry;}"
           "export function "
           "event(name:string,type:string,sendid:unknown,origin:unknown,origintype:unknown,"
-          "invokeid:unknown,raw:unknown){return "
-          "{name,type,sendid,origin,origintype,invokeid,raw};}\n",
+          "invokeid:unknown,raw:unknown,data:unknown){return "
+          "{name,type,sendid,origin,origintype,invokeid,raw,data};}\n",
           source);
     return !ferror(source);
 }
@@ -308,33 +325,53 @@ static int initialize_system(chart_instance *instance, const ta_datamodel_system
            ta_tinyscript_save_result(instance->realm, FUNCTIONS) == TA_TINYSCRIPT_OK;
 }
 
-static ta_status create(void *context, const ta_datamodel_start *start, uint64_t *handle) {
-    (void)context;
-    if (start->init) {
-        ++((observation *)context)->errors;
-        return TA_ERROR_UNSUPPORTED;
+static bool import_payload(chart_instance *instance, uint32_t slot, ta_payload id) {
+    if (!id) return ta_tinyscript_write_slot(instance->realm, slot, NULL) == TA_TINYSCRIPT_OK;
+    const message_data *message = (const message_data *)(uintptr_t)id;
+    return ta_tinyscript_write_cbor_slot(instance->realm, slot,
+                                         (ta_tinyscript_bytes){message->bytes, message->size},
+                                         instance->scratch) == TA_TINYSCRIPT_OK;
+}
+
+static void release(void *context, ta_payload id) {
+    if (id && !--((message_data *)(uintptr_t)id)->refs) {
+        free((void *)(uintptr_t)id);
+        --((observation *)context)->live_payloads;
     }
+}
+
+static ta_status create(void *context, const ta_datamodel_start *start, uint64_t *handle) {
     chart_instance *instance = calloc(1, sizeof *instance);
-    if (!instance) return TA_ERROR_NO_MEMORY;
+    if (!instance) {
+        release(context, start->init);
+        return TA_ERROR_NO_MEMORY;
+    }
     instance->code = start->chart_context;
     ta_tinyscript_buffer memory = region(REALM_SPACE);
     instance->memory = memory.data;
+    instance->scratch = region(REALM_SPACE);
+    instance->has_initial_data = start->init != 0;
     instance->membership = calloc(instance->code->states, 1);
-    if (!instance->membership || !memory.data ||
+    if (!instance->membership || !memory.data || !instance->scratch.data ||
         ta_tinyscript_open_realm(instance->code->module, memory, SLOT_COUNT, &instance->realm) !=
             TA_TINYSCRIPT_OK ||
+        !import_payload(instance, INIT_DATA, start->init) ||
         !initialize_system(instance, start->system_variables)) {
+        release(context, start->init);
+        free(instance->scratch.data);
         free(instance->membership);
         free(instance->memory);
         free(instance);
         return TA_ERROR_EXECUTION;
     }
+    release(context, start->init); /* Core moves this reference into create. */
     *handle = (uintptr_t)instance;
     return TA_OK;
 }
 
 static void destroy(const ta_datamodel_call *call) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
+    free(instance->scratch.data);
     free(instance->membership);
     free(instance->memory);
     free(instance);
@@ -437,6 +474,21 @@ static ta_status initialize(const ta_datamodel_call *call, uint32_t i) {
     ta_data_info data;
     if (ta_image_data(code->image, (ta_chart_item){code->chart, i}, &data) != TA_OK)
         return TA_ERROR_INVALID;
+    if (instance->has_initial_data) {
+        const uint32_t args[] = {INIT_DATA, FIELD_KEY};
+        ta_tinyscript_value value;
+        ta_tinyscript_buffer scalar = {0};
+        if (!put_text(instance, FIELD_KEY, data.id) || !run(instance, "hasField", args, 2) ||
+            ta_tinyscript_read_result(instance->realm, &scalar, &value) != TA_TINYSCRIPT_OK ||
+            value.kind != TA_TINYSCRIPT_BOOLEAN_VALUE)
+            return TA_ERROR_EXECUTION;
+        if (value.number) {
+            if (!run(instance, "getField", args, 2) ||
+                ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
+                return TA_ERROR_EXECUTION;
+            return evaluate(call, code->expressions + i, 1);
+        }
+    }
     if (data.expression == TA_NIL) return TA_OK;
     return assign(call, code->expressions + i, data.expression);
 }
@@ -467,22 +519,23 @@ static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
     chart_code *code = instance->code;
     const char *types[] = {"platform", "internal", "external"};
-    if (event->type > TA_EVENT_TYPE_EXTERNAL || event->data) {
+    if (event->type > TA_EVENT_TYPE_EXTERNAL) {
         ++((observation *)call->datamodel)->errors;
         return TA_ERROR_UNSUPPORTED;
     }
-    const uint32_t slots[] = {EVENT_NAME, EVENT_TYPE, SEND_ID, ORIGIN, ORIGIN_TYPE, INVOKE_ID, RAW};
+    const uint32_t slots[] = {EVENT_NAME,  EVENT_TYPE, SEND_ID, ORIGIN,
+                              ORIGIN_TYPE, INVOKE_ID,  RAW,     EVENT_DATA};
     const ta_string_view fields[] = {event->name,       ta_string(types[event->type]),
                                      event->sendid,     event->origin,
                                      event->origintype, event->invokeid,
                                      event->raw};
-    for (unsigned i = 0; i < sizeof slots / sizeof slots[0]; ++i) {
+    for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
         if (i < 2 || fields[i].length) {
             if (!put_text(instance, slots[i], fields[i])) return TA_ERROR_EXECUTION;
         } else if (ta_tinyscript_write_slot(instance->realm, slots[i], NULL) != TA_TINYSCRIPT_OK)
             return TA_ERROR_EXECUTION;
     }
-    if (!run(instance, "event", slots, 7) ||
+    if (!import_payload(instance, EVENT_DATA, event->data) || !run(instance, "event", slots, 8) ||
         ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
     return evaluate(call, code->expressions + ta_image_data_count(code->image, code->chart), 1);
@@ -558,12 +611,60 @@ static void foreach_end(const ta_datamodel_call *call, const ta_datamodel_loop *
 
 static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_capture *request,
                          ta_payload *out) {
+    chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
     *out = 0;
-    if (request->content == TA_NIL && !request->param_count && !request->namelist_count)
-        return TA_OK;
-    /* Optional trace value capture is observational; a send payload is not. */
-    if (request->kind != TA_CAPTURE_VALUE) ++((observation *)call->datamodel)->errors;
-    return TA_ERROR_UNSUPPORTED;
+    if (request->content != TA_NIL) {
+        if (evaluate(call, request->content, 0) != TA_OK ||
+            ta_tinyscript_save_result(instance->realm, CAPTURE) != TA_TINYSCRIPT_OK)
+            return TA_ERROR_EXECUTION;
+    } else {
+        if (!request->param_count && !request->namelist_count) return TA_OK;
+        if (!run(instance, "dictionary", NULL, 0) ||
+            ta_tinyscript_save_result(instance->realm, CAPTURE) != TA_TINYSCRIPT_OK)
+            return TA_ERROR_EXECUTION;
+        const uint32_t args[] = {CAPTURE, FIELD_KEY, VALUE};
+        for (uint32_t i = 0; i < request->namelist_count + request->param_count; ++i) {
+            bool named = i < request->namelist_count;
+            uint32_t j = named ? i : i - request->namelist_count;
+            ta_expression id = named ? request->namelist[j] : request->params[2 * j + 1];
+            ta_string_view name;
+            if (named) {
+                ta_expression_info expr;
+                if (ta_image_expression(instance->code->image,
+                                        (ta_chart_item){instance->code->chart, id}, &expr) != TA_OK)
+                    return TA_ERROR_INVALID;
+                name = expr.source;
+            } else
+                name = ta_image_string(instance->code->image, request->params[2 * j]);
+            if (evaluate(call, id, 0) != TA_OK ||
+                ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK ||
+                !put_text(instance, FIELD_KEY, name) || !run(instance, "setField", args, 3))
+                return TA_ERROR_EXECUTION;
+        }
+    }
+    for (size_t capacity = 128; capacity <= REALM_SPACE; capacity *= 2) {
+        message_data *message = malloc(sizeof *message + capacity);
+        if (!message) return TA_ERROR_NO_MEMORY;
+        ta_tinyscript_buffer bytes = {message->bytes, capacity, 0};
+        ta_tinyscript_status status =
+            ta_tinyscript_read_cbor_slot(instance->realm, CAPTURE, &bytes, instance->scratch);
+        if (status == TA_TINYSCRIPT_OK) {
+            message->size = bytes.length;
+            message->refs = 1;
+            *out = (uintptr_t)message;
+            ++((observation *)call->datamodel)->live_payloads;
+            ta_tinyscript_write_slot(instance->realm, CAPTURE, NULL);
+            return TA_OK;
+        }
+        free(message);
+        if (status != TA_TINYSCRIPT_LIMIT) return TA_ERROR_UNSUPPORTED;
+    }
+    return TA_ERROR_NO_MEMORY;
+}
+
+static void retain(void *context, ta_payload id) {
+    (void)context;
+    if (id) ++((message_data *)(uintptr_t)id)->refs;
 }
 
 static const ta_datamodel_vtable vtable = {.size = sizeof vtable,
@@ -583,7 +684,9 @@ static const ta_datamodel_vtable vtable = {.size = sizeof vtable,
                                            .foreach_begin = foreach_begin,
                                            .foreach_item = foreach_item,
                                            .foreach_end = foreach_end,
-                                           .capture = capture};
+                                           .capture = capture,
+                                           .retain = retain,
+                                           .release = release};
 
 static int inspect(const char *path, const test_file *files) {
     FILE *f = fopen(path, "rb");
@@ -639,6 +742,10 @@ static int inspect(const char *path, const test_file *files) {
     }
 done:
     if (system) ta_system_deinit(system);
+    if (stats.live_payloads) {
+        fprintf(stderr, "%u payloads still live after system teardown\n", stats.live_payloads);
+        passed = 0;
+    }
     free(memory);
     free(image_bytes);
     printf("%s %s (%u Tinyscript evaluations, %u errors)\n", passed ? "PASS" : "FAIL", path,

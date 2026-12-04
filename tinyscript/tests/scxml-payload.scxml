@@ -1,0 +1,17 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" initial="enqueue">
+  <datamodel>
+    <data id="request" expr="({ids: [9007199254740993n], label: '🐜'})"/>
+  </datamodel>
+  <state id="enqueue">
+    <onentry>
+      <send event="delivery" delay="1s" namelist="request">
+        <param name="amount" expr="23"/>
+      </send>
+      <assign location="request.ids[0]" expr="0n"/>
+    </onentry>
+    <transition event="delivery" cond="_event.data.request.ids[0] === 9007199254740993n &amp;&amp; _event.data.request.label === '🐜' &amp;&amp; _event.data.amount === 23" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>

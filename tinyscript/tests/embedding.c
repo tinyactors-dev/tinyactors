@@ -298,6 +298,61 @@ static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const ch
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
 }
 
+static int structured_slots(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
+    ta_tinyscript_invocation *realm;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    uint8_t bytes[128];
+    ta_buffer out = {bytes, sizeof bytes, 0};
+    static const uint8_t tree[] = {0xa3, 0x61,'x',0x85,0xf5,0xf4,0xf6,0xf7,0xc3,0x41,0x01,
+        0x69,'_','_','p','r','o','t','o','_','_',0xa1,0x61,'1',0x64,0xf0,0x9f,0x90,0x9c,
+        0x61,'z',0xfb,0x80,0,0,0,0,0,0,0};
+    ta_bytes original = {tree, sizeof tree};
+    if (!module || !check(ta_tinyscript_open_realm(module, workspace, 2, &realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_cbor_slot(realm, 1, original, scratch) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_read_cbor_slot(realm, 1, &out, scratch) == TA_TINYSCRIPT_OK &&
+            ta_equal(original, (ta_bytes){out.data,out.length}), "CBOR tree preserves named keys, Unicode, minus zero and undefined")) return 0;
+    ta_tinyscript_outcome outcome;
+    if (!check(run_export(realm, "initialize", NULL, 0, &outcome) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_read_cbor_slot(realm, 0, &out, scratch) == TA_TINYSCRIPT_UNSUPPORTED,
+            "a cyclic guest record cannot cross a CBOR data boundary")) return 0;
+    ta_tinyscript_collection before, after;
+    if (ta_tinyscript_collect(realm, scratch, &before) != TA_TINYSCRIPT_OK) return 0;
+    /* Leave interior free handles below a live record, then force a
+     * malformed import to consume and restore some of those handles. */
+    if (ta_tinyscript_write_cbor_slot(realm, 0, original, scratch) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_write_cbor_slot(realm, 1, original, scratch) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_write_slot(realm, 0, NULL) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_collect(realm, scratch, &before) != TA_TINYSCRIPT_OK) return 0;
+    for (unsigned i = 0; i < sizeof tree; ++i) {
+        if (ta_tinyscript_write_cbor_slot(realm, 1, (ta_bytes){tree,i}, scratch) == TA_TINYSCRIPT_OK) return 0;
+    }
+    const uint8_t duplicate[] = {0xa2,0x61,'x',0,0x61,'x',1}, invalid[] = {0x81,0x62,0xc0,0x80};
+    if (!check(ta_tinyscript_write_cbor_slot(realm, 1, (ta_bytes){duplicate,sizeof duplicate}, scratch) == TA_TINYSCRIPT_INVALID &&
+            ta_tinyscript_write_cbor_slot(realm, 1, (ta_bytes){invalid,sizeof invalid}, scratch) == TA_TINYSCRIPT_INVALID &&
+            ta_tinyscript_write_cbor_slot(realm, 1, original, (ta_buffer){0}) == TA_TINYSCRIPT_LIMIT &&
+            ta_tinyscript_read_cbor_slot(realm, 1, &(ta_buffer){bytes,2,0}, scratch) == TA_TINYSCRIPT_LIMIT &&
+            ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+            before.after_bytes == after.before_bytes && before.live_handles == after.live_handles &&
+            ta_tinyscript_read_cbor_slot(realm, 1, &out, scratch) == TA_TINYSCRIPT_OK &&
+            ta_equal(original, (ta_bytes){out.data,out.length}), "failed imports preserve the entire realm for retry")) return 0;
+    static const uint8_t forms[] = {0x83,0xf9,0x3e,0x00,0xfa,0x3f,0x80,0x00,0x00,0x1b,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff};
+    static const uint8_t normalized[] = {0x83,0xfb,0x3f,0xf8,0,0,0,0,0,0,1,0xc2,0x48,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff};
+    if (!check(ta_tinyscript_write_cbor_slot(realm, 0, (ta_bytes){forms,sizeof forms}, scratch) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_read_cbor_slot(realm, 0, &out, scratch) == TA_TINYSCRIPT_OK &&
+            ta_equal((ta_bytes){normalized,sizeof normalized}, (ta_bytes){out.data,out.length}),
+            "decode binary16, binary32 and full-width unsigned CBOR integers")) return 0;
+    uint8_t deep[513], copy[sizeof deep];
+    for (size_t i = 0; i < sizeof deep - 1; ++i) deep[i] = 0x81;
+    deep[sizeof deep - 1] = 0xf6;
+    ta_buffer nested = {copy,sizeof copy,0};
+    return check(ta_tinyscript_write_cbor_slot(realm, 0, (ta_bytes){deep,sizeof deep}, scratch) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_read_cbor_slot(realm, 0, &nested, scratch) == TA_TINYSCRIPT_OK &&
+            ta_equal((ta_bytes){deep,sizeof deep}, (ta_bytes){copy,nested.length}), "512 nested CBOR arrays use bounded caller scratch");
+}
+
 static int retained_realm(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
@@ -845,7 +900,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

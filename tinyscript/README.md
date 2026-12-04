@@ -356,14 +356,28 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state.
 
-The regression target covers 129 official fixtures, a nested shallow-copy foreach case, and a Unicode
-environment check. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 116 of 158 mandatory fixtures and 13 of 33 optional
+The regression target covers 149 official fixtures and three additional charts for nested foreach loops,
+Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
+It currently passes 133 of 158 mandatory fixtures and 16 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session
 metadata and event fields, and advances the logical clock to the next
 deadline when idle. Executable script blocks share the chart’s data
 bindings. Nested foreach loops share object identities and preserve the original
-item sequence. Global script declarations, arbitrary event payloads, XML DOM
-content and external I/O remain integration gaps.
+item sequence. Send, invoke and donedata capture content, namelists and
+parameters as CBOR. Each receiving realm decodes its own guest values. Invoke
+parameters override the matching child data initializers. Global script
+declarations, XML DOM content and external I/O remain integration gaps.
+
+
+The embedding API exchanges data trees through `ta_tinyscript_write_cbor_slot`
+and `ta_tinyscript_read_cbor_slot`. Imports accept definite-length CBOR
+using minimal integer and length heads. Safe integers and binary16/32/64
+floats become Numbers, larger integers and tags 2 and 3 become BigInts.
+Records use unique UTF-8 text keys. Booleans, null and undefined are distinct.
+Exports preserve signed zero. Arrays serialize indexed values, with undefined
+for holes. Records serialize own enumerable fields. Cycles, lone surrogates,
+symbol keys and unsupported object types return UNSUPPORTED. A repeated
+reference is serialized by value. Callers supply separate scratch for nesting
+and can retry a short buffer without rerunning JavaScript.
