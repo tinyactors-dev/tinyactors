@@ -51,7 +51,7 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
         !ta_hidden_field(state, global, nan, ta_pack_value(TA_NUMBER, ta_binary64_nan())) ||
         !ta_hidden_field(state, global, infinity, ta_pack_value(TA_NUMBER, ta_binary64_infinity())))
         return false;
-    for (size_t i = 1; i < sizeof ta_initial_globals; ++i) {
+    for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i) {
         unsigned id = ta_initial_globals[i];
         if (!ta_hidden_field(state, global, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }

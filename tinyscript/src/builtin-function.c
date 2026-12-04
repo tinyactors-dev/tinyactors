@@ -190,6 +190,28 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
     return true;
 }
 
+/* A collection constructor's prototype (d-image-heap): an ordinary record over
+ * Object.prototype holding the brand's methods, its iterator and its tag. Instances
+ * still find their methods through the brand table; the record is what code that
+ * names the prototype sees, and the parent Object.getPrototypeOf reports. */
+static bool ta_collection_prototype(ta_tinyscript_executor *state, unsigned kind, unsigned native)
+{
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double handle = ta_pop(state);
+    ta_record *record = ta_new_record_at(state, handle);
+    if (!ta_hidden_field(state, record, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, native))) return false;
+    for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
+        if (ta_native_methods[id].owner == kind && !ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id)))
+            return false;
+    unsigned iterator = kind == TA_MAP ? TA_NATIVE_PROTO_MAP_ENTRIES : kind == TA_SET ? TA_NATIVE_PROTO_SET_VALUES : 0;
+    if (iterator && !ta_hidden_field(state, record, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, iterator)))
+        return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    return ta_hidden_field(state, record, tag, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)) &&
+        ta_push(state, handle);
+}
+
 static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
 {
     if (!ta_well_known_id(state, TA_WELL_KNOWN_CONSTRUCTOR + slot)) {
@@ -207,6 +229,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
+        } else if (ta_collection_type((uint8_t)kind) || ta_weak_collection_type((uint8_t)kind) || kind == TA_WEAK_REF) {
+            if (!ta_collection_prototype(state, kind, native)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else {
             if (!ta_get_primitive_prototype(state, (uint8_t)kind)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -354,6 +379,32 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
     return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
 }
 
+/* new Map(), new Set(), new WeakMap(), new WeakSet() and new WeakRef(target) through the
+ * generic construct path, for a constructor read as a value: the sources the compiler's
+ * direct lowering takes (absent, an array, a collection of the same kind, a string for a
+ * Set). A guest iterable, or a subclass's new.target, is unsupported here. */
+static bool ta_construct_collection(ta_tinyscript_executor *state, uint32_t id, ta_binary64 first)
+{
+    if (id == TA_NATIVE_GLOBAL_WEAKREF)
+        return ta_push_slot(state, first) && ta_weak_ref_instruction(state, TA_INTRINSIC_WEAK_REF_NEW) &&
+            ta_push_slot(state, ta_pack_value(TA_WEAK_REF, ta_pop(state)));
+    uint8_t kind = id == TA_NATIVE_GLOBAL_MAP ? TA_MAP : id == TA_NATIVE_GLOBAL_SET ? TA_SET :
+        id == TA_NATIVE_GLOBAL_WEAKMAP ? TA_WEAK_MAP : TA_WEAK_SET;
+    uint8_t source = ta_tag_kind(first.bits);
+    uint32_t make;
+    if (source == TA_VOID || source == TA_NULL)
+        make = kind == TA_MAP ? TA_INTRINSIC_MAP_NEW : kind == TA_SET ? TA_INTRINSIC_SET_NEW :
+            kind == TA_WEAK_MAP ? TA_INTRINSIC_WEAK_MAP_NEW : TA_INTRINSIC_WEAK_SET_NEW;
+    else if (kind == TA_MAP && source == TA_MAP) make = TA_INTRINSIC_MAP_FROM_MAP;
+    else if (kind == TA_SET && source == TA_SET) make = TA_INTRINSIC_SET_FROM_SET;
+    else if (kind == TA_MAP && source == TA_ARRAY) make = TA_INTRINSIC_MAP_FROM_ARRAY;
+    else if (kind == TA_SET && source == TA_ARRAY) make = TA_INTRINSIC_SET_FROM_ARRAY;
+    else if (kind == TA_SET && source == TA_STRING) make = TA_INTRINSIC_SET_FROM_STRING;
+    else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (source != TA_VOID && source != TA_NULL && !ta_push(state, ta_unpack_scalar(first))) return false;
+    return ta_construct_table(state, make) && ta_push_slot(state, ta_pack_value(kind, ta_pop(state)));
+}
+
 bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 method,
                                          ta_native_arguments args)
 {
@@ -374,6 +425,8 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
         if (!alternate) return ta_box_object(state, first, TA_BOX_TO_OBJECT);
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
+    if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF)
+        return alternate ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) : ta_construct_collection(state, id, first);
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
