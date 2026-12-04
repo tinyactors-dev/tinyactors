@@ -79,6 +79,7 @@ test "$("$binary" run tests/numeric-radix.js)" = 0
 test "$("$binary" run tests/numeric-boxes.js)" = 0
 test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
+test "$("$binary" run tests/reflect-construct.js)" = 0
 for statement in 'const invalid = new.target;' 'const invalid = () => new.target;'; do
     echo "$statement export function main() { return invalid; }" > "$scratch/invalid-new-target.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-new-target.js" > "$scratch/error" 2>&1; then exit 1; fi

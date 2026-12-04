@@ -4858,13 +4858,17 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
 /* Borrow the validated import operand window through the call. Helpers can
  * use the stack above it; every supplied value stays rooted. Legacy native
  * imports carry one or two arguments and have no explicit count lane. */
-static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted)
+static bool ta_invoke_native_constructor(ta_tinyscript_invocation *, ta_binary64, ta_binary64, ta_native_arguments);
+
+static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counted, bool construct)
 {
     uint32_t count = counted ? (uint32_t)(int32_t)ta_pop(state) : width;
     if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t base = state->value_count - width - 2;
     const ta_binary64 *frame = state->values + base;
-    bool ok = ta_invoke_native(state, frame[0], frame[1], (ta_native_arguments){frame + 2, count});
+    ta_native_arguments args = {frame + 2, count};
+    bool ok = construct ? ta_invoke_native_constructor(state, frame[0], frame[1], args) :
+                          ta_invoke_native(state, frame[0], frame[1], args);
     ta_binary64 result = ok ? state->values[state->value_count - 1] : ta_pack_value(TA_VOID, 0);
     state->value_count = base;
     return ok && ta_push_slot(state, result);
@@ -5062,24 +5066,50 @@ static bool ta_new_with_prototype(ta_tinyscript_invocation *state, ta_binary64 p
     return ta_push_slot(state, ta_record_ref(instance));
 }
 
-static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee)
+static bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 callee)
 {
-    /* The Array native creates its own exotic receiver. Other native
-     * callables currently registered in this realm have no [[Construct]]. */
-    if (callee.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
-        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    if (callee.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
     uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
     if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
-    if (fn->callable_kind != TA_JS_CONSTRUCTOR)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
-    if (!ta_function_properties(state, &callee)) return false;
+    return fn->callable_kind == TA_JS_CONSTRUCTOR ||
+           ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
+}
+
+static bool ta_constructor_prototype(ta_tinyscript_invocation *state, ta_binary64 new_target, ta_binary64 *prototype)
+{
+    if (!ta_function_properties(state, &new_target)) return false;
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
-    ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
-    ta_record_lookup(state, ta_record_at(state, ta_unpack_scalar(callee)), &key, &prototype.bits);
-    return ta_new_with_prototype(state, prototype);
+    *prototype = ta_pack_value(TA_VOID, 0);
+    ta_record_lookup(state, ta_record_at(state, ta_unpack_scalar(new_target)), &key, &prototype->bits);
+    return true;
+}
+
+static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee, ta_binary64 new_target)
+{
+    if (!ta_require_constructor(state, callee) ||
+        (callee.bits != new_target.bits && !ta_require_constructor(state, new_target))) return false;
+    if (ta_tag_kind(callee.bits) == TA_NATIVE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    ta_binary64 prototype;
+    return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+}
+
+static bool ta_invoke_native_constructor(ta_tinyscript_invocation *state, ta_binary64 new_target, ta_binary64 method,
+                                         ta_native_arguments args)
+{
+    if (method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
+    if (method.bits == new_target.bits) return ta_array_from_arguments(state, args, true);
+    ta_binary64 prototype;
+    if (!ta_constructor_prototype(state, new_target, &prototype) ||
+        !ta_array_from_arguments(state, args, true)) return false;
+    if (ta_object_type(ta_tag_kind(prototype.bits))) {
+        ta_array *array = ta_array_at(state, ta_unpack_scalar(state->values[state->value_count - 1]));
+        array->prototype = prototype;
+    }
+    return true;
 }
 
 static bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, uint32_t mode)
@@ -7805,10 +7835,11 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not callable");
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
-                if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME)
-                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 3u, true);
+                if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME || intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME)
+                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 3u, true,
+                                          intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME);
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE || intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR)
-                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false);
+                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
@@ -7839,8 +7870,16 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE || intrinsic == TA_INTRINSIC_BIGINT_PROTOTYPE)
                     return ta_get_primitive_prototype(invocation, intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE ? TA_NUMBER : TA_BIGINT);
-                if (intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER)
-                    return ta_construct_receiver(invocation, invocation->values[--invocation->value_count]);
+                if (intrinsic == TA_INTRINSIC_REQUIRE_CONSTRUCTOR) {
+                    ta_binary64 target = invocation->values[invocation->value_count - 1];
+                    return ta_require_constructor(invocation, target);
+                }
+                if (intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER || intrinsic == TA_INTRINSIC_CONSTRUCT_WITH_TARGET) {
+                    ta_binary64 target = invocation->values[--invocation->value_count];
+                    ta_binary64 callee_value = intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER ? target :
+                                               invocation->values[--invocation->value_count];
+                    return ta_construct_receiver(invocation, callee_value, target);
+                }
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_RESULT) {
                     ta_binary64 result = invocation->values[--invocation->value_count];
                     ta_binary64 receiver = invocation->values[--invocation->value_count];

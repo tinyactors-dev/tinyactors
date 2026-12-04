@@ -322,7 +322,7 @@
     <feature name="in" area="operators" status="partial">Membership checks own array indices, named keys and length, and traverses ordinary-object prototypes. Built-in prototype members remain in scope.</feature>
     <feature name="instanceof" area="operators" status="partial">Evaluates the right operand’s Symbol.hasInstance method with the original receiver and converts its result to Boolean. The ordinary fallback checks the callable’s current prototype against the left operand’s ancestry. Bound functions and remaining exotic prototype chains are in scope.</feature>
     <feature name="new" area="operators" evidence="tests/construct.js" status="partial">Guest constructors receive a fresh ordinary receiver with the current constructor prototype. An explicit object return replaces it. Arguments evaluate before constructibility is checked. Named, computed, closure and mutable global Array targets share this path, including construction without parentheses. A constructed guest sees the actual constructor in new.target. Subclass construction remains open.</feature>
-    <feature name="new.target" area="operators" catalog="operators/new_target" status="partial" evidence="tests/new-target.js">Ordinary calls see undefined, constructors see the actual constructor and nested arrows preserve the binding after return. Module-level use is an early error. Derived constructors and alternate newTarget through Reflect.construct remain open.</feature>
+    <feature name="new.target" area="operators" catalog="operators/new_target" status="partial" evidence="tests/new-target.js">Ordinary calls see undefined, constructors see the actual constructor and nested arrows preserve the binding after return. Module-level use is an early error. Reflect.construct can supply a distinct newTarget. Class-derived constructors remain open.</feature>
     <feature name="null" area="operators" evidence="tests/conditionals.js" status="implemented">The null literal yields the primitive null value, with its own tag.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="this" area="operators" evidence="tests/reflect-apply.ts" status="partial">A property call passes the receiver and a detached strict call receives undefined. Arrows retain lexical this. Reflect.apply passes an explicit receiver. Guest constructor and class receiver initialization remain open.</feature>
@@ -423,6 +423,7 @@
     <member path="Object.getOwnPropertyNames" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
     <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
+    <member path="Reflect.construct" status="partial" evidence="tests/reflect-construct.js">Constructs a guest or Array with array-like data arguments and an optional distinct newTarget. Selects newTarget.prototype, preserves the target identity through nested arrows, and retains the native Array brand. First-class Reflect access, accessors and argument lists beyond the frame limit remain open.</member>
     <member path="Reflect.ownKeys" status="partial" evidence="tests/own-keys.ts">Returns indices, other string keys and symbols, including non-enumerable own properties. Primitive receivers trap.</member>
     <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null, ordinary object or Array as its prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/mixed-prototypes.js">Ordinary objects and Arrays support mutable, mixed prototype chains and reject cycles with TypeError.</member>
@@ -1069,6 +1070,9 @@
     <intrinsic id="199" name="math_original" type="i32-to-i32" extension="object"/>
     <intrinsic id="200" name="object_define_named" type="record-init" extension="object"/>
     <intrinsic id="201" name="shape_write" type="shape-slot-write" extension="object"/>
+    <intrinsic id="202" name="require_constructor" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="203" name="construct_with_target" type="value-pair" extension="object"/>
+    <intrinsic id="204" name="construct_native_frame" type="counted-frame" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
