@@ -18,7 +18,7 @@ stores the send's id, and the workspace remembers who asked under that
 id:
 
 ```xml
-<transition event="room.create" cond="refusal(rooms, creating, _event.data['name']) is None">
+<transition event="room.create" cond="workspace.refusal(_event.data['name']) is None">
   <send type="spawn" event="spawn" idlocation="sendid">
     <content expr="{'chart': 'room', 'name': 'room.' + _event.data['name'], 'params': {'name': _event.data['name']}}"/>
   </send>
@@ -30,9 +30,12 @@ The `Spawner` answers `spawned` with the same sendid. The workspace then
 adds the room and answers the asker. A second request for one name
 finds the name in `rooms` or in `creating`, so no name is spawned twice.
 
-`refusal` is in [charts/workspace.py](charts/workspace.py). The chart
-reads it with `<script src="workspace.py"/>`, and its functions become
-the chart's methods. Each takes the variables it reads.
+`refusal` is in [workspace.py](workspace.py), a plain Python module
+beside `main.py`. The host gets it with `modules={"workspace": ...}`, and
+the chart calls `workspace.refusal(...)`. Each function gets the session
+first, a view that reads and writes the chart's variables
+(`session.rooms`), then the chart's arguments. The chart keeps no Python
+code of its own: its expressions and scripts only read, assign and call.
 
 ## Asking an actor
 

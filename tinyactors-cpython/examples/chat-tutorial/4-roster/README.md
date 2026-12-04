@@ -17,12 +17,12 @@ Each user state sends its status to the workspace instead of the client:
 
 ```xml
 <transition event="status">
-  <assign location="arriving" expr="came_online(roster, _event)"/>
+  <assign location="arriving" expr="workspace.came_online(roster, _event)"/>
   <assign location="roster[_event.data['user']]" expr="_event.data['status']"/>
   <if cond="arriving">
     <send targetexpr="_event.origin" event="roster"><content expr="{'roster': roster}"/></send>
   </if>
-  <foreach array="online(roster, _event.data['user'])" item="user">
+  <foreach array="workspace.online(roster, _event.data['user'])" item="user">
     <send targetexpr="'tinyactors://chat/@user.' + user" event="roster.update">
       <content expr="_event.data"/>
     </send>
@@ -30,9 +30,9 @@ Each user state sends its status to the workspace instead of the client:
 </transition>
 ```
 
-`came_online` and `online` are in
-[charts/workspace.py](charts/workspace.py). The user actor passes
-`roster` and `roster.update` on to the client.
+`came_online` and `online` join `refusal` in
+[workspace.py](workspace.py), the module the host gives the charts. The
+user actor passes `roster` and `roster.update` on to the client.
 
 A user reports a status only when it changes. In step 2 activity
 already restarts the timer in a transition without a target: `active`

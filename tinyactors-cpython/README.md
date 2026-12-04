@@ -12,9 +12,11 @@ tinyactors runs those statecharts as actors. A **host** holds the actors,
 up to millions of them, and runs each one's chart when events reach it.
 The host does no I/O. When an actor sends a message out, logs a line or
 starts a service, the host calls an object or a function you gave it,
-and that does the work. Charts can be written in Python (the `"python"`
-datamodel) or in ECMAScript (run by quickjs), and the values actors
-exchange with your program are ordinary Python objects.
+and that does the work. A chart is portable (`datamodel="ecmascript"`,
+run by QuickJS, a sandbox, with `.mjs` modules of its own) or written in
+Python (`datamodel="python"`, trusted code that calls the modules your
+program gives the host), and the values actors exchange with your
+program are ordinary Python objects.
 
 This package binds the C library: each function and method corresponds
 to calls of the library ([docs/api-map.md](docs/api-map.md) lists them).
@@ -333,6 +335,37 @@ its sender). Without the hook, the driver raises the first exception
 after the turn. A `KeyboardInterrupt` or `SystemExit` always reaches the
 driver.
 
+## Two kinds of chart
+
+A host runs the datamodels its `datamodels=` names, in that order, each
+with its options. Without it a host runs `{"ecmascript": {}}` alone; a
+chart of a datamodel the host does not run is refused when its image is
+added (`UnsupportedError`, naming both).
+
+- **Portable charts** (`datamodel="ecmascript"`) run on QuickJS, a
+  sandbox inside the host: a chart sees only its own variables and the
+  `.mjs` modules it declares with a chart-level `<script
+  src="lib/pricing.mjs"/>`, which the compiler stores in the image and
+  QuickJS loads when the image is added (an `import` between them is
+  resolved in the image). The same chart runs on every binding. Its
+  limits are the datamodel's options: `{"ecmascript": {"max_ops": ...,
+  "memory_limit": ..., "stack_limit": ..., "realm": "shared"}}` (0, the
+  default, is QuickJS's limit; `"shared"`, the default, keeps one
+  context whose builtins every session shares, `"isolated"` gives each
+  session a context of its own, about 54 KB of builtins). Charts from users you do not trust
+  are portable charts on a host that does not run `"python"`.
+- **Python charts** (`datamodel="python"`, the host made with
+  `datamodels={"python": {}}`, or with both) are trusted code: their
+  expressions run in your interpreter, and their logic is in the modules
+  you give the host (`modules=`, below). A `.mjs` declaration refuses a
+  Python chart.
+
+```python
+with tinyactors.compile_dir("charts") as compiled:   # cart.scxml, lib/pricing.mjs, lib/tax.mjs
+    with tinyactors.Host(compiled, system="shop", datamodels={"ecmascript": {"max_ops": 100_000}}) as host:
+        cart = host.spawn("cart")
+```
+
 ## Charts in Python
 
 A `datamodel="python"` chart gets a class of its own, and each actor of
@@ -630,7 +663,7 @@ application with a policy of its own, are below ("Hibernation by hand").
 | `TinyactorsError` | any other refusal, or a run that faulted | read `error.status` |
 | `MemoryError` naming a pool | the host ran out of a pool its config sized | the host stays usable, and the next run goes on where this one stopped; size the config (below, "Sizing the config") |
 | your handler's exception | a handler raised | the host's `on_handler_error(error, effect)` gets it; without one, the driver raises the first one after the turn |
-| `error.execution`, `error.communication` | inside a chart | handled by the chart, as SCXML defines; when the chart's code failed, `error.execution`'s `_event.data` is `{"reason", "message"}`: `"exception"` with the exception's type and text (`"NameError: name 'x' is not defined"`), `"memory"` for a `MemoryError` (on quickjs, past its memory limit, 1 GiB), and on quickjs `"fuel"` past its `maxOps`; see the core's documentation |
+| `error.execution`, `error.communication` | inside a chart | handled by the chart, as SCXML defines; when the chart's code failed, `error.execution`'s `_event.data` is `{"reason", "message"}`: `"exception"` with the exception's type and text (`"NameError: name 'x' is not defined"`), `"memory"` for a `MemoryError` (on quickjs, past its memory limit, 1 GiB), and on quickjs `"fuel"` past its `max_ops`; see the core's documentation |
 
 `CompileError` and `ResolveError` are subclasses of `TinyactorsError`.
 For example, `host.send(12345, "hello")` to a session that does not exist
@@ -658,11 +691,12 @@ Values that leave the process are encoded by your program (below,
 - **Charts are trusted code, and the rewrite is not a sandbox.** It keeps
   a chart inside SCXML's scope rules and nothing more. A chart in Python
   runs in your interpreter, cannot be preempted in the middle of an
-  expression, and nothing limits its memory. quickjs, by contrast, has an
-  operation limit (10,000 interrupt checks an evaluation, about 10^8
-  operations) and its own
-  allocator, limited to 1 GiB for the host's engine, every actor
-  together: an evaluation that allocates past it ends in
+  expression, and nothing limits its memory. A host for charts you do
+  not trust runs `"ecmascript"` alone: QuickJS, by contrast, has an
+  operation limit (`max_ops`; by default 10,000 interrupt checks an
+  evaluation, about 10^8 operations) and its own allocator
+  (`memory_limit`; by default 1 GiB for the host's engine, every actor
+  together): an evaluation that allocates past it ends in
   `error.execution` with reason `"memory"`, and the process goes on.
 - **Python values lie outside the host's allocator.** The host, its
   tables and its scratch memory are allocated with `PyMem_RawMalloc`. The
@@ -682,7 +716,7 @@ five steps, each a program you can run: a room, users with presence, a
 workspace that makes the rooms, a status roster, and hibernation.
 
 [examples/chat](examples/chat/) is a chat server: workspaces, rooms and
-connections as actors, charts with `.py` helpers, one I/O processor per
+connections as actors, charts whose logic is host modules, one I/O processor per
 external system (the sockets, an SQLite database, direct messages) and a
 `Spawner`, with hibernated workspaces and rooms in a store. Its README
 says where each of the three ways of "Sending to an actor that is not

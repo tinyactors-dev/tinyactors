@@ -112,8 +112,8 @@ Decided by the maintainer (2026-10-13); every item is in
   clock=None, store=None, resident=None, log=None, telemetry=None,
   services=None, transport=None, on_done=None, on_error=None,
   on_handler_error=None, migrated=None, migration_done=None,
-  datamodels=None)`** (the maintainer, 2026-11-19, changed in place;
-  `datamodels`, ADR 0022, 2026-12-03). `charts` is a `Compiled`,
+  datamodels=None, modules=None)`** (the maintainer, 2026-11-19, changed
+  in place; `datamodels` and `modules`, 2026-12-03). `charts` is a `Compiled`,
   an image's bytes (any buffer) or a list of them, each added with
   `ta_host_add_image` in order at creation. `system` is the config's
   `systemID` (passed to core as given: core checks it; `None` leaves it
@@ -134,6 +134,26 @@ Decided by the maintainer (2026-10-13); every item is in
   (core's message, naming both). `Host.restore` takes the datamodels the
   snapshot was taken with, in their order (core numbers a payload's
   datamodel by its place), else `ValueError`.
+  **`modules`** is `{name: module}`, the logic `"python"` charts call
+  (support.py's `modules_of`): a module is any object whose public
+  attributes that are plain functions are its functions, taken once at
+  creation; an `async def`, a generator, or a name a chart cannot call by
+  (not an identifier, a keyword, a leading `_`, a builtin the rewrite
+  allows, `In`) is a `TypeError`. A chart's `pricing.total(x)` is
+  rewritten to `_ta_call(_ta_s, "pricing", "total", x)`, a C function of
+  the host's namespace (`ta_python_module_call`, `expressions.c`) that
+  calls `total(view, x)`: the view a `SessionView` of the evaluating
+  session (not exported) that reads and writes the chart's declared
+  variables, each value copied (`ta_python_value_copy`, an `Event`
+  shared), offers `In`, and refuses every use once the call returned
+  (`StaleError`); the arguments and the result are copied as between
+  actors. While it runs, `host->calling` makes every call of the host a
+  `StateError`; an awaitable result, a module the host lacks or a module
+  used as a value is the evaluation's `error.execution`. Every chart of
+  the host sees every module; a `<data>` id that is a module's name
+  refuses the chart at attach; nothing of a module is in a blob, a
+  migration or a snapshot, and `Host.restore` takes `modules` as
+  `Host(...)` does.
   Everything is per host: the config (written as CBOR into the
   call's arena for `ta_host_create`), the handlers and the clock. A host
   has no resolver ("The resolver"). No global configuration (no
@@ -250,8 +270,8 @@ Decided by the maintainer (2026-10-13); every item is in
   (`ta_compile_options.resolve`) for every static `src`, and an invoked
   chart it fetches is compiled into the same image. **A resolver refuses
   by raising `tinyactors.ResolveError(message, line=None,
-  column=None)`**; a `SyntaxError` it raises, or the rewrite's own
-  refusal of a `.py` file, is converted with its `lineno` and `offset`.
+  column=None)`**; a `SyntaxError` it raises is converted with its
+  `lineno` and `offset`.
   The extension fills `ta_resolve_error` from it, the message's UTF-8
   copied into the compilation's scratch arena (`request->scratch`), and
   the compiler reports it as a diagnostic of the resolved file, at that
@@ -272,11 +292,21 @@ Decided by the maintainer (2026-10-13); every item is in
   (`ta_host_post`, `REPLY`, `NOTIFICATION`).
 - **`.py` sources through `src`.** A chart writes `<script
   src="reader.py"/>`: a Python file, free of XML's whitespace and
-  escaping, whose top-level `def`s become the chart's methods. The
-  resolver runs the same restrictive rewrite on a `.py` file as it
-  resolves it ("The "python" datamodel"), so a refused construct or an
-  unknown name is a `CompileError` at its line in `reader.py`, at compile
-  time.
+  escaping, holding a script's statements (a function body, as an inline
+  `<script>`), not definitions: a `def` is refused. The compiler stores
+  the text in the image like an inline script's; the rewrite checks it
+  with the chart's other code at `chart_attach`, so a refused construct
+  refuses the chart when its image is added (`UnsupportedError`, naming
+  the chart, its file, the script's line and the line in its text).
+- **Portable modules are not a `"python"` chart's.** A chart-level
+  `<script src="x.mjs">` is compiled into the image's module table and
+  declared with `TA_EXPRESSION_MODULE`; the `"python"` datamodel refuses a
+  chart that declares one at `chart_attach` ("a `.mjs` file is a portable
+  module of an `"ecmascript"` chart; a `"python"` chart gets its modules
+  from the host's `modules`"). QuickJS loads them for an `"ecmascript"`
+  chart; the binding does nothing for them
+  (`tests/test_modules.py`, the portable-modules fixture of
+  `tinyactors-core/tests/run/`).
 - **I/O processors are objects** (2026-11-19): `io_processors={type:
   processor}`, each with `receive(send)` (an `async def` allowed) and an
   optional `location` for its config entry; a plain function is refused
@@ -815,35 +845,42 @@ the chart's `datamodel="python"`.
 - **Per chart, once, at `chart_attach`:** a class whose `__slots__` are
   the chart's `<data>` ids and `_event`, with read-only properties
   `_sessionid`, `_name` and `_ioprocessors` (reading the session's system
-  variables object); the top-level `def`s of the chart-level `<script>`s
-  become its methods. Every expression is compiled once, by a restrictive
+  variables object). The chart has no methods: its logic is in the
+  host's modules ("The API", `modules`). Every expression is compiled
+  once, by a restrictive
   rewrite of its AST, into a function of the session: `tries < 3` becomes
   `s.tries < 3`. A name the chart does not declare, or a construct the
   rewrite does not allow, is a compile error, reported when the
   expression is evaluated as `error.execution`, as SCXML requires
   (W3C test 312: an illegal expression in `<assign>` raises
   `error.execution`). `In(state)` calls `ta_datamodel_environment_in`
-  with the evaluation's environment. A `.py` file a chart names through
-  `src` gets the same rewrite in the resolver, so its errors are
-  reported at compile time instead ("The API", "`.py` sources").
+  with the evaluation's environment. A `<script>` is a function body
+  (decided 2026-12-03): compiled at `chart_attach`, inline or from a
+  `.py` file, its statements run at each execution; a name it assigns
+  that the chart declares is the session's, any other is a local, gone
+  when it returns. A script the rewrite refuses refuses the chart
+  (`ChartRefusal` in support.py, written into `ta_datamodel_chart.error`
+  with `TA_ERROR_UNSUPPORTED`: `UnsupportedError` from `add_image` and
+  `Host(...)`), and so do a `.mjs` declaration (`TA_EXPRESSION_MODULE`)
+  and a `<data>` id that is a module's name.
 - **The rewrite's allow-list** (decided 2026-10-13), held in
   `src/datamodel/support.py` (Python, embedded by the build: the AST is
   not in the limited C API, so the rewrite walks it with Python's `ast`,
   once per chart; `expressions.c` is its C side) and the README:
   - *expressions:* literals, arithmetic, comparisons, boolean operations,
     conditional expressions, indexing and slicing, comprehensions and
-    generator expressions, f-strings, calls to the chart's methods and
-    to the allowed builtins, attribute access except dunder names;
+    generator expressions, f-strings, calls to the host's modules
+    (`module.function(...)`) and to the allowed builtins, attribute
+    access except dunder names;
   - *statements*, in `<script>` and `.py`: assignment, plain or
-    augmented, to a variable or to its items or attributes (the
-    variables: the `<data>` ids, then the names a `<foreach>`'s `item`
-    or `index` (core's `TA_EXPRESSION_ITEM`) or a `<script>` outside its
-    defs binds, declared by the chart, `None` until set; 2026-10-15,
-    for W3C tests 150, 151, 302, 304, 525); `if`,
-    `for`, `while`, `pass` and expression statements; `def` only at the
-    top level of a script (any script's top-level defs are the chart's
-    methods);
-  - *refused:* `import`, `global`, `nonlocal`, `lambda`, `await`,
+    augmented, to a variable, a name of the script's own, or the items
+    or attributes of either (the variables: the `<data>` ids, then the
+    names a `<foreach>`'s `item` or `index` (core's
+    `TA_EXPRESSION_ITEM`) binds, declared by the chart, `None` until
+    set; 2026-10-15, for W3C tests 150, 151 and 525); `if`, `for`,
+    `while`, `pass` and expression statements;
+  - *refused:* `def` and `return` (the logic is the host's modules'),
+    `import`, `global`, `nonlocal`, `lambda`, `await`,
     `yield`, the walrus (`:=`), `del`, `try` and `raise`, `with`,
     `class`;
   - *builtins:* `len`, `min`, `max`, `sum`, `abs`, `round`, `sorted`,
@@ -890,7 +927,7 @@ the chart's `datamodel="python"`.
 - **Hibernation writes the session out.** `serialize` writes the
   session's declared variables and its `_event` as CBOR through the value
   table (`{"vars": {id: value}, "event": [its eight fields and core's ids of
-  its name, invoke and origintype] | null}`),
+  its name, invoke and origintype] | null, "chart": [segment, index]}`),
   with the writer the datamodel keeps until its next call; core puts the
   bytes in the blob and calls `destroy`, which removes the row: a
   hibernated `"python"` session's instance, variables and `_event` are
@@ -899,7 +936,12 @@ the chart's `datamodel="python"`.
   in the payload table: those stay in the host, and the blob does not
   carry them. `deserialize` reads it back into a new instance
   of the chart's class (a new row, so a new handle), and keeps the old
-  bindings in the row for `migrate`. A variable holding a value outside
+  bindings in the row for `migrate`. A blob of the same chart (its
+  `"chart"`), or one without the key, that holds a name the chart does
+  not declare is refused (the datamodel keeps why in `refused`; `wake`
+  and a store's load raise `InvalidError`, a snapshot's restore too): a
+  migration's blob names another chart and keeps only what both
+  declare. A variable holding a value outside
   the table (a `set`, a `tuple`, an object) makes `serialize` refuse with
   `TA_ERROR_UNSUPPORTED`: `Host.hibernate` raises and the session stays
   resident. Decided 2026-10-14, replacing "hibernation keeps the handle"
@@ -1049,7 +1091,19 @@ the chart's `datamodel="python"`.
   exception releases to the mark.
 - **The session scope refuses** an assignment to an undeclared name or to
   a system variable (`error.execution`), and generator expressions and
-  lambdas in an expression see session variables (through the rewrite).
+  comprehensions in an expression see session variables (through the
+  rewrite).
+- **A script is a function body, checked at attach:** a `def`, a
+  `return` or another refused construct in a script (inline or a `.py`
+  file) refuses the chart with `UnsupportedError` at its line, a name it
+  assigns that the chart does not declare is its own, and a `.mjs`
+  declaration refuses a `"python"` chart (`tests/test_datamodel.py`,
+  `tests/test_compile.py`, `tests/test_modules.py`).
+- **A module call:** the function gets a `SessionView` that is stale
+  after it returns, values cross by copy both ways, the host refuses
+  every call meanwhile, an `async def` or a generator is refused at
+  `Host(...)`, and a `<data>` id that is a module's name refuses the
+  chart (`tests/test_modules.py`).
 - **A `BaseException` that is not an `Exception`** (`KeyboardInterrupt`,
   `SystemExit`) still gives `error.execution` to the chart, and the
   binding raises the same object again after the run.
@@ -1064,8 +1118,7 @@ the chart's `datamodel="python"`.
   (the sender gets `error.communication`) and the exception raised after
   the turn, for a plain function and an `async def` task alike.
 - **`compile_charts` raises `CompileError` with every diagnostic**, a
-  `.py` file's refused construct at its own line, a `ResolveError` at
-  the line and column it names; `compiled.image` is `bytes` copied
+  `ResolveError` at the line and column it names; `compiled.image` is `bytes` copied
   once, and its first read after `close()` raises `TA_ERROR_STALE`.
 - **`TA_EFFECT_REQUEST` is answered in C with `TA_ERROR_INVALID`** (the
   parent's `error.execution`) until run-time fetching is built; no Python
@@ -1074,8 +1127,10 @@ the chart's `datamodel="python"`.
   trace of the step it starts, `send.traceparent` is the sending step's,
   `send.answer()` keeps it and `send.answer(..., traceparent=None)` does
   not.
-- **The README says** that charts are trusted code and the rewrite is
-  not a sandbox, and that Python values lie outside the host's allocator
+- **The README says** that `"python"` charts are trusted code and the
+  rewrite is not a sandbox, that a host for untrusted charts runs
+  `"ecmascript"` alone (QuickJS and its limits, the `datamodels`
+  options), and that Python values lie outside the host's allocator
   (bindings.md, section 8).
 
 ## What not to build
@@ -1209,8 +1264,10 @@ mcp/                 tinyactors_mcp, opt-in: an MCP server over the module and t
 conform/             the suite's adapter, python -m conform; not in the wheel
 tests/               what the suite cannot see: threads, GC, asyncio, refusals, stale views
 examples/            applications over the package, each with a README and test_*.py (mise run test);
-                     chat/: workspaces, rooms and connections, a processor per external system,
-                     a store, and the three ways of a send to an actor that is not there;
+                     chat/: workspaces, rooms and connections, their logic in host modules
+                     (*_rules.py), a processor per external system, a store, and the three
+                     ways of a send to an actor that is not there;
+                     chat-tutorial/: the chat in five steps, workspace.py a host module;
                      memory/: what an actor, a message, a delayed send and a hibernated actor cost,
                      part by part
 tools/lint/          rules/, tests/, utils/ (ast-grep)

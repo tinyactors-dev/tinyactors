@@ -1,8 +1,9 @@
-# The connection's helpers. Actor names use only characters that need no
+# The connection's helpers.
 # A module the host gives its charts (main.py, modules=): the connection chart
 # calls connection_rules.f(...), and each function gets the evaluating session first.
-# percent-encoding in an address (letters, digits, "-", ".", "_", "~"),
-# so the address is the name as written.
+# Actor names use only characters that need no percent-encoding in an
+# address (letters, digits, "-", ".", "_", "~"), so the address is the name
+# as written.
 
 def room_address(session, workspace, room):
     return "tinyactors://chat/@room." + workspace + "." + room
