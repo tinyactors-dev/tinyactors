@@ -337,6 +337,22 @@ test "$("$binary" run "$scratch/build/shape-literal.wasm")" = 7
 "$binary" disassemble "$scratch/build/shape-literal.wasm" > "$scratch/shape-literal-assembly"
 grep -Eq '^func [0-9]+ shape_write$' "$scratch/shape-literal-assembly"
 grep -Eq '^func [0-9]+ shape_read$' "$scratch/shape-literal-assembly"
+# Inspect the actual ordinal and guard in each exported function. The
+# diamond shares two base fields; the optional score is the fifth slot.
+"$binary" compile --out "$scratch/build/" tests/composed-shapes.ts
+test "$("$binary" run "$scratch/build/composed-shapes.wasm")" = 0
+"$binary" disassemble "$scratch/build/composed-shapes.wasm" > "$scratch/composed-assembly"
+awk '
+    $1 == "func" { fn = $3; ids[fn] = $2 }
+    $2 == "i32.const" { slot = $3 }
+    $2 == "call" && $3 == ids["shape_read"] { reads[fn] = reads[fn] slot "," }
+    $2 == "call" && $3 == ids["shape_write"] { writes[fn]++ }
+    $2 == "call" && $3 == ids["value_read_field"] { generic[fn]++ }
+    END { exit !(reads["score"] == "4," && reads["increment"] == "5," &&
+        writes["increment"] && writes["update"] && reads["nested"] == "0,1,0," &&
+        reads["route"] == "1,1," && reads["optional"] == "4," &&
+        reads["channel"] == "1," && generic["cycle"] && !reads["cycle"]) }
+' "$scratch/composed-assembly"
 "$binary" compile --out "$scratch/build/" tests/nested-shapes.ts
 test "$("$binary" run "$scratch/build/nested-shapes.wasm")" = 0
 "$binary" disassemble "$scratch/build/nested-shapes.wasm" > "$scratch/nested-assembly"
