@@ -62,7 +62,7 @@
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:variable name="callable-methods" select="(wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'String.')], wasm-intrinsics/intrinsic[@function-length][not(starts-with(@member, 'String.'))])"/>
+    <xsl:variable name="callable-methods" select="(wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'String.')], wasm-intrinsics/intrinsic[@function-length][not(starts-with(@member, 'String.') or starts-with(@member, 'Array.'))], wasm-intrinsics/intrinsic[@function-length][starts-with(@member, 'Array.')])"/>
     <xsl:text>    TA_NATIVE_ERROR_TOSTRING,&#10;</xsl:text>
     <xsl:for-each select="$callable-methods">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ',&#10;'"/>

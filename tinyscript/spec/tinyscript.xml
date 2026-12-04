@@ -127,7 +127,7 @@
     <feature name="AbstractModuleSource" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AggregateError" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Template_literals" area="expressions" catalog="grammar/template_literals" evidence="tests/templates.ts" status="partial">Untagged templates cook UTF-16 literal segments at compilation. Nested substitutions evaluate and convert to strings from left to right. Tagged template objects, raw strings and user-defined coercion hooks remain in scope.</feature>
-    <feature name="Array" area="built-in" global-type="function" status="partial">Array literals retain element order, holes, length and invocation-local identity. Numeric reads and writes preserve tagged values. Sparse writes extend length. Numeric keys in the array can distinguish holes from undefined. Built-in Set and Map constructors consume arrays. Numeric length assignment trims stored elements or adds holes. Eleven callback methods execute their traversal in guest WASM with stable initial length, live value lookup, explicit receivers and short-circuiting. Named method calls honor own overrides. General prototype borrowing, species constructors and spread remain in scope.</feature>
+    <feature name="Array" area="built-in" global-type="function" status="partial">Array literals retain element order, holes, length and invocation-local identity. Numeric reads and writes preserve tagged values. Sparse writes extend length. Numeric keys in the array can distinguish holes from undefined. Built-in Set and Map constructors consume arrays. Numeric length assignment trims stored elements or adds holes. Eleven callback methods execute their traversal in guest WASM with stable initial length, live value lookup, explicit receivers and short-circuiting. A shared mutable Array.prototype provides first-class push and pop. Named and computed mutator calls preserve the receiver and honor method overrides. General purpose property descriptors, custom prototype chains, species constructors and spread remain in scope.</feature>
     <feature name="ArrayBuffer" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncDisposableStack" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -446,8 +446,8 @@
     <member path="Array.of" status="partial" evidence="tests/array-methods.ts">Creates an array containing all supplied arguments.</member>
     <member path="Array.isArray" status="partial" evidence="tests/array-methods.ts">Reads the runtime array brand for supported values.</member>
     <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
-    <member path="Array.push" status="partial" evidence="tests/array-methods.ts">Appends all evaluated arguments in order and returns the new length.</member>
-    <member path="Array.pop" status="partial" evidence="tests/array-methods.ts">Removes the last index and returns the removed value or undefined.</member>
+    <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.pop" status="partial" evidence="tests/array-mutator-dispatch.js">First-class method on the mutable Array.prototype. Reads inherited indices, removes own tail storage, decrements length, and returns the prior value on arrays and borrowed ordinary records. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.forEach" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
     <member path="Array.map" status="partial" evidence="tests/array-visitors.ts">Preserves holes and length while collecting callback results.</member>
     <member path="Array.filter" status="partial" evidence="tests/array-visitors.ts">Collects the visited values selected by the callback in a dense array.</member>
@@ -860,7 +860,7 @@
     <intrinsic id="55" name="map_clear" member="Map.clear" function-length="0" result-kind="void" type="i32-to-void" extension="map"/>
     <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
     <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
-    <intrinsic id="58" name="array_append" type="set-value" extension="array"/>
+    <intrinsic id="58" name="array_append" member="Array.push" function-length="1" result-kind="number" type="set-value" extension="array"/>
     <intrinsic id="59" name="array_hole" type="i32-to-i32" extension="array"/>
     <intrinsic id="60" name="array_length" type="handle-to-number" extension="array"/>
     <intrinsic id="61" name="array_read" type="array-index" extension="array"/>
@@ -871,7 +871,7 @@
     <intrinsic id="66" name="array_has" type="key-in-array" extension="array"/>
     <intrinsic id="67" name="array_set_length" type="string-index-to-number" extension="array"/>
     <intrinsic id="68" name="value_default" type="value-pair" extension="value"/>
-    <intrinsic id="69" name="array_pop" type="handle-to-value" extension="array"/>
+    <intrinsic id="69" name="array_pop" member="Array.pop" function-length="0" result-kind="dynamic" type="handle-to-value" extension="array"/>
     <intrinsic id="70" name="array_single" type="set-value" extension="array"/>
     <intrinsic id="71" name="array_is_array" type="value-to-test" extension="array"/>
     <intrinsic id="72" name="string_iter_element" type="string-index-to-unit" extension="string"/>
@@ -981,6 +981,7 @@
     <intrinsic id="176" name="bounded_argument_length" type="bounded-list-length" extension="object"/>
     <intrinsic id="177" name="builtin_function" type="handle-to-value" extension="object"/>
     <intrinsic id="178" name="value_negate" type="tagged-to-tagged" extension="arithmetic"/>
+    <intrinsic id="179" name="array_prototype" type="void-to-i32" extension="array"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
