@@ -12,11 +12,11 @@ enum {
     TA_CONTROL_DEPTH = 256,
     TA_VALUE_DEPTH = 4096,
     TA_FRAME_DEPTH = 128,
-    TA_NO_TARGET = UINT32_MAX,
-    TA_TABLE_TARGET = UINT32_MAX - 1,
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
 };
+static const uint32_t TA_NO_TARGET = UINT32_MAX;
+static const uint32_t TA_TABLE_TARGET = UINT32_MAX - 1;
 
 typedef struct {
     ta_bytes bytes;
@@ -792,7 +792,7 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_aren
         case TA_DOUBLE: instruction.number = ta_double(input); break;
         case TA_BLOCK: case TA_HANDLERS:
             instruction.number = ta_byte(input);
-            if (instruction.number != TA_VOID && !ta_value_type((uint8_t)instruction.number)) return false;
+            if (instruction.number != (double)TA_VOID && !ta_value_type((uint8_t)instruction.number)) return false;
             if (opcode == TA_OP_TRY_TABLE && !ta_decode_handlers(input, state, arena)) return false;
             break;
         case TA_MEMORY: {
@@ -890,7 +890,7 @@ static bool ta_choice_input(const ta_instruction *op, ta_operand_reference *oper
 static ta_choice_cost ta_region_choice(ta_region_builder *builder, const ta_prepared_function *fn, uint32_t pc)
 {
     const ta_instruction *ops = fn->instructions;
-    if (ops[pc].opcode != TA_OP_IF || ops[pc].number == TA_VOID || builder->writes || !builder->operand_count)
+    if (ops[pc].opcode != TA_OP_IF || ops[pc].number == (double)TA_VOID || builder->writes || !builder->operand_count)
         return (ta_choice_cost){0};
     uint32_t other = ops[pc].target;
     if (other < pc + 3 || other >= fn->count || ops[other - 1].opcode != TA_OP_ELSE) return (ta_choice_cost){0};
@@ -2172,43 +2172,43 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         view->storage = NULL;
         return true;
     }
-    if (reference >= TA_NAME_REFERENCE && reference < TA_NAME_REFERENCE + TA_NAME_COUNT) {
-        *view = (ta_string_view){.units = ta_type_name_units((unsigned)(reference - TA_NAME_REFERENCE))};
+    if (reference >= (double)TA_NAME_REFERENCE && reference < (double)(TA_NAME_REFERENCE + TA_NAME_COUNT)) {
+        *view = (ta_string_view){.units = ta_type_name_units((unsigned)(reference - (double)TA_NAME_REFERENCE))};
         return true;
     }
-    if (reference > TA_ERROR_NAME_REFERENCE && reference < TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT) {
-        unsigned i = (unsigned)(reference - TA_ERROR_NAME_REFERENCE);
+    if (reference > (double)TA_ERROR_NAME_REFERENCE && reference < (double)(TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT)) {
+        unsigned i = (unsigned)(reference - (double)TA_ERROR_NAME_REFERENCE);
         *view = (ta_string_view){.units = {ta_error_names[i].units, ta_error_names[i].length}};
         return true;
     }
-    if (reference >= TA_MATH_NAME_REFERENCE &&
-        reference < TA_MATH_NAME_REFERENCE + (int32_t)(sizeof ta_math_constants / sizeof ta_math_constants[0])) {
-        unsigned i = (unsigned)(reference - TA_MATH_NAME_REFERENCE);
+    if (reference >= (double)TA_MATH_NAME_REFERENCE &&
+        reference < (double)TA_MATH_NAME_REFERENCE + (int32_t)(sizeof ta_math_constants / sizeof ta_math_constants[0])) {
+        unsigned i = (unsigned)(reference - (double)TA_MATH_NAME_REFERENCE);
         *view = (ta_string_view){.units = {ta_math_constants[i].units, ta_math_constants[i].length}};
         return true;
     }
-    if (reference >= TA_FIELD_LENGTH && reference < TA_ERROR_NAME_REFERENCE) {
-        unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
+    if (reference >= (double)TA_FIELD_LENGTH && reference < (double)TA_ERROR_NAME_REFERENCE) {
+        unsigned i = (unsigned)(reference - (double)TA_FIELD_LENGTH);
         *view = (ta_string_view){.units = {ta_field_names[i].units, ta_field_names[i].length}};
         return true;
     }
-    if (reference == TA_PROTO_NAME_REFERENCE) {
+    if (reference == (double)TA_PROTO_NAME_REFERENCE) {
         *view = (ta_string_view){.units = {ta_proto_name, sizeof ta_proto_name}};
         return true;
     }
-    if (reference > TA_NATIVE_NAME_REFERENCE && reference < TA_NATIVE_NAME_REFERENCE + TA_NATIVE_COUNT) {
-        unsigned id = (unsigned)(reference - TA_NATIVE_NAME_REFERENCE);
+    if (reference > (double)TA_NATIVE_NAME_REFERENCE && reference < (double)(TA_NATIVE_NAME_REFERENCE + TA_NATIVE_COUNT)) {
+        unsigned id = (unsigned)(reference - (double)TA_NATIVE_NAME_REFERENCE);
         *view = (ta_string_view){.units = {ta_native_methods[id].units, ta_native_methods[id].length}};
         return true;
     }
-    if (reference > TA_SYMBOL_MEMBER_REFERENCE && reference < TA_SYMBOL_MEMBER_REFERENCE + TA_SYMBOL_COUNT) {
-        unsigned id = (unsigned)(reference - TA_SYMBOL_MEMBER_REFERENCE);
+    if (reference > (double)TA_SYMBOL_MEMBER_REFERENCE && reference < (double)(TA_SYMBOL_MEMBER_REFERENCE + TA_SYMBOL_COUNT)) {
+        unsigned id = (unsigned)(reference - (double)TA_SYMBOL_MEMBER_REFERENCE);
         size_t prefix = 2 * (sizeof "Symbol." - 1);
         *view = (ta_string_view){.units = {ta_well_known_symbols[id].units + prefix, ta_well_known_symbols[id].length - prefix}};
         return true;
     }
-    if (reference > TA_SYMBOL_NAME_REFERENCE && reference < TA_SYMBOL_NAME_REFERENCE + TA_SYMBOL_COUNT) {
-        unsigned id = (unsigned)(reference - TA_SYMBOL_NAME_REFERENCE);
+    if (reference > (double)TA_SYMBOL_NAME_REFERENCE && reference < (double)(TA_SYMBOL_NAME_REFERENCE + TA_SYMBOL_COUNT)) {
+        unsigned id = (unsigned)(reference - (double)TA_SYMBOL_NAME_REFERENCE);
         *view = (ta_string_view){.units = {ta_well_known_symbols[id].units, ta_well_known_symbols[id].length}};
         return true;
     }
@@ -2315,7 +2315,7 @@ static const ta_record_shape *ta_extend_shape(ta_tinyscript_invocation *state, c
 static bool ta_text_index(ta_bytes units, const ta_key *key)
 {
     return key->type == TA_NUMBER && key->value >= 0 && key->value < (double)(units.length / 2) &&
-        (size_t)key->value == key->value;
+        (double)(size_t)key->value == key->value;
 }
 
 static ta_binary64 ta_unit_value(ta_bytes units, size_t index)
@@ -2763,7 +2763,7 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
 static bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out)
 {
     if (ref <= -1 && ref > -TA_SYMBOL_COUNT && ref == (int32_t)ref) {
-        *out = (ta_symbol){.description = ta_pack_value(TA_STRING, TA_SYMBOL_NAME_REFERENCE - ref).bits};
+        *out = (ta_symbol){.description = ta_pack_value(TA_STRING, (double)TA_SYMBOL_NAME_REFERENCE - ref).bits};
         return true;
     }
     const ta_object *object = ta_object_at(state, ref, TA_OBJECT_SYMBOL);
@@ -2902,7 +2902,7 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             key->bits = (uint32_t)(int32_t)value;
             return true;
         case TA_NATIVE:
-            if (value <= 0 || value >= TA_NATIVE_COUNT) return false;
+            if (value <= 0 || value >= (double)TA_NATIVE_COUNT) return false;
             key->bits = (uint32_t)value;
             return true;
         case TA_RECORD:
@@ -2929,7 +2929,7 @@ static bool ta_string_iter_element(ta_tinyscript_invocation *state)
 {
     double index = ta_pop(state);
     ta_string_view text;
-    if (!ta_string_view_at(state, ta_pop(state), &text) || !(index >= 0 && index < text.units.length / 2) ||
+    if (!ta_string_view_at(state, ta_pop(state), &text) || !(index >= 0 && index < (double)(text.units.length / 2)) ||
         (uint32_t)index != index) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     size_t cursor = (size_t)index * 2;
     return ta_push(state, (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor));
@@ -3266,7 +3266,7 @@ static bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kin
         case TA_SYMBOL: return ta_read_symbol(state, scalar, &(ta_symbol){0});
         case TA_ITERATOR: return ta_iterator_object(state, scalar) != NULL;
         case TA_FUNCTION: return ta_function_target(state, scalar) != 0;
-        case TA_NATIVE: return scalar >= 1 && scalar < TA_NATIVE_COUNT;
+        case TA_NATIVE: return scalar >= 1 && scalar < (double)TA_NATIVE_COUNT;
         case TA_RECORD: return ta_record_at(state, scalar) != NULL;
         case TA_WEAK_REF: return ta_object_at(state, scalar, TA_OBJECT_WEAK_REF) != NULL;
         case TA_ARRAY: return ta_array_at(state, scalar) != NULL;
@@ -3643,7 +3643,7 @@ static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 val
             return true;
         case TA_NULL: text = "null"; break;
         case TA_VOID: text = "undefined"; break;
-        case TA_BOOLEAN: text = scalar ? "true" : "false"; break;
+        case TA_BOOLEAN: text = scalar != 0 ? "true" : "false"; break;
         case TA_WEAK_REF: case TA_WEAK_MAP: case TA_WEAK_SET: case TA_SET: case TA_MAP:
         case TA_ITERATOR:
             return ta_identity_valid(state, kind, scalar) && ta_write_object_tag(state, value, writer);
@@ -4550,10 +4550,10 @@ static bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 recei
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_LENGTH, ta_pack_value(TA_NUMBER, source->indices).bits);
             break;
         case TA_NATIVE:
-            if (ref < 1 || ref >= TA_NATIVE_COUNT) return false;
+            if (ref < 1 || ref >= (double)TA_NATIVE_COUNT) return false;
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_LENGTH,
                 ta_pack_value(TA_NUMBER, ta_native_methods[(unsigned)ref].arity).bits);
-            source->fixed[source->named++] = ta_fixed_property(TA_FIELD_NAME, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + ref).bits);
+            source->fixed[source->named++] = ta_fixed_property(TA_FIELD_NAME, ta_pack_value(TA_STRING, (double)TA_NATIVE_NAME_REFERENCE + ref).bits);
             break;
         case TA_WEAK_REF: return ta_object_at(state, ref, TA_OBJECT_WEAK_REF) != NULL;
         case TA_WEAK_MAP: case TA_WEAK_SET: case TA_MAP: case TA_SET: return ta_table_at(state, ref, kind) != NULL;
@@ -4690,7 +4690,7 @@ static bool ta_concat_item(ta_tinyscript_invocation *state)
         if (!ta_own_source_for(state, item, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         for (uint32_t i = 0; i < source.slots + source.named; ++i) {
             ta_map_pair p = ta_own_slot(&source, i);
-            if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= length) continue;
+            if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= (double)length) continue;
             p.key = ta_index_key((double)base + p.key.value);
             if (inherited && ta_set_has(&out->elements, &p.key)) continue;
             if (!ta_map_put(&out->elements, &p, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -5418,7 +5418,7 @@ static bool ta_array_search(ta_tinyscript_invocation *state, uint32_t id, ta_bin
             uint64_t cursor = reverse && ordered ? high - 1 - (i - low) : i;
             ta_map_pair item = ta_own_slot(&data, (uint32_t)(ordered ? cursor + data.named : cursor));
             double key = item.key.value;
-            if (item.key.type != TA_NUMBER || !(key >= (double)first && key < (double)end) || (uint64_t)key != key) continue;
+            if (item.key.type != TA_NUMBER || !(key >= (double)first && key < (double)end) || (double)(uint64_t)key != key) continue;
             if (ta_shadowed_index(state, receiver, owner, &item.key)) continue;
             ++present;
             bool matched;
@@ -5478,7 +5478,7 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
         result = ta_pack_value(TA_NUMBER, length);
     } else if (array) {
         return ta_push(state, ta_unpack_scalar(receiver)) && ta_array_instruction(state, TA_INTRINSIC_ARRAY_POP);
-    } else if (record && length) {
+    } else if (record && length != 0) {
         ta_key key = ta_index_key(--length);
         ta_record_lookup(state, record, &key, &result.bits);
         bool deleted;
@@ -6830,7 +6830,7 @@ static bool ta_to_descriptor(ta_tinyscript_invocation *state, ta_binary64 input,
         ta_binary64 name = ta_pack_value(TA_STRING, names[field]);
         if (!ta_push_slot(state, name) || !ta_push_slot(state, input) ||
             !ta_property_access(state, TA_INTRINSIC_PROPERTY_HAS)) return false;
-        if (!ta_pop(state)) continue;
+        if (ta_pop(state) == 0) continue;
         if (!ta_push_slot(state, input) || !ta_push_slot(state, name) ||
             !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
         if (field == TA_DESC_ENUMERABLE || field == TA_DESC_CONFIGURABLE || field == TA_DESC_WRITABLE) {
@@ -7512,8 +7512,8 @@ static bool ta_register_class_field(ta_tinyscript_invocation *state)
     ta_binary64 name = state->values[--state->value_count];
     double ctor = ta_pop(state);
     if (!fields || fields->length > UINT32_MAX - 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 method = ta_pack_value(initializer ? TA_FUNCTION : TA_VOID, initializer);
-    if (initializer) {
+    ta_binary64 method = ta_pack_value(initializer != 0 ? TA_FUNCTION : TA_VOID, initializer);
+    if (initializer != 0) {
         ta_binary64 home = ta_pack_value(TA_FUNCTION, ctor);
         if (!is_static && !ta_constructor_prototype(state, home, &home)) return false;
         if (!ta_install_home(state, method, home)) return false;
@@ -7904,7 +7904,7 @@ static ta_tinyscript_status ta_cbor_write_scalar(ta_tinyscript_invocation *state
         if (!ta_string_view_at(state, scalar, &text)) return TA_TINYSCRIPT_INVALID;
         return ta_cbor_write_text(out, text.units);
     }
-    if (kind == TA_BOOLEAN) ta_write_byte(out, scalar ? 0xf5 : 0xf4);
+    if (kind == TA_BOOLEAN) ta_write_byte(out, scalar != 0 ? 0xf5 : 0xf4);
     else if (kind == TA_VOID || kind == TA_NULL) ta_write_byte(out, kind == TA_VOID ? 0xf7 : 0xf6);
     else if (kind == TA_NUMBER) {
         if (scalar >= -9007199254740991.0 && scalar <= 9007199254740991.0 &&
@@ -8198,7 +8198,7 @@ static bool ta_json_primitive(ta_tinyscript_invocation *state, ta_json_output *o
         size_t length = ta_number_ascii(value.number, digits);
         ok = ta_json_ascii(out, (ta_bytes){digits, length});
     } else if (kind == TA_BOOLEAN) {
-        ok = ta_json_ascii(out, ta_text(ta_unpack_scalar(value) ? "true" : "false"));
+        ok = ta_json_ascii(out, ta_text(ta_unpack_scalar(value) != 0 ? "true" : "false"));
     } else if (kind == TA_NULL || kind == TA_NUMBER || ta_json_omitted(kind)) {
         ok = ta_json_ascii(out, ta_text("null"));
     } else if (kind == TA_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a BigInt to JSON");
@@ -8250,7 +8250,7 @@ static ta_map_pair ta_json_select(const ta_tinyscript_invocation *state, const t
     } else {
         for (uint32_t j = 0; j < frame->members->own.named; ++j) {
             ta_map_pair field = frame->members->own.fixed[j];
-            unsigned name = (unsigned)(field.key.value - TA_FIELD_LENGTH);
+            unsigned name = (unsigned)(field.key.value - (double)TA_FIELD_LENGTH);
             if (p.key.type == TA_STRING && name < sizeof ta_field_names / sizeof ta_field_names[0] &&
                 ta_equal(p.key.tail, (ta_bytes){ta_field_names[name].units, ta_field_names[name].length})) {
                 p.value = field.value;
@@ -8749,7 +8749,7 @@ static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
         if (ta_record_lookup(state, record, &key, &match)) {
             if (!ta_push_slot(state, (ta_binary64){.bits = match}) ||
                 !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
-            if (ta_pop(state)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_pop(state) != 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         }
     }
     if (ta_tag_kind(needle.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -9271,13 +9271,13 @@ static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
 {
     double kind = ta_pop(invocation);
     double value = ta_pop(invocation);
-    if (kind != TA_TINYSCRIPT_RETURN && kind != TA_TINYSCRIPT_THROW && kind != TA_RETURN_EMPTY)
+    if (kind != (double)TA_TINYSCRIPT_RETURN && kind != (double)TA_TINYSCRIPT_THROW && kind != (double)TA_RETURN_EMPTY)
         return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     invocation->frame_count = 0;
     invocation->value_count = 0;
-    invocation->effect = (ta_tinyscript_outcome){.has_result = kind != TA_RETURN_EMPTY, .number = value};
-    if (kind == TA_TINYSCRIPT_THROW) invocation->result_type = TA_NUMBER;
-    invocation->status = kind == TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
+    invocation->effect = (ta_tinyscript_outcome){.has_result = kind != (double)TA_RETURN_EMPTY, .number = value};
+    if (kind == (double)TA_TINYSCRIPT_THROW) invocation->result_type = TA_NUMBER;
+    invocation->status = kind == (double)TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
     return false;
 }
 
