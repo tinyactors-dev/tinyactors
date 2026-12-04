@@ -908,72 +908,6 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
     return TA_TINYSCRIPT_OK;
 }
 
-static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
-{
-    double count = ta_pop(invocation);
-    double offset = ta_pop(invocation);
-    ta_bytes data = invocation->module->data;
-    if (offset < 0 || count < 0 || offset > (double)data.length || count > (double)data.length - offset)
-        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    ta_bytes literal = {offset == 0 ? data.data : data.data + (size_t)offset, (size_t)count};
-    return ta_managed_store(invocation, ta_bigint_decode(&invocation->managed, literal, TA_BIGINT_MAGNITUDE));
-}
-
-bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
-{
-    if (intrinsic == TA_INTRINSIC_BIGINT_LITERAL) return ta_bigint_constant(invocation);
-    const ta_bigint *right = ta_bigint_at(invocation, ta_pop(invocation));
-    if (right == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    if (intrinsic == TA_INTRINSIC_BIGINT_NONZERO) return ta_push(invocation, right->count != 0);
-    if (intrinsic == TA_INTRINSIC_BIGINT_NEGATE)
-        return ta_managed_store(invocation, ta_bigint_negate(&invocation->managed, right));
-    /* Resolve both handles before allocating. Values are immutable. */
-    double left_handle = ta_pop(invocation);
-    const ta_bigint *left = ta_bigint_at(invocation, left_handle);
-    if (left == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    if (intrinsic == TA_INTRINSIC_BIGINT_COMPARE) return ta_push(invocation, ta_bigint_compare(left, right));
-    if (intrinsic == TA_INTRINSIC_BIGINT_POWER) {
-        if (right->negative) return ta_language_error(invocation, TA_ERROR_RANGEERROR, "BigInt exponent must be nonnegative");
-        const ta_bigint *result = ta_bigint_power(&invocation->managed, left, right);
-        return result == left ? ta_push(invocation, left_handle) : ta_managed_store(invocation, result);
-    }
-    ta_bigint_operator operator;
-    switch (intrinsic) {
-        case TA_INTRINSIC_BIGINT_ADD: operator = TA_BIGINT_ADD; break;
-        case TA_INTRINSIC_BIGINT_SUBTRACT: operator = TA_BIGINT_SUBTRACT; break;
-        case TA_INTRINSIC_BIGINT_MULTIPLY: operator = TA_BIGINT_MULTIPLY; break;
-        default:
-            if (right->count == 0) return ta_language_error(invocation, TA_ERROR_RANGEERROR, "BigInt division by zero");
-            operator = intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ? TA_BIGINT_DIVIDE : TA_BIGINT_REMAINDER;
-            break;
-    }
-    return ta_managed_store(invocation, ta_bigint_calculate(&invocation->managed,
-        (ta_bigint_operation){left, right, operator}));
-}
-
-bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic)
-{
-    double input = ta_pop(state);
-    if (intrinsic == TA_INTRINSIC_BIGINT_TO_NUMBER) {
-        const ta_bigint *integer = ta_bigint_at(state, input);
-        if (integer == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        return ta_push(state, ta_bigint_to_number(integer));
-    }
-    ta_bigint *integer;
-    ta_tinyscript_status status;
-    if (intrinsic == TA_INTRINSIC_BIGINT_FROM_STRING) {
-        ta_string_view text;
-        if (!ta_string_view_at(state, input, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        status = ta_bigint_from_string(&state->managed, text.units, &integer);
-    } else status = ta_bigint_from_number(&state->managed, input, &integer);
-    if (status == TA_TINYSCRIPT_TRAP)
-        return intrinsic == TA_INTRINSIC_BIGINT_FROM_STRING ?
-            ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid BigInt string") :
-            ta_language_error(state, TA_ERROR_RANGEERROR, "BigInt requires an integral finite number");
-    if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
-    return ta_managed_store(state, integer);
-}
-
 /* Well-known symbols have image-independent identities. Fresh symbols and
  * the global symbol registry belong to this isolated execution agent. */
 bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out)
@@ -1371,112 +1305,6 @@ uint32_t ta_regex_word(const uint8_t *p)
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
-{
-    if (ta_tag_kind(value.bits) != TA_NUMBER) return false;
-    uint64_t magnitude = value.bits & (UINT64_MAX >> 1);
-    uint64_t infinity = UINT64_C(0x7ff0000000000000);
-    if (predicate == TA_NUMBER_ISFINITE) return magnitude < infinity;
-    if (predicate == TA_NUMBER_ISNAN) return magnitude > infinity;
-    unsigned exponent = (unsigned)(magnitude >> 52);
-    if (magnitude == 0) return true;
-    if (exponent < 1023 || exponent == 2047 || (predicate == TA_NUMBER_ISSAFEINTEGER && exponent >= 1076))
-        return false;
-    return exponent >= 1075 || (magnitude & ((UINT64_C(1) << (1075 - exponent)) - 1)) == 0;
-}
-
-bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii)
-{
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *units = ta_allocate(&state->managed, ascii.length * 2, 1);
-    if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = (ta_buffer){units, ascii.length * 2, 0};
-    ta_writer writer = {storage, false};
-    ta_write_ascii_units(&writer, ascii);
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
-    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
-}
-
-static bool ta_radix_argument(ta_tinyscript_invocation *state, ta_binary64 arg, unsigned *out)
-{
-    if (ta_tag_kind(arg.bits) == TA_VOID) { *out = 10; return true; }
-    double radix;
-    if (!ta_require_number(state, arg, &radix)) return false;
-    radix = ta_round_integral(TA_OP_F64_TRUNC, radix);
-    if (!(radix >= 2 && radix <= 36))
-        return ta_language_error(state, TA_ERROR_RANGEERROR, "Radix must be between 2 and 36");
-    *out = (unsigned)radix;
-    return true;
-}
-
-bool ta_bigint_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
-{
-    if (!ta_primitive_receiver(state, receiver, TA_BIGINT, &receiver)) return false;
-    if (id == TA_NATIVE_PROTO_BIGINT_VALUEOF) return ta_push_slot(state, receiver);
-    unsigned radix;
-    if (!ta_radix_argument(state, arg, &radix)) return false;
-    size_t before = state->managed.used;
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = (ta_buffer){state->managed.data + state->managed.used, state->managed.capacity - state->managed.used, 0};
-    if (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), radix, storage, true))
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return ta_finish_string(state, storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
-}
-
-bool ta_number_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
-{
-    if (!ta_primitive_receiver(state, receiver, TA_NUMBER, &receiver)) return false;
-    double number = receiver.number;
-    if (id == TA_NATIVE_PROTO_NUMBER_VALUEOF) return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
-    if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING) {
-        unsigned radix;
-        if (!ta_radix_argument(state, arg, &radix)) return false;
-        uint8_t output[TA_RADIX_BYTES];
-        size_t length = ta_number_radix(number, radix, output);
-        return ta_ascii_value(state, (ta_bytes){output, length});
-    }
-    ta_number_format format = id == TA_NATIVE_PROTO_NUMBER_TOFIXED ? TA_NUMBER_FIXED :
-                              id == TA_NATIVE_PROTO_NUMBER_TOPRECISION ? TA_NUMBER_PRECISION : TA_NUMBER_EXPONENTIAL;
-    int precision = format == TA_NUMBER_FIXED ? 0 : -1;
-    if (ta_tag_kind(arg.bits) != TA_VOID) {
-        double digits;
-        if (!ta_require_number(state, arg, &digits)) return false;
-        digits = digits != digits ? 0 : ta_round_integral(TA_OP_F64_TRUNC, digits);
-        bool finite = number < ta_binary64_infinity() && number > -ta_binary64_infinity();
-        if (format == TA_NUMBER_FIXED || finite) {
-            int minimum = format == TA_NUMBER_PRECISION ? 1 : 0;
-            if (digits < minimum || digits > 100)
-                return ta_language_error(state, TA_ERROR_RANGEERROR, "Number format precision out of range");
-            precision = (int)digits;
-        }
-    }
-    uint8_t output[TA_FORMAT_BYTES];
-    size_t length = ta_format_number(number, format, precision, output);
-    return ta_ascii_value(state, (ta_bytes){output, length});
-}
-
-bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
-{
-    double number;
-    if (id == TA_NATIVE_GLOBAL_ISNAN || id == TA_NATIVE_GLOBAL_ISFINITE) {
-        if (!ta_require_number(state, arg, &number)) return false;
-        bool result = id == TA_NATIVE_GLOBAL_ISNAN ? number != number :
-            number > -ta_binary64_infinity() && number < ta_binary64_infinity();
-        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, result));
-    }
-    if (ta_tag_kind(arg.bits) == TA_SYMBOL)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
-    if (!ta_value_string(state, arg)) return false;
-    ta_string_view text;
-    if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (id == TA_NATIVE_GLOBAL_PARSEINT) {
-        if (!ta_require_number(state, second, &number)) return false;
-        number = ta_parse_integer(text.units, ta_number_word(number));
-    } else if (!ta_parse_number(text.units, TA_NUMBER_DECIMAL_PREFIX, &number)) number = ta_binary64_nan();
-    return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
-}
-
 /* Use the free end of the managed arena while transforming. A malformed
  * escape can throw without committing the partially produced output. */
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument)
@@ -1845,29 +1673,6 @@ bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiv
     return true;
 }
 
-/* These are ordinary hidden data properties. Their key spans and names are
- * shared by the runtime. Only the realm's property slots are mutable. */
-static bool ta_get_math_object(ta_tinyscript_invocation *state)
-{
-    if (state->math_object) return ta_push(state, state->math_object);
-    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
-    ta_record *math = ta_record_at(state, ta_pop(state));
-    for (unsigned i = 0; i < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++i) {
-        ta_key key = {.type = TA_STRING, .value = TA_MATH_NAME_REFERENCE + (int32_t)i, .read_only = true, .permanent = true};
-        if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_hidden_field(state, math, key, ta_pack_value(TA_NUMBER, ta_math_constants[i].value))) return false;
-    }
-    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
-        unsigned id = ta_math_functions[i];
-        if (!ta_hidden_field(state, math, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
-    }
-    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
-    tag.read_only = true;
-    if (!ta_hidden_field(state, math, tag, ta_pack_value(TA_STRING, TA_FIELD_MATH))) return false;
-    state->math_object = math->identity;
-    return ta_push(state, math->identity);
-}
-
 /* Identifiers and globalThis properties share the realm's ordinary object.
  * Only materialize it when a program performs a global lookup. The private
  * realm handle remains stable even if guest code replaces globalThis. */
@@ -2213,7 +2018,7 @@ bool ta_global_object(ta_tinyscript_invocation *state)
 
 /* A private record holds lexical values and remembers names declared with
  * var. Object properties with the same spelling retain independent values. */
-static uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
+uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
 
 static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mode, ta_binary64 name)
 {
@@ -2299,33 +2104,6 @@ bool ta_constructor_original(ta_tinyscript_invocation *state)
         if (env && ta_record_own(env, &key, &value) && value != ta_var_marker()) return ta_push(state, 0);
         return ta_push(state, ta_record_own(ta_record_at(state, state->global_object), &key, &value) &&
             value == ta_pack_value(TA_NATIVE, id).bits);
-    }
-    return ta_push(state, 0);
-}
-
-bool ta_math_original(ta_tinyscript_invocation *state)
-{
-    int32_t name = (int32_t)ta_pop(state);
-    /* Even a read from a fresh array can invoke an inherited getter which
-     * replaces a binding used later in this otherwise scalar kernel. */
-    if (state->has_guest_accessors) return ta_push(state, 0);
-    if (!state->global_object) return ta_push(state, 1);
-    ta_key math = ta_fixed_key(TA_FIELD_MATH);
-    uint64_t value;
-    const ta_record *env = ta_record_at(state, state->script_environment);
-    const ta_record *global = ta_record_at(state, state->global_object);
-    if ((env && ta_record_own(env, &math, &value) && value != ta_var_marker()) ||
-        !ta_record_own(global, &math, &value) || value != ta_pack_value(TA_RECORD, state->math_object).bits)
-        return ta_push(state, 0);
-    ta_key member = {.type = TA_STRING, .value = name};
-    if (!ta_make_key(state, &member)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_record_own(ta_record_at(state, state->math_object), &member, &value) ||
-        ta_tag_kind(value) != TA_NATIVE) return ta_push(state, 0);
-    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
-        unsigned id = ta_math_functions[i];
-        if (value != ta_pack_value(TA_NATIVE, id).bits) continue;
-        ta_key expected = ta_native_key(id);
-        return ta_push(state, ta_same_property(&member, &expected));
     }
     return ta_push(state, 0);
 }
@@ -2999,59 +2777,6 @@ bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, t
     uint8_t result = ta_native_methods[id].result;
     if (!ok || result == TA_DYNAMIC) return ok;
     return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
-}
-
-bool ta_invoke_math_opcode(ta_tinyscript_invocation *state, uint8_t opcode, ta_native_arguments args)
-{
-    double result;
-    if (opcode == TA_OP_F64_MIN || opcode == TA_OP_F64_MAX) {
-        result = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() : -ta_binary64_infinity();
-        for (uint32_t i = 0; i < args.count; ++i) {
-            double next;
-            if (!ta_require_number(state, args.values[i], &next)) return false;
-            result = ta_extremum(opcode, result, next);
-        }
-    } else {
-        ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
-        if (!ta_require_number(state, first, &result)) return false;
-        switch (opcode) {
-            case TA_OP_F32_DEMOTE_F64: result = ta_promote_f32(ta_demote_f64(result)); break;
-            case TA_OP_F64_SQRT: result = ta_square_root(result); break;
-            case TA_OP_F64_ABS: {
-                ta_binary64 value = {.number = result};
-                value.bits &= UINT64_MAX >> 1;
-                result = value.number;
-                break;
-            }
-            default: result = ta_round_integral(opcode, result); break;
-        }
-    }
-    return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
-}
-
-bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t method, ta_binary64 first, ta_binary64 second)
-{
-    double x;
-    if (!ta_require_number(state, first, &x)) return false;
-    switch (method) {
-        case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: {
-            double y;
-            if (!ta_require_number(state, second, &y)) return false;
-            x = method == TA_NATIVE_STATIC_MATH_POW ? ta_number_power(x, y) : ta_integer_value(ta_number_word(x) * ta_number_word(y));
-            break;
-        }
-        case TA_NATIVE_STATIC_MATH_CLZ32: x = ta_integer_count(TA_OP_I32_CLZ, ta_number_word(x)); break;
-        case TA_NATIVE_STATIC_MATH_SIGN: x = x > 0 ? 1 : x < 0 ? -1 : x; break;
-        case TA_NATIVE_STATIC_MATH_F16ROUND: x = ta_round_f16(x); break;
-        case TA_NATIVE_STATIC_MATH_ROUND: {
-            double integral = ta_round_integral(TA_OP_F64_TRUNC, x);
-            double fraction = x - integral;
-            x = fraction >= 0.5 ? integral + 1 : fraction < -0.5 ? integral - 1 : integral;
-            break;
-        }
-        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    }
-    return ta_push_slot(state, ta_pack_value(TA_NUMBER, x));
 }
 
 static void ta_disassemble_function(ta_writer *writer, const ta_prepared_function *function, uint32_t index)
