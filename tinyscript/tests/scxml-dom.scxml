@@ -1,0 +1,27 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" initial="read">
+  <datamodel>
+    <data id="doc"><catalog xmlns="urn:catalog" xmlns:p="urn:parts">
+      <p:group><p:item label="A&amp;B"/><p:item label=""/></p:group>
+      <p:item label="outside"/>
+    </catalog></data>
+    <data id="item" expr="doc.getElementsByTagName('p:item')[0]"/>
+  </datamodel>
+  <state id="read">
+    <onentry><send event="delivery"><param name="nested" expr="[doc, item, item, '&lt;xml/>', 42n]"/></send></onentry>
+    <transition event="delivery" target="pass" cond="
+      _event.data.nested[0] !== doc &amp;&amp;
+      _event.data.nested[0].getElementsByTagName('*').length === 5 &amp;&amp;
+      _event.data.nested[0].documentElement.localName === 'catalog' &amp;&amp;
+      _event.data.nested[0].documentElement.namespaceURI === 'urn:catalog' &amp;&amp;
+      _event.data.nested[0].getElementsByTagName('p:group')[0].getElementsByTagName('p:item').length === 2 &amp;&amp;
+      _event.data.nested[0].getElementsByTagName('p:item')[0] === _event.data.nested[1] &amp;&amp;
+      _event.data.nested[1] === _event.data.nested[2] &amp;&amp;
+      _event.data.nested[1].getAttribute('label') === 'A&amp;B' &amp;&amp;
+      _event.data.nested[1].getAttribute('missing') === null &amp;&amp;
+      _event.data.nested[0].getElementsByTagName('p:item')[1].getAttribute('label') === '' &amp;&amp;
+      _event.data.nested[3] === '&lt;xml/>' &amp;&amp; _event.data.nested[4] === 42n"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>
