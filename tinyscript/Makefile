@@ -69,9 +69,13 @@ $(BUILD) $(BUILD)/parse:
 $(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-test: all spec $(BUILD)/embedding-test
+$(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+test: all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
+	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
 
 clean:
 	rm -rf $(BUILD)
