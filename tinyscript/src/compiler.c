@@ -156,7 +156,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -1731,6 +1731,13 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     }
     if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean") || ta_is(builtin, "String")) {
         ++reader->position;
+        if (ta_is(builtin, "String") && ta_take(reader, ".")) {
+            if (!ta_expect(reader, "prototype")) return false;
+            ta_call_intrinsic(body, TA_INTRINSIC_STRING_PROTOTYPE);
+            expression->types[expression->depth++] = TA_RECORD;
+            expression->wants_operand = false;
+            return true;
+        }
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
         if (ta_is(builtin, "BigInt") && ta_take(reader, ".")) {
             if (ta_take(reader, "prototype")) {
@@ -2800,25 +2807,6 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
     ta_copy_inline_body(&body->writer, callee, (ta_inline_frame){&arguments, first_local, exit == TA_RETURN_BLOCK});
 }
 
-static bool ta_string_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
-{
-    ta_writer *writer = &body->writer;
-    ta_operator *call = &expression->operators[expression->count - 1];
-    if (expression->depth != call->base + 1) return ta_error(reader, "expected string method argument");
-    uint8_t input = expression->types[--expression->depth];
-    if (call->commas != 0) {
-        if (input != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
-    } else if (input == TA_BOOLEAN || input == TA_NULL) {
-        ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
-    } else if (input == TA_VOID) ta_number_constant(writer, 0);
-    else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
-    else if (input != TA_NUMBER) {
-        ta_box_value(body, input);
-        call->saved_slot = 1;
-    }
-    return true;
-}
-
 static bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     uint8_t receiver = expression->types[expression->depth - 1];
@@ -2835,14 +2823,8 @@ static bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *e
         return true;
     }
     if (!ta_expect(reader, "(")) return false;
-    if (receiver == TA_STRING) {
-        uint8_t arity = (uint8_t)(ta_signatures[ta_intrinsics[method].type].count - 1u);
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL,
-            .base = --expression->depth, .function = method, .opcode = arity, .value_type = result};
-    } else {
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_COLLECTION_CALL,
-            .base = expression->depth, .function = method, .value_type = result};
-    }
+    expression->operators[expression->count++] = (ta_operator){.kind = TA_COLLECTION_CALL,
+        .base = expression->depth, .function = method, .value_type = result};
     expression->wants_operand = true;
     return true;
 }
@@ -3262,7 +3244,7 @@ static bool ta_private_call(ta_body *body, ta_expression *expr, ta_operator call
 /* The method was resolved before evaluating its arguments. Dispatch an
  * override with the original receiver and arguments, or enter the linked
  * library body with an explicit distinction between missing and undefined. */
-static bool ta_open_array_dispatch(ta_reader *reader, ta_body *body, uint32_t count)
+static bool ta_open_method_dispatch(ta_reader *reader, ta_body *body, uint32_t count)
 {
     if (!ta_argument_locals(reader, body, count)) return false;
     const uint8_t *slots = body->argument_slots;
@@ -3276,7 +3258,7 @@ static bool ta_open_array_dispatch(ta_reader *reader, ta_body *body, uint32_t co
     return true;
 }
 
-static void ta_close_array_dispatch(ta_body *body, uint32_t kept, uint32_t argc)
+static void ta_close_method_dispatch(ta_body *body, uint32_t kept, uint32_t argc)
 {
     ta_write_byte(&body->writer, TA_OP_ELSE);
     for (uint32_t i = 0; i < body->program->arity + 2; ++i) {
@@ -3290,7 +3272,7 @@ static void ta_close_array_dispatch(ta_body *body, uint32_t kept, uint32_t argc)
 
 static bool ta_call_concat(ta_reader *reader, ta_body *body, uint32_t argc)
 {
-    if (!ta_open_array_dispatch(reader, body, argc + 2)) return false;
+    if (!ta_open_method_dispatch(reader, body, argc + 2)) return false;
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
     for (uint32_t i = 0; i < argc + 2; ++i) {
         if (i == 1) continue; /* slot 1 is the method */
@@ -3299,14 +3281,33 @@ static bool ta_call_concat(ta_reader *reader, ta_body *body, uint32_t argc)
     }
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_CONCAT_FINISH);
     ta_box_value(body, TA_ARRAY);
-    ta_close_array_dispatch(body, argc + 2, argc);
+    ta_close_method_dispatch(body, argc + 2, argc);
+    return true;
+}
+
+static bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call)
+{
+    unsigned argc = call.commas;
+    if (!ta_open_method_dispatch(reader, body, argc + 2)) return false;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[0]);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
+    const unsigned signature = ta_intrinsics[call.function].type;
+    for (unsigned i = 1; i < ta_signatures[signature].count; ++i) {
+        if (i <= argc) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i + 1]);
+        else ta_box_value(body, TA_VOID);
+        if (ta_signatures[signature].arguments[i] == TA_NUMBER)
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
+    }
+    ta_call_intrinsic(body, (uint8_t)call.function);
+    ta_box_value(body, ta_native_methods[ta_intrinsics[call.function].native].result);
+    ta_close_method_dispatch(body, argc + 2, argc);
     return true;
 }
 
 static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, uint32_t argc)
 {
     uint32_t count = 2u + call.opcode;
-    if (!ta_open_array_dispatch(reader, body, count)) return false;
+    if (!ta_open_method_dispatch(reader, body, count)) return false;
     const uint8_t *slots = body->argument_slots;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
@@ -3328,7 +3329,7 @@ static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, 
     }
     ta_call_definition(body, TA_MAX_FUNCTIONS + 1u + reducer * TA_ARRAY_VISITORS + call.function);
     ta_box_value(body, ta_array_visitors[call.function].result);
-    ta_close_array_dispatch(body, count, argc);
+    ta_close_method_dispatch(body, count, argc);
     return true;
 }
 
@@ -3387,25 +3388,25 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     }
     if (marker.kind == TA_NUMBER_CALL && !expression->wants_operand &&
         !ta_number_argument(reader, body, expression)) return false;
-    if (marker.kind == TA_STRING_CALL && !expression->wants_operand) {
-        if (!ta_string_argument(reader, body, expression)) return false;
-        marker = expression->operators[expression->count - 1];
-    }
     if ((marker.kind == TA_COLLECTION_CALL || marker.kind == TA_COLLECTION_CONSTRUCTOR) && !expression->wants_operand) {
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL || marker.kind == TA_APPLY_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL || marker.kind == TA_APPLY_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
         unsigned actual = argc;
         if (marker.kind == TA_METHOD_CALL && marker.opcode > body->program->arity)
             actual -= 2; /* The library's invokeCallback supplies receiver and callee explicitly. */
-        if ((marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL) &&
+        if ((marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL) &&
             actual > body->program->arity) return ta_error(reader, "argument count exceeds image frame width");
-        for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
+        if (marker.kind != TA_BUILTIN_CALL)
+            for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
         if (marker.kind == TA_APPLY_CALL) {
             if (!ta_apply_callback(reader, body)) return false;
+        } else if (marker.kind == TA_BUILTIN_CALL) {
+            marker.commas = (uint8_t)argc;
+            if (!ta_call_checked_builtin(reader, body, marker)) return false;
         } else if (marker.kind == TA_CONCAT_CALL) {
             if (!ta_call_concat(reader, body, argc)) return false;
         } else if (marker.kind == TA_VISITOR_CALL) {
@@ -3484,11 +3485,6 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
             ta_number_constant(&body->writer, 0);
             ta_integer(&body->writer, TA_VOID);
         }
-        ta_call_intrinsic(body, (uint8_t)marker.function);
-        expression->types[marker.base - 1] = marker.value_type;
-    } else if (marker.kind == TA_STRING_CALL) {
-        if (marker.saved_slot) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
-        if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
     } else if (marker.kind == TA_REGEX_CALL) {
@@ -3872,10 +3868,31 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             }
             bool builtin_object = ta_collection_type(receiver) || ta_weak_collection_type(receiver) || receiver == TA_WEAK_REF;
             bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
-            bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
-                                 (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
+            if (receiver == TA_STRING && next_call) {
+                unsigned method = 0;
+                for (unsigned i = 0; i < sizeof ta_builtin_members / sizeof ta_builtin_members[0]; ++i) {
+                    if (ta_builtin_members[i].owner == TA_STRING && ta_is(ta_peek(reader), ta_builtin_members[i].name)) {
+                        method = ta_builtin_members[i].intrinsic;
+                        break;
+                    }
+                }
+                if (method && ta_intrinsics[method].native) {
+                    reader->position += 2;
+                    ta_box_value(body, receiver);
+                    if (!ta_duplicate_receiver(reader, body)) return 0;
+                    ta_integer(&body->writer, method);
+                    ta_call_intrinsic(body, TA_INTRINSIC_BUILTIN_OVERRIDE);
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_BUILTIN_CALL,
+                        .function = method, .base = --expression.depth, .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
+                    expression.wants_operand = true;
+                    continue;
+                }
+            }
+            bool string_field = receiver == TA_STRING && (!ta_is(ta_peek(reader), "length") ||
+                (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
+            bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || (builtin_field && !next_call) ||
+            if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -3971,34 +3988,20 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_builtin_member(reader, body, &expression)) return 0;
                 continue;
             }
-            if (expression.depth == 0 || expression.types[expression.depth - 1] != TA_STRING) {
+            if (receiver != TA_STRING || !ta_take(reader, "length")) {
                 ta_error(reader, "unsupported member receiver");
                 return 0;
             }
-            if (ta_take(reader, "length")) {
-                ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
-                ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
-                expression.types[expression.depth - 1] = TA_NUMBER;
-            } else {
-                if (!ta_is(ta_peek(reader), "charCodeAt") && !ta_is(ta_peek(reader), "charAt")) {
-                    if (!ta_builtin_member(reader, body, &expression)) return 0;
-                    continue;
-                }
-                bool code = ta_take(reader, "charCodeAt");
-                if ((!code && !ta_expect(reader, "charAt")) || !ta_expect(reader, "(")) return 0;
-                expression.operators[expression.count++] = (ta_operator){
-                    .kind = TA_STRING_CALL, .base = expression.depth,
-                    .function = code ? TA_INTRINSIC_STRING_CHAR_CODE_AT : TA_INTRINSIC_STRING_CHAR_AT,
-                    .value_type = code ? TA_NUMBER : TA_STRING};
-                expression.wants_operand = true;
-            }
+            ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
+            ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+            expression.types[expression.depth - 1] = TA_NUMBER;
         } else if (ta_is(token, "?") || ta_is(token, ":")) {
             if (!ta_conditional(reader, body, &expression)) return 0;
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_BUILTIN_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;
@@ -4006,8 +4009,6 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_array_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_COLLECTION_CALL || marker->kind == TA_COLLECTION_CONSTRUCTOR) {
                 if (!ta_collection_argument(reader, body, &expression)) return 0;
-            } else if (marker->kind == TA_STRING_CALL) {
-                if (!ta_string_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_CONVERSION_CALL || marker->kind == TA_REGEX_CALL) {
                 if (!ta_conversion_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_NUMBER_CALL) {
@@ -4483,7 +4484,8 @@ static bool ta_log(ta_reader *reader, ta_body *body)
         capability = TA_INTRINSIC_LOG_ARGUMENTS;
     } else {
         uint8_t type = ta_compile_expression(reader, body);
-        if (type == TA_BIGINT) capability = TA_INTRINSIC_BIGINT_LOG;
+        if (type == TA_DYNAMIC) capability = TA_INTRINSIC_LOG_VALUE;
+        else if (type == TA_BIGINT) capability = TA_INTRINSIC_BIGINT_LOG;
         else if (type == TA_STRING) capability = TA_INTRINSIC_STRING_LOG;
         else if (type != TA_NUMBER)
             return ta_error(reader, "console.log accepts one Number, BigInt, or string");
