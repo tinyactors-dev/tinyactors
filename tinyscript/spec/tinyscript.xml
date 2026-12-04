@@ -265,7 +265,7 @@
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
-    <feature name="Equality" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Equality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
     <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Function_call" area="operators" status="partial">Call a named function, select one at runtime, or call a property by name or computed key. Arguments evaluate once in source order. Generic entries receive undefined for missing arguments and drop excess arguments after evaluation.</feature>
@@ -273,7 +273,7 @@
     <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
     <feature name="Increment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Inequality" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Inequality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
     <feature name="Left_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -833,6 +833,7 @@
     <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
     <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
+    <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
