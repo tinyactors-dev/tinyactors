@@ -304,7 +304,7 @@ Finalization callbacks remain in scope.
 ## Keep guest state across calls
 
 A host can prepare one image and open a separate realm for each session.
-`ta_tinyscript_open_realm` takes caller-owned memory and a slot count. Each
+`ta_tinyscript_open_realm` takes a `ta_tinyscript_realm_request`: the prepared module, caller-owned memory and a slot count. Each
 slot starts as `undefined`. A slot can retain any JavaScript value,
 including an object graph, a symbol, a map, or a closure. The collector
 traces these values until the host overwrites or clears the slot.
@@ -386,7 +386,7 @@ Each invocation has its own execution workspace and can share a prepared
 module. Fuel counts decoded WASM operations.
 
 For an export such as `append(s: string): string`, call
-`ta_tinyscript_invoke_values` with a `TA_TINYSCRIPT_STRING_VALUE` containing
+`ta_tinyscript_invoke_values` with the request's `values` pointing to a `TA_TINYSCRIPT_STRING_VALUE` containing
 UTF-16LE bytes. Arguments are copied before the call returns. After
 `ta_tinyscript_run` reports `TA_TINYSCRIPT_DONE`, use
 `ta_tinyscript_read_result`. A zero-capacity buffer reports the required
