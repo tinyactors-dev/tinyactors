@@ -10,6 +10,7 @@ typedef struct {
     ta_bytes tail;
     double value;
     uint8_t type;
+    bool hidden; /* Non-enumerable own property. Not part of key identity. */
 } ta_key;
 
 typedef struct {

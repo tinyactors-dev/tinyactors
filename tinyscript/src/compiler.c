@@ -1073,16 +1073,25 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
-    if (ta_take(reader, "Object")) {
+    bool reflect = ta_take(reader, "Reflect");
+    if (reflect || ta_take(reader, "Object")) {
         if (!ta_expect(reader, ".")) return false;
-        if (ta_take(reader, "prototype")) {
+        if (!reflect && ta_take(reader, "prototype")) {
             ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_ROOT);
             expression->types[expression->depth++] = TA_RECORD;
             expression->wants_operand = false;
             return true;
         }
         uint8_t method, arity = 2, result = TA_DYNAMIC;
-        if (ta_take(reader, "create")) { method = TA_INTRINSIC_OBJECT_CREATE; result = TA_RECORD; }
+        if (reflect) {
+            if (!ta_expect(reader, "ownKeys")) return false;
+            method = TA_INTRINSIC_REFLECT_KEYS; arity = 1; result = TA_ARRAY;
+        } else if (ta_take(reader, "keys")) { method = TA_INTRINSIC_OBJECT_KEYS; arity = 1; result = TA_ARRAY; }
+        else if (ta_take(reader, "values")) { method = TA_INTRINSIC_OBJECT_VALUES; arity = 1; result = TA_ARRAY; }
+        else if (ta_take(reader, "entries")) { method = TA_INTRINSIC_OBJECT_ENTRIES; arity = 1; result = TA_ARRAY; }
+        else if (ta_take(reader, "getOwnPropertyNames")) { method = TA_INTRINSIC_OBJECT_NAMES; arity = 1; result = TA_ARRAY; }
+        else if (ta_take(reader, "getOwnPropertySymbols")) { method = TA_INTRINSIC_OBJECT_SYMBOLS; arity = 1; result = TA_ARRAY; }
+        else if (ta_take(reader, "create")) { method = TA_INTRINSIC_OBJECT_CREATE; result = TA_RECORD; }
         else if (ta_take(reader, "getPrototypeOf")) { method = TA_INTRINSIC_OBJECT_PROTOTYPE; arity = 1; }
         else if (ta_take(reader, "setPrototypeOf")) method = TA_INTRINSIC_OBJECT_SET_PROTOTYPE;
         else if (ta_take(reader, "hasOwn")) { method = TA_INTRINSIC_OBJECT_HAS_OWN; result = TA_BOOLEAN; }
@@ -1327,7 +1336,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
         ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
-    else if (ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
+    else if (ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
      * already bound but uninitialized. Only trap if the path is executed. */
     unsigned inner = 0;
@@ -1453,7 +1462,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number") ||
-                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
+                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Object") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
