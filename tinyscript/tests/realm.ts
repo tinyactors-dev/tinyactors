@@ -19,3 +19,5 @@ export function inspect(probe: any) {
 export function subscribe() { return new Map([[1, 21]]); }
 export function offset(table: Map<number, number>) { return table.get(1); }
 export function clock() { return Date.now(); }
+export function failWithRecord() { throw {attempts: 17}; }
+export function attempts(session: any) { return session.attempts; }

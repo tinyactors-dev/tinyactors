@@ -150,7 +150,7 @@ typedef struct {
 /* Call by slot index, then drive run/reply/resume normally. A rejected
  * call preserves the preceding result. Job boundaries are explicit. */
 ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request);
-/* Read a DONE result. For byte-valued results, storage.length reports the
+/* Read a DONE result or an uncaught THROWN payload. For byte-valued results, storage.length reports the
  * required size on LIMIT. Retry with a larger buffer without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
                                               ta_tinyscript_buffer *storage,

@@ -140,6 +140,7 @@ typedef struct {
     bool debug;
     bool input_memory;
     bool export_memory;
+    bool exception_tag;
     const uint8_t *imports;
     uint32_t import_count;
 } ta_image;

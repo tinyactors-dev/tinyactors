@@ -244,8 +244,8 @@
     <feature name="let" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="return" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="switch" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="throw" area="statements" status="partial">Numeric throws in generator bodies enter the enclosing handler. Uncaught throws reach the embedder.</feature>
-    <feature name="try...catch" area="statements" status="partial">Generators support nested try/catch, try/finally and try/catch/finally, including optional catch bindings.</feature>
+    <feature name="throw" area="statements" status="partial">Ordinary functions throw arbitrary guest values through direct and indirect calls using a standard WebAssembly exception tag. Uncaught values reach the embedder by identity. Generator bodies support numeric throws.</feature>
+    <feature name="try...catch" area="statements" status="partial">Ordinary try/catch preserves object identity and supports optional, mutable and captured catch bindings. The loader prepares handler ranges once. Tag matching and stack unwinding run only when an exception is raised. Generators also support nested try/finally and try/catch/finally. Catchable built-in errors remain in progress.</feature>
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="var" area="statements" status="partial">Simple function-scoped names are initialized to undefined at entry. Initializers execute in source order. Repeated declarations share a binding with parameters and function declarations. Classic and for-of loops keep one shared variable across iterations. Module-level var and destructuring remain in scope.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -620,7 +620,7 @@
     <function name="ta_tinyscript_write_cbor_slot">Import a definite-length CBOR tree between calls. Failed imports restore the old slot, previous result, payload allocator and free handles.</function>
     <function name="ta_tinyscript_read_cbor_slot">Write a data tree with string-keyed records and dense arrays to a caller buffer. Traversal uses explicit scratch, ignores prototypes, and refuses cycles, unsupported values and lone surrogates. Repeated shared subtrees are written by value.</function>
     <function name="ta_tinyscript_write_slot">Between calls, copy a primitive or release a slot by setting it to undefined.</function>
-    <function name="ta_tinyscript_save_result">Keep a completed guest value by identity in a realm slot, including closures and cyclic objects.</function>
+    <function name="ta_tinyscript_save_result">Keep a returned or thrown guest value by identity in a realm slot, including closures and cyclic objects.</function>
     <function name="ta_tinyscript_call">Invoke another export in the same realm using slot indices as arguments. Check source types before replacing the previous call result.</function>
     <function name="ta_tinyscript_read_result">Return a tagged terminal value. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</function>
     <function name="ta_tinyscript_end_job">Clear kept objects at an explicit ECMAScript job boundary after a yielded, returned or thrown invocation. Synchronous host requests and fuel pauses remain in the current job.</function>
@@ -905,6 +905,7 @@
     <instruction code="3" name="loop" operand="block" />
     <instruction code="4" name="if" operand="block" />
     <instruction code="5" name="else" operand="none" />
+    <instruction code="8" name="throw" operand="index" />
     <instruction code="11" name="end" operand="none" />
     <instruction code="12" name="br" operand="index" />
     <instruction code="13" name="br_if" operand="index" />
@@ -912,6 +913,7 @@
     <instruction code="16" name="call" operand="index" />
     <instruction code="17" name="call_indirect" operand="indirect"/>
     <instruction code="26" name="drop" operand="none" />
+    <instruction code="31" name="try_table" operand="handlers" />
     <instruction code="32" name="local.get" operand="index" />
     <instruction code="33" name="local.set" operand="index" />
     <instruction code="34" name="local.tee" operand="index"/>
