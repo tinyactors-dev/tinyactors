@@ -59,7 +59,7 @@ enum {
 };
 
 /* The mode accompanying the first argument of the object_box import. */
-enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT };
+enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT, TA_BOX_NEW_STRING };
 
 /* Encoded operands of the script environment import. Each script checks all
  * of its declarations before installing its first binding. */
