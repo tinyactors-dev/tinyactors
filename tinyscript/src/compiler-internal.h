@@ -123,6 +123,22 @@ typedef struct ta_compiled_pattern {
     ta_bytes program;
 } ta_compiled_pattern;
 
+/* A generated namespace module's exports, in code-unit order (d-namespace-object): the plan
+ * ta_namespace_text makes, filled by ta_collect_namespaces with each export's key and binding. */
+typedef struct {
+    uint32_t key; /* The name's UTF-16 record in the image's data. */
+    uint32_t binding, flag; /* One-based global indices: the binding and its TDZ flag; 0 for none. */
+    uint32_t function; /* A function's definition index, or UINT32_MAX for a binding. */
+    uint8_t type;
+} ta_namespace_export;
+
+typedef struct ta_namespace_plan {
+    struct ta_namespace_plan *next;
+    uint32_t module, target, index, count;
+    ta_bytes *names;
+    ta_namespace_export *exports;
+} ta_namespace_plan;
+
 typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_export_entry *exports, *last_export;
@@ -132,6 +148,9 @@ typedef struct {
     ta_compiled_pattern *patterns;
     uint32_t pattern_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version (ta_image.regexps). */
+    ta_namespace_plan *namespaces, *last_namespace;
+    uint32_t namespace_count;
+    ta_bytes namespace_section; /* tinyscript.namespace's body after its version (ta_image.namespaces). */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. functions, assumed_results and workers are
      * parallel; addressed and table_functions are sized once the closures
@@ -476,6 +495,8 @@ bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32
 bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
+bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
+const ta_namespace_plan *ta_namespace_plan_of(const ta_program *program, uint32_t module);
 bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
 bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
 bool ta_read_for_write(ta_reader *reader, ta_body *body);

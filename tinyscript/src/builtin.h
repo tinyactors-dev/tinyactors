@@ -184,7 +184,7 @@ typedef struct {
 
 typedef struct { ta_binary64 get, set; } ta_accessor_descriptor;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE, TA_OBJECT_NAMESPACE } ta_object_kind;
 
 /* A handle's slot: its kind and its payload. */
 typedef struct {
@@ -209,6 +209,7 @@ typedef struct {
         uint64_t cell;
         uint64_t weak_target;
         uint32_t next_free;
+        uint32_t namespace_index; /* The module's namespace descriptor (d-namespace-object). */
     } value;
 } ta_object;
 
@@ -292,6 +293,7 @@ static const struct { uint8_t length; uint8_t units[24]; } ta_field_names[] = {
     {12, "e\0r\0r\0o\0r\0s"}, {8, "n\0e\0x\0t"}, {12, "c\0a\0l\0l\0e\0e"},
     {10, "i\0n\0d\0e\0x"}, {10, "i\0n\0p\0u\0t"}, {12, "g\0r\0o\0u\0p\0s"}, {14, "i\0n\0d\0i\0c\0e\0s"},
     {8, "J\0S\0O\0N"}, {14, "R\0e\0f\0l\0e\0c\0t"}, {14, "c\0o\0n\0s\0o\0l\0e"},
+    {12, "M\0o\0d\0u\0l\0e"},
 };
 
 typedef struct {
@@ -738,6 +740,9 @@ static inline bool ta_language_error(ta_tinyscript_executor *state, unsigned kin
 /* Ends the invocation as unsupported, with `reason` (a static string) as the outcome's message
  * (d-unsupported-reason). Out of line and cold: only refusals call it. */
 bool ta_unsupported(ta_tinyscript_executor *state, const char *reason);
+/* A failed ta_own_source_for: a module namespace object refused by the path's name (namespace.c). */
+bool ta_own_source_refused(ta_tinyscript_executor *state, ta_binary64 receiver, const char *path);
+bool ta_module_namespace_integrity(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t method);
 
 /* Handles and allocation.
  *

@@ -520,6 +520,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
             return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(TA_VOID)});
     }
     if (!array && !record) {
+        if (owner == TA_NAMESPACE) return ta_module_namespace_access(state, intrinsic, (const ta_binary64[]){receiver, name});
         if (!write) {
             ta_key key;
             if (!ta_property_key(state, name, &key)) return false;

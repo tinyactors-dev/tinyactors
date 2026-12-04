@@ -238,6 +238,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         case TA_SET: name = "Set"; break;
         case TA_WEAK_MAP: name = "WeakMap"; break;
         case TA_WEAK_SET: name = "WeakSet"; break;
+        case TA_NAMESPACE: custom = ta_pack_value(TA_STRING, TA_FIELD_MODULE).bits; name = "Module"; break;
         default:
             ta_record_lookup(state, state->hot.root, &key, &custom);
             switch (kind) {
@@ -402,7 +403,11 @@ again:;
             arena->used = before;
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
         } else if (!frame || frame->error || (kind != TA_VOID && kind != TA_NULL)) {
-            if (!ta_write_value_text(state, value, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_write_value_text(state, value, &writer)) {
+                if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                arena->used = before; /* No @@toPrimitive, toString or valueOf: a namespace has no prototype. */
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");
+            }
         }
         if (writer.failed) goto grow;
         while (frame && frame->next == (frame->error ? 2u : frame->array->length)) {
@@ -477,6 +482,7 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (!ta_push(state, scalar)) return false;
             return ta_convert_bigint(state, TA_INTRINSIC_BIGINT_TO_NUMBER);
         case TA_SYMBOL: return ta_numeric_type_error(state, value, "Cannot convert Symbol to Number");
+        case TA_NAMESPACE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");
         case TA_STRING: {
             ta_string_view text;
             if (!ta_string_view_at(state, scalar, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

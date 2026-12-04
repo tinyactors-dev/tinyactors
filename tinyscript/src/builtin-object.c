@@ -127,7 +127,10 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
     if (!ta_function_properties(state, &target)) return false;
     uint8_t kind = ta_tag_kind(target.bits);
     ta_own_source source = {0};
-    if (!ta_own_source_for(state, target, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_own_source_for(state, target, &source)) {
+        if (kind == TA_NAMESPACE) return ta_module_namespace_integrity(state, target, method);
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
     ta_record *record = NULL;
     ta_array *array = NULL;
     const ta_record *source_record = modify && kind == TA_RECORD ? ta_record_at(state, (uint32_t)target.bits) : NULL;
@@ -187,8 +190,11 @@ bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, t
     if (!ta_function_properties(state, &receiver)) return false;
     kind = ta_tag_kind(receiver.bits);
     if ((kind != TA_ARRAY && kind != TA_RECORD) ||
-        (parent_kind != TA_ARRAY && parent_kind != TA_RECORD && parent_kind != TA_NULL))
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        (parent_kind != TA_ARRAY && parent_kind != TA_RECORD && parent_kind != TA_NULL)) {
+        if (parent_kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+        if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        return parent_kind == TA_NULL || ta_language_error(state, TA_ERROR_TYPEERROR, "A module namespace object's prototype is immutable");
+    }
     return ta_change_parent(state, receiver, parent);
 }
 
@@ -229,6 +235,7 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_binary64 target
     bool same = holder.bits == owner.bits, found = false;
     for (;;) {
         if (!ta_function_properties(state, &holder)) return false;
+        if (ta_tag_kind(holder.bits) == TA_NAMESPACE) return true; /* A namespace's [[Set]] is false. */
         ta_property_flags flags = {0};
         if (!ta_set_descriptor(state, holder, &property->key, &flags, &found, result)) return false;
         if (found) {
@@ -276,7 +283,8 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_binary64 target
             if (!ta_array_put(state, array, property)) return false;
             if (extend) array->length = (uint32_t)property->key.value + 1;
         }
-    } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    } else if (kind == TA_NAMESPACE) return ta_unsupported(state, "Reflect.set with a module namespace object as the receiver");
+    else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_invalidate_fields(state);
     *result = ta_pack_value(TA_BOOLEAN, 1);
     return true;
@@ -326,8 +334,12 @@ bool ta_reflect_property(ta_tinyscript_executor *state, uint32_t method, ta_nati
     if (kind != TA_NULL && !ta_object_type(kind))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if ((kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(key)) ||
-        (ta_tag_kind(target.bits) != TA_RECORD && ta_tag_kind(target.bits) != TA_ARRAY && !ta_callable(target)))
+        (ta_tag_kind(target.bits) != TA_RECORD && ta_tag_kind(target.bits) != TA_ARRAY && !ta_callable(target))) {
+        if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+        /* A namespace's [[SetPrototypeOf]] keeps its null prototype: true only for null. */
+        if (ta_tag_kind(target.bits) == TA_NAMESPACE) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, kind == TA_NULL));
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    }
     ta_parent_change change = {.object = target, .parent = key};
     return ta_prepare_parent_change(state, target, key) && ta_try_change_parent(state, &change) &&
         ta_push_slot(state, ta_pack_value(TA_BOOLEAN, change.rejection == NULL));
@@ -388,8 +400,9 @@ bool ta_descriptors(ta_tinyscript_executor *state, unsigned method, ta_property_
     }
     ta_own_source source = {0};
     ta_property_order order;
-    if (!ta_own_source_for(state, query.receiver, &source) ||
-        !ta_order_properties(state, &source, TA_INTRINSIC_REFLECT_KEYS, &order) ||
+    if (!ta_own_source_for(state, query.receiver, &source))
+        return kind == TA_NAMESPACE ? ta_unsupported(state, "Object.getOwnPropertyDescriptors of a module namespace object") : false;
+    if (!ta_order_properties(state, &source, TA_INTRINSIC_REFLECT_KEYS, &order) ||
         !ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
     for (uint32_t i = 0; i < order.count; ++i) {
@@ -455,7 +468,10 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_bina
     ta_binary64 undef = ta_pack_value(TA_VOID, 0), object = target;
     if (!ta_function_properties(state, &object)) return false;
     uint8_t kind = ta_tag_kind(object.bits);
-    if (kind != TA_RECORD && kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (kind != TA_RECORD && kind != TA_ARRAY) {
+        if (kind == TA_NAMESPACE) return ta_unsupported(state, "defining a property of a module namespace object");
+        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    }
     bool length = kind == TA_ARRAY && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
     if (length && ta_desc_has(&input, TA_DESC_VALUE)) {
         if (!ta_push_slot(state, input.values[TA_DESC_VALUE]) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
@@ -687,7 +703,8 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     ta_binary64 parent = create ? first : arg;
     uint8_t kind = ta_tag_kind(parent.bits);
     if (kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(parent))
-        return ta_object_type(kind) ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) :
+        return kind == TA_NAMESPACE ? ta_unsupported(state, "a module namespace object as a prototype") :
+            ta_object_type(kind) ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) :
             ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if (create) {
         ta_binary64 canonical = parent;
@@ -700,7 +717,11 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     uint8_t receiver = ta_tag_kind(first.bits);
     if (receiver == TA_NULL || receiver == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
     if (!ta_object_type(receiver)) return ta_push_slot(state, first);
-    if (receiver != TA_RECORD && receiver != TA_ARRAY && !ta_callable(first)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (receiver != TA_RECORD && receiver != TA_ARRAY && !ta_callable(first)) {
+        if (receiver != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (kind != TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "A module namespace object's prototype is immutable");
+        return ta_push_slot(state, first);
+    }
     return ta_change_parent(state, first, parent) && ta_push_slot(state, first);
 }
 

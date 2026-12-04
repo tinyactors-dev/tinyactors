@@ -385,6 +385,60 @@ static bool ta_regexp_section(ta_program *program)
     return true;
 }
 
+/* tinyscript.namespace's body (d-namespace-object): the count of descriptors, then each one's
+ * export count and its exports in code-unit order, each its key's record in the data, its
+ * binding's global index + 1 (0 for a function), its TDZ flag's global index + 1 (0 for none), the
+ * function's table slot (0 for a binding) and the binding's type, all unsigned LEB128. */
+bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
+{
+    if (!program->namespaces) return true;
+    size_t total = ta_leb_size(program->namespace_count);
+    for (ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next) {
+        ta_reader at = {compilation, program->sources[plan->module], plan->module, 0};
+        ta_body literals = {.program = program};
+        plan->exports = ta_allocate(program->scratch, (size_t)plan->count * sizeof *plan->exports + 1, _Alignof(ta_namespace_export));
+        if (!plan->exports) return ta_error(&at, "module namespace exceeds workspace");
+        total += ta_leb_size(plan->count);
+        for (uint32_t i = 0; i < plan->count; ++i) {
+            ta_bytes name = plan->names[i];
+            uint8_t *quoted = ta_allocate(program->scratch, name.length + 2, 1);
+            if (!quoted) return ta_error(&at, "module namespace exceeds workspace");
+            quoted[0] = quoted[name.length + 1] = '"';
+            ta_copy(quoted + 1, name.data, name.length);
+            ta_namespace_export *item = &plan->exports[i];
+            *item = (ta_namespace_export){.function = UINT32_MAX, .type = TA_DYNAMIC};
+            if (!ta_intern_string(&at, &literals, (ta_token){.kind = TA_LITERAL_STRING, .text = {quoted, name.length + 2}}, &item->key, NULL))
+                return false;
+            ta_resolution resolved = ta_resolve_export(program, plan->target, name);
+            if (resolved.kind != TA_RESOLVED_VALUE) return ta_error(&at, "module namespace export does not resolve");
+            if (resolved.binding) {
+                item->binding = resolved.binding->index + 1;
+                item->flag = resolved.binding->flag;
+                item->type = resolved.binding->type;
+            } else item->function = resolved.function;
+            uint32_t slot = item->function == UINT32_MAX ? 0 : TA_FIRST_GUEST_SLOT + item->function;
+            total += ta_leb_size(item->key) + ta_leb_size(item->binding) + ta_leb_size(item->flag) + ta_leb_size(slot) + 1;
+        }
+    }
+    uint8_t *bytes = ta_allocate(program->scratch, total, 1);
+    if (!bytes) return false;
+    uint8_t *at = bytes;
+    ta_leb_write(&at, program->namespace_count);
+    for (const ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next) {
+        ta_leb_write(&at, plan->count);
+        for (uint32_t i = 0; i < plan->count; ++i) {
+            const ta_namespace_export *item = &plan->exports[i];
+            ta_leb_write(&at, item->key);
+            ta_leb_write(&at, item->binding);
+            ta_leb_write(&at, item->flag);
+            ta_leb_write(&at, item->function == UINT32_MAX ? 0 : TA_FIRST_GUEST_SLOT + item->function);
+            *at++ = item->type;
+        }
+    }
+    program->namespace_section = (ta_bytes){bytes, total};
+    return true;
+}
+
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
 {
     bool search = false;

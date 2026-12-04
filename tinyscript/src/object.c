@@ -324,6 +324,7 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
                 return (ta_binary64){.bits = prototype};
         }
     }
+    if (kind == TA_NAMESPACE) return ta_pack_value(TA_NULL, 0);
     return ta_pack_value(TA_RECORD, state->hot.root ? state->hot.root->identity : 0);
 }
 
@@ -509,6 +510,10 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
             return true;
         case TA_RECORD:
             if (!ta_record_at(state, value)) return false;
+            key->bits = (uint32_t)value;
+            return true;
+        case TA_NAMESPACE:
+            if (!ta_object_at(state, value, TA_OBJECT_NAMESPACE)) return false;
             key->bits = (uint32_t)value;
             return true;
         case TA_WEAK_REF:

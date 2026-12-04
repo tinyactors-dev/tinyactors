@@ -1148,7 +1148,7 @@ while (true) {
   </host-protocol>
   <type-names>
     <atom name="undefined" kinds="void"/>
-    <atom name="object" kinds="null set map weak_ref weak_set weak_map array iterator iter_result record"/>
+    <atom name="object" kinds="null set map weak_ref weak_set weak_map array iterator iter_result record namespace"/>
     <atom name="boolean" kinds="boolean"/>
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
@@ -1785,6 +1785,7 @@ while (true) {
     <intrinsic id="235" name="generator_start" type="value-to-test" extension="completion"/>
     <intrinsic id="236" name="generator_yield" type="map-value-result" extension="completion"/>
     <intrinsic id="237" name="generator_return" type="map-value-result" extension="completion"/>
+    <intrinsic id="238" name="namespace_new" type="handle-to-value" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

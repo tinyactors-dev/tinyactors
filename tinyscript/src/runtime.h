@@ -118,6 +118,17 @@ typedef struct {
 /* Builds the image heap at the end of prepare, in the free part of the module's arena. */
 bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena);
 
+/* A module namespace's export (d-namespace-object), from tinyscript.namespace: its key's record
+ * (offset and units), its binding's and TDZ flag's global indices + 1 (0: a function, no flag), the
+ * function's table slot, and the binding's type, which says how its global is boxed. */
+typedef struct {
+    ta_bytes units;
+    uint32_t key, binding, flag, slot;
+    uint8_t type;
+} ta_namespace_entry;
+
+typedef struct { const ta_namespace_entry *exports; uint32_t count; } ta_namespace_descriptor;
+
 struct ta_tinyscript_module {
     ta_global *globals;
     uint32_t global_count, mutable_globals;
@@ -141,6 +152,9 @@ struct ta_tinyscript_module {
     ta_bytes regexp_records; /* tinyscript.regexp after its version: each program, checked at prepare. */
     const uint32_t *regexp_offsets; /* Each program's offset in regexp_records and its length. */
     uint32_t regexp_count;
+    ta_bytes namespace_records; /* tinyscript.namespace after its version, checked at prepare. */
+    const ta_namespace_descriptor *namespaces;
+    uint32_t namespace_count;
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
@@ -370,6 +384,16 @@ unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, c
 bool ta_inherited_method(const ta_tinyscript_executor *state, ta_property_reference field, ta_binary64 *value);
 bool ta_builtin_override(ta_tinyscript_executor *state);
 bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual);
+
+/* namespace.c (d-namespace-object) */
+typedef struct { ta_binary64 receiver; const ta_key *key; } ta_namespace_query;
+bool ta_module_namespace_new(ta_tinyscript_executor *state);
+const ta_namespace_entry *ta_module_namespace_find(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
+bool ta_module_namespace_access(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *operands);
+ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_namespace_query query,
+                                                 ta_property_flags *flags);
+bool ta_module_namespace_initialized(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
+bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t op);
 
 /* own-property.c */
 bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source);
