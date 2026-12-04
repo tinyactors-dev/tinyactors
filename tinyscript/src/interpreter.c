@@ -1012,8 +1012,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     int32_t name = (int32_t)ta_pop(invocation);
                     ta_binary64 receiver = invocation->hot.values[invocation->hot.value_count - 1];
                     if (ta_tag_kind(receiver.bits) == TA_RECORD && (uint32_t)receiver.bits != invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) {
-                        ta_record *record = ta_record_at(invocation, (uint32_t)receiver.bits);
-                        uint64_t *field = record ? ta_guarded_own_slot(record, slot, name, true) : NULL;
+                        /* A NULL record (LIMIT) or a missed slot takes the generic write, which reports it. */
+                        const ta_record *existing = ta_record_at(invocation, (uint32_t)receiver.bits);
+                        ta_record *record = existing ? ta_writable_record(invocation, existing) : NULL;
+                        uint64_t *field = record ? ta_guarded_writable_slot(record, slot, name) : NULL;
                         if (field) {
                             *field = value.bits;
                             ta_invalidate_fields(invocation);
@@ -1036,8 +1038,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     uint32_t ref = tagged ? (uint32_t)receiver.bits : (uint32_t)(int32_t)receiver.number;
                     ta_field_read read = {.name = name, .object = ref};
                     if (hinted) {
-                        ta_record *record = ta_record_at(invocation, ref);
-                        uint64_t *field = record ? ta_guarded_own_slot(record, slot, name, false) : NULL;
+                        const ta_record *record = ta_record_at(invocation, ref);
+                        const uint64_t *field = record ? ta_guarded_own_slot(record, slot, name) : NULL;
                         if (field) return ta_push_slot(invocation, (ta_binary64){.bits = *field});
                     }
                     if (!ta_read_field(invocation, &read)) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
@@ -1169,7 +1171,8 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
                 registers[op.destination] = ta_pack_value(TA_NUMBER, left + right);
                 continue;
             case TA_REG_ARRAY_WRITE: {
-                ta_array *array = ta_array_at(state, left);
+                const ta_array *existing = ta_array_at(state, left);
+                ta_array *array = existing ? ta_writable_array(state, existing, left) : NULL;
                 if (!array || !array->elements.dense || !(right >= 0 && right < array->elements.size) ||
                     (uint32_t)right != right) return false;
                 array->elements.values[(uint32_t)right] = registers[block->write_operand].bits;

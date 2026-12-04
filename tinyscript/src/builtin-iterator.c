@@ -115,7 +115,7 @@ static bool ta_iteration_record(ta_tinyscript_invocation *state, const ta_iterat
     const ta_record_shape *shape = ta_iterator_result_layout(state);
     if (!shape) return false;
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-    ta_record *record = ta_record_at(state, ta_peek(state, 0)->number);
+    ta_record *record = ta_new_record_at(state, ta_peek(state, 0)->number);
     record->field_count = TA_RECORD_SHAPED;
     record->compact.shape = shape;
     record->compact.values[0] = it->current;
@@ -165,7 +165,7 @@ bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiv
     if (!it->properties) {
         if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)) {
             if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-            ta_record *base = ta_record_at(state, ta_pop(state));
+            ta_record *base = ta_new_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, base, ta_protocol_key(TA_WELL_KNOWN_ITERATOR),
                                  ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR))) return false;
             ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
@@ -174,7 +174,7 @@ bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiv
         if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) {
             static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator"};
             if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
-            ta_record *species = ta_record_at(state, ta_pop(state));
+            ta_record *species = ta_new_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, species, ta_fixed_key(TA_FIELD_NEXT),
                                  ta_pack_value(TA_NATIVE, ta_iterator_next_id(it))) ||
                 !ta_ascii_value(state, ta_text(labels[family]))) return false;

@@ -35,7 +35,7 @@ bool ta_global_object(ta_tinyscript_invocation *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-    ta_record *global = ta_record_at(state, ta_pop(state));
+    ta_record *global = ta_new_record_at(state, ta_pop(state));
     ta_key undef = {.permanent = true, .read_only = true, .type = TA_STRING, .value = TA_NAME_REFERENCE + TA_NAME_UNDEFINED,
         .tail = ta_type_name_units(TA_NAME_UNDEFINED)};
     ta_key nan = ta_index_key(ta_binary64_nan()), infinity = ta_index_key(ta_binary64_infinity());
@@ -63,14 +63,18 @@ static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mod
 {
     ta_map_pair entry = {0};
     if (!ta_property_key(state, name, &entry.key) || !ta_global_object(state)) return false;
-    ta_record *global = ta_record_at(state, ta_pop(state));
-    ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
+    const ta_record *global = ta_record_at(state, ta_pop(state));
+    const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
     bool declared = env && ta_record_own(env, &entry.key, &entry.value);
     bool lexical = declared && entry.value != ta_var_marker();
     if (mode == TA_ENV_DELETE) {
         bool deleted = false;
         if (!lexical && !ta_delete_own(state, ta_record_ref(global), &entry.key, &deleted)) return false;
-        if (declared && deleted && !ta_remove_own_record(state, env, &entry.key)) return false;
+        if (declared && deleted) {
+            ta_record *writable = ta_writable_record(state, env);
+            if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_remove_own_record(state, writable, &entry.key)) return false;
+        }
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, deleted));
     }
     if (mode <= TA_ENV_PRESENT) {
@@ -101,7 +105,10 @@ static bool ta_environment_request(ta_tinyscript_invocation *state, uint32_t mod
         if (!env) {
             if (!ta_new_record(state, NULL, &entry)) return false;
             ta_set_well_known(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT, (uint32_t)ta_pop(state));
-        } else if (!ta_record_put(env, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else {
+            ta_record *writable = ta_writable_record(state, env);
+            if (!writable || !ta_record_put(writable, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
     }
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
@@ -153,18 +160,19 @@ bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
     if (!ta_global_object(state)) return false;
     uint32_t handle = (uint32_t)ta_pop(state);
     if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE) {
-        ta_record *global = ta_record_at(state, handle);
         ta_map_pair field = {.value = ta_tag_prefix(TA_VOID)};
         if (!ta_property_key(state, name, &field.key)) return false;
-        if (ta_record_own(global, &field.key, &(uint64_t){0})) return true;
+        if (ta_record_own(ta_record_at(state, handle), &field.key, &(uint64_t){0})) return true;
         field.key.permanent = true;
+        ta_record *global = ta_writable_record(state, ta_record_at(state, handle));
+        if (!global) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_put_data_field(state, global, &field)) return false;
         ta_invalidate_fields(state);
         return true;
     }
     ta_binary64 value = ta_pop_slot(state);
     if (ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT)) {
-        ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
+        const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
         ta_map_pair field = {0};
         if (!ta_property_key(state, name, &field.key)) return false;
         if (ta_record_own(env, &field.key, &field.value) && field.value != ta_var_marker()) {
@@ -176,7 +184,8 @@ bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic)
                     return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to const");
             }
             field.value = value.bits;
-            return ta_record_put(env, &field, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_record *writable = ta_writable_record(state, env);
+            return (writable && ta_record_put(writable, &field, ta_heap_arena(state))) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
     if (intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

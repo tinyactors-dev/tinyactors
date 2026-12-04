@@ -11,7 +11,7 @@ typedef struct {
     ta_arena payload;
     ta_object *end;
     uint32_t count, free_head;
-    ta_record *root;
+    const ta_record *root;
     ta_ordered_table *symbols;
 } ta_heap;
 

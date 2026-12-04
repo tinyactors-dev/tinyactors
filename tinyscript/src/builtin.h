@@ -36,7 +36,9 @@
  *   a read-only heap shared by every session of the image: read its payload through ta_*_at, and
  *   change it only through a pointer from ta_writable_record or ta_writable_array, which may copy
  *   it into the session's heap first (and fail with LIMIT). The same holds for every record and
- *   array a built-in did not create in the same operation.
+ *   array a built-in did not create in the same operation; ta_record_at, ta_array_at and
+ *   ta_object_prototype give const pointers, so the compiler finds each change. One it did create
+ *   it fills through ta_new_record_at or ta_new_array_at.
  *
  * - Properties go through the object model (ta_record_put, ta_put_data_field, ta_hidden_field,
  *   ta_chain_lookup, ...); a write that makes a field read-only or an accessor calls
@@ -213,7 +215,7 @@ typedef struct {
     ta_object *objects;
     uint32_t object_count, free_head;
     bool importing_data, has_read_only_fields, has_guest_accessors;
-    ta_record *root;
+    const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
     uint32_t image_slot_count;
@@ -333,8 +335,8 @@ bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array, doubl
 bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key);
 ta_key ta_protocol_key(int id);
 ta_key ta_fixed_attributes(int32_t reference, bool writable, bool configurable);
-bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first);
-bool ta_new_boxed_record(ta_tinyscript_invocation *state, ta_record *proto, ta_binary64 primitive);
+bool ta_new_record(ta_tinyscript_invocation *state, const ta_record *proto, const ta_map_pair *first);
+bool ta_new_boxed_record(ta_tinyscript_invocation *state, const ta_record *proto, ta_binary64 primitive);
 bool ta_ensure_root(ta_tinyscript_invocation *state);
 bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
@@ -342,9 +344,15 @@ bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value, ta_key *key);
 bool ta_ancestor(const ta_tinyscript_invocation *state, ta_binary64 target, ta_binary64 current);
 bool ta_prepare_parent_change(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
-const char *ta_try_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
+/* Sets object's prototype to parent after ta_prepare_parent_change, or names in `rejection` why the
+ * guest may not; false only when the operation fails (LIMIT). */
+typedef struct { ta_binary64 object, parent; const char *rejection; } ta_parent_change;
+bool ta_try_change_parent(ta_tinyscript_invocation *state, ta_parent_change *change);
 bool ta_change_parent(ta_tinyscript_invocation *state, ta_binary64 object, ta_binary64 parent);
-uint64_t *ta_guarded_own_slot(ta_record *record, uint32_t slot, int32_t name, bool write);
+/* The own data slot `slot` of `record` when it holds the field `name`: to read, or, from a record
+ * ta_writable_record gave, to write unless read-only or host-owned. */
+const uint64_t *ta_guarded_own_slot(const ta_record *record, uint32_t slot, int32_t name);
+uint64_t *ta_guarded_writable_slot(ta_record *record, uint32_t slot, int32_t name);
 bool ta_accessor_pair(const ta_tinyscript_invocation *state, uint64_t raw, ta_accessor_descriptor *out);
 bool ta_set_plan(ta_tinyscript_invocation *state, ta_accessor_call *call, ta_binary64 receiver,
                         ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome);
@@ -392,7 +400,7 @@ bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value);
 uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref);
 bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_make_bound(ta_tinyscript_invocation *state, ta_binary64 target, ta_native_arguments args);
-ta_record *ta_cached_function_record(const ta_tinyscript_invocation *state, ta_binary64 function);
+const ta_record *ta_cached_function_record(const ta_tinyscript_invocation *state, ta_binary64 function);
 bool ta_install_home(ta_tinyscript_invocation *state, ta_binary64 method, ta_binary64 home);
 bool ta_function_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
 bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 callee);
@@ -675,7 +683,7 @@ static inline const ta_object *ta_iterator_object(const ta_tinyscript_invocation
     return ta_object_at(state, ref, TA_OBJECT_ITERATOR);
 }
 
-static inline ta_record *ta_record_at(const ta_tinyscript_invocation *state, double ref)
+static inline const ta_record *ta_record_at(const ta_tinyscript_invocation *state, double ref)
 {
     const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_RECORD);
     return slot ? slot->value.ordinary.record : NULL;
@@ -692,7 +700,7 @@ static inline bool ta_record_put(ta_record *r, const ta_map_pair *pair, ta_arena
     return ta_record_store(r, pair, arena, false);
 }
 
-static inline ta_array *ta_array_at(const ta_tinyscript_invocation *state, double ref)
+static inline const ta_array *ta_array_at(const ta_tinyscript_invocation *state, double ref)
 {
     const ta_object *slot = ta_object_at(state, ref, TA_OBJECT_ARRAY);
     return slot ? slot->value.array : NULL;
@@ -784,7 +792,7 @@ static inline bool ta_guest_function_reference(const ta_tinyscript_invocation *s
 
 /* Intrinsics. */
 
-static inline ta_record *ta_object_prototype(const ta_tinyscript_invocation *state)
+static inline const ta_record *ta_object_prototype(const ta_tinyscript_invocation *state)
 {
     return ta_hot_view(state)->root;
 }
