@@ -62,7 +62,7 @@ typedef struct {
     int phase, counting;
     int64_t engine_added[MEMORY_ENTRIES][MEMORY_PHASES];
     int64_t heap_added[MEMORY_ENTRIES][MEMORY_PHASES];
-    int64_t workspace_reserved; /* Tinyscript: each realm's workspace and scratch chunks */
+    int64_t workspace_reserved; /* Tinyscript: each realm's workspace */
     uint64_t *instances;
     size_t instance_count, instance_capacity;
 } memory_measure;
@@ -480,7 +480,7 @@ int main(int argc, char **argv) {
     ta_system_chart_stats_get(host.system, 0, &chart_stats);
 
     /* Collected: QuickJS's cycle collector, each realm's mark-compact. The
-     * collection's scratch is the adapter's own per-realm scratch buffer. */
+     * collection's scratch is the adapter's, one per thread. */
     int64_t collected = 0, collected_before = 0;
     if (options.engine == MEMORY_QUICKJS) {
         JS_RunGC(ta_datamodel_ecmascript_js_runtime(measured.ecmascript));
@@ -531,7 +531,7 @@ int main(int argc, char **argv) {
             heap += (int64_t)realm.heap;
             handles += (int64_t)realm.handles;
         }
-        printf("  realm: workspace and scratch reserved %.0f; header %zu (invocation %zu); "
+        printf("  realm: workspace reserved %.0f; header %zu (invocation %zu); "
                "create's functions %.0f, declarations %.0f\n",
                memory_per(measured.workspace_reserved, n), parts.header,
                ta_memory_invocation_bytes(),
