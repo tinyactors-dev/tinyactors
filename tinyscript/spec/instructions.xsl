@@ -112,9 +112,14 @@
     <xsl:for-each select="$constructors">
       <xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = TA_CTOR_' || upper-case(@name) || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>};&#10;static const struct { uint8_t id, kind; bool constructible; } ta_constructors[TA_CTOR_COUNT] = {&#10;</xsl:text>
+    <xsl:text>};&#10;static const struct { uint8_t id, kind, error; bool constructible; } ta_constructors[TA_CTOR_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="$constructors">
-      <xsl:value-of select="'    [TA_CTOR_' || upper-case(@name) || '] = {TA_NATIVE_GLOBAL_' || upper-case(@name) || ', TA_' || upper-case(@prototype-kind) || ', ' || @constructible || '},&#10;'"/>
+      <xsl:value-of select="'    [TA_CTOR_' || upper-case(@name) || '] = {TA_NATIVE_GLOBAL_' || upper-case(@name) || ', TA_' || upper-case(@prototype-kind) || ', ' || (@error-kind, 0)[1] || ', ' || @constructible || '},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_error_constructors[TA_ERROR_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="$constructors[@error-kind]">
+      <xsl:value-of select="'    [TA_ERROR_' || upper-case(@name) || '] = TA_NATIVE_GLOBAL_' || upper-case(@name) || ',&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; bool direct_lowering; } ta_static_functions[] = {&#10;    { "", "", "", 0, false },&#10;</xsl:text>

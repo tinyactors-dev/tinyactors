@@ -805,7 +805,9 @@ static int retained_realm(regions memory)
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 17 &&
                ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK,
                "an uncaught value survives collection and can enter a later call by identity")) return 0;
-    return check(ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_OK &&
+    /* Compare both collections after the lazily materialized Error constructors have been used. */
+    return check(ta_tinyscript_collect(realm, scratch, &before) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_write_slot(realm, 3, NULL) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
                  after.live_handles < before.live_handles,
