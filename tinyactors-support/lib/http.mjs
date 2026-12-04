@@ -13,6 +13,7 @@
 // JSON names it and its redirect URIs). Claude's connectors use either.
 
 import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, Server }
@@ -67,6 +68,7 @@ class Clients {
     this.database.exec('CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, metadata TEXT NOT NULL, at INTEGER NOT NULL)');
     this.fetch = fetcher;
     this.documents = new Map();   // url -> {metadata, until}
+    this.own = () => [];          // the documents this server serves itself, never fetched
   }
   register(metadata) {
     const uris = metadata.redirect_uris;
@@ -78,6 +80,10 @@ class Clients {
              token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] };
   }
   async find(clientID) {
+    // a client metadata document at this server's own URL (the Obsidian
+    // plugin's): found without a request to itself
+    const own = this.own().find((d) => d.client_id === clientID);
+    if (own) return own;
     if (/^https:\/\//.test(clientID)) return this.#document(clientID);
     const row = this.database.prepare('SELECT metadata FROM clients WHERE id = ?').get(String(clientID));
     return row ? JSON.parse(row.metadata) : null;
@@ -140,9 +146,39 @@ function loginPage(state, users) {
 <ul>${links}</ul></body>`;
 }
 
-export function serve({ support, gateway, port = 0, clientsPath = ':memory:', standinUsers = null, log = () => {}, pageSize = 100 }) {
+// The Obsidian plugin's OAuth client: its metadata document, at this
+// server's /obsidian/client.json, is its client_id; GitHub sign-in ends on
+// /obsidian/callback, which hands the code to obsidian://tinyactors-news.
+export function obsidianClient(base) {
+  return { client_id: `${base}/obsidian/client.json`, client_name: 'tinyactors news for Obsidian', client_uri: `${base}/obsidian/`,
+           redirect_uris: [`${base}/obsidian/callback`], grant_types: ['authorization_code', 'refresh_token'],
+           response_types: ['code'], token_endpoint_auth_method: 'none' };
+}
+
+// The callback page: the code and the state go on to Obsidian (a link to
+// click where a browser blocks the redirect to another app).
+function obsidianCallback(query) {
+  const params = new URLSearchParams();
+  for (const key of ['code', 'state', 'error', 'error_description']) if (query[key] !== undefined) params.set(key, String(query[key]));
+  const target = `obsidian://tinyactors-news?${params}`;
+  const said = query.error ? `Signing in did not work: ${escape(query.error_description ?? query.error)}. Obsidian will say so too.`
+    : 'Opening Obsidian to finish signing in.';
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="referrer" content="no-referrer">
+<title>Back to Obsidian</title><body style="font: 16px/1.5 system-ui; max-width: 32rem; margin: 3rem auto; padding: 0 1rem">
+<h1>Back to Obsidian</h1><p>${said}</p><p><a id="open" href="${escape(target)}">Open Obsidian</a> if it does not open by itself.</p>
+<script>location.href = document.getElementById('open').href; history.replaceState(null, '', location.pathname);</script></body>`;
+}
+
+const OBSIDIAN = new URL('../obsidian/dist/', import.meta.url);
+
+// The bearer token of a request, or null.
+const bearer = (request) => /^Bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1] ?? null;
+
+export function serve({ support, gateway, port = 0, clientsPath = ':memory:', standinUsers = null, log = () => {}, pageSize = 100,
+                        obsidian = OBSIDIAN }) {
   const clients = new Clients(clientsPath);
   const base = () => gateway.base;
+  clients.own = () => [obsidianClient(base())];
 
   function mcpServer(caller) {
     const server = new Server({ name: 'tinyactors-support', version: VERSION },
@@ -306,7 +342,57 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
         'content-security-policy': "default-src 'none'", 'cache-control': 'private, no-store' });
       return response.end(bytes);
     }
+    if (path.startsWith('/api/news')) return news(request, response, path, query);
+    if (path.startsWith('/obsidian/')) return plugin(request, response, path, query);
     return send(response, 404, { error: 'not found' });
+  }
+
+  // The news API: the same operations as the news tools, answered as JSON
+  // with their HTTP status (lib/gateway.mjs, "the news").
+  async function news(request, response, path, query) {
+    const token = bearer(request);
+    const caller = token ? await gateway.caller(token) : null;
+    if (token && !caller) return send(response, 401, { error: 'invalid_token' }, { 'www-authenticate': 'Bearer error="invalid_token"' });
+    const answer = ({ status, result }) => send(response, status, result);
+    const m = /^\/api\/news(?:\/([^/]+)(?:\/(publish|preview|images\/([^/]+)))?)?\/?$/.exec(path);
+    if (!m) return send(response, 404, { error: 'not found' });
+    const slug = m[1] && decodeURIComponent(m[1]), what = m[2], method = request.method;
+    const signIn = () => send(response, 401, { error: 'sign in: a bearer token of this server' }, { 'www-authenticate': `Bearer resource_metadata="${metadataURL(resourceAt('/'))}"` });
+    if (!slug) return method === 'GET' ? answer(await gateway.listNews(caller)) : send(response, 405, { error: 'GET only' }, { allow: 'GET' });
+    if (!what) {
+      if (method === 'GET') return answer(await gateway.getNews(slug, caller));
+      if (method === 'PUT') { if (!caller) return signIn(); return answer(await gateway.saveNews(slug, await body(request), caller)); }
+      if (method === 'DELETE') { if (!caller) return signIn(); return answer(await gateway.unpublishNews(slug, caller)); }
+      return send(response, 405, { error: 'GET, PUT or DELETE' }, { allow: 'GET, PUT, DELETE' });
+    }
+    if (what === 'preview') return method === 'GET' ? answer(await gateway.previewNews(slug, caller)) : send(response, 405, { error: 'GET only' }, { allow: 'GET' });
+    if (what === 'publish') {
+      if (method !== 'POST') return send(response, 405, { error: 'POST only' }, { allow: 'POST' });
+      if (!caller) return signIn();
+      let revision;
+      try { revision = (await fields(request)).revision; } catch { return send(response, 400, { error: 'not JSON' }); }
+      return answer(await gateway.publishNews(slug, String(revision ?? ''), caller));
+    }
+    if (method !== 'PUT') return send(response, 405, { error: 'PUT only' }, { allow: 'PUT' });
+    if (!caller && !query.signature) return signIn();
+    const done = await gateway.newsImage({ slug, name: decodeURIComponent(m[3]), query, contentType: request.headers['content-type'], chunks: request, caller });
+    if (!request.readableEnded) request.resume();
+    return answer(done);
+  }
+
+  // The Obsidian plugin: its OAuth client document and callback, and its
+  // releases (obsidian/dist/, built by the deploy): latest.json and each
+  // file by its SHA-256.
+  function plugin(request, response, path, query) {
+    if (path === '/obsidian/client.json') return send(response, 200, obsidianClient(base()), { 'cache-control': 'public, max-age=300' });
+    if (path === '/obsidian/callback') return send(response, 200, obsidianCallback(query));
+    const file = path === '/obsidian/latest.json' ? 'latest.json' : /^\/obsidian\/files\/([0-9a-f]{64})$/.exec(path)?.[1];
+    if (!file) return send(response, 404, { error: 'not found' });
+    const at = new URL(file === 'latest.json' ? file : `files/${file}`, obsidian);
+    if (!existsSync(at)) return send(response, 404, { error: 'no plugin release on this server' });
+    response.writeHead(200, { 'content-type': file === 'latest.json' ? 'application/json' : 'application/octet-stream',
+      'x-content-type-options': 'nosniff', 'cache-control': file === 'latest.json' ? 'no-cache' : 'public, max-age=31536000, immutable' });
+    return response.end(readFileSync(at));
   }
 
   // Each step of an OAuth client's connection, logged, so a client that stops

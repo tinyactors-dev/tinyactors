@@ -62,6 +62,38 @@ const summary = object({
 });
 const refusal = { reason: text('why it was refused'), valid: array({ type: 'string' }, 'what would be accepted') };
 
+// A news post (lib/news/): its draft as the newsroom checked it.
+const line = object({ line: number('the line of the Markdown (0: the post as a whole)'), message: text('what to fix') });
+const NEWS_STATES = ['draft', 'publishing', 'published', 'failed', 'unpublishing'];
+const card = {
+  title: text('the card\'s title'), description: text('the card\'s description'),
+  image: nullable(object({ name: text('the image'), url: text('where the site serves it') })),
+  url: text('the post on tinyactors.dev'), ok: boolean('whether a search result and a share card show it whole'),
+  fix: array({ type: 'string' }, 'what to fix for that, each a sentence'),
+};
+const postFields = {
+  slug: text('the post: /news/<slug>/'), title: text('its title'), description: text('its description'),
+  state: { type: 'string', enum: NEWS_STATES, description: 'draft, publishing, published, failed or unpublishing' },
+  revision: text('the draft\'s revision: the hash of its Markdown and images; publish_news names it'),
+  publishedRevision: nullable(text('the revision on the site, null when none is')),
+  published: nullable(text('the day it was first published (YYYY-MM-DD)')),
+  updated: nullable(text('when it last changed (ISO 8601)')),
+  url: text('the post on tinyactors.dev'),
+  problems: array(line, 'what keeps the draft from being published, each with its line'),
+  preview: nullable(object(card)),
+  images: array(object({ name: text('the image, as the Markdown names it'), sha256: text('its SHA-256'), size: number('bytes'),
+                         type: text('image/png, image/jpeg or image/webp') }), 'its uploaded images'),
+  failure: nullable(object({ stage: text('where the last build failed: convert, build, push, deploy, verify, ...'),
+                             problems: array(object({ line: number('the line, 0 when none'), message: text('what failed'),
+                                                      slug: text('the post it is about') }), 'what the build said'),
+                             commit: nullable(text('the commit, once there was one')) })),
+  markdown: text('the draft, Markdown with its front matter (maintainers only)'),
+};
+const listed = object({ slug: postFields.slug, title: postFields.title, description: postFields.description, state: postFields.state,
+                        published: postFields.published, updated: postFields.updated, url: postFields.url,
+                        revision: postFields.revision, publishedRevision: postFields.publishedRevision });
+const newsRefusal = { reason: text('why it was refused'), problems: array(line, 'the draft\'s problems, for a refused publish') };
+
 const OUTPUT = {
   list_skills: output({ skills: array(object({ name: text('the skill'), description: text('what it is for'),
                                                uri: text('its SKILL.md as a resource, skill://<name>/SKILL.md (the Skills extension\'s skills/get takes it)') }),
@@ -146,6 +178,16 @@ const OUTPUT = {
     url: text('the commit on GitHub'), commitRepo: text('the repository the commit is in, owner/name'),
     replaced: nullable(text('the fix it replaced, when the issue was fixed already')), ...refusal }, ['fixed', 'refused', 'failed']),
   delete_issue: output({ id: issueID, repo: text('owner/name'), ...refusal }, ['deleted', 'refused', 'failed']),
+  list_news: output({ posts: array(listed, 'the posts, the newest change first: published ones, and for a maintainer every draft') }, ['posts']),
+  get_news: output({ ...postFields, ...newsRefusal }, ['post', 'refused']),
+  save_news: output({ ...postFields, ...newsRefusal }, ['saved', 'refused', 'failed']),
+  upload_news_image: output({ slug: text('the post'), name: text('the image, as the Markdown names it'), method: text('PUT'),
+    maxBytes: number('the size you declared'), expiresIn: number('seconds the link works'),
+    uploadURL: text('where to PUT the bytes: a signed link for this image, no token needed'), how: text('the curl command'),
+    ...newsRefusal }, ['upload.opened', 'refused', 'failed']),
+  publish_news: output({ ...postFields, ...newsRefusal }, ['publishing', 'already.published', 'refused', 'failed']),
+  unpublish_news: output({ ...postFields, ...newsRefusal }, ['unpublishing', 'refused', 'failed']),
+  preview_news: output({ slug: postFields.slug, revision: postFields.revision, ...card, ...newsRefusal }, ['preview', 'refused']),
 };
 
 // --- the tools ------------------------------------------------------------------
@@ -209,6 +251,30 @@ export const TOOLS = {
   delete_issue: { access: 'maintainer',
     description: 'Delete an issue outright (spam, a test report): it leaves every list, its files are deleted, its number is not reused, the ledger records who and why',
     input: object({ id: issueID, reason: text('why, for the ledger') }, ['id']) },
+  // the news of tinyactors.dev: read by anyone, written by maintainers of tinyactors-dev/tinyactors
+  list_news: { access: 'anyone', description: 'The news posts of tinyactors.dev: published ones, and for a maintainer every draft',
+    input: object({}) },
+  get_news: { access: 'anyone', description: 'One news post: for a maintainer its Markdown, images, state and last problems',
+    input: object({ slug: text('the post') }, ['slug']) },
+  preview_news: { access: 'anyone',
+    description: 'A post\'s share card by the site\'s rules (title, a description a search result does not cut, an image), and what to fix',
+    input: object({ slug: text('the post') }, ['slug']) },
+  save_news: { access: 'maintainer',
+    description: 'Save a news post\'s draft: Markdown with front matter (title, description, kind, share_image, draft). ' +
+      'Answers its problems, each with its line, its share preview and its revision; the same Markdown again changes nothing',
+    input: object({ slug: text('the post: lowercase words joined by "-"'), markdown: text('the whole note, front matter first') }, ['slug', 'markdown']) },
+  upload_news_image: { access: 'maintainer',
+    description: 'Open a slot for one of a post\'s images (png, jpeg or webp, at most 5 MB), then PUT its bytes to the signed uploadURL ' +
+      '(no token needed). The same bytes again change nothing',
+    input: object({ slug: text('the post'), name: text('the image, as the Markdown names it (lowercase words joined by "-", .png, .jpg or .webp)'),
+      type: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] }, size: number('its size in bytes'),
+      sha256: text('its SHA-256, hexadecimal') }, ['slug', 'name', 'type', 'size', 'sha256']) },
+  publish_news: { access: 'maintainer',
+    description: 'Publish a revision of a post on tinyactors.dev: the website is built, committed, pushed and deployed. ' +
+      'Answers at once; get_news shows how it went (published, or failed with the build\'s problems)',
+    input: object({ slug: text('the post'), revision: text('the revision save_news answered: what you saw') }, ['slug', 'revision']) },
+  unpublish_news: { access: 'maintainer', description: 'Take a post off tinyactors.dev (its draft stays); its URL then leads to /news/',
+    input: object({ slug: text('the post') }, ['slug']) },
 };
 for (const [name, tool] of Object.entries(TOOLS)) tool.output = OUTPUT[name];
 
@@ -221,6 +287,18 @@ function newsLine(items) {
   if (!items?.length) return '';
   const each = items.slice(0, 5).map((u) => `${u.id} ${u.state}${u.sha ? ` in ${u.sha}` : ''}${u.file ? ` (${u.file})` : ''}`);
   return `\nSince your last call: ${each.join('; ')}${items.length > 5 ? `; ${items.length - 5} more` : ''}.`;
+}
+
+// A post's state in a line, and its first problems.
+function postLine(name, r) {
+  const said = { saved: 'Saved', 'already.published': 'Already published', publishing: 'Publishing', unpublishing: 'Unpublishing' }[r.answer];
+  const head = `${said ? `${said} ` : ''}${r.slug} [${r.state}] at revision ${r.revision}.`;
+  const problems = r.problems?.length
+    ? `\n${plural(r.problems.length, 'problem')}: ${r.problems.slice(0, 3).map((p) => `line ${p.line}: ${p.message}`).join('; ')}${r.problems.length > 3 ? '; ...' : ''}`
+    : '';
+  const failure = r.state === 'failed' && r.failure ? `\nThe last build failed at ${r.failure.stage}: ${r.failure.problems[0]?.message ?? 'no message'}` : '';
+  const next = r.answer === 'publishing' ? '\nget_news shows how it went.' : '';
+  return head + problems + failure + next;
 }
 
 function refused(r) {
@@ -272,6 +350,13 @@ export function summarize(name, r) {
       case 'mark_fixed': return `Fixed ${r.id} at ${r.sha.slice(0, 7)} (${r.commitRepo})` +
         (r.replaced ? `, replacing ${r.replaced.slice(0, 7)}` : '') + '.';
       case 'delete_issue': return `Deleted ${r.id}.`;
+      case 'list_news': return r.posts.length
+        ? r.posts.slice(0, LIST).map((p) => `${p.slug} [${p.state}] ${p.title}`).join('\n') + (r.posts.length > LIST ? `\n${r.posts.length - LIST} more.` : '')
+        : 'No posts.';
+      case 'get_news': case 'save_news': case 'publish_news': case 'unpublish_news': return postLine(name, r);
+      case 'upload_news_image': return `Upload slot open for ${r.name}, ${Math.round(r.expiresIn / 60)} minutes:\n${r.how}`;
+      case 'preview_news': return r.ok ? `The card shows "${r.title}" whole, ${r.image ? `with ${r.image.name}` : 'with no image'}.`
+        : `To fix: ${r.fix.slice(0, 3).join(' ')}${r.fix.length > 3 ? ` (${r.fix.length - 3} more)` : ''}`;
     }
     return 'Done.';
   })();

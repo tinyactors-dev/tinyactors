@@ -78,11 +78,26 @@ module Support
     vm("base64 -d #{path}.b64 > #{path} && rm #{path}.b64 && echo uploaded $(stat -c %s #{path}) bytes")
   end
 
+  # The Obsidian plugin's release, built into obsidian/dist/ for the
+  # server's /obsidian/ (latest.json, files/<sha256>), when obsidian/ is there.
+  def build_plugin
+    plugin = ROOT.join('obsidian')
+    return nil unless plugin.join('build.mjs').exist?
+    ok = system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', chdir: plugin.to_s) &&
+         system('node', 'build.mjs', '--server', PUBLIC_URL, chdir: plugin.to_s)
+    fail!('the Obsidian plugin did not build (node obsidian/build.mjs)') unless ok
+    plugin.join('dist')
+  end
+
   # The server's files and the documentation, as a .tar.gz in base64, made
   # with the repository's pinned GNU tar and gzip.
   def bundle
     Dir.mktmpdir('support-bundle') do |dir|
       FILES.each { |file| FileUtils.cp_r(ROOT.join(file), dir) }
+      if (plugin = build_plugin)
+        FileUtils.mkdir_p(File.join(dir, 'obsidian'))
+        FileUtils.cp_r(plugin, File.join(dir, 'obsidian', 'dist'))
+      end
       DOCS.each do |from, to|
         source = REPO.join(from)
         next unless source.exist?

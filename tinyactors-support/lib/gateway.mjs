@@ -20,11 +20,30 @@
 // token's grant; the gateway adds it to the request, and charts trust it.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { imageRefusal, MAX_IMAGE_BYTES, validSlug } from './news/post.mjs';
+import { imageName } from './news/markdown.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('base64url');
 const secret = () => randomBytes(24).toString('base64url');
 const id = () => randomBytes(6).toString('hex');
 const ISSUE = /^tinyactors:([a-z0-9._-]+):([0-9]+)$/;
+const NEWS_REPO = 'tinyactors-dev/tinyactors';
+const IMAGE_SLOT_SECONDS = 900;
+
+// An image's type by its first bytes: png, jpeg or webp, or null.
+export function sniffImage(bytes) {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+// A post as the API shows it: no blob keys.
+function shown(post) {
+  if (!post) return post;
+  const { images, ...rest } = post;
+  return { ...rest, images: (images ?? []).map(({ name, sha256, size, type }) => ({ name, sha256, size, type })) };
+}
 
 export { TOOLS } from './tools.mjs';
 import { TOOLS } from './tools.mjs';
@@ -254,6 +273,14 @@ export class Gateway {
         return { ...fixed, commitRepo: this.catalog.inventory()[String(repoID)]?.name ?? String(repoID) };
       }
       case 'delete_issue': return this.#answer(await s.request('tracker', 'issue.delete', { ...args, caller }));
+      // the news: posts of tinyactors.dev (lib/news/, charts/newsroom.scxml, post.scxml, press.scxml)
+      case 'list_news': return (await this.listNews(caller)).result;
+      case 'get_news': return (await this.getNews(String(args.slug ?? ''), caller)).result;
+      case 'save_news': return (await this.saveNews(String(args.slug ?? ''), String(args.markdown ?? ''), caller)).result;
+      case 'upload_news_image': return (await this.newsImageSlot(args, caller)).result;
+      case 'publish_news': return (await this.publishNews(String(args.slug ?? ''), String(args.revision ?? ''), caller)).result;
+      case 'unpublish_news': return (await this.unpublishNews(String(args.slug ?? ''), caller)).result;
+      case 'preview_news': return (await this.previewNews(String(args.slug ?? ''), caller)).result;
     }
     return { answer: 'refused', reason: `no tool ${name}` };
   }
@@ -278,6 +305,120 @@ export class Gateway {
         ? attachments.map(({ upload, name, type, kind, size, by, scan, expires }) => ({ upload, name, type, kind, size, by, scan, expires }))
         : attachments.length,
     };
+  }
+
+  // --- the news -------------------------------------------------------------------
+  //
+  // Each operation answers {status, result}: the HTTP API (/api/news) sends
+  // the status, the MCP tool the result. Writes go to the newsroom, which
+  // decides who may write (a maintainer of tinyactors-dev/tinyactors);
+  // reads are the catalog's, a draft only for a maintainer.
+
+  #newsRepoID() { return this.catalog.resolve(NEWS_REPO)?.repoID ?? null; }
+  #newsWriter(caller) { const repoID = this.#newsRepoID(); return !!caller && repoID !== null && (caller.maintainerOf ?? []).map(String).includes(String(repoID)); }
+
+  async #newsroom(event, data, caller) {
+    const at = new Date(this.support.wallNow()).toISOString();
+    const answer = await this.support.request('newsroom', event, { ...data, caller, at, repoID: this.#newsRepoID() });
+    if (answer.event === 'timeout' || answer.event === 'stale') return { status: 503, result: { answer: 'failed', reason: 'the newsroom did not answer in time: try again' } };
+    const named = { 'news.saved': 'saved', 'news.image.saved': 'image.saved' }[answer.event] ?? answer.event;
+    const result = { answer: named, ...(answer.event === 'refused' || answer.event === 'failed' ? answer.data : shown(answer.data)) };
+    const status = named === 'refused'
+      ? (/only maintainers/.test(result.reason) ? 403 : /^no post /.test(result.reason) ? 404 : /does not know/.test(result.reason) ? 503 : 422)
+      : named === 'failed' ? 503 : named === 'publishing' || named === 'unpublishing' ? 202 : 200;
+    return { status, result };
+  }
+
+  async listNews(caller) {
+    const writer = this.#newsWriter(caller);
+    const posts = this.catalog.newsList().filter((p) => writer || p.publishedRevision !== null)
+      .map(({ slug, title, description, state, published, updated, url, revision, publishedRevision }) =>
+        ({ slug, title, description, state, published, updated, url, revision, publishedRevision }));
+    return { status: 200, result: { answer: 'posts', posts } };
+  }
+
+  // A post: for a maintainer its Markdown, images, state and last problems;
+  // for anyone else a published post's description.
+  async getNews(slug, caller) {
+    const post = validSlug(slug) ? this.catalog.news(slug) : null;
+    const writer = this.#newsWriter(caller);
+    if (!post || (!writer && post.publishedRevision === null)) return { status: 404, result: { answer: 'refused', reason: `no post ${slug}` } };
+    if (writer) return { status: 200, result: { answer: 'post', ...shown(post) } };
+    const { slug: s, title, description, state, published, updated, url, revision, publishedRevision } = post;
+    return { status: 200, result: { answer: 'post', slug: s, title, description, state, published, updated, url, revision, publishedRevision } };
+  }
+
+  saveNews(slug, markdown, caller) {
+    if (markdown.length > 512 * 1024) return { status: 413, result: { answer: 'refused', reason: 'a post is at most 512 KiB of Markdown' } };
+    return this.#newsroom('news.save', { slug, markdown }, caller);
+  }
+  publishNews(slug, revision, caller) { return this.#newsroom('news.publish', { slug, revision }, caller); }
+  unpublishNews(slug, caller) { return this.#newsroom('news.unpublish', { slug }, caller); }
+
+  async previewNews(slug, caller) {
+    const post = validSlug(slug) ? this.catalog.news(slug) : null;
+    if (!post || (!this.#newsWriter(caller) && post.publishedRevision === null)) return { status: 404, result: { answer: 'refused', reason: `no post ${slug}` } };
+    return { status: 200, result: { answer: 'preview', slug, revision: post.revision, ...post.preview } };
+  }
+
+  // upload_news_image: a signed slot for one image's bytes, as attach_file's.
+  async newsImageSlot({ slug, name, type, size, sha256 }, caller) {
+    const file = { name: imageName(String(name ?? '')), type: String(type ?? ''), size: Number(size), sha256: String(sha256 ?? '').toLowerCase() };
+    const refusal = imageRefusal(file);
+    if (refusal) return { status: 422, result: { answer: 'refused', reason: refusal } };
+    const allowed = await this.#newsroom('news.check', { slug: String(slug ?? '') }, caller);
+    if (allowed.result.answer !== 'allowed') return allowed;
+    const expires = Math.floor(this.blobs.now() / 1000) + IMAGE_SLOT_SECONDS;
+    const key = this.#slotKey(slug, file, caller, expires);
+    const query = new URLSearchParams({ type: file.type, size: String(file.size), sha256: file.sha256, by: String(caller.githubID),
+                                        login: caller.login, expires: String(expires), signature: this.blobs.signature(key, expires) });
+    const uploadURL = `${this.base}/api/news/${slug}/images/${file.name}?${query}`;
+    return { status: 200, result: { answer: 'upload.opened', slug, name: file.name, method: 'PUT', maxBytes: file.size,
+                                    expiresIn: IMAGE_SLOT_SECONDS, uploadURL, how: `curl -T <file> '${uploadURL}'` } };
+  }
+  #slotKey(slug, file, caller, expires) {
+    return `news-image:${slug}/${file.name}:${file.type}:${file.size}:${file.sha256}:${caller.githubID}:${caller.login}:${expires}`;
+  }
+
+  // PUT /api/news/:slug/images/:name: the bytes, by a slot's signed link
+  // (`query`) or with the caller's token (the type from the request's
+  // content type). The bytes are counted, hashed and their kind read from
+  // their first bytes before the post hears of them; the same bytes again
+  // change nothing.
+  async newsImage({ slug, name, query = {}, contentType, chunks, caller }) {
+    let expect = null;
+    if (query.signature) {
+      const file = { name: String(name), type: String(query.type ?? ''), size: Number(query.size), sha256: String(query.sha256 ?? '') };
+      const signer = { githubID: Number(query.by), login: String(query.login ?? '') };
+      const key = this.#slotKey(slug, file, signer, query.expires);
+      if (!this.blobs.verify(key, query.expires, query.signature))
+        return { status: 403, result: { answer: 'refused', reason: 'not a valid upload link, or it expired: upload_news_image gives a new one' } };
+      expect = file;
+      // the slot was opened for a maintainer, which the newsroom checks again
+      caller = { ...signer, maintainerOf: [String(this.#newsRepoID())] };
+    } else {
+      if (!caller) return { status: 401, result: { answer: 'refused', reason: 'sign in, or use upload_news_image\'s signed link' } };
+      const allowed = await this.#newsroom('news.check', { slug }, caller);
+      if (allowed.result.answer !== 'allowed') return allowed;
+    }
+    const declared = expect?.type ?? String(contentType ?? '').split(';')[0].trim();
+    const digest = createHash('sha256'), parts = [];
+    let size = 0;
+    const limit = expect ? expect.size : MAX_IMAGE_BYTES;
+    for await (const chunk of chunks) {
+      size += chunk.length;
+      if (size > limit) return { status: 413, result: { answer: 'refused', reason: expect ? 'more bytes than declared' : `an image is at most ${MAX_IMAGE_BYTES} bytes (5 MB)` } };
+      digest.update(chunk); parts.push(chunk);
+    }
+    const bytes = Buffer.concat(parts);
+    const file = { name: imageName(String(name)), type: declared, size, sha256: digest.digest('hex') };
+    if (expect && (file.size !== expect.size || file.sha256 !== expect.sha256))
+      return { status: 422, result: { answer: 'refused', reason: 'the bytes are not the ones the slot was opened for (size or sha256)' } };
+    const refusal = imageRefusal(file) ?? (sniffImage(bytes) !== file.type ? `the bytes are not ${file.type || 'an image'}: ${sniffImage(bytes) ?? 'not png, jpeg or webp'}` : null);
+    if (refusal) return { status: 422, result: { answer: 'refused', reason: refusal } };
+    const key = `news/${slug}/${file.sha256}`;
+    this.blobs.put(key, bytes);
+    return this.#newsroom('news.image', { slug, ...file, key }, caller);
   }
 
   // An actor's answer as a tool's: its event is the answer. No answer in

@@ -4,6 +4,7 @@
 // state, and deleting an issue, with the reports on their way to it.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import { checked, seen, sha, stack } from './stack.mjs';
 import { TOOLS } from '../lib/tools.mjs';
@@ -246,6 +247,54 @@ describe('the tools: typed results, short text', () => {
     assert.equal(failed.answer, 'failed');
     assert.equal(checked('mark_fixed', failed), 'Failed: GitHub could not be asked about the commit: try again. Try again.');
     assert.equal((await s.tool(null, 'get_issue', { id: n })).state, 'new');
+  });
+
+  it('the news: read by anyone, written by maintainers of tinyactors-dev/tinyactors, published through the press', async () => {
+    const note = readFileSync(new URL('./fixtures/news/hibernating-carts.md', import.meta.url), 'utf8');
+    const slug = 'hibernating-carts';
+    assert.deepEqual((await s.tool(null, 'list_news')).posts, []);
+    assert.equal((await s.tool(ann, 'save_news', { slug, markdown: note })).answer, 'refused');
+    const saved = await s.tool(bob, 'save_news', { slug, markdown: note });
+    assert.equal(saved.answer, 'saved');
+    assert.equal(saved.problems.length, 2);
+    assert.match(checked('save_news', saved), /^Saved hibernating-carts \[draft\] at revision [0-9a-f]{16}\.\n2 problems: line 25: the image cart-states.png is not uploaded/);
+    // a draft is a maintainer's: anyone else sees no post
+    assert.deepEqual((await s.tool(null, 'list_news')).posts, []);
+    assert.equal((await s.tool(null, 'get_news', { slug })).answer, 'refused');
+    assert.equal((await s.tool(ann, 'preview_news', { slug })).answer, 'refused');
+    assert.equal((await s.tool(bob, 'list_news')).posts[0].state, 'draft');
+    const png = (text) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(text)]);
+    for (const name of ['cart-states.png', 'memory-by-population.png']) {
+      const bytes = png(name);
+      const slot = await s.tool(bob, 'upload_news_image', { slug, name, type: 'image/png', size: bytes.length, sha256: sha(bytes) });
+      assert.equal(slot.answer, 'upload.opened');
+      const link = new URL(slot.uploadURL);
+      assert.equal(link.pathname, `/api/news/${slug}/images/${name}`);
+      const put = await s.gateway.newsImage({ slug, name, query: Object.fromEntries(link.searchParams), chunks: [bytes] });
+      assert.equal(put.status, 200, JSON.stringify(put));
+      assert.equal(put.result.answer, 'image.saved');
+    }
+    const refusedSlot = await s.tool(bob, 'upload_news_image', { slug, name: 'big.png', type: 'image/png', size: 6e6, sha256: sha('x') });
+    assert.match(refusedSlot.reason, /at most 5242880 bytes/);
+    const post = await s.tool(bob, 'get_news', { slug });
+    assert.equal(post.answer, 'post');
+    assert.deepEqual(post.problems, []);
+    assert.equal(post.markdown, note);
+    const preview = await s.tool(bob, 'preview_news', { slug });
+    assert.equal(preview.ok, true);
+    assert.equal(checked('preview_news', preview), 'The card shows "Shopping carts that sleep between clicks" whole, with memory-by-population.png.');
+    assert.equal((await s.tool(bob, 'publish_news', { slug, revision: 'nope' })).answer, 'refused');
+    const publishing = await s.tool(bob, 'publish_news', { slug, revision: post.revision });
+    assert.equal(publishing.answer, 'publishing');
+    await s.idle();
+    const live = await s.tool(null, 'get_news', { slug });
+    assert.equal(live.state, 'published');
+    assert.equal(live.markdown, undefined);
+    assert.equal((await s.tool(null, 'list_news')).posts.length, 1);
+    assert.equal((await s.tool(bob, 'publish_news', { slug, revision: post.revision })).answer, 'already.published');
+    assert.equal((await s.tool(bob, 'unpublish_news', { slug })).answer, 'unpublishing');
+    await s.idle();
+    assert.equal((await s.tool(bob, 'get_news', { slug })).state, 'draft');
   });
 
   it('reached every tool, and the answer kinds the rules name', () => {
