@@ -21,6 +21,7 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
+import { current } from '../news/post.mjs';
 
 const ISSUE = /^tinyactors:([a-z0-9._-]+):([0-9]+)$/;
 const NEWS = /^news:([a-z0-9-]+)$/;
@@ -409,7 +410,7 @@ export class Catalog {
 
   // Every post as its actor last recorded it (a rebuild spawns them from these).
   newsPosts() {
-    return this.database.prepare('SELECT post FROM news ORDER BY slug').all().map((r) => JSON.parse(r.post));
+    return this.database.prepare('SELECT post FROM news ORDER BY slug').all().map((r) => current(JSON.parse(r.post)));
   }
 
   // The posts, the newest change first: what list_news shows (no Markdown).
@@ -421,7 +422,7 @@ export class Catalog {
   news(slug) {
     const row = this.database.prepare('SELECT post FROM news WHERE slug = ?').get(slug);
     if (!row) return null;
-    const post = JSON.parse(row.post);
+    const post = current(JSON.parse(row.post));
     return { ...newsView(post), markdown: post.markdown ?? '' };
   }
 

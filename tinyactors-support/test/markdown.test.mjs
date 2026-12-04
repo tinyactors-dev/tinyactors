@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { convert, headingID } from '../lib/news/markdown.mjs';
 import { sha256 } from '../lib/news/sha256.mjs';
 import { check, imageRefusal, preview, revision } from '../lib/news/post.mjs';
+import * as post from '../lib/news/post.mjs';
 import { batch, commit, fold, outcome } from '../lib/news/press.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/news/${name}`, import.meta.url), 'utf8');
@@ -153,4 +154,15 @@ test('the press folds a post\'s jobs into one, builds in slug order, and tells e
   const b = outcome(jobs[1], result);
   assert.equal(b.ok, false);
   assert.equal(b.stage, 'verify');
+});
+
+test('a post saved under older rules is checked again when it is read: its problems are today\'s', () => {
+  const markdown = '---\ntitle: Cards\ndescription: A card for this post.\nshare_image: card.jpg\n---\nLede.\n\n## S\n\nA.\n';
+  const images = { 'card.jpg': { sha256: 'a'.repeat(64), size: 3, type: 'image/jpeg', key: 'k' } };
+  const stale = Object.assign(post.fresh('cards'), { markdown, images, revision: revision(markdown, images), problems: [{ line: 4, message: 'an old rule' }] });
+  assert.deepEqual(post.current(stale).problems, []);
+  assert.deepEqual(post.view(stale).problems, []);
+  assert.deepEqual(post.restore('cards', stale).problems, []);
+  assert.equal(post.publishRefusal(stale, stale.revision), null);
+  assert.equal(post.current(post.fresh('x')).problems.length, 0);
 });

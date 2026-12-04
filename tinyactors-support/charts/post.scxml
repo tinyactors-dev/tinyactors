@@ -63,7 +63,7 @@
     <transition event="news.publish" cond="post.publishRefusal(p, _event.data.revision) !== null">
       <send targetexpr="post.replyTo(_event)" event="refused">
         <param name="reason" expr="post.publishRefusal(p, _event.data.revision)"/>
-        <param name="problems" expr="p.problems"/>
+        <param name="problems" expr="post.current(p).problems"/>
       </send>
     </transition>
     <transition event="news.publish" target="writing">

@@ -97,8 +97,12 @@ export function restore(slug, row) {
   if (p.state === 'publishing' || p.state === 'unpublishing')
     return Object.assign(p, { state: 'failed', asked: null,
       failure: { stage: 'restart', problems: [{ line: 0, message: 'the server restarted during the build: publish again' }] } });
-  return p;
+  return current(p);
 }
+
+// A post as the rules of this server see it: a draft saved under older
+// rules is checked again, so its problems and preview are today's.
+export function current(p) { return p && p.markdown ? checked(p) : p; }
 
 // The draft again, checked.
 function checked(p) {
@@ -127,7 +131,8 @@ export function who(caller) {
 export function building(p) { return p.state === 'publishing' || p.state === 'unpublishing'; }
 
 // What a reader of the API sees of a post.
-export function view(p) {
+export function view(post) {
+  const p = current(post);
   return { slug: p.slug, state: p.state, revision: p.revision, publishedRevision: p.publishedRevision, published: p.published,
            title: p.title, description: p.description, url: url(p.slug), problems: p.problems, preview: p.preview,
            images: images(p.images), failure: p.failure, updated: p.updated };
@@ -138,7 +143,8 @@ export function publishRefusal(p, asked) {
   if (building(p)) return `a build of ${p.slug} is running: wait for it (get_news shows its state)`;
   if (!p.markdown) return 'nothing to publish: save a draft first';
   if (asked !== p.revision) return `the draft is at revision ${p.revision}, not ${asked}: publish what you saw after saving it again`;
-  if (p.problems.length) return `the draft has ${p.problems.length} problem${p.problems.length === 1 ? '' : 's'} to fix first`;
+  const problems = current(p).problems;
+  if (problems.length) return `the draft has ${problems.length} problem${problems.length === 1 ? '' : 's'} to fix first`;
   if (p.draft) return 'the front matter says draft: true';
   return null;
 }
