@@ -594,7 +594,7 @@
     <phase id="pd" title="D. tinyactors (Python)">
       <goal>Python's charts follow the same principle: <code>"python"</code> scripts are statements, logic is host modules with the session as first parameter, QuickJS's limits are settable.</goal>
 
-      <packet id="d1-datamodels" status="todo" component="tinyactors-cpython" decisions="15 18" after="a5-lazy b5-attach-message" surfaces="s-py-datamodels" commit="refactor(cpython)!">
+      <packet id="d1-datamodels" status="done" component="tinyactors-cpython" decisions="15 18" after="a5-lazy b5-attach-message" surfaces="s-py-datamodels" commit="refactor(cpython)!" landed="6bc67737">
         <title>Host(..., datamodels=) with QuickJS's limits</title>
         <now>Every host registers <code>"python"</code> and QuickJS, QuickJS with its defaults (<path>src/host.c:756-759</path>); no limit is settable.</now>
         <then><code>Host(charts, system=..., datamodels={"ecmascript": {"max_ops": ..., "memory_limit": ..., "stack_limit": ..., "realm": "shared"}, "python": {}})</code> registers the named datamodels in order; absent, <code>{"ecmascript": {}}</code>. An unknown name or option is a <code>TypeError</code>. <code>Host.restore</code> takes the same keyword. Every caller in <path>tinyactors-cpython</path> moves in the same change; <path>src/docs.h</path> documents the keyword.</then>
@@ -682,7 +682,7 @@
     <phase id="pe" title="E. The suite">
       <goal>The driver names the datamodels as the charts do, the W3C suite runs once on QuickJS, and scenarios cover portable modules.</goal>
 
-      <packet id="e1-driver" status="todo" component="tinyactors-test" decisions="1 2 17" after="a4-shared" surfaces="s-driver" commit="refactor(test)!">
+      <packet id="e1-driver" status="done" component="tinyactors-test" decisions="1 2 17" after="a4-shared" surfaces="s-driver" commit="refactor(test)!" landed="8a8495d5">
         <title>The driver's datamodel and realm names</title>
         <now><code>datamodel</code> is <code>"quickjs"</code> or <code>"native"</code>; <code>realm</code> is <code>"auto"</code> or <code>"isolated"</code> (<path>docs/driver.md:55-82</path>).</now>
         <then><code>datamodel</code> is <code>"quickjs"</code> or the runtime datamodel the implementation offers (<code>"node"</code>, <code>"browser"</code>, <code>"python"</code>); <code>realm</code> is <code>"shared"</code> or <code>"isolated"</code>. <code>"native"</code> and <code>"auto"</code> are refused with -32602. Every adapter (core's <code>ta-conform</code>, <path>tinyactors-napi/conform.mjs</path>, <path>tinyactors-cpython/conform/</path>) moves in the same change.</then>

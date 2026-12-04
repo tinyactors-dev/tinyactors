@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 13 done, 0 doing, 27 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 15 done, 0 doing, 25 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -49,7 +49,7 @@ flowchart LR
     c9_no_syntax_check["c9-no-syntax-check"]:::todo
   end
   subgraph pd["D. tinyactors (Python)"]
-    d1_datamodels["d1-datamodels"]:::todo
+    d1_datamodels["d1-datamodels"]:::done
     d2_scripts["d2-scripts"]:::todo
     d3_modules["d3-modules"]:::todo
     d4_mjs_refusal["d4-mjs-refusal"]:::todo
@@ -57,7 +57,7 @@ flowchart LR
     d6_examples_docs["d6-examples-docs"]:::todo
   end
   subgraph pe["E. The suite"]
-    e1_driver["e1-driver"]:::todo
+    e1_driver["e1-driver"]:::done
     e2_w3c["e2-w3c"]:::todo
     e3_scenarios["e3-scenarios"]:::todo
   end
@@ -186,7 +186,7 @@ Python's charts follow the same principle: `"python"` scripts are statements, lo
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| d1-datamodels | ☐ todo | Host(..., datamodels=) with QuickJS's limits | `refactor(cpython)!` | a5-lazy b5-attach-message |
+| d1-datamodels | ☑ done (6bc67737) | Host(..., datamodels=) with QuickJS's limits | `refactor(cpython)!` | a5-lazy b5-attach-message |
 | d2-scripts | ☐ todo | A "python" script is a function body; def is refused; .py is rewritten at attach | `refactor(cpython)!` | d1-datamodels |
 | d3-modules | ☐ todo | Host modules in the "python" datamodel | `feat(cpython)` | d2-scripts |
 | d4-mjs-refusal | ☐ todo | The "python" datamodel refuses a .mjs declaration | `feat(cpython)` | d3-modules b3-load |
@@ -201,7 +201,7 @@ The driver names the datamodels as the charts do, the W3C suite runs once on Qui
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| e1-driver | ☐ todo | The driver's datamodel and realm names | `refactor(test)!` | a4-shared |
+| e1-driver | ☑ done (8a8495d5) | The driver's datamodel and realm names | `refactor(test)!` | a4-shared |
 | e2-w3c | ☐ todo | The W3C suite runs on QuickJS only | `test(test)` | e1-driver |
 | e3-scenarios | ☐ todo | Scenarios for portable modules | `test(test)` | e2-w3c b3-load |
 
