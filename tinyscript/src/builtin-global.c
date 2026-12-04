@@ -35,17 +35,19 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
     return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
 }
 
-bool ta_global_object(ta_tinyscript_executor *state)
+/* The global object with the built-in bindings (undefined, NaN, Infinity, the constructors and
+ * functions, Math, globalThis), built once in the image heap; a session that changes it changes
+ * its own copy (d-global-copy). */
+bool ta_intrinsic_global(ta_tinyscript_executor *state)
 {
-    if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT));
+    if (ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *global = ta_new_record_at(state, ta_pop(state));
     ta_key undef = {.permanent = true, .read_only = true, .type = TA_STRING, .value = TA_NAME_REFERENCE + TA_NAME_UNDEFINED,
         .tail = ta_type_name_units(TA_NAME_UNDEFINED)};
     ta_key nan = ta_index_key(ta_binary64_nan()), infinity = ta_index_key(ta_binary64_infinity());
     nan.permanent = nan.read_only = infinity.permanent = infinity.read_only = true;
-    if (!ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_GLOBAL_THIS), ta_pack_value(TA_RECORD, global->identity)) ||
-        !ta_hidden_field(state, global, undef, ta_pack_value(TA_VOID, 0)) ||
+    if (!ta_hidden_field(state, global, undef, ta_pack_value(TA_VOID, 0)) ||
         !ta_hidden_field(state, global, nan, ta_pack_value(TA_NUMBER, ta_binary64_nan())) ||
         !ta_hidden_field(state, global, infinity, ta_pack_value(TA_NUMBER, ta_binary64_infinity())))
         return false;
@@ -54,9 +56,28 @@ bool ta_global_object(ta_tinyscript_executor *state)
         if (!ta_hidden_field(state, global, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }
     if (!ta_get_math_object(state) ||
-        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_MATH), ta_pack_value(TA_RECORD, ta_pop(state)))) return false;
-    ta_set_well_known(state, TA_WELL_KNOWN_GLOBAL_OBJECT, global->identity);
+        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_MATH), ta_pack_value(TA_RECORD, ta_pop(state))) ||
+        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_GLOBAL_THIS), ta_pack_value(TA_RECORD, global->identity)))
+        return false;
+    ta_set_well_known(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL, global->identity);
     return ta_push(state, global->identity);
+}
+
+/* The session's global object: the intrinsic global, which the session reads in the image and
+ * copies at its first change. Until a program names it, built-in bindings resolve by id. */
+bool ta_global_object(ta_tinyscript_executor *state)
+{
+    if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT));
+    if (!ta_intrinsic_global(state)) return false;
+    ta_set_well_known(state, TA_WELL_KNOWN_GLOBAL_OBJECT, (uint32_t)ta_peek(state, 0)->number);
+    return true;
+}
+
+/* A global binding's value: the global object's own property. */
+bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint64_t *value)
+{
+    const ta_record *global = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL));
+    return global && ta_record_own(global, key, value);
 }
 
 /* A private record holds lexical values and remembers names declared with
@@ -153,8 +174,7 @@ bool ta_constructor_original(ta_tinyscript_executor *state)
         uint64_t value;
         const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
         if (env && ta_record_own(env, &key, &value) && value != ta_var_marker()) return ta_push(state, 0);
-        return ta_push(state, ta_record_own(ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)), &key, &value) &&
-            value == ta_pack_value(TA_NATIVE, id).bits);
+        return ta_push(state, ta_global_own(state, &key, &value) && value == ta_pack_value(TA_NATIVE, id).bits);
     }
     return ta_push(state, 0);
 }
@@ -167,7 +187,7 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE) {
         ta_map_pair field = {.value = ta_tag_prefix(TA_VOID)};
         if (!ta_property_key(state, name, &field.key)) return false;
-        if (ta_record_own(ta_record_at(state, handle), &field.key, &(uint64_t){0})) return true;
+        if (ta_global_own(state, &field.key, &(uint64_t){0})) return true;
         field.key.permanent = true;
         ta_record *global = ta_writable_record(state, ta_record_at(state, handle));
         if (!global) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

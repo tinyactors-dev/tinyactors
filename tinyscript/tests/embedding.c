@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 65536, RUN_BYTES = 512 * 1024, MODULE_BYTES = 1024 * 1024 };
 
@@ -284,6 +285,8 @@ static int run_generator_case(const ta_tinyscript_module *module, regions memory
     return 1;
 }
 
+static const ta_tinyscript_module *prepare_source(regions memory, ta_tinyscript_source input);
+
 static const ta_tinyscript_module *prepare_fixture(regions memory, const char *path)
 {
     FILE *fixture = fopen(path, "rb");
@@ -293,7 +296,12 @@ static const ta_tinyscript_module *prepare_fixture(regions memory, const char *p
     bool complete = feof(fixture) && !ferror(fixture);
     fclose(fixture);
     if (!complete) return NULL;
-    ta_tinyscript_source input = {ta_text(path), {source, length}};
+    return prepare_source(memory, (ta_tinyscript_source){ta_text(path), {source, length}});
+}
+
+static const ta_tinyscript_module *prepare_source(regions memory, ta_tinyscript_source input)
+{
+    const char *path = (const char *)input.name.data;
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
@@ -636,7 +644,7 @@ static int growing_heap(regions memory)
     if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
         {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor with an allocator"))
         return 0;
-    /* A response of 4,000 choices: about 160 KB of JSON, ten times the opening heap, in UTF-16. */
+    /* A response of 4,000 choices: about 160 KB of Math, ten times the opening heap, in UTF-16. */
     enum { CHOICES = 4000 };
     size_t capacity = 64 + CHOICES * 48, length = 0;
     char *text = malloc(capacity);
@@ -658,7 +666,7 @@ static int growing_heap(regions memory)
         run_to_end(realm, "parse", 0, &out) == TA_TINYSCRIPT_DONE &&
         out.number == (double)CHOICES * (CHOICES - 1) / 2 + (double)CHOICES &&
         length * 2 > 10 * 16384,
-        "JSON.parse of a document ten times the opening heap succeeds in one call");
+        "Math.parse of a document ten times the opening heap succeeds in one call");
     const ta_tinyscript_value rows = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3000};
     parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, &rows) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, "keep", 0, &out) == TA_TINYSCRIPT_DONE && count.most > 4 * opened,
@@ -754,6 +762,50 @@ static int global_environment(regions memory)
         run_export(b, "publishedSize", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         run_export(a, "publishedSize", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
         "global properties survive collection between calls and stay private to their realm");
+}
+
+/* Every realm of a module reads the intrinsics in one image heap and changes only its own copy:
+ * what one session does to the built-ins no other session sees, and the image stays as prepared. */
+static int image_isolation(regions memory)
+{
+    static const char source[] =
+        "export function patch() {\n"
+        "    Array.prototype.extra = 1; Object.prototype.inherited = 2; Math.answer = 42;\n"
+        "    delete globalThis.Number; globalThis.added = 3; Object.preventExtensions(Math);\n"
+        "    String.prototype.trim = () => 'patched';\n"
+        "    return 0;\n"
+        "}\n"
+        "export function patched() {\n"
+        "    if ([].extra !== 1 || ({}).inherited !== 2 || Math.answer !== 42) return 1;\n"
+        "    if (Object.hasOwn(globalThis, 'Number') || globalThis.added !== 3 || Object.isExtensible(Math)) return 2;\n"
+        "    return ' x '.trim() === 'patched' ? 0 : 3;\n"
+        "}\n"
+        "export function pristine() {\n"
+        "    if ('extra' in [] || 'inherited' in {} || 'answer' in Math) return 1;\n"
+        "    if (!Object.hasOwn(globalThis, 'Number') || Number('8') !== 8 || 'added' in globalThis) return 2;\n"
+        "    if (!Object.isExtensible(Math) || ' x '.trim() !== 'x') return 3;\n"
+        "    try { Math.PI = 3; return 5; } catch (e) { if (!(e instanceof TypeError) || Math.PI === 3) return 6; }\n"
+        "    return Object.getPrototypeOf(globalThis) === Object.prototype ? 0 : 4;\n"
+        "}\n";
+    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("image-isolation.js"), {(const uint8_t *)source, sizeof source - 1}});
+    uint8_t *prepared = malloc(MODULE_BYTES);
+    if (!module || !prepared) return check(0, "image isolation: prepare");
+    memcpy(prepared, memory.module, MODULE_BYTES);
+    ta_tinyscript_invocation *a, *b;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    ta_buffer scratch = {memory.compilation, COMPILE_BYTES, 0};
+    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
+        run_export(a, "patch", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        ta_tinyscript_collect(a, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        run_export(a, "patched", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        run_export(b, "pristine", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        memcmp(prepared, memory.module, MODULE_BYTES) == 0,
+        "one realm's changes to the built-ins stay its own, and the image heap is not written");
+    free(prepared);
+    return ok;
 }
 
 static int boxed_roots(regions memory)
@@ -1635,7 +1687,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

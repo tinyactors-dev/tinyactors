@@ -398,7 +398,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
 
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
-    size_t size = image.length * 32 + 131072;
+    size_t size = image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */
     void *workspace = malloc(size);
     ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
     ta_tinyscript_prepare_result result = {0};

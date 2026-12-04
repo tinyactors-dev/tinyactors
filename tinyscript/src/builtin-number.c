@@ -126,9 +126,8 @@ bool ta_math_original(ta_tinyscript_executor *state)
     ta_key math = ta_fixed_key(TA_FIELD_MATH);
     uint64_t value;
     const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
-    const ta_record *global = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT));
     if ((env && ta_record_own(env, &math, &value) && value != ta_var_marker()) ||
-        !ta_record_own(global, &math, &value) || value != ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_MATH)).bits)
+        !ta_global_own(state, &math, &value) || value != ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_MATH)).bits)
         return ta_push(state, 0);
     ta_key member = {.type = TA_STRING, .value = name};
     if (!ta_make_key(state, &member)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

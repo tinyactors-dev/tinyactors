@@ -904,6 +904,7 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
         }
         ta_prepare_regions(fn, &arena);
     }
+    if (!ta_build_image(module, &arena)) return TA_TINYSCRIPT_LIMIT;
     result->module = module;
     return TA_TINYSCRIPT_OK;
 }

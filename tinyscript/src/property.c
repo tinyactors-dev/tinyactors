@@ -416,7 +416,7 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
 
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)
 {
-    if (!state->host_globals && !state->hot.has_read_only_fields) return false;
+    if (!state->host_globals && !state->hot.has_read_only_fields && !ta_key_filter_may_hold(&state->module->image.read_only_keys, key)) return false;
     ta_binary64 holder;
     uint64_t value;
     if (!ta_chain_lookup(state, receiver, key, &value, &holder) || !(uint32_t)holder.bits) return false;

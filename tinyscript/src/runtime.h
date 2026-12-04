@@ -98,6 +98,22 @@ typedef struct {
     uint8_t type;
 } ta_global;
 
+/* The image heap: the intrinsics every session of a module reads, built once by
+ * ta_tinyscript_prepare in the module's workspace and never changed after (d-image-heap). The slot
+ * of handle TA_IMAGE_BASE + k is top - k. A session starts with its well-known ids and root, and
+ * copies an image record or array into its own heap before it changes one. */
+typedef struct {
+    const ta_object *top;
+    uint32_t count;
+    uint32_t well_known[TA_WELL_KNOWN_COUNT];
+    const ta_record *root;
+    ta_key_filter read_only_keys; /* Every read-only key the image's records hold. */
+    bool has_guest_accessors;
+} ta_image_heap;
+
+/* Builds the image heap at the end of prepare, in the free part of the module's arena. */
+bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena);
+
 struct ta_tinyscript_module {
     ta_global *globals;
     uint32_t global_count, mutable_globals;
@@ -128,6 +144,7 @@ struct ta_tinyscript_module {
     bool input_memory;
     bool memory_exported;
     bool memory_declared;
+    ta_image_heap image;
 };
 
 typedef struct {
@@ -172,6 +189,7 @@ struct ta_tinyscript_executor {
     bool effect_truth_result;
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
+    uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS]; /* Weak links, rebuilt from live layouts after GC. */
     bool has_layouts;
     /* Shape descriptors are immutable. Reuse an own slot across instances;

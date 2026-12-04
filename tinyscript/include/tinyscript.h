@@ -103,7 +103,9 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
 
 typedef struct {
     ta_tinyscript_bytes image;     /* Borrowed by the prepared module. */
-    ta_tinyscript_buffer workspace; /* Retained by the prepared module. */
+    ta_tinyscript_buffer workspace; /* Retained by the prepared module. It also holds the intrinsics
+                                     * every realm of the module shares, built here: about 37 KB kept,
+                                     * about 80 KB while they are built. */
 } ta_tinyscript_prepare_request;
 
 typedef struct {

@@ -157,32 +157,39 @@ unsigned ta_iterator_family(const ta_iterator *it)
     return 3;
 }
 
+/* %IteratorPrototype% and a family's prototype (ta_iterator_family) over it. */
+bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
+{
+    if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)) {
+        if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        ta_record *base = ta_new_record_at(state, ta_pop(state));
+        if (!ta_hidden_field(state, base, ta_protocol_key(TA_WELL_KNOWN_ITERATOR),
+                             ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR))) return false;
+        ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
+    }
+    if (ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) return true;
+    static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator"};
+    static const uint8_t sources[] = {TA_ARRAY, TA_MAP, TA_SET, TA_STRING};
+    if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
+    ta_record *species = ta_new_record_at(state, ta_pop(state));
+    if (!ta_hidden_field(state, species, ta_fixed_key(TA_FIELD_NEXT),
+                         ta_pack_value(TA_NATIVE, ta_iterator_next_ids[sources[family]])) ||
+        !ta_ascii_value(state, ta_text(labels[family]))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, species, tag, ta_pop_slot(state))) return false;
+    ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family, species->identity);
+    return true;
+}
+
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(*receiver));
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
     if (!it->properties) {
-        if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)) {
-            if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-            ta_record *base = ta_new_record_at(state, ta_pop(state));
-            if (!ta_hidden_field(state, base, ta_protocol_key(TA_WELL_KNOWN_ITERATOR),
-                                 ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR))) return false;
-            ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
-        }
         unsigned family = ta_iterator_family(it);
-        if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) {
-            static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator"};
-            if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
-            ta_record *species = ta_new_record_at(state, ta_pop(state));
-            if (!ta_hidden_field(state, species, ta_fixed_key(TA_FIELD_NEXT),
-                                 ta_pack_value(TA_NATIVE, ta_iterator_next_id(it))) ||
-                !ta_ascii_value(state, ta_text(labels[family]))) return false;
-            ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
-            tag.read_only = true;
-            if (!ta_hidden_field(state, species, tag, ta_pop_slot(state))) return false;
-            ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family, species->identity);
-        }
+        if (!ta_ensure_iterator_species(state, family)) return false;
         if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)), NULL)) return false;
         it->properties = (uint32_t)ta_pop(state);
     }

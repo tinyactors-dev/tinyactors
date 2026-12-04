@@ -234,6 +234,9 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
         }
     }
     state->module = module;
+    ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
+    state->hot.root = module->image.root;
+    state->hot.has_guest_accessors = module->image.has_guest_accessors;
     if (module->table_count) {
         state->hot.image_slots = module->tables[0].slots;
         state->hot.image_slot_count = module->tables[0].length;
@@ -863,19 +866,21 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 v
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD || kind == TA_ARRAY) {
             uint32_t id = (uint32_t)ta_unpack_scalar(value);
+            uint32_t index = ta_handle_index(realm, id);
             if (!active) {
-                size_t bytes = (size_t)realm->hot.object_count / 8 + 1;
+                size_t bytes = (size_t)ta_handle_bound(realm) / 8 + 1;
                 active = ta_allocate(&frames, bytes, 1);
                 if (!active) return TA_TINYSCRIPT_LIMIT;
                 ta_zero(active, bytes);
             }
-            uint8_t bit = (uint8_t)(1u << (id % 8));
-            if (active[id / 8] & bit) return TA_TINYSCRIPT_UNSUPPORTED;
-            active[id / 8] |= bit;
+            if (!index || index >= ta_handle_bound(realm)) return TA_TINYSCRIPT_INVALID;
+            uint8_t bit = (uint8_t)(1u << (index % 8));
+            if (active[index / 8] & bit) return TA_TINYSCRIPT_UNSUPPORTED;
+            active[index / 8] |= bit;
             size_t mark = frames.used;
             ta_data_output_frame *next = ta_allocate(&frames, sizeof *next, _Alignof(ta_data_output_frame));
             if (!next) return TA_TINYSCRIPT_LIMIT;
-            *next = (ta_data_output_frame){.parent = frame, .mark = mark, .handle = id};
+            *next = (ta_data_output_frame){.parent = frame, .mark = mark, .handle = index};
             frame = next;
             if (kind == TA_ARRAY) {
                 frame->array = ta_array_at(realm, id);
@@ -1133,6 +1138,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     }
     for (uint32_t i = 0; i < state->slot_count; ++i)
         if (ta_tag_kind(state->slots[i].bits) != TA_NUMBER) ta_heap_root(&trace, state->slots[i]);
+    if (state->overrides) ta_heap_root(&trace, (ta_binary64){.number = state->overrides});
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->hot.objects[-(ptrdiff_t)id].kept_next)
         ta_heap_root(&trace, (ta_binary64){.number = id});
     for (uint32_t i = 0; i < state->frame_count; ++i) {
@@ -1310,7 +1316,8 @@ static ta_tinyscript_status ta_executor_resume(ta_tinyscript_executor *invocatio
 void ta_keep_alive(ta_tinyscript_executor *state, ta_binary64 target)
 {
     uint32_t id = ta_weak_id(ta_tag_kind(target.bits), (int32_t)(uint32_t)target.bits);
-    if (id && !state->hot.objects[-(ptrdiff_t)id].kept_next) {
+    /* An image object lives as long as the module. */
+    if (id && id <= state->hot.object_count && !state->hot.objects[-(ptrdiff_t)id].kept_next) {
         state->hot.objects[-(ptrdiff_t)id].kept_next = state->kept_head ? state->kept_head : UINT32_MAX;
         state->kept_head = id;
     }
