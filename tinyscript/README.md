@@ -91,8 +91,16 @@ A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are
 available. Set references can pass between guest functions and stay within
-one invocation. Construction accepts another Set or the Unicode code points of a string.
+one invocation. Construction accepts another Set, an array, or the Unicode code points of a string.
+A Map can consume an array of entries and stores tagged keys and values.
 User-defined iterables and live iterators are still open.
+
+Nested array literals preserve holes and identity. Numeric indexed reads,
+writes, and membership work across dense and sparse arrays. For example,
+`1 in [0,,2]` is false and `1 in [0,undefined,2]` is true. Setting
+`length` drops indexed elements above the new bound. Extending it adds
+holes. Arrays currently accept numeric keys, including non-index numbers.
+String property access, custom prototypes, and spread remain open.
 
 Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
 compile directly to WASM. The eight standard Math constants become binary64
@@ -216,5 +224,5 @@ with `unknown`, `any`, or a union of supported primitive types, can carry its
 actual type through calls and suspension. For example, `return ready ? 200 :
 "pending"` returns a Number on one path and a string on the other. The C
 embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
-pass and receive the concrete kinds. Maps and Sets retain their identity inside an
+pass and receive the concrete kinds. Arrays, Maps, and Sets retain their identity inside an
 invocation. The current public API exchanges primitives.

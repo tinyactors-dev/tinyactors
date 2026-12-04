@@ -21,6 +21,7 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_ARRAY = 7, /* Invocation-owned identity. */
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
@@ -47,10 +48,15 @@ static inline bool ta_collection_type(uint8_t kind)
     return kind == TA_SET || kind == TA_MAP;
 }
 
+static inline bool ta_object_type(uint8_t kind)
+{
+    return kind == TA_ARRAY || ta_collection_type(kind);
+}
+
 static inline uint8_t ta_wasm_type(uint8_t type)
 {
     if (type == TA_DYNAMIC) return TA_I64;
-    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_collection_type(type) ? TA_BOOLEAN : type;
+    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
 }
 
 typedef struct {

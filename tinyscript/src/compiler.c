@@ -81,7 +81,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -188,6 +188,7 @@ static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
     if (ta_take(reader, "undefined")) return TA_VOID;
     if (ta_take(reader, "number")) return TA_NUMBER;
     if (ta_take(reader, "bigint")) return TA_BIGINT;
+    if (ta_take(reader, "Array")) return ta_collection_types(reader, false) ? TA_ARRAY : 0;
     if (ta_take(reader, "Set")) return ta_collection_types(reader, false) ? TA_SET : 0;
     if (ta_take(reader, "Map")) return ta_collection_types(reader, true) ? TA_MAP : 0;
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
@@ -525,7 +526,7 @@ static void ta_call_definition(ta_body *body, uint32_t function)
 }
 
 /* Internal operator marker. WASM has no floating-point remainder instruction. */
-enum { TA_REMAINDER = 0xff };
+enum { TA_REMAINDER = 0xff, TA_IN_ARRAY = 0xfe };
 
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
@@ -534,7 +535,7 @@ static bool ta_binary(ta_token token, ta_operator *operator)
         {"+", TA_OP_F64_ADD, 5}, {"-", TA_OP_F64_SUB, 5},
         {"<", TA_OP_F64_LT, 4}, {"<=", TA_OP_F64_LE, 4},
         {">", TA_OP_F64_GT, 4}, {">=", TA_OP_F64_GE, 4},
-        {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
+        {"in", TA_IN_ARRAY, 4}, {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
     };
     if (ta_is(token, "??")) {
         *operator = (ta_operator){.kind = TA_NULLISH, .precedence = 1};
@@ -628,7 +629,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_NULL: case TA_BOOLEAN: case TA_SET: case TA_MAP: return true; /* Collection handles are nonzero. */
+        case TA_NULL: case TA_BOOLEAN: case TA_SET: case TA_MAP: case TA_ARRAY: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -676,7 +677,7 @@ static uint32_t ta_scratch_slot(ta_body *body, uint8_t type)
 static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     uint8_t type = operator->value_type;
-    if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || ta_collection_type(type) || type == TA_DYNAMIC) {
+    if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || ta_object_type(type) || type == TA_DYNAMIC) {
         operator->saved_slot = ta_scratch_slot(body, type);
         if (operator->saved_slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
@@ -709,6 +710,7 @@ static ta_emission_mark ta_mark_emission(const ta_body *body)
 static bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     if (operator->value_type == TA_DYNAMIC) {
+        operator->code_start = body->writer.output->length;
         operator->saved_slot = ta_scratch_slot(body, TA_DYNAMIC);
         if (operator->saved_slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
@@ -722,6 +724,7 @@ static bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *oper
         ta_write_byte(&body->writer, TA_OP_I32_OR);
         ta_write_byte(&body->writer, TA_OP_IF);
         ta_write_byte(&body->writer, TA_I64);
+        operator->branch_end = body->writer.output->length;
         ++body->labels;
         return true;
     }
@@ -766,10 +769,49 @@ static void ta_emit_type_name(ta_writer *writer, unsigned name)
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
+    if (operator.kind == TA_ARRAY_WRITE) {
+        if (expression->depth != operator.base + 1) return ta_error(reader, "expected array assignment value");
+        if (operator.function == TA_INTRINSIC_ARRAY_SET_LENGTH) {
+            if (expression->types[operator.base] != TA_NUMBER) return ta_error(reader, "expected numeric array length");
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_SET_LENGTH);
+            return true;
+        }
+        ta_box_value(body, expression->types[operator.base]);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_WRITE);
+        expression->types[operator.base] = TA_DYNAMIC;
+        return true;
+    }
+    if (operator.kind == TA_BINARY && operator.opcode == TA_IN_ARRAY) {
+        if (expression->depth < 2 || expression->types[expression->depth - 2] != TA_NUMBER)
+            return ta_error(reader, "expected numeric array key");
+        uint8_t receiver = expression->types[expression->depth - 1];
+        if (receiver == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
+        else if (receiver != TA_ARRAY) return ta_error(reader, "expected array after in");
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_HAS);
+        expression->types[--expression->depth - 1] = TA_BOOLEAN;
+        return true;
+    }
     if (operator.kind == TA_NULLISH) {
         if (expression->depth != operator.base + 1) return ta_error(reader, "missing nullish fallback");
         if (body->writer.failed) return ta_error(reader, "expression exceeds compilation workspace");
         if (operator.value_type == TA_DYNAMIC) {
+            /* A literal fallback has no effects to guard. Encode the tagged
+             * constant directly and select between the two value words. */
+            ta_buffer *code = body->writer.output;
+            if (expression->types[operator.base] == TA_NUMBER && code->length - operator.branch_end == 9 &&
+                code->data[operator.branch_end] == TA_OP_F64_CONST) {
+                uint64_t bits = 0;
+                for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)code->data[operator.branch_end + 1 + i] << (8 * i);
+                double number = (ta_binary64){.bits = bits}.number;
+                if (number != number) bits = (ta_binary64){.number = ta_binary64_nan()}.bits;
+                code->length = operator.code_start;
+                ta_write_byte(&body->writer, TA_OP_I64_CONST);
+                ta_write_signed64(&body->writer, bits);
+                ta_call_intrinsic(body, TA_INTRINSIC_VALUE_DEFAULT);
+                --body->labels;
+                expression->types[operator.base] = TA_DYNAMIC;
+                return true;
+            }
             ta_box_value(body, expression->types[operator.base]);
             ta_write_byte(&body->writer, TA_OP_ELSE);
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator.saved_slot);
@@ -836,6 +878,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
             *top = TA_VOID;
         } else {
+            if (*top == TA_ARRAY) return ta_error(reader, "array numeric coercion requires ToPrimitive");
             if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
             if (*top == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
@@ -900,7 +943,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             expression->types[expression->depth - 1] = TA_BOOLEAN;
             return true;
         }
-        if (left != right || left == TA_BOOLEAN || left == TA_NULL || ta_collection_type(left) || left == TA_VOID) {
+        if (left != right || left == TA_BOOLEAN || left == TA_NULL || ta_object_type(left) || left == TA_VOID) {
             bool equal = operator.opcode == TA_OP_F64_EQ;
             if (left != right || left == TA_VOID) {
                 if (right != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -1203,7 +1246,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
-        ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
+        ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
@@ -1548,7 +1591,8 @@ static bool ta_collection_argument(ta_reader *reader, ta_body *body, ta_expressi
     } else if (call->commas != 0 || call->function == TA_INTRINSIC_SET_CLEAR) {
         if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
     } else if (call->kind == TA_COLLECTION_CONSTRUCTOR) {
-        if (type == TA_MAP && call->value_type == TA_MAP) call->function = TA_INTRINSIC_MAP_FROM_MAP;
+        if (type == TA_ARRAY) call->function = call->value_type == TA_MAP ? TA_INTRINSIC_MAP_FROM_ARRAY : TA_INTRINSIC_SET_FROM_ARRAY;
+        else if (type == TA_MAP && call->value_type == TA_MAP) call->function = TA_INTRINSIC_MAP_FROM_MAP;
         else if (type == TA_SET && call->value_type == TA_SET) call->function = TA_INTRINSIC_SET_FROM_SET;
         else if (type == TA_STRING && call->value_type == TA_SET) call->function = TA_INTRINSIC_SET_FROM_STRING;
         else if (type == TA_NULL) ta_write_byte(writer, TA_OP_DROP);
@@ -1668,6 +1712,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (expression->count == 0) return ta_error(reader, "unbalanced expression");
     ta_operator marker = expression->operators[expression->count - 1];
     if (marker.kind == TA_FUNCTION_CALL && !expression->wants_operand) ta_call_argument(body, expression, &marker);
+    if (marker.kind == TA_ARRAY_LITERAL || marker.kind == TA_ARRAY_INDEX) return ta_error(reader, "expected closing bracket");
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
         !ta_math_argument(reader, body, expression)) return false;
@@ -1745,10 +1790,44 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     return true;
 }
 
+/* The receiver stays below this element on the WASM stack. Each comma
+ * commits one element, including an elision. A closing bracket commits
+ * only a present element, so a trailing comma adds no hole. */
+static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator marker = expr->operators[expr->count - 1];
+    bool close = ta_is(ta_peek(reader), "]");
+    if (marker.kind == TA_ARRAY_INDEX) {
+        if (!close || expr->wants_operand || expr->depth != marker.base + 1 ||
+            expr->types[expr->depth - 1] != TA_NUMBER)
+            return ta_error(reader, "expected numeric array index");
+        if (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")) {
+            expr->operators[expr->count - 1] = (ta_operator){.kind = TA_ARRAY_WRITE, .base = marker.base};
+            expr->depth = marker.base;
+            expr->wants_operand = true;
+            reader->position += 2;
+            return true;
+        }
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_READ);
+        expr->types[expr->depth - 1] = TA_DYNAMIC;
+    } else {
+        if (!expr->wants_operand) {
+            if (expr->depth != marker.base + 1) return ta_error(reader, "invalid array element");
+            ta_box_value(body, expr->types[--expr->depth]);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        } else if (!close) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_HOLE);
+        if (close) expr->types[expr->depth++] = TA_ARRAY;
+    }
+    if (close) --expr->count;
+    expr->wants_operand = !close;
+    ++reader->position;
+    return true;
+}
+
 static bool ta_has_group(const ta_expression *expression)
 {
     for (uint32_t index = 0; index < expression->count; ++index)
-        if (expression->operators[index].kind <= TA_COLLECTION_CALL) return true;
+        if (expression->operators[index].kind <= TA_ARRAY_INDEX) return true;
     return false;
 }
 
@@ -1795,11 +1874,49 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         }
         ta_token token = ta_peek(reader);
         bool has_group = ta_has_group(&expression);
+        if (ta_take(reader, "[")) {
+            uint8_t marker = TA_ARRAY_LITERAL;
+            if (expression.wants_operand) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+            else {
+                if (expression.depth == 0) return 0;
+                uint8_t type = expression.types[--expression.depth];
+                if (type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
+                else if (type != TA_ARRAY) {
+                    ta_error(reader, "indexed access requires an array");
+                    return 0;
+                }
+                marker = TA_ARRAY_INDEX;
+            }
+            expression.operators[expression.count++] = (ta_operator){.kind = marker, .base = expression.depth};
+            expression.wants_operand = true;
+            continue;
+        }
+        if ((ta_is(token, "]") || ta_is(token, ",")) && has_group) {
+            if (!ta_flush(reader, body, &expression) || expression.count == 0) return 0;
+            uint8_t kind = expression.operators[expression.count - 1].kind;
+            if (kind == TA_ARRAY_LITERAL || kind == TA_ARRAY_INDEX) {
+                if (!ta_array_delimiter(reader, body, &expression)) return 0;
+                continue;
+            }
+            if (ta_is(token, "]")) { ta_error(reader, "unexpected closing bracket"); return 0; }
+        }
         if (ta_is(token, ")") && has_group) {
             if (!ta_close_expression(reader, body, &expression)) return 0;
         } else if (expression.wants_operand) {
             if (!ta_operand(reader, body, &expression)) return 0;
         } else if (ta_take(reader, ".")) {
+            if (expression.depth != 0 && expression.types[expression.depth - 1] == TA_ARRAY) {
+                if (!ta_expect(reader, "length")) return 0;
+                if (ta_take(reader, "=")) {
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
+                        .function = TA_INTRINSIC_ARRAY_SET_LENGTH, .base = --expression.depth};
+                    expression.wants_operand = true;
+                    continue;
+                }
+                ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LENGTH);
+                expression.types[expression.depth - 1] = TA_NUMBER;
+                continue;
+            }
             if (expression.depth != 0 && ta_collection_type(expression.types[expression.depth - 1])) {
                 if (!ta_collection_member(reader, body, &expression)) return 0;
                 continue;
@@ -1915,7 +2032,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     body->initializing = (ta_bytes){0};
     if (type == 0) return false;
     if (expected == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
-    if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && !ta_collection_type(type))
+    if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && !ta_object_type(type))
         return ta_error(reader, "local must hold a Number, BigInt, boolean, string or null");
     if (expected != 0 && expected != type) return ta_error(reader, "local initializer type mismatch");
     ta_function *function = body->function;
@@ -2460,9 +2577,9 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 if (!ta_compile_body(&reader, &body)) return false;
             }
             if (function->exported && function->source == compilation->request->entry_source) {
-                if (ta_collection_type(function->result_type)) return ta_error(&reader, "collection objects currently remain inside the invocation");
+                if (ta_object_type(function->result_type)) return ta_error(&reader, "collection objects currently remain inside the invocation");
                 for (uint32_t i = 0; i < function->parameter_count; ++i)
-                    if (ta_collection_type(function->parameter_types[i])) return ta_error(&reader, "collection objects currently remain inside the invocation");
+                    if (ta_object_type(function->parameter_types[i])) return ta_error(&reader, "collection objects currently remain inside the invocation");
             }
             uint8_t assumed = program->assumed_results[entry->index];
             if (assumed != 0 && assumed != function->result_type)

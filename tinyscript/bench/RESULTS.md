@@ -12,14 +12,15 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 63,900,813 | 83,279,226 | 155,584,112 | 23.3% |
-| Numeric loop with a helper | 63,900,831 | 156,179,616 | 236,884,502 | 59.1% |
-| Branching reconnect policy | 199,451,089 | 328,454,104 | 576,553,938 | 39.3% |
-| Clamp a retry deadline with Math.min/max | 27,998,916 | 95,503,891 | 155,639,725 | 70.7% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,221,175 | 20,180,006 | 24,810,948 | 69.2% |
-| Append status lines and branch from a saved header | 1,904,524 | 2,601,207 | 3,445,453 | 26.8% |
-| Deduplicate message IDs within each batch | 31,795,434 | 35,740,056 | 93,969,284 | 11.0% |
-| Track the last offset for each of 64 partitions | 12,703,335 | 13,125,413 | 39,035,131 | 3.2% |
+| Numeric loop | 65,100,834 | 83,279,226 | 155,584,112 | 21.8% |
+| Numeric loop with a helper | 65,100,852 | 156,179,616 | 236,884,502 | 58.3% |
+| Branching reconnect policy | 206,451,112 | 328,454,104 | 576,553,938 | 37.1% |
+| Clamp a retry deadline with Math.min/max | 28,398,937 | 95,503,909 | 155,639,743 | 70.3% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,481,221 | 20,179,998 | 24,810,932 | 67.9% |
+| Append status lines and branch from a saved header | 1,970,150 | 2,601,207 | 3,445,453 | 24.3% |
+| Deduplicate message IDs within each batch | 32,748,265 | 35,740,038 | 93,969,300 | 8.4% |
+| Track the last offset for each of 64 partitions | 9,092,966 | 13,125,404 | 39,035,131 | 30.7% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,789,842 | 8,699,925 | 15,294,250 | 22.0% |
 
 ## Reproduce
 
@@ -60,6 +61,13 @@ numeric keys now index the value array directly. When a key breaks that
 ordering, the runtime builds the ordered hash table from the existing entries.
 For strict equality with a known Number, the compiler uses the fact that all
 non-number tags have NaN bit patterns and emits a WASM floating comparison.
+
+The rolling latency buffer returns 568 after 8,000 samples. The initial
+stack interpreter used 17,437,362 instructions. The loader now prepares
+numeric array access and tagged value operations directly on registers.
+A sparse write or nonnumeric conversion resumes at the original expression
+with its operands intact. A numeric literal on the right of `??` needs no
+conditional block because evaluating it has no side effects.
 
 These counts describe warm invocation on these workloads. Startup, general
 JavaScript objects, collection pauses and SCXML workloads remain unmeasured.

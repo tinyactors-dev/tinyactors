@@ -121,7 +121,7 @@
   <features>
     <feature name="AbstractModuleSource" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AggregateError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Array" area="built-in" status="planned">Dense and sparse arrays, iteration, spreads and standard methods. Initial main argument joining is a CLI boundary operation.</feature>
+    <feature name="Array" area="built-in" status="partial">Array literals retain element order, holes, length and invocation-local identity. Numeric reads and writes preserve tagged values. Sparse writes extend length. Numeric keys in the array can distinguish holes from undefined. Built-in Set and Map constructors consume arrays. Numeric length assignment trims stored elements or adds holes. Prototypes, spreads and general iteration remain in scope.</feature>
     <feature name="ArrayBuffer" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncDisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -247,7 +247,7 @@
     <feature name="with" area="statements" status="excluded">Source modules are strict. Dynamic scope injection conflicts with statically resolved bindings.</feature>
     <feature name="Addition" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Addition_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Array_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Array_initializer" area="operators" status="partial">Nested literals, elisions and trailing commas are executable. Spread requires iterator dispatch.</feature>
     <feature name="Assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Bitwise_AND" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Bitwise_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -310,7 +310,7 @@
     <feature name="function*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="import" area="operators" status="planned">Dynamic import uses the explicit module loading policy.</feature>
     <feature name="import.meta" area="operators" status="planned">Expose stable metadata from the embedding module loader.</feature>
-    <feature name="in" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="in" area="operators" status="partial">Numeric array membership distinguishes holes from present values. Inherited properties and general property keys remain in scope.</feature>
     <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="new" area="operators" status="partial">Construct built-in Sets. General constructor functions, classes and new.target remain open.</feature>
     <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -341,6 +341,7 @@
     <review owner="Math"/>
     <review owner="Number"/>
     <review owner="RegExp"/>
+    <review owner="Array"/>
     <review owner="Set"/>
     <review owner="Map"/>
     <review owner="String"/>
@@ -352,15 +353,16 @@
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
-    <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, or string code points.</member>
+    <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
+    <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, an array, or string code points.</member>
     <member path="Set.add" status="partial" evidence="tests/sets.js">Returns the receiver, with identity and value semantics for executable types.</member>
     <member path="Set.clear" status="partial" evidence="tests/sets.js">Empties the receiver while retaining its identity.</member>
     <member path="Set.delete" status="partial" evidence="tests/sets.js">Returns whether a matching entry was removed.</member>
     <member path="Set.has" status="partial" evidence="tests/sets.js">Queries SameValueZero membership.</member>
     <member path="Set.size" status="partial" evidence="tests/sets.js">Reads the live entry count.</member>
     <member path="Set.key_equality_for_zeros" status="implemented" evidence="tests/sets.js">Signed zeros occupy the same entry.</member>
-    <member path="Map.Map" status="partial" evidence="tests/maps.ts">Construct an empty Map or copy another built-in Map.</member>
-    <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Copy another built-in Map. General entry iterables await iterator support.</member>
+    <member path="Map.Map" status="partial" evidence="tests/maps.ts">Construct an empty Map, copy another built-in Map, or consume an array of entries.</member>
+    <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Consume an array of entries or another built-in Map. General entry iterables await iterator support.</member>
     <member path="Map.Map.null_allowed" status="partial" evidence="tests/maps.ts">Null initializes an empty Map.</member>
     <member path="Map.set" status="partial" evidence="tests/maps.ts">Insert or replace a tagged value and return the receiver.</member>
     <member path="Map.get" status="partial" evidence="tests/maps.ts">Return the stored value or undefined.</member>
@@ -507,7 +509,7 @@
   </host-protocol>
   <type-names>
     <atom name="undefined" kinds="void"/>
-    <atom name="object" kinds="null set map"/>
+    <atom name="object" kinds="null set map array"/>
     <atom name="boolean" kinds="boolean"/>
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
@@ -547,6 +549,10 @@
     <signature name="set-value" arguments="i32 i64" result="i32" extension="set"/>
     <signature name="map-value-result" arguments="i32 i64" result="i64" extension="map"/>
     <signature name="map-pair" arguments="i32 i64 i64" result="i32" extension="map"/>
+    <signature name="array-index" arguments="i32 f64" result="i64" extension="array"/>
+    <signature name="array-index-write" arguments="i32 f64 i64" result="i64" extension="array"/>
+    <signature name="key-in-array" arguments="f64 i32" result="i32" extension="array"/>
+    <signature name="value-pair" arguments="i64 i64" result="i64" extension="value"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -606,6 +612,18 @@
     <intrinsic id="54" name="map_delete" type="set-value" extension="map"/>
     <intrinsic id="55" name="map_clear" type="i32-to-void" extension="map"/>
     <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
+    <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
+    <intrinsic id="58" name="array_append" type="set-value" extension="array"/>
+    <intrinsic id="59" name="array_hole" type="i32-to-i32" extension="array"/>
+    <intrinsic id="60" name="array_length" type="handle-to-number" extension="array"/>
+    <intrinsic id="61" name="array_read" type="array-index" extension="array"/>
+    <intrinsic id="62" name="array_unpack" type="value-to-test" extension="array"/>
+    <intrinsic id="63" name="set_from_array" type="i32-to-i32" extension="array"/>
+    <intrinsic id="64" name="map_from_array" type="i32-to-i32" extension="array"/>
+    <intrinsic id="65" name="array_write" type="array-index-write" extension="array"/>
+    <intrinsic id="66" name="array_has" type="key-in-array" extension="array"/>
+    <intrinsic id="67" name="array_set_length" type="string-index-to-number" extension="array"/>
+    <intrinsic id="68" name="value_default" type="value-pair" extension="value"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
