@@ -418,6 +418,9 @@
     <member path="String.includes" status="partial" evidence="tests/string-methods.ts">Check for a substring from a clamped position.</member>
     <member path="String.startsWith" status="partial" evidence="tests/string-methods.ts">Check the prefix at a clamped position.</member>
     <member path="String.endsWith" status="partial" evidence="tests/string-methods.ts">Check the suffix ending at a clamped position.</member>
+    <member path="String.repeat" status="implemented" evidence="tests/string-filling.js">Repeat UTF-16 code units after truncating the count. Negative integers and positive infinity throw RangeError.</member>
+    <member path="String.padStart" status="implemented" evidence="tests/string-filling.js">Prepend the requested number of UTF-16 filler units. Omitted or undefined filler defaults to a space. Convert the filler only when padding is needed.</member>
+    <member path="String.padEnd" status="implemented" evidence="tests/string-filling.js">Append the requested number of UTF-16 filler units, including a partial final copy. An empty filler preserves the receiver.</member>
     <member path="String.trim" status="partial" evidence="tests/string-methods.ts">Trim ECMAScript whitespace and line terminators from both ends.</member>
     <member path="String.trimStart" status="partial" evidence="tests/string-methods.ts">Trim initial ECMAScript whitespace and line terminators.</member>
     <member path="String.trimEnd" status="partial" evidence="tests/string-methods.ts">Trim trailing ECMAScript whitespace and line terminators.</member>
@@ -925,6 +928,9 @@
     <intrinsic id="169" name="global_object" type="void-to-i32" extension="object"/>
     <intrinsic id="170" name="global_declare" type="i32-to-void" extension="object"/>
     <intrinsic id="171" name="global_put" type="named-value-write" extension="object"/>
+    <intrinsic id="172" name="string_repeat" member="String.repeat" function-length="1" result-kind="string" type="set-value" extension="string"/>
+    <intrinsic id="173" name="string_pad_start" member="String.padStart" function-length="1" result-kind="string" type="text-range" extension="string"/>
+    <intrinsic id="174" name="string_pad_end" member="String.padEnd" function-length="1" result-kind="string" type="text-range" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
