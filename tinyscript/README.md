@@ -41,6 +41,13 @@ TypeScript interface. For a parameter typed as `{ id: number, attempt: number }`
 reading `session.attempt` can try the second own slot first. If the key there
 differs, execution looks up the property normally, including inherited values.
 Two records can share their field layout while inheriting from different objects.
+A C embedder can supply the same hint for plain JavaScript by setting
+`ta_tinyscript_compile_request.layouts`. Each entry names a supplied source,
+a top-level function and its parameter, followed by the field names in their
+expected order. An empty function name targets a realm binding. The compiler
+borrows this information only during compilation. A host can describe the
+usual layout of an incoming event and still pass objects with a different
+layout, prototype, or descriptor to the same compiled function.
 See [the TypeScript field examples](tests/shape-hints.ts) and
 [the session record fixture](tests/record-layouts.js).
 

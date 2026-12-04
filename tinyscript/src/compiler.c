@@ -27,6 +27,7 @@ typedef struct ta_call_site {
 typedef struct {
     ta_bytes name;
     const ta_token *shape;
+    const ta_tinyscript_record_layout *host_layout;
     bool writable;
 } ta_capture;
 
@@ -132,6 +133,7 @@ typedef struct {
     bool imported;
     bool global; /* slot names an interned global object property. */
     const ta_token *shape;
+    const ta_tinyscript_record_layout *host_layout;
 } ta_binding;
 
 typedef struct ta_cleanup {
@@ -222,6 +224,7 @@ typedef struct {
     bool wants_operand;
     uint32_t shape_field; /* Token immediately after an annotated parameter and dot. */
     const ta_token *shape;
+    const ta_tinyscript_record_layout *host_layout;
 } ta_expression;
 
 static ta_token ta_peek(const ta_reader *reader)
@@ -313,6 +316,26 @@ static void ta_skip_type_span(ta_reader *reader, unsigned kind)
 
 /* These utilities preserve property names. Optionality and readonly only
  * change static typing, so all three retain the same checked prediction. */
+static const ta_tinyscript_record_layout *ta_host_layout(const ta_reader *reader, ta_bytes function_name, ta_bytes binding)
+{
+    const ta_tinyscript_compile_request *request = reader->compilation->request;
+    for (uint32_t i = 0; i < request->layout_count; ++i) {
+        const ta_tinyscript_record_layout *layout = &request->layouts[i];
+        if (layout->source == reader->source_index && ta_equal(layout->binding, binding) &&
+            ta_equal(layout->function_name, function_name)) return layout;
+    }
+    return NULL;
+}
+
+static int32_t ta_host_slot(const ta_tinyscript_record_layout *layout, ta_bytes field)
+{
+    if (layout) {
+        for (uint32_t i = 0; i < layout->field_count; ++i)
+            if (ta_equal(field, layout->fields[i])) return (int32_t)i;
+    }
+    return -1;
+}
+
 static bool ta_shape_utility(ta_token token)
 {
     return ta_is(token, "Partial") || ta_is(token, "Required") || ta_is(token, "Readonly");
@@ -2787,7 +2810,7 @@ static bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
         const ta_binding *b = &body->bindings[i];
         if (!b->cell || ta_local(body, b->name) != b || !ta_lexical_uses(program, fn, b->name)) continue;
         slots[count] = b->slot;
-        captures[count++] = (ta_capture){.name = b->name, .shape = b->shape, .writable = b->writable};
+        captures[count++] = (ta_capture){.name = b->name, .shape = b->shape, .host_layout = b->host_layout, .writable = b->writable};
     }
     if (count && !fn->captures) {
         /* Capture layouts survive speculative emission rollback. The inventory
@@ -3485,7 +3508,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 reader->position += 2;
                 return true;
             }
-            if (local->shape) {
+            if (local->shape || local->host_layout || local->global) {
+                expression->host_layout = local->global ? ta_host_layout(reader, (ta_bytes){0}, local->name) : local->host_layout;
                 expression->shape = local->shape;
                 expression->shape_field = reader->position + 2;
             }
@@ -3505,6 +3529,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                     if (ta_global_type(token) >= 0 && !ta_is(token, "globalThis"))
                         return ta_error(reader, "first-class access to this global is not implemented");
                     if (!ta_global_read(reader, body, token, true)) return false;
+                    expression->shape = NULL;
+                    expression->host_layout = ta_host_layout(reader, (ta_bytes){0}, token.text);
+                    expression->shape_field = reader->position + 2;
                     type = TA_DYNAMIC;
                 }
                 expression->types[expression->depth++] = type;
@@ -5173,8 +5200,14 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ++reader->position;
                 bool call = next_call;
                 const ta_token *member = NULL;
-                int32_t slot = expression.shape && expression.shape_field == reader->position - 1 ?
-                    ta_shape_slot(&body->program->sources[reader->source_index], expression.shape, field, &member) : -1;
+                int32_t slot = -1;
+                if (expression.shape_field == reader->position - 1) {
+                    if (expression.shape)
+                        slot = ta_shape_slot(&body->program->sources[reader->source_index], expression.shape, field, &member);
+                    int32_t supplied = ta_host_slot(expression.host_layout, field.text);
+                    if (supplied >= 0) slot = supplied;
+                }
+                expression.host_layout = NULL;
                 if (!call && !assignment) {
                     if (slot >= 0 || (receiver != TA_RECORD && receiver != TA_DYNAMIC)) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
@@ -6696,7 +6729,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         for (uint32_t i = 0; i < lexical->capture_count; ++i) {
             ta_capture capture = lexical->captures[i];
             ta_binding *b = &body->bindings[body->binding_count++];
-            *b = (ta_binding){.name = capture.name, .shape = capture.shape, .writable = capture.writable};
+            *b = (ta_binding){.name = capture.name, .shape = capture.shape, .host_layout = capture.host_layout, .writable = capture.writable};
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, function->parameter_count - 3);
             ta_integer(&body->writer, i);
             ta_call_intrinsic(body, TA_INTRINSIC_CLOSURE_CELL);
@@ -6769,7 +6802,9 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         body->bindings[body->binding_count++] = (ta_binding){
             .name = source->parameters[index], .slot = index + (body->generic_source != NULL),
             .type = body->generic_source ? TA_DYNAMIC : function->parameter_types[index], .writable = true,
-            .shape = source->parameter_shapes ? source->parameter_shapes[index] : NULL};
+            .shape = source->parameter_shapes ? source->parameter_shapes[index] : NULL,
+            .host_layout = !lexical && !body->library ?
+                ta_host_layout(reader, source->name, source->parameters[index]) : NULL};
     }
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
@@ -7960,6 +7995,33 @@ static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
     return true;
 }
 
+static bool ta_valid_layout_name(ta_bytes name)
+{
+    return name.length && name.length <= UINT32_MAX && name.data && ta_valid_utf8(name);
+}
+
+static bool ta_valid_layouts(const ta_tinyscript_compile_request *request)
+{
+    if (request->layout_count && !request->layouts) return false;
+    for (uint32_t i = 0; i < request->layout_count; ++i) {
+        const ta_tinyscript_record_layout *layout = &request->layouts[i];
+        if (layout->source >= request->source_count || !ta_valid_layout_name(layout->binding) ||
+            (layout->function_name.length && !ta_valid_layout_name(layout->function_name)) ||
+            !layout->fields || !layout->field_count || layout->field_count > INT32_MAX) return false;
+        for (uint32_t j = 0; j < layout->field_count; ++j) {
+            if (!ta_valid_layout_name(layout->fields[j])) return false;
+            for (uint32_t k = 0; k < j; ++k)
+                if (ta_equal(layout->fields[j], layout->fields[k])) return false;
+        }
+        for (uint32_t j = 0; j < i; ++j) {
+            const ta_tinyscript_record_layout *other = &request->layouts[j];
+            if (other->source == layout->source && ta_equal(other->binding, layout->binding) &&
+                ta_equal(other->function_name, layout->function_name)) return false;
+        }
+    }
+    return true;
+}
+
 static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
                                               const ta_tinyscript_compile_request *request,
                                               ta_tinyscript_compile_result *result)
@@ -7968,7 +8030,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         request->source_count > TA_MAX_FUNCTIONS || request->entry_source >= request->source_count ||
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return TA_TINYSCRIPT_INVALID;
-    if (request->script_count > request->source_count || (request->script_count && !request->scripts))
+    if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request))
         return TA_TINYSCRIPT_INVALID;
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];
