@@ -37,6 +37,21 @@
       <xsl:for-each select="tokenize(@kinds, ' ')"><xsl:value-of select="'    [TA_' || upper-case(.) || '] = TA_NAME_' || $atom || ' + 1,&#10;'"/></xsl:for-each>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>enum ta_native_id { TA_NATIVE_INVALID = 0,&#10;</xsl:text>
+    <xsl:for-each select="object-prototype/method">
+      <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>    TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:value-of select="2 * max(object-prototype/method/@name ! string-length(.))"/>
+    <xsl:text>]; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="object-prototype/method">
+      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;enum ta_well_known_id {&#10;</xsl:text>
+    <xsl:for-each select="well-known-symbols/symbol">
+      <xsl:value-of select="'    TA_WELL_KNOWN_' || upper-case(@name) || ' = -' || @id || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *member; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * (7 + max(well-known-symbols/symbol/@name ! string-length(.)))"/>
     <xsl:text>]; } ta_well_known_symbols[] = {&#10;</xsl:text>

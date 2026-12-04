@@ -37,6 +37,11 @@ return
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')
+  else if (count($root/object-prototype/method) != count(distinct-values($root/object-prototype/method/@name)) or
+           (some $i in 1 to count($root/object-prototype/method) satisfies
+            xs:integer($root/object-prototype/method[$i]/@id) != $i or
+            not('Object.' || $root/object-prototype/method[$i]/@name = $paths)))
+    then error((), 'Invalid Object prototype method ID or MDN member')
   else if (some $i in 1 to count($root/well-known-symbols/symbol) satisfies
            xs:integer($root/well-known-symbols/symbol[$i]/@id) != $i or
            not('Symbol.' || $root/well-known-symbols/symbol[$i]/@name = $paths))
