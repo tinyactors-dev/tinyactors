@@ -469,6 +469,31 @@ In parentheses, the previous section's. Callgrind: 39 instructions fewer
 on every workload (a smaller record to zero at a realm's start), and at
 most 0.012 % more on backlog, reduction and requests.
 
+## 2026-12-04: _ioprocessors and In only for the charts that name them
+
+Step 5 of p1-sessions, its second half: the adapter makes `_ioprocessors`
+(a dictionary and an entry per I/O processor) and `In` (a dictionary of
+the active states, the closure over it, and an array of the states'
+membership the adapter keeps in step at every event) only for a chart
+whose expressions or scripts name them, found by a scan for the
+identifier when the chart is attached. In any other chart nothing can
+read the slots, which stay undefined. Same machine and method; 10,000
+sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 5,714 (5,746) | 5,714 (5,746) | 5,712 (5,744) | 1,662 (2,420) | 1,992 (2,808) | 648 | 1,015 |
+| policy | 5,730 (5,762) | 5,778 (5,810) | 5,728 (5,760) | 1,952 (2,712) | 2,464 (3,286) | 1,048 | 1,590 |
+| user | 5,711 (5,743) | 5,711 (5,743) | 5,712 (5,744) | 1,908 (3,492) | 2,492 (4,476) | 835 | 1,202 |
+| job | 5,906 (9,394) | 5,906 (9,394) | 5,904 (7,985) | 3,672 (6,448) | 4,000 (6,776) | 2,468 | 2,468 |
+
+In parentheses, the previous section's. The engine heap falls by 0.8 to
+2.8 KB a session, but the small charts' resident size hardly moves: a
+session's heap opens as one 4 KiB block (TA_HEAP_INITIAL) and keeps it
+while it is idle, and what they need now fits well inside it. The job
+chart's heap no longer outgrows that block. The engine is unchanged, so
+Callgrind's workloads are too.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
