@@ -135,13 +135,14 @@ typedef struct {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 256,
-    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_ERROR_NAME_REFERENCE,
+    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_FIELD_LAST_INDEX, TA_FIELD_REGEX_SOURCE, TA_FIELD_REGEX_FLAGS, TA_FIELD_EMPTY_REGEX, TA_ERROR_NAME_REFERENCE,
     TA_MATH_NAME_REFERENCE = TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT };
 static const struct { uint8_t length; uint8_t units[22]; } ta_field_names[] = {
     {12, "l\0e\0n\0g\0t\0h"}, {8, "n\0a\0m\0e"}, {10, "v\0a\0l\0u\0e"}, {8, "d\0o\0n\0e"},
     {14, "m\0e\0s\0s\0a\0g\0e"}, {10, "c\0a\0u\0s\0e"}, {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s"},
     {18, "p\0r\0o\0t\0o\0t\0y\0p\0e"}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r"},
     {8, "M\0a\0t\0h"},
+    {18, "l\0a\0s\0t\0I\0n\0d\0e\0x"}, {12, "s\0o\0u\0r\0c\0e"}, {10, "f\0l\0a\0g\0s"}, {8, "(\0?\0:\0)"},
 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
@@ -180,6 +181,7 @@ struct ta_tinyscript_invocation {
     uint32_t function_registry;
     uint32_t script_environment;
     uint32_t number_prototype, bigint_prototype, string_prototype;
+    uint32_t regexp_prototype;
     uint32_t error_prototypes[TA_ERROR_COUNT];
     uint32_t pending_intrinsic;
     uint32_t resume_kind;
@@ -1958,7 +1960,7 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = {ta_math_constants[i].units, ta_math_constants[i].length}};
         return true;
     }
-    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_MATH) {
+    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_EMPTY_REGEX) {
         unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
         *view = (ta_string_view){.units = {ta_field_names[i].units, ta_field_names[i].length}};
         return true;
@@ -3018,7 +3020,7 @@ static bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 rec
             const ta_object *object = ta_object_at(state, ref, TA_OBJECT_RECORD);
             if (!object) return false;
             ta_record_lookup(object->value.ordinary.record, &key, &custom);
-            name = object->value.ordinary.error ? "Error" : "Object";
+            name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" : "Object";
             if (object->value.ordinary.boxed) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
                 if (primitive == TA_NUMBER) name = "Number";
@@ -3399,8 +3401,32 @@ static bool ta_read_own_slot(const ta_record *record, uint32_t slot, ta_field_re
         key = &record->fields[slot].key;
         value = record->fields[slot].value;
     }
-    if (key->type != TA_STRING || key->value != read->name || value == ta_tag_prefix(0)) return false;
+    if (key->type != TA_STRING || key->value != read->name || ta_tag_kind(value) == 0) return false;
     read->value = value;
+    return true;
+}
+
+static uint32_t ta_regex_word(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER };
+
+static bool ta_read_getter(ta_tinyscript_invocation *state, const ta_record *receiver, uint64_t *bits)
+{
+    if (*bits == ta_tag_prefix(0)) { *bits = ta_record_parent(receiver).bits; return true; }
+    bool source = *bits == (ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER);
+    if (!source && *bits != (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER)) return true;
+    if (receiver->identity == state->regexp_prototype) {
+        *bits = ta_pack_value(TA_STRING, source ? TA_FIELD_EMPTY_REGEX : INT32_MIN).bits;
+        return true;
+    }
+    const ta_object *entry = ta_object_at(state, receiver->identity, TA_OBJECT_RECORD);
+    if (!entry || !entry->value.ordinary.regexp)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
+    uint32_t descriptor = entry->value.ordinary.regexp;
+    *bits = ta_pack_value(TA_STRING, ta_regex_word(state->module->data.data + descriptor + (source ? 0u : 4u))).bits;
     return true;
 }
 
@@ -3418,7 +3444,7 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
             const ta_map_pair *field = &record->fields[i];
             if (field->key.type == TA_STRING && field->key.value == read->name) {
                 read->value = field->value;
-                return true;
+                return ta_read_getter(state, record, &read->value);
             }
         }
     }
@@ -3426,7 +3452,7 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
     read->value = ta_tag_prefix(TA_VOID);
     ta_record_lookup(record, &key, &read->value);
-    if (read->value == ta_tag_prefix(0)) read->value = ta_record_parent(record).bits;
+    if (!ta_read_getter(state, record, &read->value)) return false;
     *cached = *read;
     return true;
 }
@@ -3675,7 +3701,10 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
                     if (own) break;
                 }
             }
-            uint64_t inherited;
+            uint64_t inherited = 0;
+            if (ta_record_lookup(record, &pair.key, &inherited) &&
+                (inherited == (ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER) || inherited == (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp property has only a getter");
             if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
                 ta_record_lookup(record, &pair.key, &inherited) && inherited == ta_tag_prefix(0)) {
                 uint8_t kind = ta_tag_kind(value.bits);
@@ -3690,7 +3719,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
         } else {
             bool found = ta_record_lookup(record, &pair.key, &value.bits);
             if (has) return ta_push(state, found);
-            if (value.bits == ta_tag_prefix(0)) value = ta_record_parent(record);
+            if (!has && !ta_read_getter(state, record, &value.bits)) return false;
         }
         return ta_push_slot(state, value);
     }
@@ -4725,6 +4754,8 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     }
     if (ta_native_methods[id].owner == TA_BIGINT) return ta_bigint_method(state, id, receiver, arg);
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, id, receiver, arg);
+    if (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST)
+        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Image lacks the compiled protocol. */
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     switch (id) {
@@ -4980,6 +5011,37 @@ static bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, ui
 /* Identifiers and globalThis properties share the realm's ordinary object.
  * Only materialize it when a program performs a global lookup. The private
  * realm handle remains stable even if guest code replaces globalThis. */
+static bool ta_regexp_prototype(ta_tinyscript_invocation *state)
+{
+    if (state->regexp_prototype) return ta_push(state, state->regexp_prototype);
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
+    ta_record *proto = ta_record_at(state, ta_pop(state));
+    if (!ta_hidden_field(state, proto, ta_native_key(TA_NATIVE_PROTO_REGEXP_TEST), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_TEST)) ||
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH))) return false;
+    if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_REGEX_SOURCE), (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}) ||
+        !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_REGEX_FLAGS), (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER})) return false;
+    state->regexp_prototype = proto->identity;
+    return ta_push(state, proto->identity);
+}
+
+static bool ta_regexp_object(ta_tinyscript_invocation *state)
+{
+    uint32_t offset = (uint32_t)(int32_t)ta_pop(state);
+    ta_bytes image = state->module->data;
+    if (!offset || offset > image.length || image.length - offset < 28) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_regexp_prototype(state)) return false;
+    ta_record *proto = ta_record_at(state, ta_pop(state));
+    if (!ta_new_record(state, proto, NULL)) return false;
+    uint32_t handle = (uint32_t)ta_pop(state);
+    ta_record *obj = ta_record_at(state, handle);
+    ta_object *entry = ta_object_at(state, handle, TA_OBJECT_RECORD);
+    entry->value.ordinary.regexp = offset;
+    ta_key last = ta_fixed_key(TA_FIELD_LAST_INDEX);
+    last.permanent = true;
+    if (!ta_hidden_field(state, obj, last, ta_pack_value(TA_NUMBER, 0))) return false;
+    return ta_push(state, handle);
+}
+
 static bool ta_global_object(ta_tinyscript_invocation *state)
 {
     if (state->global_object) return ta_push(state, state->global_object);
@@ -7603,6 +7665,16 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_PROTOTYPE) return ta_array_prototype(invocation);
+                if (intrinsic == TA_INTRINSIC_REGEXP_NEW) return ta_regexp_object(invocation);
+                if (intrinsic == TA_INTRINSIC_REGEXP_PROTOTYPE) return ta_regexp_prototype(invocation);
+                if (intrinsic == TA_INTRINSIC_REGEXP_UNCOMPILED) return ta_runtime_error(invocation, TA_TINYSCRIPT_UNSUPPORTED);
+                if (intrinsic == TA_INTRINSIC_REGEXP_DESCRIPTOR) {
+                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(invocation, (uint32_t)value.bits, TA_OBJECT_RECORD) : NULL;
+                    if (!entry || entry->kind != TA_OBJECT_RECORD || !entry->value.ordinary.regexp)
+                        return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
+                    return ta_push(invocation, entry->value.ordinary.regexp);
+                }
                 if (intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE || intrinsic == TA_INTRINSIC_BIGINT_PROTOTYPE)
                     return ta_get_primitive_prototype(invocation, intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE ? TA_NUMBER : TA_BIGINT);
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER)
@@ -7879,6 +7951,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
     if (state->array_prototype) ta_heap_root(&trace, ta_pack_value(TA_ARRAY, state->array_prototype));
     if (state->bigint_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->bigint_prototype));
     if (state->math_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->math_object));
+    if (state->regexp_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->regexp_prototype));
     if (state->number_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->number_prototype));
     if (state->string_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->string_prototype));
     if (state->global_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->global_object));

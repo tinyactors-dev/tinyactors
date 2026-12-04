@@ -114,10 +114,11 @@ static bool ta_regex_transition(ta_automaton *automaton, ta_transition transitio
     return true;
 }
 
-static bool ta_regex_branch(ta_pattern_reader *reader, ta_automaton *automaton)
+static bool ta_regex_branch(ta_pattern_reader *reader, ta_automaton *automaton, bool reverse)
 {
     if (automaton->count == TA_REGEX_STATES) return false;
-    automaton->start |= UINT64_C(1) << automaton->count;
+    uint32_t first = automaton->count;
+    automaton->start |= UINT64_C(1) << first;
     while (reader->position < reader->pattern.length && ta_regex_peek(reader) != '|') {
         ta_transition transition = {0};
         if (!ta_regex_atom(reader, &transition.characters)) return false;
@@ -134,13 +135,22 @@ static bool ta_regex_branch(ta_pattern_reader *reader, ta_automaton *automaton)
         if (!ta_regex_transition(automaton, transition)) return false;
     }
     if (automaton->count == TA_REGEX_STATES) return false;
+    if (reverse) {
+        uint32_t end = automaton->count;
+        while (first + 1 < end) {
+            --end;
+            ta_transition saved = automaton->transitions[first];
+            automaton->transitions[first++] = automaton->transitions[end];
+            automaton->transitions[end] = saved;
+        }
+    }
     automaton->accept |= UINT64_C(1) << automaton->count;
     return ta_regex_transition(automaton, (ta_transition){.kind = TA_ACCEPT});
 }
 
-static bool ta_regex_pattern(ta_bytes pattern, ta_automaton *automaton, bool anchored)
+static bool ta_regex_pattern(ta_regex_request request, ta_automaton *automaton, bool anchored)
 {
-    ta_pattern_reader reader = {pattern, 0};
+    ta_pattern_reader reader = {request.pattern, 0};
     bool alternatives = reader.pattern.length >= 4 &&
         reader.pattern.data[0] == '(' && reader.pattern.data[1] == '?' && reader.pattern.data[2] == ':' &&
         reader.pattern.data[reader.pattern.length - 1] == ')';
@@ -149,7 +159,7 @@ static bool ta_regex_pattern(ta_bytes pattern, ta_automaton *automaton, bool anc
         --reader.pattern.length;
     }
     for (;;) {
-        if (!ta_regex_branch(&reader, automaton)) return false;
+        if (!ta_regex_branch(&reader, automaton, request.reverse)) return false;
         if (reader.position == reader.pattern.length) return true;
         if ((!alternatives && anchored) || ta_regex_peek(&reader) != '|') return false;
         ++reader.position;
@@ -207,8 +217,9 @@ static void ta_classify_atoms(const ta_automaton *automaton, bool ignore_case, t
     }
 }
 
-bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_regex_table *table)
+bool ta_compile_regex(ta_regex_request request, ta_buffer *data, ta_regex_table *table)
 {
+    ta_bytes pattern = request.pattern;
     bool anchored = pattern.length && pattern.data[0] == '^';
     if (anchored) { ++pattern.data; --pattern.length; }
     bool end = pattern.length && pattern.data[pattern.length - 1] == '$';
@@ -219,9 +230,11 @@ bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_re
         if (end) --pattern.length;
     }
     ta_automaton automaton = {0};
-    if (!ta_regex_pattern(pattern, &automaton, anchored || end)) return false;
+    request.pattern = pattern;
+    if (!ta_regex_pattern(request, &automaton, anchored || end)) return false;
+    bool restart = !(request.reverse ? end : anchored);
     ta_alphabet alphabet = {0};
-    ta_classify_atoms(&automaton, ignore_case, &alphabet);
+    ta_classify_atoms(&automaton, request.ignore_case, &alphabet);
     uint64_t initial = ta_regex_closure(&automaton, automaton.start);
     ta_deterministic deterministic = {{initial}, 1};
     ta_writer writer = {data, false};
@@ -232,7 +245,7 @@ bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_re
         for (uint32_t c = 0; c < alphabet.width; ++c) {
             uint64_t atoms = deterministic.states[i] & alphabet.columns[c];
             uint64_t next = (atoms & alphabet.repeats) | ((atoms & ~alphabet.repeats) << 1);
-            if (!anchored) next |= automaton.start;
+            if (restart) next |= automaton.start;
             uint32_t target = ta_regex_state(&deterministic, ta_regex_closure(&automaton, next));
             if (target == TA_REGEX_STATES) { data->length = start; return false; }
             ta_write_byte(&writer, (uint8_t)target);
@@ -242,6 +255,6 @@ bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_re
     for (uint32_t i = 0; i < deterministic.count; ++i)
         ta_write_byte(&writer, (deterministic.states[i] & automaton.accept) != 0);
     if (writer.failed || data->length > TA_INPUT_ADDRESS) { data->length = start; return false; }
-    *table = (ta_regex_table){(uint32_t)start, (uint32_t)rows, (uint32_t)accepting, alphabet.width, end};
+    *table = (ta_regex_table){(uint32_t)start, (uint32_t)rows, (uint32_t)accepting, alphabet.width, request.reverse ? anchored : end, request.reverse};
     return true;
 }
