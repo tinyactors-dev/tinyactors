@@ -10,13 +10,15 @@ Measured on 4 December 2026 on an AMD EPYC 9V74 running x86-64 Linux, with
 GCC 14.2.0 at `-O2` and Callgrind 3.24.0. QuickJS-ng 0.17.0 comes from the
 repository’s vendored source tree. Both engines returned `8999955000050000` for the
 two numeric loops, `2450000` for the reconnect policy and `29500500` for the deadline clamp.
+The generator collector checksum was `50035066` in both engines.
 
 | Workload | Tinyscript instructions | QuickJS-ng instructions | Tinyscript change relative to QuickJS-ng |
 | --- | ---: | ---: | ---: |
-| Numeric loop | 148,200,892 | 155,584,103 | 4.7% fewer |
-| Numeric loop with a helper | 148,200,911 | 236,884,493 | 37.4% fewer |
-| Branching reconnect policy | 516,151,091 | 576,553,929 | 10.5% fewer |
-| Clamp remaining time to a retry interval with Math.min/max | 122,300,920 | 155,639,716 | 21.4% fewer |
+| Numeric loop | 148,200,900 | 155,584,112 | 4.7% fewer |
+| Numeric loop with a helper | 148,200,919 | 236,884,502 | 37.4% fewer |
+| Branching reconnect policy | 516,151,099 | 576,553,938 | 10.5% fewer |
+| Clamp remaining time to a retry interval with Math.min/max | 122,300,928 | 155,639,725 | 21.4% fewer |
+| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 10,771,440 | 24,810,932 | 56.6% fewer |
 
 The first scalar implementation retired 178,200,819 instructions on the
 numeric loop. Resolving arithmetic operands at image preparation removed
@@ -26,6 +28,14 @@ originally took 873,701,281 instructions. Its helper now runs in the caller's
 frame as a WASM block with a result. The prepared interpreter can move that
 result directly to the destination local, while fine-grained execution
 retains the original instructions for fuel accounting. The deadline loop uses standard WASM
-min/max instructions for known numeric arguments, eliminating two JavaScript calls per iteration. These fixtures
-measure scalar execution and leave start-up, managed objects, and SCXML
-unmeasured.
+min/max instructions for known numeric arguments, eliminating two JavaScript calls per iteration.
+
+The collector uses the same source, values and cancellation step in both engines.
+The C driver includes the final yield and terminal return in the checksum. For
+QuickJS it caches the iterator methods and property atoms and reads each iterator
+result through the public C API. For Tinyscript it uses the public scalar
+run/resume API. The measurement includes the different costs of those embedding
+interfaces. The initial lowering took 11,421,194 instructions on this workload.
+A normal resume now carries its value on the WASM stack. Writing a pending
+completion to frame locals is needed only when control transfers to cleanup.
+Startup, general JavaScript objects and SCXML remain unmeasured.

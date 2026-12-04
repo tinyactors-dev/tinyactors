@@ -588,13 +588,18 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         if (cleanup == NULL) {
             ta_call_intrinsic(body, TA_INTRINSIC_YIELD_NUMBER);
         } else {
+            /* NEXT carries the resume value out of the expression block.
+             * Only a return or throw needs a pending record for cleanup. */
             ta_call_intrinsic(body, TA_INTRINSIC_YIELD_GUARDED);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->value);
+            ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+            ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+            ta_index_instruction(&body->writer, TA_OP_BR_IF, 0);
             ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
             ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-            ta_index_instruction(&body->writer, TA_OP_BR_IF, body->labels - cleanup->label);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->value);
+            ta_index_instruction(&body->writer, TA_OP_BR, body->labels - cleanup->label);
+            ta_write_byte(&body->writer, TA_OP_END);
+            --body->labels;
         }
     } else ta_write_byte(&body->writer, operator.opcode);
     return true;
@@ -796,6 +801,11 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         if (ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}"))
             return ta_error(reader, "yield needs a number on the same line");
         --reader->position;
+        if (body->cleanup != NULL) {
+            ta_write_byte(&body->writer, TA_OP_BLOCK);
+            ta_write_byte(&body->writer, TA_NUMBER);
+            ++body->labels;
+        }
         expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION};
     } else if (ta_is(token, "-") || ta_is(token, "!") || ta_is(token, "(")) {
         expression->operators[expression->count++] = (ta_operator){
