@@ -31,7 +31,7 @@ typedef struct {
 typedef struct {
     uint32_t argument;
     uint32_t target;
-    double number;
+    union { double number; uint64_t bits; };
     uint32_t block_end;
     uint8_t opcode;
     bool starts_empty;
@@ -91,7 +91,7 @@ typedef struct {
     const ta_prepared_function *function;
     uint32_t position;
     uint32_t value_base;
-    double locals[TA_MAX_LOCALS];
+    ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
 typedef struct {
@@ -113,7 +113,8 @@ typedef struct {
 struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
     ta_frame frames[TA_FRAME_DEPTH];
-    double values[TA_VALUE_DEPTH];
+    ta_binary64 values[TA_VALUE_DEPTH];
+    uint64_t result_bits;
     ta_tinyscript_outcome effect;
     uint8_t result_type;
     uint32_t frame_count;
@@ -190,6 +191,22 @@ static int32_t ta_signed(ta_input *input)
     return 0;
 }
 
+static uint64_t ta_signed64(ta_input *input)
+{
+    uint64_t bits = 0;
+    for (unsigned shift = 0; shift <= 63; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 63 && byte != 0 && byte != 127)) break;
+        bits |= (uint64_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) {
+            if (shift < 63 && (byte & 64) != 0) bits |= UINT64_MAX << (shift + 7);
+            return bits;
+        }
+    }
+    input->failed = true;
+    return 0;
+}
+
 static double ta_double(ta_input *input)
 {
     uint64_t bits = 0;
@@ -219,7 +236,7 @@ static ta_bytes ta_read_name(ta_input *input)
 
 static bool ta_value_type(uint8_t kind)
 {
-    return kind == TA_NUMBER || kind == TA_BOOLEAN;
+    return kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_I64;
 }
 
 static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
@@ -398,6 +415,11 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
 static bool ta_validate_instruction(ta_validation *state, ta_instruction *instruction)
 {
     uint32_t argument = instruction->argument;
+    uint8_t opcode = instruction->opcode;
+    if (opcode >= TA_OP_I64_EQ && opcode <= TA_OP_I64_GE_U)
+        return ta_pop_type(state, TA_I64) && ta_pop_type(state, TA_I64) && ta_push_type(state, TA_BOOLEAN);
+    if (opcode >= TA_OP_I64_ADD && opcode <= TA_OP_I64_ROTR)
+        return ta_pop_type(state, TA_I64) && ta_pop_type(state, TA_I64) && ta_push_type(state, TA_I64);
     switch (instruction->opcode) {
         case TA_OP_UNREACHABLE: case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF:
         case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_RETURN:
@@ -417,6 +439,14 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                 return ta_push_type(state, state->function->local_types[argument]);
             if (!ta_pop_type(state, state->function->local_types[argument])) return false;
             return instruction->opcode == TA_OP_LOCAL_SET || ta_push_type(state, state->function->local_types[argument]);
+        case TA_OP_I64_CONST: return ta_push_type(state, TA_I64);
+        case TA_OP_I64_EQZ: case TA_OP_I32_WRAP_I64: return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_I64_EXTEND_I32_S: case TA_OP_I64_EXTEND_I32_U: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_I64);
+        case TA_OP_I64_REINTERPRET_F64: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_I64);
+        case TA_OP_F64_REINTERPRET_I64: return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_I64_CLZ: case TA_OP_I64_CTZ: case TA_OP_I64_POPCNT:
+        case TA_OP_I64_EXTEND8_S: case TA_OP_I64_EXTEND16_S: case TA_OP_I64_EXTEND32_S:
+            return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_I64);
         case TA_OP_I32_CONST: return ta_push_type(state, TA_BOOLEAN);
         case TA_OP_F64_CONST: return ta_push_type(state, TA_NUMBER);
         case TA_OP_I32_EQZ: case TA_OP_I32_CLZ: case TA_OP_I32_CTZ: case TA_OP_I32_POPCNT:
@@ -451,6 +481,7 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state)
                                   .starts_empty = state->value_count == 0};
     switch (ta_instructions[opcode].operand) {
         case TA_INDEX: instruction.argument = ta_unsigned(input); break;
+        case TA_SIGNED64: instruction.bits = ta_signed64(input); break;
         case TA_SIGNED: instruction.number = (double)ta_signed(input); break;
         case TA_DOUBLE: instruction.number = ta_double(input); break;
         case TA_BLOCK:
@@ -897,6 +928,11 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         }
     if (function == NULL || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
     if (!arguments.typed && function->source_signature != NULL) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (!arguments.typed) {
+        if (function->type->result == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+        for (uint32_t i = 0; i < function->type->count; ++i)
+            if (function->type->arguments[i] == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    }
     ta_arena arena = {request->workspace.data, request->workspace.capacity, 0};
     ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
     if (state == NULL) return TA_TINYSCRIPT_LIMIT;
@@ -932,7 +968,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
                 return TA_TINYSCRIPT_INVALID;
             value = (double)(int32_t)value; /* An i32 has only one zero. */
         }
-        state->values[state->value_count++] = value;
+        state->values[state->value_count++].number = value;
     }
     if (!ta_start_frame(state, function)) return TA_TINYSCRIPT_LIMIT;
     *invocation = state;
@@ -956,10 +992,10 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
 
 static double ta_pop(ta_tinyscript_invocation *invocation)
 {
-    return invocation->values[--invocation->value_count];
+    return invocation->values[--invocation->value_count].number;
 }
 
-static bool ta_push(ta_tinyscript_invocation *invocation, double value)
+static bool ta_push_slot(ta_tinyscript_invocation *invocation, ta_binary64 value)
 {
     if (invocation->value_count == TA_VALUE_DEPTH) {
         invocation->status = TA_TINYSCRIPT_LIMIT;
@@ -967,6 +1003,11 @@ static bool ta_push(ta_tinyscript_invocation *invocation, double value)
     }
     invocation->values[invocation->value_count++] = value;
     return true;
+}
+
+static bool ta_push(ta_tinyscript_invocation *invocation, double value)
+{
+    return ta_push_slot(invocation, (ta_binary64){.number = value});
 }
 
 static bool ta_runtime_error(ta_tinyscript_invocation *invocation, ta_tinyscript_status status)
@@ -1015,6 +1056,12 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uin
     if (value->bytes.length != 0 && value->bytes.data == NULL) return TA_TINYSCRIPT_INVALID;
     double scalar = 0;
     switch (expected) {
+        case TA_I64: {
+            if (value->kind != TA_TINYSCRIPT_I64_VALUE || value->bytes.length != 8) return TA_TINYSCRIPT_INVALID;
+            uint64_t bits = 0;
+            for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)value->bytes.data[i] << (8 * i);
+            return ta_push_slot(state, (ta_binary64){.bits = bits}) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
+        }
         case TA_NUMBER:
             if (value->kind != TA_TINYSCRIPT_NUMBER_VALUE) return TA_TINYSCRIPT_INVALID;
             scalar = value->number;
@@ -1289,6 +1336,12 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
     if (!invocation->effect.has_result) return TA_TINYSCRIPT_OK;
     double result = invocation->effect.number;
     switch (invocation->result_type) {
+        case TA_I64: {
+            uint8_t bytes[8];
+            for (unsigned i = 0; i < 8; ++i) bytes[i] = (uint8_t)(invocation->result_bits >> (8 * i));
+            value->kind = TA_TINYSCRIPT_I64_VALUE;
+            return ta_result_bytes((ta_bytes){bytes, sizeof bytes}, storage, value);
+        }
         case TA_STRING: {
             ta_string_view view;
             if (!ta_string_view_at(invocation, result, &view)) return TA_TINYSCRIPT_TRAP;
@@ -1472,14 +1525,16 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
 {
     const ta_frame *frame = &invocation->frames[--invocation->frame_count];
     bool has_result = frame->function->type->result != TA_VOID;
-    double number = has_result ? ta_pop(invocation) : 0;
+    ta_binary64 value = has_result ? invocation->values[--invocation->value_count] : (ta_binary64){0};
     invocation->value_count = frame->value_base;
     if (invocation->frame_count == 0) {
-        invocation->effect = (ta_tinyscript_outcome){.has_result = has_result, .number = number};
+        invocation->result_bits = value.bits;
+        invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
+            .number = invocation->result_type == TA_I64 ? 0 : value.number};
         invocation->status = TA_TINYSCRIPT_DONE;
         return false;
     }
-    return !has_result || ta_push(invocation, number);
+    return !has_result || ta_push_slot(invocation, value);
 }
 
 /* Binary64 has 52 stored fraction bits. Clear only the fractional part,
@@ -1577,7 +1632,7 @@ static bool ta_integer_comparison(uint8_t opcode, int32_t left, int32_t right)
 static bool ta_integer_division(ta_tinyscript_invocation *invocation, uint8_t opcode)
 {
     double right_value = ta_pop(invocation);
-    double *slot = &invocation->values[invocation->value_count - 1];
+    double *slot = &invocation->values[invocation->value_count - 1].number;
     if (right_value == 0) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     if (opcode == TA_OP_I32_DIV_U || opcode == TA_OP_I32_REM_U) {
         uint32_t right = ta_integer_bits(right_value);
@@ -1644,12 +1699,84 @@ static uint32_t ta_integer_count(uint8_t opcode, uint32_t bits)
     return count;
 }
 
+static uint64_t ta_extend_sign(uint64_t value, unsigned width)
+{
+    uint64_t sign = UINT64_C(1) << (width - 1);
+    return ((value & (sign + sign - 1)) ^ sign) - sign;
+}
+
+static bool ta_wide_compare(uint8_t opcode, uint64_t left, uint64_t right)
+{
+    /* Flipping the sign bit maps signed order to unsigned order. */
+    const uint64_t sign = UINT64_C(1) << 63;
+    switch (opcode) {
+        case TA_OP_I64_EQ: return left == right;
+        case TA_OP_I64_NE: return left != right;
+        case TA_OP_I64_LT_S: return (left ^ sign) < (right ^ sign);
+        case TA_OP_I64_GT_S: return (left ^ sign) > (right ^ sign);
+        case TA_OP_I64_LE_S: return (left ^ sign) <= (right ^ sign);
+        case TA_OP_I64_GE_S: return (left ^ sign) >= (right ^ sign);
+        case TA_OP_I64_LT_U: return left < right;
+        case TA_OP_I64_GT_U: return left > right;
+        case TA_OP_I64_LE_U: return left <= right;
+        default: return left >= right;
+    }
+}
+
+static uint64_t ta_wide_count(uint8_t opcode, uint64_t value)
+{
+    uint32_t low = (uint32_t)value;
+    uint32_t high = (uint32_t)(value >> 32);
+    if (opcode == TA_OP_I64_POPCNT)
+        return ta_integer_count(TA_OP_I32_POPCNT, low) + ta_integer_count(TA_OP_I32_POPCNT, high);
+    if (opcode == TA_OP_I64_CTZ)
+        return low ? ta_integer_count(TA_OP_I32_CTZ, low) : 32 + ta_integer_count(TA_OP_I32_CTZ, high);
+    return high ? ta_integer_count(TA_OP_I32_CLZ, high) : 32 + ta_integer_count(TA_OP_I32_CLZ, low);
+}
+
+static bool ta_wide_binary(ta_tinyscript_invocation *state, uint8_t opcode)
+{
+    uint64_t right = state->values[--state->value_count].bits;
+    ta_binary64 *slot = &state->values[state->value_count - 1];
+    uint64_t left = slot->bits;
+    unsigned shift = (unsigned)(right & 63);
+    switch (opcode) {
+        case TA_OP_I64_ADD: slot->bits = left + right; break;
+        case TA_OP_I64_SUB: slot->bits = left - right; break;
+        case TA_OP_I64_MUL: slot->bits = left * right; break;
+        case TA_OP_I64_DIV_S: case TA_OP_I64_REM_S: {
+            uint64_t sign = UINT64_C(1) << 63;
+            if (right == 0 || (opcode == TA_OP_I64_DIV_S && left == sign && right == UINT64_MAX))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            uint64_t a = (left & sign) ? 0 - left : left;
+            uint64_t b = (right & sign) ? 0 - right : right;
+            uint64_t magnitude = opcode == TA_OP_I64_DIV_S ? a / b : a % b;
+            uint64_t polarity = opcode == TA_OP_I64_DIV_S ? left ^ right : left;
+            slot->bits = (polarity & sign) ? 0 - magnitude : magnitude;
+            break;
+        }
+        case TA_OP_I64_DIV_U: case TA_OP_I64_REM_U:
+            if (right == 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            slot->bits = opcode == TA_OP_I64_DIV_U ? left / right : left % right;
+            break;
+        case TA_OP_I64_AND: slot->bits = left & right; break;
+        case TA_OP_I64_OR: slot->bits = left | right; break;
+        case TA_OP_I64_XOR: slot->bits = left ^ right; break;
+        case TA_OP_I64_SHL: slot->bits = left << shift; break;
+        case TA_OP_I64_SHR_S: slot->bits = (left >> 63) ? ~(~left >> shift) : left >> shift; break;
+        case TA_OP_I64_SHR_U: slot->bits = left >> shift; break;
+        case TA_OP_I64_ROTL: slot->bits = (left << shift) | (left >> ((0u - shift) & 63)); break;
+        default: slot->bits = (left >> shift) | (left << ((0u - shift) & 63)); break;
+    }
+    return true;
+}
+
 static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
                       const ta_instruction *operation)
 {
     if (operation->trims_stack) {
         uint32_t base = frame->value_base + operation->block_end;
-        if (operation->carries_value) invocation->values[base++] = ta_pop(invocation);
+        if (operation->carries_value) invocation->values[base++] = invocation->values[--invocation->value_count];
         invocation->value_count = base;
     }
     frame->position = operation->target;
@@ -1658,16 +1785,48 @@ static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
-        case TA_OP_LOCAL_GET: return ta_push(invocation, frame->locals[operation->argument]);
+        case TA_OP_I64_CONST: return ta_push_slot(invocation, (ta_binary64){.bits = operation->bits});
+        case TA_OP_I64_REINTERPRET_F64: case TA_OP_F64_REINTERPRET_I64: break;
+        case TA_OP_I64_EQZ: case TA_OP_I32_WRAP_I64:
+        case TA_OP_I64_EXTEND_I32_S: case TA_OP_I64_EXTEND_I32_U:
+        case TA_OP_I64_EXTEND8_S: case TA_OP_I64_EXTEND16_S: case TA_OP_I64_EXTEND32_S:
+        case TA_OP_I64_CLZ: case TA_OP_I64_CTZ: case TA_OP_I64_POPCNT: {
+            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            switch (operation->opcode) {
+                case TA_OP_I64_EQZ: top->number = top->bits == 0; break;
+                case TA_OP_I32_WRAP_I64: top->number = ta_integer_value((uint32_t)top->bits); break;
+                case TA_OP_I64_EXTEND_I32_S: top->bits = ta_extend_sign(ta_integer_bits(top->number), 32); break;
+                case TA_OP_I64_EXTEND_I32_U: top->bits = ta_integer_bits(top->number); break;
+                case TA_OP_I64_EXTEND8_S: top->bits = ta_extend_sign(top->bits, 8); break;
+                case TA_OP_I64_EXTEND16_S: top->bits = ta_extend_sign(top->bits, 16); break;
+                case TA_OP_I64_EXTEND32_S: top->bits = ta_extend_sign(top->bits, 32); break;
+                default: top->bits = ta_wide_count(operation->opcode, top->bits); break;
+            }
+            break;
+        }
+        case TA_OP_I64_EQ: case TA_OP_I64_NE: case TA_OP_I64_LT_S: case TA_OP_I64_LT_U:
+        case TA_OP_I64_GT_S: case TA_OP_I64_GT_U: case TA_OP_I64_LE_S: case TA_OP_I64_LE_U:
+        case TA_OP_I64_GE_S: case TA_OP_I64_GE_U: {
+            uint64_t right = invocation->values[--invocation->value_count].bits;
+            ta_binary64 *left = &invocation->values[invocation->value_count - 1];
+            left->number = ta_wide_compare(operation->opcode, left->bits, right);
+            break;
+        }
+        case TA_OP_I64_ADD: case TA_OP_I64_SUB: case TA_OP_I64_MUL: case TA_OP_I64_DIV_S:
+        case TA_OP_I64_DIV_U: case TA_OP_I64_REM_S: case TA_OP_I64_REM_U: case TA_OP_I64_AND:
+        case TA_OP_I64_OR: case TA_OP_I64_XOR: case TA_OP_I64_SHL: case TA_OP_I64_SHR_S:
+        case TA_OP_I64_SHR_U: case TA_OP_I64_ROTL: case TA_OP_I64_ROTR:
+            return ta_wide_binary(invocation, operation->opcode);
+        case TA_OP_LOCAL_GET: return ta_push_slot(invocation, frame->locals[operation->argument]);
         case TA_OP_LOCAL_TEE: frame->locals[operation->argument] = invocation->values[invocation->value_count - 1]; break;
-        case TA_OP_LOCAL_SET: frame->locals[operation->argument] = ta_pop(invocation); break;
+        case TA_OP_LOCAL_SET: frame->locals[operation->argument] = invocation->values[--invocation->value_count]; break;
         case TA_OP_I32_CONST: case TA_OP_F64_CONST: return ta_push(invocation, operation->number);
-        case TA_OP_DROP: (void)ta_pop(invocation); break;
+        case TA_OP_DROP: --invocation->value_count; break;
         case TA_OP_I32_LOAD: case TA_OP_I32_LOAD8_U: return ta_read_memory(invocation, operation);
         case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_I32_LT_S: case TA_OP_I32_GT_S:
         case TA_OP_I32_LE_S: case TA_OP_I32_GE_S: {
             int32_t right = (int32_t)ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1];
+            double *left = &invocation->values[invocation->value_count - 1].number;
             *left = ta_integer_comparison(operation->opcode, (int32_t)*left, right);
             break;
         }
@@ -1677,41 +1836,41 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR: {
             uint32_t right = ta_integer_bits(ta_pop(invocation));
-            double *slot = &invocation->values[invocation->value_count - 1];
+            double *slot = &invocation->values[invocation->value_count - 1].number;
             *slot = ta_integer_value(ta_integer_binary(operation->opcode, ta_integer_bits(*slot), right));
             break;
         }
         case TA_OP_I32_CLZ: case TA_OP_I32_CTZ: case TA_OP_I32_POPCNT: {
-            double *slot = &invocation->values[invocation->value_count - 1];
+            double *slot = &invocation->values[invocation->value_count - 1].number;
             *slot = ta_integer_count(operation->opcode, ta_integer_bits(*slot));
             break;
         }
-        case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1] = invocation->values[invocation->value_count - 1] == 0; break;
+        case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1].number = invocation->values[invocation->value_count - 1].number == 0; break;
         case TA_OP_F64_CONVERT_I32_S: break; /* The scalar stack already stores signed i32 exactly as double. */
         case TA_OP_F64_ABS: {
-            double *slot = &invocation->values[invocation->value_count - 1];
+            double *slot = &invocation->values[invocation->value_count - 1].number;
             ta_binary64 value = {.number = *slot};
             value.bits &= UINT64_MAX >> 1;
             *slot = value.number;
             break;
         }
         case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: {
-            double *slot = &invocation->values[invocation->value_count - 1];
+            double *slot = &invocation->values[invocation->value_count - 1].number;
             *slot = ta_round_integral(operation->opcode, *slot);
             break;
         }
         case TA_OP_F64_MIN: case TA_OP_F64_MAX: {
             double right = ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1];
+            double *left = &invocation->values[invocation->value_count - 1].number;
             *left = ta_extremum(operation->opcode, *left, right);
             break;
         }
-        case TA_OP_F64_NEG: invocation->values[invocation->value_count - 1] = -invocation->values[invocation->value_count - 1]; break;
+        case TA_OP_F64_NEG: invocation->values[invocation->value_count - 1].bits ^= UINT64_C(1) << 63; break;
         case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
         case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
         case TA_OP_F64_GT: case TA_OP_F64_GE: {
             double right = ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1];
+            double *left = &invocation->values[invocation->value_count - 1].number;
             *left = ta_arithmetic(operation->opcode, *left, right);
             break;
         }
@@ -1765,28 +1924,28 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
 static uint64_t ta_run_blocks(ta_frame *frame, uint64_t budget)
 {
     const ta_numeric_block *const *blocks = frame->function->blocks;
-    double *registers = frame->locals;
+    ta_binary64 *registers = frame->locals;
     uint32_t pc = frame->position;
     uint64_t remaining = budget;
     const ta_numeric_block *block;
     while ((block = blocks[pc]) != NULL && block->cost <= remaining) {
         for (uint32_t i = 0; i < block->count; ++i) {
             ta_register_op op = block->operations[i];
-            double left = registers[op.left];
-            double right = registers[op.right];
+            double left = registers[op.left].number;
+            double right = registers[op.right].number;
             double value;
             switch (op.opcode) {
-                case TA_OP_LOCAL_GET: value = left; break;
+                case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
                 case TA_OP_I32_EQZ: value = left == 0; break;
                 case TA_OP_F64_NEG: value = -left; break;
                 case TA_OP_F64_MIN: case TA_OP_F64_MAX: value = ta_extremum(op.opcode, left, right); break;
                 default: value = ta_arithmetic(op.opcode, left, right); break;
             }
-            registers[op.destination] = value;
+            registers[op.destination].number = value;
         }
         remaining -= block->cost;
         pc = block->next;
-        if (block->taken != TA_NO_TARGET && (registers[block->condition] == 0) == block->branch_on_zero)
+        if (block->taken != TA_NO_TARGET && (registers[block->condition].number == 0) == block->branch_on_zero)
             pc = block->taken;
     }
     frame->position = pc;
@@ -1888,11 +2047,10 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
             int32_t value = (int32_t)instruction->number;
             ta_write_text(writer, value < 0 ? " -" : " ");
             ta_write_decimal(writer, (uint32_t)(value < 0 ? -(int64_t)value : value));
-        } else if (operand == TA_DOUBLE) {
+        } else if (operand == TA_DOUBLE || operand == TA_SIGNED64) {
             /* Render the exact float representation without a hosted formatter. */
             static const char digits[] = "0123456789abcdef";
-            uint64_t bits;
-            ta_copy(&bits, &instruction->number, sizeof bits);
+            uint64_t bits = instruction->bits;
             ta_write_text(writer, " bits=0x");
             for (int shift = 60; shift >= 0; shift -= 4)
                 ta_write_byte(writer, (uint8_t)digits[(bits >> shift) & 15]);

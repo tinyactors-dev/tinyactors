@@ -347,6 +347,54 @@ static int typed_exports(regions memory)
                  value.kind == TA_TINYSCRIPT_NULL_VALUE, "null round trip");
 }
 
+/* (param i64) (result i64): the exported function calls an identity helper,
+ * copies through a local, and branches out of a block with a spare operand. */
+static int exact_wasm_words(regions memory)
+{
+    static const uint8_t module[] = {
+        0,97,115,109,1,0,0,0, 1,6,1,96,1,126,1,126, 3,3,2,0,0,
+        7,8,1,4,'m','a','i','n',0,1,
+        10,28,2,4,0,32,0,11,
+        21,1,1,126,32,0,16,0,33,1,2,126,66,42,32,1,191,189,12,0,11,11
+    };
+    ta_tinyscript_prepare_request prepare = {{module, sizeof module}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two i64 functions")) return 0;
+    ta_tinyscript_invoke_request request = {
+        .name = ta_text("main"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
+    };
+    ta_tinyscript_invocation *state;
+    double zero = 0;
+    request.arguments = &zero;
+    if (!check(ta_tinyscript_invoke(image.module, &request, &state) == TA_TINYSCRIPT_UNSUPPORTED,
+               "i64 requires the typed boundary")) return 0;
+    request.arguments = NULL;
+    uint8_t payload[] = {1,0,0,0,0,0,0xf0,0x7f};
+    ta_tinyscript_value argument = {.kind = TA_TINYSCRIPT_I64_VALUE, .bytes = {payload, 7}};
+    if (!check(ta_tinyscript_invoke_values(image.module, &request, &argument, &state) == TA_TINYSCRIPT_INVALID,
+               "reject truncated i64 argument")) return 0;
+    argument.bytes.length = sizeof payload;
+    for (unsigned fuel = 1; fuel <= 128; fuel *= 128) {
+        if (!check(ta_tinyscript_invoke_values(image.module, &request, &argument, &state) == TA_TINYSCRIPT_OK,
+                   "invoke i64 helper")) return 0;
+        ta_tinyscript_outcome outcome;
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        for (unsigned step = 0; step < 32 && status == TA_TINYSCRIPT_YIELD; ++step)
+            status = ta_tinyscript_run(state, fuel, &outcome);
+        if (!check(status == TA_TINYSCRIPT_DONE && outcome.has_result, "finish i64 call across fuel slices")) return 0;
+        ta_tinyscript_value value;
+        ta_buffer result = {0};
+        if (!check(ta_tinyscript_read_result(state, &result, &value) == TA_TINYSCRIPT_LIMIT && result.length == 8,
+                   "size raw i64 result")) return 0;
+        uint8_t bytes[8];
+        result = (ta_buffer){bytes, sizeof bytes, 0};
+        if (!check(ta_tinyscript_read_result(state, &result, &value) == TA_TINYSCRIPT_OK &&
+                   value.kind == TA_TINYSCRIPT_I64_VALUE && ta_equal(value.bytes, argument.bytes),
+                   "preserve all bits across calls, locals, reinterpretation and branch")) return 0;
+    }
+    return 1;
+}
+
 int main(void)
 {
     static const uint8_t filename[] = "clock.js";
@@ -422,7 +470,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

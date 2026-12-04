@@ -200,6 +200,12 @@ printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\
 test "$("$binary" run "$scratch/integer.wasm")" = 23
 # Custom sections may follow code. The loader checks a source tag against
 # the declared carrier even when the custom section arrives last.
+# Full-width signed LEB128 and malformed tenth-byte validation.
+printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\377\377\377\377\377\377\377\377\377\000\013' > "$scratch/maximum.wasm"
+test "$("$binary" run "$scratch/maximum.wasm")" = 9223372036854775807
+"$binary" disassemble "$scratch/maximum.wasm" | grep -q 'i64.const bits=0x7fffffffffffffff'
+printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\200\200\200\200\200\200\200\200\200\001\013' > "$scratch/oversized.wasm"
+if "$binary" disassemble "$scratch/oversized.wasm" >/dev/null 2>&1; then exit 1; fi
 cp "$scratch/integer.wasm" "$scratch/wrong-abi.wasm"
 printf '\000\024\016tinyscript.abi\002\000\001\000\174' >> "$scratch/wrong-abi.wasm"
 if "$binary" disassemble "$scratch/wrong-abi.wasm" >/dev/null 2>&1; then exit 1; fi

@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -285,6 +286,13 @@ static int print_result(ta_tinyscript_invocation *invocation)
                 good = output_effect((ta_wire_value){.bytes = value.bytes, .kind =
                     value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE ? TA_WIRE_BIGINT_NEGATIVE : TA_WIRE_BIGINT_POSITIVE});
                 break;
+            case TA_TINYSCRIPT_I64_VALUE: {
+                uint64_t bits = 0;
+                for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)value.bytes.data[i] << (8 * i);
+                int negative = (int)(bits >> 63);
+                good = printf("%s%" PRIu64 "\n", negative ? "-" : "", negative ? 0 - bits : bits) >= 0;
+                break;
+            }
             case TA_TINYSCRIPT_NULL_VALUE: good = puts("null") != EOF; break;
             case TA_TINYSCRIPT_UNDEFINED_VALUE: break;
             default: good = printf("%.17g\n", value.number) >= 0; break;
