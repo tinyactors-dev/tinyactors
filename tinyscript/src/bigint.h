@@ -33,6 +33,6 @@ const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, uint6
 const ta_bigint *ta_bigint_bits(ta_arena *arena, const ta_bigint *left, const ta_bigint *right, uint8_t opcode);
 ta_bigint *ta_bigint_negate(ta_arena *arena, const ta_bigint *value);
 int32_t ta_bigint_compare(const ta_bigint *left, const ta_bigint *right);
-bool ta_bigint_decimal(ta_bigint *value, ta_buffer *output);
+bool ta_bigint_format(const ta_bigint *value, unsigned radix, ta_buffer *output, bool utf16);
 
 #endif

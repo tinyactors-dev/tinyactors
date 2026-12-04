@@ -254,7 +254,7 @@ static int output_effect(ta_wire_value value)
     ta_bigint *integer = ta_bigint_decode(&arena, value.bytes, encoding);
     uint8_t digits[TA_BIGINT_BYTES * 3 + 1]; /* A byte contributes at most three decimal digits. */
     ta_buffer output = {digits, sizeof digits, 0};
-    return integer != NULL && ta_bigint_decimal(integer, &output) &&
+    return integer != NULL && ta_bigint_format(integer, 10, &output, false) &&
         print_text((ta_bytes){output.data, output.length}) && putchar('\n') != EOF;
 }
 

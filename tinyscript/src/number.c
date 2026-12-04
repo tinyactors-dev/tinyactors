@@ -176,22 +176,30 @@ static void ta_natural_subtract(ta_natural *a, const ta_natural *b)
 typedef struct {
     uint8_t digits[121]; /* 21 integral digits plus 100 fraction digits. */
     unsigned count;
-    int order; /* The first digit multiplies 10^order. */
-} ta_decimal_digits_out;
+    int order; /* The first digit multiplies radix^order. */
+} ta_radix_digits;
 
-static void ta_natural_pow10(ta_natural *n, unsigned power)
+static void ta_natural_pow(ta_natural *n, unsigned radix, unsigned power)
 {
-    while (power >= 9) { ta_natural_scale(n, 1000000000, 0); power -= 9; }
-    uint32_t tail = 1;
-    while (power--) tail *= 10;
+    if (!power) return;
+    if ((radix & (radix - 1)) == 0) {
+        unsigned shift = 0;
+        for (unsigned r = radix; r > 1; r >>= 1) ++shift;
+        ta_natural_shift(n, shift * power);
+        return;
+    }
+    unsigned chunk = 1, count = 0;
+    while (count < power && chunk <= UINT32_MAX / radix) { chunk *= radix; ++count; }
+    while (power >= count) { ta_natural_scale(n, chunk, 0); power -= count; }
+    unsigned tail = 1;
+    while (power--) tail *= radix;
     if (tail > 1) ta_natural_scale(n, tail, 0);
 }
 
-/* Normalize the exact binary value to [1,10). Shortest formatting also
- * needs the distance to the binary64 rounding boundaries. A requested
- * precision can omit both margins and stop at its final decimal digit. */
-static int ta_normalize_decimal(uint64_t magnitude, ta_natural *value, ta_natural *denominator,
-                                ta_natural *low, ta_natural *high)
+/* Normalize the exact binary value to [1, radix). Shortest formatting
+ * also needs the distances to the binary64 rounding boundaries. */
+static int ta_normalize_digits(uint64_t magnitude, unsigned radix, ta_natural *value, ta_natural *denominator,
+                               ta_natural *low, ta_natural *high)
 {
     unsigned biased = (unsigned)(magnitude >> 52);
     uint64_t mantissa = magnitude & UINT64_C(0xfffffffffffff);
@@ -203,41 +211,52 @@ static int ta_normalize_decimal(uint64_t magnitude, ta_natural *value, ta_natura
     if (low) *low = (ta_natural){.limb = {biased > 1 && mantissa == (UINT64_C(1) << 52) ? 1u : 2u}, .count = 1};
     if (high) *high = (ta_natural){.limb = {2}, .count = 1};
     int leading_bit = (int)ta_natural_width(value) - 1 + exponent - 2;
-    /* 1233 / 4096 approximates log10(2) within 0.000005. Correct the
-     * estimate by comparing integers before emitting the first digit. */
-    int projected = leading_bit * 1233;
+    /* round(4096 / log2(radix)). This estimate only selects the initial
+     * exponent. All boundaries and their correction below are exact. */
+    static const uint16_t radix_log[37] = {
+        0, 0, 4096, 2584, 2048, 1764, 1585, 1459, 1365, 1292,
+        1233, 1184, 1143, 1107, 1076, 1048, 1024, 1002, 982, 964,
+        948, 933, 919, 905, 893, 882, 871, 861, 852, 843,
+        835, 827, 819, 812, 805, 799, 792
+    };
+    int projected = leading_bit * radix_log[radix];
     int order = projected >= 0 ? projected / 4096 : -((-projected + 4095) / 4096);
     if (exponent >= 2) {
         ta_natural_shift(value, (unsigned)(exponent - 2));
         if (low) ta_natural_shift(low, (unsigned)(exponent - 2));
         if (high) ta_natural_shift(high, (unsigned)(exponent - 2));
     } else ta_natural_shift(denominator, (unsigned)(2 - exponent));
-    if (order >= 0) ta_natural_pow10(denominator, (unsigned)order);
+    if (order >= 0) ta_natural_pow(denominator, radix, (unsigned)order);
     else {
-        ta_natural_pow10(value, (unsigned)-order);
-        if (low) ta_natural_pow10(low, (unsigned)-order);
-        if (high) ta_natural_pow10(high, (unsigned)-order);
+        ta_natural_pow(value, radix, (unsigned)-order);
+        if (low) ta_natural_pow(low, radix, (unsigned)-order);
+        if (high) ta_natural_pow(high, radix, (unsigned)-order);
     }
     while (ta_natural_compare(value, denominator) < 0) {
-        ta_natural_scale(value, 10, 0);
-        if (low) ta_natural_scale(low, 10, 0);
-        if (high) ta_natural_scale(high, 10, 0);
+        ta_natural_scale(value, radix, 0);
+        if (low) ta_natural_scale(low, radix, 0);
+        if (high) ta_natural_scale(high, radix, 0);
         --order;
     }
-    ta_natural next = *denominator;
-    ta_natural_scale(&next, 10, 0);
-    if (ta_natural_compare(value, &next) >= 0) { *denominator = next; ++order; }
+    for (;;) {
+        ta_natural next = *denominator;
+        ta_natural_scale(&next, radix, 0);
+        if (ta_natural_compare(value, &next) < 0) break;
+        *denominator = next;
+        ++order;
+    }
     return order;
 }
 
 /* Generate digits until either adjacent decimal candidate first enters
  * the binary64 rounding interval. At powers of two the lower midpoint
  * is closer. An even significand includes both endpoints. */
-static void ta_shortest_decimal(uint64_t magnitude, ta_decimal_digits_out *result)
+static void ta_shortest_digits(uint64_t magnitude, unsigned radix, ta_radix_digits *result)
 {
     ta_natural value, denominator, low, high, next;
-    int order = ta_normalize_decimal(magnitude, &value, &denominator, &low, &high);
+    int order = ta_normalize_digits(magnitude, radix, &value, &denominator, &low, &high);
     bool inclusive = (magnitude & 1) == 0;
+    unsigned parity = 0;
     result->order = order;
     result->count = 0;
     for (;;) {
@@ -248,28 +267,29 @@ static void ta_shortest_decimal(uint64_t magnitude, ta_decimal_digits_out *resul
         int a = ta_natural_compare(&value, &low), b = ta_natural_compare(&next, &high);
         bool down = a < 0 || (a == 0 && inclusive), up = b < 0 || (b == 0 && inclusive);
         result->digits[result->count++] = digit;
+        parity = (parity * radix + digit) & 1u;
         if (down || up) {
             int nearer = ta_natural_compare(&value, &next);
-            if (up && (!down || nearer > 0 || (nearer == 0 && (digit & 1)))) {
-                while (result->count && result->digits[result->count - 1] == 9) --result->count;
+            if (up && (!down || nearer > 0 || (nearer == 0 && parity))) {
+                while (result->count && result->digits[result->count - 1] == radix - 1) --result->count;
                 if (result->count) ++result->digits[result->count - 1];
                 else { result->digits[result->count++] = 1; ++result->order; }
             }
             return;
         }
-        ta_natural_scale(&value, 10, 0);
-        ta_natural_scale(&low, 10, 0);
-        ta_natural_scale(&high, 10, 0);
+        ta_natural_scale(&value, radix, 0);
+        ta_natural_scale(&low, radix, 0);
+        ta_natural_scale(&high, radix, 0);
     }
 }
 
 /* Produce exactly the requested precision and round a halfway case away
  * from zero. The caller adds the original sign after formatting. */
 static void ta_requested_decimal(uint64_t magnitude, ta_number_format format, unsigned precision,
-                                 ta_decimal_digits_out *result)
+                                 ta_radix_digits *result)
 {
     ta_natural value, denominator;
-    result->order = ta_normalize_decimal(magnitude, &value, &denominator, NULL, NULL);
+    result->order = ta_normalize_digits(magnitude, 10, &value, &denominator, NULL, NULL);
     int wanted = (int)precision;
     if (format == TA_NUMBER_FIXED) wanted += result->order + 1;
     else if (format == TA_NUMBER_EXPONENTIAL) ++wanted;
@@ -315,8 +335,7 @@ static size_t ta_unsigned_ascii(uint64_t value, uint8_t *out)
     return count;
 }
 
-static size_t ta_emit_decimal_digits(const ta_decimal_digits_out *decimal, bool scientific, unsigned digits,
-                                    uint8_t *out)
+static size_t ta_emit_digits(const ta_radix_digits *decimal, bool scientific, unsigned digits, uint8_t *out)
 {
     size_t size = 0;
     int point = scientific ? 1 : decimal->order + 1;
@@ -327,7 +346,7 @@ static size_t ta_emit_decimal_digits(const ta_decimal_digits_out *decimal, bool 
     }
     for (unsigned i = 0; i < digits; ++i) {
         if (point > 0 && (int)i == point) out[size++] = '.';
-        out[size++] = (uint8_t)('0' + (i < decimal->count ? decimal->digits[i] : 0));
+        out[size++] = ta_radix_digit(i < decimal->count ? decimal->digits[i] : 0);
     }
     for (int i = (int)digits; i < point; ++i) out[size++] = '0';
     if (scientific) {
@@ -347,10 +366,21 @@ size_t ta_number_ascii(double value, uint8_t out[32])
     if (value == ta_binary64_infinity()) { ta_copy(out + size, "Infinity", 8); return size + 8; }
     if (value <= 0x1.fffffffffffffp+52 && (double)(uint64_t)value == value)
         return size + ta_unsigned_ascii((uint64_t)value, out + size);
-    ta_decimal_digits_out decimal;
-    ta_shortest_decimal((ta_binary64){.number = value}.bits, &decimal);
+    ta_radix_digits decimal;
+    ta_shortest_digits((ta_binary64){.number = value}.bits, 10, &decimal);
     bool scientific = decimal.order < -6 || decimal.order >= 21;
-    return size + ta_emit_decimal_digits(&decimal, scientific, decimal.count, out + size);
+    return size + ta_emit_digits(&decimal, scientific, decimal.count, out + size);
+}
+
+size_t ta_number_radix(double value, unsigned radix, uint8_t out[TA_RADIX_BYTES])
+{
+    if (radix == 10 || value == 0 || value != value || value == ta_binary64_infinity() || value == -ta_binary64_infinity())
+        return ta_number_ascii(value, out);
+    bool negative = value < 0;
+    if (negative) { *out++ = '-'; value = -value; }
+    ta_radix_digits digits;
+    ta_shortest_digits((ta_binary64){.number = value}.bits, radix, &digits);
+    return negative + ta_emit_digits(&digits, false, digits.count, out);
 }
 
 size_t ta_format_number(double number, ta_number_format format, int precision, uint8_t out[TA_FORMAT_BYTES])
@@ -360,10 +390,10 @@ size_t ta_format_number(double number, ta_number_format format, int precision, u
         (format == TA_NUMBER_FIXED && (number <= -1e21 || number >= 1e21))) return ta_number_ascii(number, out);
     bool negative = number < 0;
     if (negative) { *out++ = '-'; number = -number; }
-    ta_decimal_digits_out decimal = {.count = 1};
+    ta_radix_digits decimal = {.count = 1};
     if (number != 0) {
         uint64_t magnitude = (ta_binary64){.number = number}.bits;
-        if (precision < 0) ta_shortest_decimal(magnitude, &decimal);
+        if (precision < 0) ta_shortest_digits(magnitude, 10, &decimal);
         else ta_requested_decimal(magnitude, format, (unsigned)precision, &decimal);
     }
     bool scientific = format == TA_NUMBER_EXPONENTIAL ||
@@ -373,7 +403,7 @@ size_t ta_format_number(double number, ta_number_format format, int precision, u
         int wanted = decimal.order + precision + 1;
         digits = wanted > 0 ? (unsigned)wanted : 1;
     } else if (precision >= 0) digits = (unsigned)precision + (format == TA_NUMBER_EXPONENTIAL);
-    return negative + ta_emit_decimal_digits(&decimal, scientific, digits, out);
+    return negative + ta_emit_digits(&decimal, scientific, digits, out);
 }
 
 /* Normalize numerator/denominator to [1,2), then extract precisely the
