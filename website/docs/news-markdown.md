@@ -97,9 +97,13 @@ of `content/site.xml`; the build stops at one it does not define).
 ### `<share>` (optional)
 
 Front matter `share_image`, an image name of the post (`IMAGE.png`):
-`<share src="../images/news/NAME/IMAGE.png"/>`. It must be the `src` of
-one of the post's `<image>` blocks (the schema refuses another), whose
-`alt` the card takes. The page then has `og:image`, `og:image:alt`,
+`<share src="../images/news/NAME/IMAGE.png"/>`. When it is the `src` of
+one of the post's `<image>` blocks, the card takes that block's `alt`.
+A picture for the card alone, which the post does not show, is uploaded
+and written with the post's images, and says what it shows itself:
+`<share src="../images/news/NAME/IMAGE.png" alt="TITLE"/>`, its alt the
+post's title (the schema refuses a share the post does not show without
+an `alt`). The page then has `og:image`, `og:image:alt`,
 `twitter:card` `summary_large_image` and `twitter:image`, all at
 `https://tinyactors.dev/assets/images/news/NAME/IMAGE.png`. Without it
 the post is shared with its title and description alone: the site has
@@ -273,7 +277,7 @@ Markdown.
 | a date is `YYYY-MM-DD`; a post has an author | schema, `published`, `hero` | `cvc-datatype-valid`, `(: a post names who wrote it :)` |
 | portrait under `content/images/` | schema, `author` | `(: a portrait from content/images :)` |
 | images from `content/images/news/NAME/`, only in a post | schema, `page` | `(: an image is a post's` |
-| the share image is one of the post's images | schema, `page` | `(: a post's share image is one of the images it shows` |
+| the share image is one of the post's images, or says what it shows | schema, `page` | `(: a post's share image is one of the images it shows, or says what it shows` |
 | the mood image is from `content/images/news/NAME/`, only on a post | schema, `page` | `(: a mood image is a post's` |
 | links are https or name a page of the site | schema, `link`; build | `cvc-pattern-valid`; `a link to the page "x", which the site does not list` |
 | a post is served under `/news/` | build | `a post served at /x/, outside the news's path /news/` |

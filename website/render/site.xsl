@@ -208,14 +208,15 @@
         <xsl:for-each select="s:hero/s:published">
           <meta property="article:published_time" content="{.}"/>
         </xsl:for-each>
-        <!-- A post's share image (<share>): one of its images, with its alt. -->
+        <!-- A post's share image (<share>): its own alt, or that of the
+             image block of the post that shows it. -->
         <xsl:for-each select="s:share">
-          <xsl:variable name="image" select="(../descendant::s:image[@src = current()/@src])[1]"/>
+          <xsl:variable name="alt" select="normalize-space((@alt[normalize-space()], ../descendant::s:image[@src = current()/@src]/@alt)[1])"/>
           <meta property="og:image" content="{$origin}{f:image-path(@src)}"/>
-          <meta property="og:image:alt" content="{normalize-space($image/@alt)}"/>
+          <meta property="og:image:alt" content="{$alt}"/>
           <meta name="twitter:card" content="summary_large_image"/>
           <meta name="twitter:image" content="{$origin}{f:image-path(@src)}"/>
-          <meta name="twitter:image:alt" content="{normalize-space($image/@alt)}"/>
+          <meta name="twitter:image:alt" content="{$alt}"/>
         </xsl:for-each>
         <meta name="color-scheme" content="light dark"/>
         <!-- What the page is for, and whom (README.md, "Audiences and page kinds"). -->

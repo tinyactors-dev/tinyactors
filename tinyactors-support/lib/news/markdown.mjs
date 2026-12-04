@@ -417,8 +417,14 @@ export function convert(text, options) {
     problems.push({ line: fm.start + 1, message: 'a post opens with a paragraph, its lede, before the first ## heading' });
   if (lede !== null && !sections.length) problems.push({ line: fm.start + 1, message: 'a post has at least one ## section after its lede' });
   sections.forEach((x) => { if (!x.blocks.length) problems.push({ line: x.line, message: 'a section with nothing under its heading' }); });
-  if (m.shareImage !== null && IMAGE_NAME.test(m.shareImage) && shown.indexOf(m.shareImage) < 0)
-    problems.push({ line: fm.fields.share_image ? fm.fields.share_image.line : 1, message: `share_image ${m.shareImage} is not one of the images the post shows` });
+  // A share image the post does not show is a picture for the card alone:
+  // uploaded, written with the post's images, its alt the post's title.
+  const shareShown = m.shareImage !== null && shown.indexOf(m.shareImage) >= 0;
+  if (m.shareImage !== null && IMAGE_NAME.test(m.shareImage) && !shareShown) {
+    if (!Object.prototype.hasOwnProperty.call(uploaded, m.shareImage))
+      problems.push({ line: fm.fields.share_image ? fm.fields.share_image.line : 1, message: `the share image ${m.shareImage} is not uploaded` });
+    shown.push(m.shareImage);
+  }
   // The mood image is drawn behind the page, not shown in it: uploaded, and written with the post's images.
   if (m.moodImage !== null && IMAGE_NAME.test(m.moodImage)) {
     if (!Object.prototype.hasOwnProperty.call(uploaded, m.moodImage))
@@ -439,7 +445,7 @@ export function convert(text, options) {
     `  <title>${escapeXML(m.title)}</title>`,
     `  <description>${escapeXML(m.description)}</description>`,
     `  <purpose kind="${m.kind}" for="${AUDIENCES}"/>`,
-    ...(m.shareImage ? [`  <share src="../images/news/${m.slug}/${m.shareImage}"/>`] : []),
+    ...(m.shareImage ? [`  <share src="../images/news/${m.slug}/${m.shareImage}"${shareShown ? '' : ` alt="${escapeXML(m.title)}"`}/>`] : []),
     ...(m.moodImage ? [`  <mood src="../images/news/${m.slug}/${m.moodImage}"/>`] : []),
     '  <hero>',
     `    <headline>${inline(m.title, 1, [], { em: true, code: true })}</headline>`,

@@ -72,8 +72,20 @@ test('every problem at once, each with its line, and no XML', () => {
   assert.deepEqual(lines(/hard line break/), [36]);
   assert.deepEqual(lines(/a ### heading/), [39]);
   assert.deepEqual(lines(/a section with nothing/), [41]);
-  assert.deepEqual(lines(/share_image missing.png is not one of the images/), [5]);
+  assert.deepEqual(lines(/the share image missing.png is not uploaded/), [5]);
   assert.deepEqual(problems.map((p) => p.line), problems.map((p) => p.line).slice().sort((a, b) => a - b), 'in line order');
+});
+
+test('a share image the post does not show is a picture for the card: uploaded, written, its alt the title', () => {
+  const note = '---\ntitle: Cards\ndescription: D.\nshare_image: card.jpg\n---\nLede.\n\n## S\n\nA.\n';
+  const missing = convert(note, { slug: 'x' });
+  assert.deepEqual(missing.problems, [{ line: 4, message: 'the share image card.jpg is not uploaded' }]);
+  const done = convert(note, { slug: 'x', images: { 'card.jpg': { sha256: 'h' } } });
+  assert.deepEqual(done.problems, []);
+  assert.deepEqual(done.images, ['card.jpg']);
+  assert.ok(done.xml.includes('<share src="../images/news/x/card.jpg" alt="Cards"/>'), done.xml);
+  const shown = convert(note.replace('A.\n', '![A card.](card.jpg)\n'), { slug: 'x', images: { 'card.jpg': { sha256: 'h' } } });
+  assert.ok(shown.xml.includes('<share src="../images/news/x/card.jpg"/>'), shown.xml);
 });
 
 test('a post is news, with no limits on words or sentences; an old note\'s kind is ignored; code as written', () => {

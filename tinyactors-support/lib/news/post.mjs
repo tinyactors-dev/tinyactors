@@ -64,7 +64,7 @@ export function preview(slug, m, images) {
   else if (description.length > DESCRIPTION_MAX) fix.push(`shorten the description to ${DESCRIPTION_MAX} characters (it has ${description.length}): a search result cuts it`);
   else if (description.length < DESCRIPTION_MIN) fix.push(`lengthen the description to at least ${DESCRIPTION_MIN} characters (it has ${description.length}): say what the reader learns`);
   let image = null;
-  if (!m.shareImage) fix.push('set share_image to one of the post\'s images: without it the card shows the site\'s default picture');
+  if (!m.shareImage) fix.push('set share_image to a picture: without it the card shows the site\'s default picture');
   else if (!images || !images[m.shareImage]) fix.push(`upload ${m.shareImage}, the share image`);
   else image = { name: m.shareImage, url: `${SITE}/assets/images/news/${slug}/${m.shareImage}` };
   return { title, description, image, url: url(slug), ok: fix.length === 0, fix };

@@ -78,7 +78,10 @@ Following [docs/roles.md](../roles.md):
    becomes News.
 2. **A post's images** are `website/content/images/news/<slug>/<name>`
    (png, jpg or webp), each with its alt text; a post's share image is
-   one of them, or the site's default card. (Amended 2026-12-04: a post
+   one of them, or the site's default card. (Amended 2026-12-04, the
+   maintainer: setting a share image should "just work": a share image
+   the post does not show is uploaded and written with its images, its
+   alt the post's title.) (Amended 2026-12-04: a post
    may also name a mood image, front matter `mood_image`, `<mood>` in
    the site's XML: an image of its directory, without alt text, that the
    post need not show, drawn behind the page with the post on paper above

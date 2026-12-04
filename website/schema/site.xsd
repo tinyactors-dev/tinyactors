@@ -559,7 +559,7 @@
       <xs:assert test="(: every page but the 404 declares its purpose :) exists(purpose) or @path = '/404'"/>
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
       <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
-      <xs:assert test="(: a post's share image is one of the images it shows :) not(share) or share/@src = .//image/@src"/>
+      <xs:assert test="(: a post's share image is one of the images it shows, or says what it shows :) not(share) or share/@src = .//image/@src or normalize-space(share/@alt) != ''"/>
       <xs:assert test="(: a mood image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(mood) or (hero/published and matches(mood/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$'))"/>
     </xs:complexType>
   </xs:element>
@@ -567,13 +567,16 @@
   <xs:element name="share">
     <xs:annotation><xs:documentation>
       The picture a link to the page shows when it is shared (its
-      `og:image` and its large Twitter card): `src` names one of the
-      page's own `image` blocks, whose `alt` it takes. Only a post has
-      images, so only a post has one; a page without it is shared with
+      `og:image` and its large Twitter card): `src` names an image of the
+      post's own directory. When the post shows it, the share takes that
+      `image` block's `alt`; a picture made for the card alone, which the
+      post does not show, says what it shows in its own `alt`. Only a post
+      has images, so only a post has one; a page without it is shared with
       its title and description alone.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:attribute name="src" type="path" use="required"/>
+      <xs:attribute name="alt" type="xs:string"/>
     </xs:complexType>
   </xs:element>
 
