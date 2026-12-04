@@ -119,6 +119,19 @@ class NewsPlugin extends obsidian.Plugin {
     );
   }
 
+  // The news panel in the right sidebar (a drawer on a phone), made the
+  // first time, revealed, following `file` or else the note open now.
+  async showPanel(file = this.activeNote()) {
+    let leaf = this.app.workspace.getLeavesOfType(NEWS_PANEL)[0];
+    if (!leaf) {
+      leaf = this.app.workspace.getRightLeaf(false);
+      if (!leaf) return;
+      await leaf.setViewState({ type: NEWS_PANEL, active: false });
+    }
+    await this.app.workspace.revealLeaf(leaf); // a deferred view is loaded by its reveal
+    if (file && leaf.view instanceof NewsPanelView && (!leaf.view.file || leaf.view.file.path !== file.path)) leaf.view.follow(file);
+  }
+
   // A workspace saved with a view this plugin no longer has (the share
   // preview pane, now the news panel's) restores it as a leaf nobody
   // draws: closed here.

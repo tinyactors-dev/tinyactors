@@ -205,3 +205,36 @@ test("a share preview pane restored from a saved workspace is closed on load", a
   plugin.forgetOldViews();
   assert.deepEqual(leaves.map((l) => !!l.gone), [true, false, false]);
 });
+
+test("Open news panel makes the panel in the right sidebar, reveals it and follows the note open now", async () => {
+  const { loadPlugin } = await import("./harness.mjs");
+  const Plugin = loadPlugin();
+  const { NewsPanelView } = Plugin;
+  const note = { path: "News/x.md", basename: "x", extension: "md" };
+  const followed = [];
+  const leaf = { revealed: false, async setViewState(state) {
+    this.state = state;
+    this.view = Object.assign(Object.create(NewsPanelView.prototype), { file: null, follow: (file) => followed.push(file.path) });
+  } };
+  const plugin = new Plugin();
+  plugin.activeNote = () => note;
+  plugin.app = { workspace: { getLeavesOfType: () => [], getRightLeaf: () => leaf, revealLeaf: async (l) => { l.revealed = true; } } };
+  assert.equal(typeof plugin.showPanel, "function");
+  await plugin.showPanel();
+  assert.equal(leaf.state.type, "tinyactors-news-panel");
+  assert.equal(leaf.revealed, true);
+  assert.deepEqual(followed, ["News/x.md"]);
+});
+
+test("every method the panel and the commands call on the plugin exists", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { loadPlugin } = await import("./harness.mjs");
+  const Plugin = loadPlugin();
+  const source = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const called = new Set([...source.matchAll(/\b(?:plugin|this\.plugin)\.(\w+)\(/g), ...source.matchAll(/=> this\.(\w+)\(/g)].map((m) => m[1]));
+  // Obsidian's own, which its base classes give (Plugin, Modal).
+  const obsidians = new Set(["saveData", "loadData", "close", "open"]);
+  const missing = [...called].filter((name) => !obsidians.has(name) && typeof Plugin.prototype[name] !== "function" && typeof NewsPanelProto()[name] !== "function");
+  function NewsPanelProto() { return Plugin.NewsPanelView.prototype; }
+  assert.deepEqual(missing, []);
+});
