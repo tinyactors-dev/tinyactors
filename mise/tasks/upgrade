@@ -45,7 +45,7 @@ def node_native?(paths)
                .reject { |path| path.to_s.include?('/node_modules/') }
                .select { |path| path.file? && path.extname.match?(/\A\.[cm]?[jt]s\z/) }
   texts = files.map(&:read)
-  texts.any? { |text| text.include?('@tinyactors/node') } &&
+  texts.any? { |text| text.match?(%r{@tinyactors/(node|wasm)}) } &&
     texts.none? { |text| text.match?(/datamodel["']?\s*:\s*["'`]quickjs/) }
 end
 native = node_native?(paths)
@@ -86,8 +86,8 @@ NODE_SCRIPTS = <<~TEXT.tr("\n", ' ').strip
   during the call, and the chart calls rules.%<name>s(...)
 TEXT
 RAN_NATIVE = <<~TEXT.tr("\n", ' ').strip
-  this "ecmascript" chart ran in the application's own engine (Node's
-  native datamodel); it runs on QuickJS now, sandboxed, its values copied
+  this "ecmascript" chart ran in the application's own engine (the
+  binding's native datamodel); it runs on QuickJS now, sandboxed, its values copied
   at the boundary. Keep it portable (it may then declare .mjs modules), or
   declare datamodel="node", register datamodels: {node: {}}, and move its
   scripts' functions to host modules

@@ -24,7 +24,7 @@ what changed and what the fix does, and a test in `tests/`):
 |---|---|---|
 | `c-add-image-input` | C | `ta_host_add_image(host, bytes, &segment)` takes `&(ta_host_image_input){bytes, 0}`; lend a `ta_buffer` instead of 0 to read why a chart cannot attach |
 | `c-realm-shared` | C | `TA_DATAMODEL_ECMASCRIPT_REALM_AUTO` is `TA_DATAMODEL_ECMASCRIPT_REALM_SHARED` |
-| `js-datamodel-native`, `ts-…` | JavaScript, TypeScript | `datamodel: 'native'` is `datamodels: { node: {} }` |
+| `js-datamodel-native`, `ts-…` | JavaScript, TypeScript | `datamodel: 'native'` is `datamodels: { node: {} }`, and `datamodels: { browser: {} }` in a file that imports `@tinyactors/wasm` |
 | `js-datamodel-quickjs`, `ts-…` | JavaScript, TypeScript | `datamodel: 'quickjs'` beside `quickjs: options` is `datamodels: { ecmascript: options }`, and `js-quickjs-options` removes the `quickjs` entry |
 | `js-datamodel-quickjs-default`, `ts-…` | JavaScript, TypeScript | `datamodel: 'quickjs'` alone is `datamodels: { ecmascript: {} }` |
 | `py-host-datamodels` | Python | a `Host(...)` or `Host.restore(...)` with no `datamodels=` gets `datamodels={"python": {}, "ecmascript": {}}`, the two it registered before |

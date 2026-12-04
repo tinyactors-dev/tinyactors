@@ -1,5 +1,6 @@
 id: js-datamodel-native
 valid:
+  - "import { Host } from '@tinyactors/wasm'\nnew Host(compiled, { datamodel: 'native' })"
   - "new Host(compiled, { datamodels: { node: {} } })"
   - "new Host(compiled, { datamodel: 'quickjs' })"
 invalid:

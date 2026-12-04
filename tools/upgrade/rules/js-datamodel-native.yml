@@ -13,4 +13,35 @@ rule:
   all:
     - has: { field: key, regex: '\A["\x27]?datamodel["\x27]?\z' }
     - has: { field: value, regex: '\A["\x27`]native["\x27`]\z' }
+    - not:
+        inside:
+          kind: program
+          stopBy: end
+          has:
+            kind: import_statement
+            has: { field: source, regex: '@tinyactors/wasm' }
 fix: 'datamodels: { node: {} }'
+---
+id: js-datamodel-native-wasm
+language: javascript
+severity: warning
+message: "The native datamodel is named \"browser\" in @tinyactors/wasm and registered through datamodels."
+note: |
+  @tinyactors/node 0.5.0. The host registers the datamodels its options
+  name, keyed by name. @tinyactors/wasm registers its runtime datamodel as
+  "browser" and "node". A chart that ran on the native datamodel declares
+  datamodel="browser" (or "node") now (mise run upgrade reports each); "ecmascript" is
+  always QuickJS. A host that runs both kinds: datamodels: {browser: {},
+  ecmascript: {}}.
+rule:
+  kind: pair
+  all:
+    - has: { field: key, regex: '\A["\x27]?datamodel["\x27]?\z' }
+    - has: { field: value, regex: '\A["\x27`]native["\x27`]\z' }
+    - inside:
+        kind: program
+        stopBy: end
+        has:
+          kind: import_statement
+          has: { field: source, regex: '@tinyactors/wasm' }
+fix: 'datamodels: { browser: {} }'
