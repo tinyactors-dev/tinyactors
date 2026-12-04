@@ -11,6 +11,8 @@ typedef struct {
     double value;
     uint8_t type;
     bool immutable_binding; /* const in a private script environment. */
+    bool read_only; /* Non-writable data property, including through inheritance. */
+    bool permanent; /* Non-configurable own property. */
     bool host_owned; /* Installed and updated only by the embedding application. */
     bool hidden; /* Non-enumerable own property. Not part of key identity. */
 } ta_key;

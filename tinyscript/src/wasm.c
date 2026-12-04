@@ -135,11 +135,13 @@ typedef struct {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 256,
-    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_ERROR_NAME_REFERENCE };
+    TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_ERROR_NAME_REFERENCE,
+    TA_MATH_NAME_REFERENCE = TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT };
 static const struct { uint8_t length; uint8_t units[22]; } ta_field_names[] = {
     {12, "l\0e\0n\0g\0t\0h"}, {8, "n\0a\0m\0e"}, {10, "v\0a\0l\0u\0e"}, {8, "d\0o\0n\0e"},
     {14, "m\0e\0s\0s\0a\0g\0e"}, {10, "c\0a\0u\0s\0e"}, {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s"},
     {18, "p\0r\0o\0t\0o\0t\0y\0p\0e"}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r"},
+    {8, "M\0a\0t\0h"},
 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
@@ -172,6 +174,7 @@ struct ta_tinyscript_invocation {
     ta_ordered_table *symbols;
     ta_record *root;
     uint32_t global_object;
+    uint32_t math_object;
     uint32_t array_prototype;
     uint32_t array_constructor_properties;
     uint32_t script_environment;
@@ -1948,7 +1951,13 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = {ta_error_names[i].units, ta_error_names[i].length}};
         return true;
     }
-    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_CONSTRUCTOR) {
+    if (reference >= TA_MATH_NAME_REFERENCE &&
+        reference < TA_MATH_NAME_REFERENCE + (int32_t)(sizeof ta_math_constants / sizeof ta_math_constants[0])) {
+        unsigned i = (unsigned)(reference - TA_MATH_NAME_REFERENCE);
+        *view = (ta_string_view){.units = {ta_math_constants[i].units, ta_math_constants[i].length}};
+        return true;
+    }
+    if (reference >= TA_FIELD_LENGTH && reference <= TA_FIELD_MATH) {
         unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
         *view = (ta_string_view){.units = {ta_field_names[i].units, ta_field_names[i].length}};
         return true;
@@ -3550,6 +3559,14 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot change read-only constructor property");
             if (state->global_object && ta_immutable_global(record, state, &pair.key))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only global");
+            if (state->math_object) {
+                for (const ta_record *ancestor = record; ancestor; ancestor = ancestor->prototype) {
+                    const ta_key *own = ta_own_key(ancestor, &pair.key);
+                    if (own && own->read_only)
+                        return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
+                    if (own) break;
+                }
+            }
             uint64_t inherited;
             if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
                 ta_record_lookup(record, &pair.key, &inherited) && inherited == ta_tag_prefix(0)) {
@@ -4447,6 +4464,7 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
     }
     return ta_push_slot(state, result);
 }
+static bool ta_effect(ta_tinyscript_invocation *, uint32_t);
 static bool ta_invoke_math_exact(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64);
 static bool ta_invoke_math_opcode(ta_tinyscript_invocation *, uint8_t, ta_native_arguments);
 
@@ -4462,6 +4480,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
+        case TA_NATIVE_STATIC_MATH_RANDOM: return ta_effect(state, TA_INTRINSIC_RANDOM_NEXT);
         case TA_NATIVE_GLOBAL_ARRAY: return ta_array_from_arguments(state, args, true);
         case TA_NATIVE_STATIC_ARRAY_OF: return ta_array_from_arguments(state, args, false);
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));
@@ -4617,6 +4636,29 @@ static bool ta_native_properties(ta_tinyscript_invocation *state, ta_binary64 *r
     return true;
 }
 
+/* These are ordinary hidden data properties. Their key spans and names are
+ * shared by the runtime. Only the realm's property slots are mutable. */
+static bool ta_get_math_object(ta_tinyscript_invocation *state)
+{
+    if (state->math_object) return ta_push(state, state->math_object);
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
+    ta_record *math = ta_record_at(state, ta_pop(state));
+    for (unsigned i = 0; i < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++i) {
+        ta_key key = {.type = TA_STRING, .value = TA_MATH_NAME_REFERENCE + (int32_t)i, .read_only = true, .permanent = true};
+        if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_hidden_field(state, math, key, ta_pack_value(TA_NUMBER, ta_math_constants[i].value))) return false;
+    }
+    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
+        unsigned id = ta_math_functions[i];
+        if (!ta_hidden_field(state, math, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+    }
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, math, tag, ta_pack_value(TA_STRING, TA_FIELD_MATH))) return false;
+    state->math_object = math->identity;
+    return ta_push(state, math->identity);
+}
+
 /* Identifiers and globalThis properties share the realm's ordinary object.
  * Only materialize it when a program performs a global lookup. The private
  * realm handle remains stable even if guest code replaces globalThis. */
@@ -4636,6 +4678,8 @@ static bool ta_global_object(ta_tinyscript_invocation *state)
         unsigned id = ta_initial_globals[i];
         if (!ta_hidden_field(state, global, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }
+    if (!ta_get_math_object(state) ||
+        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_MATH), ta_pack_value(TA_RECORD, ta_pop(state)))) return false;
     state->global_object = global->identity;
     return ta_push(state, global->identity);
 }
@@ -7485,6 +7529,7 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
     if (state->array_constructor_properties) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->array_constructor_properties));
     if (state->array_prototype) ta_heap_root(&trace, ta_pack_value(TA_ARRAY, state->array_prototype));
     if (state->bigint_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->bigint_prototype));
+    if (state->math_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->math_object));
     if (state->number_prototype) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->number_prototype));
     if (state->global_object) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->global_object));
     if (state->script_environment) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->script_environment));

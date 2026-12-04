@@ -27,8 +27,8 @@
     <xsl:text>};&#10;static const char *const ta_number_predicates[] = {&#10;</xsl:text>
     <xsl:for-each select="number-members/method[@implementation='predicate']"><xsl:value-of select="'    [TA_NUMBER_' || upper-case(@name) || '] = &quot;' || @name || '&quot;,&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
-    <xsl:text>static const struct { const char *name; double value; } ta_math_constants[] = {&#10;</xsl:text>
-    <xsl:for-each select="math-members/constant"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ' || @value || ' },&#10;'"/></xsl:for-each>
+    <xsl:text>static const struct { const char *name; double value; uint8_t length; uint8_t units[16]; } ta_math_constants[] = {&#10;</xsl:text>
+    <xsl:for-each select="math-members/constant"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ' || @value || ', ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '} },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;enum ta_math_kind { TA_MATH_UNARY, TA_MATH_FOLD, TA_MATH_WORD, TA_MATH_HOST };&#10;static const struct { const char *name; uint8_t kind; uint8_t opcode; } ta_math_methods[] = {&#10;</xsl:text>
     <xsl:for-each select="math-members/method[@implementation=('unary','fold','word','host')]"><xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_MATH_' || upper-case(@implementation) || ', ' || (if (@opcode) then 'TA_OP_' || upper-case(translate(@opcode, '.', '_')) else '0') || ' },&#10;'"/></xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
@@ -117,10 +117,15 @@
     <xsl:text> };&#10;_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");&#10;</xsl:text>
     <xsl:text>static const struct { const char *path, *owner, *member; uint8_t id; bool direct_lowering; } ta_static_functions[] = {&#10;    { "", "", "", 0, false },&#10;</xsl:text>
     <xsl:for-each select="$static-functions">
-      <xsl:value-of select="'    { &quot;' || @path || '&quot;, &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ', ' || (if (@path = (/tinyscript/number-members/method[@implementation='predicate']/('Number.' || @name), /tinyscript/math-members/method[@opcode]/('Math.' || @name))) then 'true' else 'false') || ' },&#10;'"/>
+      <xsl:value-of select="'    { &quot;' || @path || '&quot;, &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_NATIVE_STATIC_' || upper-case(translate(@path, '.', '_')) || ', ' || (if (@path = (/tinyscript/number-members/method[@implementation='predicate']/('Number.' || @name), /tinyscript/math-members/method[@opcode or @implementation='host']/('Math.' || @name))) then 'true' else 'false') || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:for-each select="number-members/method[@implementation='global-alias']">
       <xsl:value-of select="'    { &quot;Number.' || @name || '&quot;, &quot;Number&quot;, &quot;' || @name || '&quot;, TA_NATIVE_GLOBAL_' || upper-case(@name) || ', false },&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_math_functions[] = {</xsl:text>
+    <xsl:for-each select="math-members/method[@implementation!='planned']">
+      <xsl:value-of select="'TA_NATIVE_STATIC_MATH_' || upper-case(@name) || ', '"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const uint8_t ta_math_function_opcodes[TA_NATIVE_COUNT] = {&#10;</xsl:text>
