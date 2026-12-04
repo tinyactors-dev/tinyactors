@@ -352,6 +352,13 @@ static bool ta_regexp_initialize(ta_tinyscript_executor *state, uint32_t *regexp
     return ta_regexp_escaped(state, key.pattern) && ta_regexp_entry_of(state, &key, regexp);
 }
 
+bool ta_regexp_uncompiled(ta_tinyscript_executor *state)
+{
+    ta_regexp_key key = {ta_pop(state), 0};
+    uint32_t regexp;
+    return ta_regexp_escaped(state, key.pattern) && ta_regexp_entry_of(state, &key, &regexp) && ta_push(state, regexp);
+}
+
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags)
 {
     uint32_t regexp;

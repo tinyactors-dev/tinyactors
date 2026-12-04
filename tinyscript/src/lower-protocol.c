@@ -271,8 +271,9 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
         ta_call_intrinsic(body, TA_INTRINSIC_STRING_EQUAL);
         ta_index_instruction(w, TA_OP_BR_IF, 0);
     }
+    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
     ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_UNCOMPILED);
-    ta_write_byte(w, TA_OP_DROP);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
     ta_write_byte(w, TA_OP_END);
     uint32_t pattern = ta_frame_local(body->function, TA_DYNAMIC);
     if (pattern == UINT32_MAX) return false;

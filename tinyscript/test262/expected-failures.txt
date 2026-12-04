@@ -6794,7 +6794,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 268 failing (compile-error 4, runtime-error 110, not run 154); most often execution trapped or output failed
+# built-ins/String: 262 failing (compile-error 4, runtime-error 104, not run 154); most often execution trapped or output failed
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -6941,14 +6941,8 @@ built-ins/String/prototype/replaceAll/searchValue-replacer-method-abrupt.js
 built-ins/String/prototype/replaceAll/searchValue-tostring-abrupt.js
 built-ins/String/prototype/replaceAll/this-tostring-abrupt.js
 built-ins/String/prototype/replaceAll/this-tostring.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T1.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T10.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T13.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T2.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T5.js
 built-ins/String/prototype/search/S15.5.4.12_A1_T8.js
 built-ins/String/prototype/search/S15.5.4.12_A1_T9.js
-built-ins/String/prototype/search/cstm-search-is-null.js
 built-ins/String/prototype/search/cstm-search-on-bigint-primitive.js
 built-ins/String/prototype/search/cstm-search-on-boolean-primitive.js
 built-ins/String/prototype/search/cstm-search-on-number-primitive.js
