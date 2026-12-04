@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!-- A chart that uses promises: its image carries the promise driver and
+attaches. A promise's reaction runs before the next expression, so the
+receipt is there for the next block. A promise in a send's data is
+refused (error.execution) and nothing is sent; once the variable no longer
+holds it, the checkout hibernates with its values. -->
+<scxml initial="paying" conf:datamodel="" version="1.0" name="checkout"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <datamodel>
+    <data id="receipt" expr="null"/>
+    <data id="pending" expr="null"/>
+    <data id="errors" expr="0"/>
+  </datamodel>
+  <state id="paying">
+    <onentry>
+      <script>
+        pending = new Promise(function (resolve) { resolve(42); });
+        pending.then(function (amount) { receipt = amount; });
+      </script>
+    </onentry>
+    <onentry>
+      <send event="charged" delay="100ms">
+        <param name="pending" expr="pending"/>
+      </send>
+    </onentry>
+    <onentry>
+      <assign location="pending" expr="null"/>
+      <send event="captured" delay="100ms">
+        <param name="total" expr="receipt"/>
+      </send>
+    </onentry>
+    <transition event="error.execution">
+      <assign location="errors" expr="errors + 1"/>
+    </transition>
+    <transition event="charged" conf:targetfail=""/>
+    <transition event="captured" cond="errors === 1 &amp;&amp; _event.data.total === 42" target="captured"/>
+    <transition event="captured" conf:targetfail=""/>
+  </state>
+  <state id="captured">
+    <transition event="check" cond="receipt === 42 &amp;&amp; pending === null" conf:targetpass=""/>
+    <transition event="check" conf:targetfail=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

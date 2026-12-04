@@ -522,7 +522,19 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length},
                                              code->prepared};
     ta_tinyscript_prepare_result module;
-    if (ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK) goto done;
+    ta_tinyscript_status prepared;
+    /* A chart that uses promises carries the promise driver: its image needs a larger workspace. */
+    while ((prepared = ta_tinyscript_prepare(&prepare, &module)) == TA_TINYSCRIPT_LIMIT &&
+           code->prepared.capacity < COMPILE_SPACE) {
+        free(code->prepared.data);
+        code->prepared = prepare.workspace = region(2 * code->prepared.capacity);
+        if (!code->prepared.data) goto done;
+    }
+    if (prepared != TA_TINYSCRIPT_OK) {
+        fprintf(stderr, "chart image byte %u: %s\n", module.diagnostic.offset,
+                module.diagnostic.message ? module.diagnostic.message : "prepare failed");
+        goto done;
+    }
     code->module = module.module;
     /* The chart's own variables, which a session's blob names (d-session-values). */
     status = TA_ERROR_NO_MEMORY;

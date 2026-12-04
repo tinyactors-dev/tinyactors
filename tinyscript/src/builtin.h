@@ -360,6 +360,8 @@ typedef struct {
 } ta_promise_outcome;
 
 bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call);
+bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result);
+bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_promise_operation(ta_tinyscript_executor *state);
 bool ta_promise_prototype(ta_tinyscript_executor *state);
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);

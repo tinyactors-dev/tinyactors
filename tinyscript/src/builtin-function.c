@@ -201,6 +201,29 @@ static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_bi
     return true;
 }
 
+/* %AsyncFunction.prototype% (27.7.3), the [[Prototype]] of every async function: over
+ * Function.prototype, with its @@toStringTag "AsyncFunction". The function registry keeps it
+ * under index 2, which names no function. */
+static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary64 *prototype)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(2);
+    if (ta_record_lookup(state, registry, &slot, &prototype->bits)) return true;
+    if (!ta_ensure_function_prototype(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_record *base = ta_new_record_at(state, ta_pop(state));
+    base->prototype = ta_function_proto_ref();
+    if (!ta_ascii_value(state, ta_text("AsyncFunction"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, base, tag, ta_pop_slot(state))) return false;
+    *prototype = ta_pack_value(TA_RECORD, base->identity);
+    registry = ta_get_function_registry(state);
+    if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
 /* Ordinary closures have no spare cell. Only a source method containing a
  * lexical super property reserves one, filled once at its definition site. */
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home)
@@ -246,6 +269,10 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, true, false), prototype)) return false;
         if (!ta_generator_function_prototype(state, &prototype)) return false;
+        record->prototype = prototype;
+    } else if (function.callable_kind == TA_JS_ASYNC) {
+        ta_binary64 prototype; /* An async function has no prototype property (27.7.4). */
+        if (!ta_async_function_prototype(state, &prototype)) return false;
         record->prototype = prototype;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);

@@ -612,11 +612,23 @@ static bool ta_needs_key_name(const ta_reader *reader, const ta_body *body)
 
 /* get and set are also ordinary method and shorthand property names.
  * The parser accepts an accessor prefix only before a second property name.
- * A generator method's * is passed over: ta_read_lexical reads it from the method's text. */
+ * A generator method's * and an async method's async (15.8, with no line break before the key)
+ * are passed over: ta_read_lexical reads them from the method's text. */
 uint8_t ta_accessor_prefix(ta_reader *r)
 {
     if (ta_take(r, "*")) return 0;
     ta_token prefix = ta_peek(r);
+    if (ta_is(prefix, "async") && r->position + 1 < r->source->count) {
+        ta_token key = r->source->tokens[r->position + 1];
+        ta_reader after = *r;
+        ++after.position;
+        if ((key.kind == TA_WORD || key.kind == TA_LITERAL_NUMBER || key.kind == TA_LITERAL_STRING || ta_is(key, "[") ||
+             ta_is(key, "*")) && !ta_line_break(&after)) {
+            ++r->position;
+            ta_take(r, "*");
+            return 0;
+        }
+    }
     if ((!ta_is(prefix, "get") && !ta_is(prefix, "set")) || r->position + 1 >= r->source->count) return 0;
     ta_token key = r->source->tokens[r->position + 1];
     if (key.kind != TA_WORD && key.kind != TA_LITERAL_NUMBER && key.kind != TA_LITERAL_STRING && !ta_is(key, "[")) return 0;

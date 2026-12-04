@@ -175,6 +175,7 @@ struct ta_tinyscript_module {
     uint32_t namespace_count;
     ta_bytes position_records; /* tinyscript.positions after its version, checked at prepare. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
+    size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     uint32_t array_visitor;

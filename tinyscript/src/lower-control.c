@@ -1058,6 +1058,44 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
     return true;
 }
 
+/* A guest's call of a generator returns the generator object here (27.5.3.1); next resumes with its
+ * handle. An async function's call returns the promise the driver steps its generator for
+ * (27.7.5.1). The embedder's call of a generator's body itself drives it as a host generator: its
+ * yields park the invocation, and the host resumes it with a number. */
+static bool ta_generator_start(ta_reader *reader, ta_body *body)
+{
+    ta_function *function = body->function;
+    uint32_t self = ta_frame_local(function, TA_BOOLEAN);
+    if (self == UINT32_MAX || ta_frame_local(function, TA_DYNAMIC) != self + 1 || ta_frame_local(function, TA_BOOLEAN) != self + 2)
+        return ta_error(reader, "generator frame exceeds local limit");
+    body->generator = self + 1;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, function->parameter_count - 3);
+    ta_call_intrinsic(body, ta_async_body(body) ? TA_INTRINSIC_ASYNC_START : TA_INTRINSIC_GENERATOR_START);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, self);
+    return true;
+}
+
+/* The embedder's call of an exported async function is a guest call of its generic entry, whose
+ * result is the promise; the call's jobs run when the invocation ends. */
+static bool ta_async_export(ta_reader *reader, ta_body *body)
+{
+    const ta_function *function = body->function;
+    uint32_t arity = body->program->arity;
+    if (function->parameter_count > arity) return ta_error(reader, "argument count exceeds image frame width");
+    if (!ta_address_definition(body->program, body->owner)) return ta_error(reader, "async function has no generic entry");
+    ta_box_value(body, TA_VOID);
+    ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + body->owner);
+    ta_box_value(body, TA_FUNCTION);
+    for (uint32_t i = 0; i < arity; ++i) {
+        if (i < function->parameter_count) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, i);
+        ta_box_value(body, i < function->parameter_count ? function->parameter_types[i] : TA_VOID);
+    }
+    ta_integer(&body->writer, function->parameter_count);
+    ta_call_definition(body, TA_CALL_DISPATCH);
+    ta_close_label(body);
+    return !body->writer.failed;
+}
+
 static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes)
 {
     ta_function *function = body->function;
@@ -1153,6 +1191,9 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
             .host_layout = !lexical && !body->library ?
                 ta_host_layout(reader, source->name, source->parameters[index]) : NULL};
     }
+    /* An async function's parameters are bound in its body: an abrupt initializer rejects (27.7.5.2). */
+    if (ta_async_body(body) && body->generic_source && !ta_generator_start(reader, body)) return false;
+    if (ta_async_body(body) && !body->generic_source) return ta_async_export(reader, body);
     if (!ta_parameter_prologue(reader, body, source)) return false;
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
@@ -1162,18 +1203,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
         if (!ta_store_cell_local(reader, body, b)) return false;
     }
-    if (ta_generator_body(body) && body->generic_source) {
-        /* A guest's call returns the generator object here (27.5.3.1); next resumes with its
-         * handle. The embedder's call of the body itself drives it as a host generator: its
-         * yields park the invocation, and the host resumes it with a number. */
-        uint32_t self = ta_frame_local(function, TA_BOOLEAN);
-        if (self == UINT32_MAX || ta_frame_local(function, TA_DYNAMIC) != self + 1 || ta_frame_local(function, TA_BOOLEAN) != self + 2)
-            return ta_error(reader, "generator frame exceeds local limit");
-        body->generator = self + 1;
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, function->parameter_count - 3);
-        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_START);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, self);
-    }
+    if (ta_generator_body(body) && body->generic_source && !ta_async_body(body) && !ta_generator_start(reader, body)) return false;
     if (ta_generator_body(body) && !body->generic_source && !function->exported) {
         /* Only the embedder calls a generator's body by its own name, and only an exported one;
          * the generic entry, which every guest call takes, is compiled and checked instead. */
@@ -1190,6 +1220,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         uint8_t type = ta_compile_expression(&at, body);
         if (!type || at.position != limited.count) return ta_error(reader, "unsupported arrow expression");
         ta_box_value(body, type);
+        if (body->generator) ta_generator_completion(body);
         ta_close_label(body);
         return !body->writer.failed;
     }

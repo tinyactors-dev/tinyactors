@@ -380,10 +380,12 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
 bool ta_parent_of(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *parent)
 {
     if (ta_tag_kind(receiver.bits) == TA_FUNCTION && !ta_cached_function_record(state, receiver)) {
-        /* A generator function's parent is %GeneratorFunction.prototype%, made with its properties. */
+        /* A generator function's parent is %GeneratorFunction.prototype%, an async function's
+         * %AsyncFunction.prototype%, made with its properties. */
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(receiver));
         ta_binary64 properties = receiver;
-        if (slot && ta_module_function(state, slot).callable_kind == TA_JS_GENERATOR && !ta_function_properties(state, &properties)) return false;
+        uint8_t kind = slot ? ta_module_function(state, slot).callable_kind : 0;
+        if ((kind == TA_JS_GENERATOR || kind == TA_JS_ASYNC) && !ta_function_properties(state, &properties)) return false;
     }
     if (ta_tag_kind(receiver.bits) == TA_ITERATOR && !ta_iterator_properties(state, &receiver)) return false;
     *parent = ta_parent_ref(state, receiver);

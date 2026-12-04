@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- A session whose variable holds a promise cannot be stored: the
+hibernation is refused (the adapter names the variable), the scenario
+ends in fail, and nothing crashes. -->
+<scxml initial="waiting" conf:datamodel="" version="1.0" name="checkout"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <datamodel>
+    <data id="payment" expr="new Promise(function () {})"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="check" conf:targetpass=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>

@@ -1337,6 +1337,18 @@ if (option === 8) {
   }
   return coerce(list, result);
 }
+if (option === 13) {
+  const p = promiseOperation(4, intrinsic, undefined);
+  const step = (kind, value) =&gt; {
+    let r = undefined;
+    try { r = invokeCallback(list, promiseOperation(7, kind, undefined), value); r = r.done ? resolveWith(p, r.value) : coerce(intrinsic, r.value); }
+    catch (error) { if (r === undefined) settle(p, error, 2); else step(1, error); return undefined; }
+    if (r !== undefined) perform(r, (v) =&gt; step(0, v), (e) =&gt; step(1, e), undefined);
+    return undefined;
+  };
+  step(0, undefined);
+  return p;
+}
 const record = capability(list);
 try {
   const resolveFunction = list.resolve;
@@ -2273,6 +2285,7 @@ return record[0];
     <intrinsic id="238" name="namespace_new" type="handle-to-value" extension="object"/>
     <intrinsic id="239" name="generator_delegate" type="map-value-result" extension="completion"/>
     <intrinsic id="240" name="promise_operation" type="three-values" extension="completion"/>
+    <intrinsic id="241" name="async_start" type="value-to-test" extension="completion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>
