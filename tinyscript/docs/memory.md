@@ -204,6 +204,37 @@ the values themselves (policy's `<data>`: 272 B against 362 B).
   costs once all of it is done; the target is QuickJS's 0.9 to 2.3 KB of
   heap after one event, not 240 B.
 
+## 2026-12-04: the executor shared by sessions
+
+Commit 08601e78 moves the value stack, the frames and the run loop's
+caches out of every realm into one executor per host thread
+(d-executor-api); a realm keeps only its session record (872 B: the hot
+fields, the module, the heap's bounds, the realm's tables), and the
+adapter keeps one collection scratch per thread instead of one per
+realm. Same machine and method as above; 10,000 sessions, a clean
+export of 08601e78, run while two other agents built (load about 4).
+
+| Chart | Engine | Resident idle | Resident after one event | Malloc idle | Engine heap idle | Engine heap after | Live heap after collection |
+|---|---|---|---|---|---|---|---|
+| counter | QuickJS | 648 | 1,015 | 654 | 527 | 892 | 892 |
+| counter | Tinyscript | 27,157 | 27,540 | 528,496 | 18,856 | 19,240 | 11,432 |
+| policy | QuickJS | 1,048 | 1,590 | 1,055 | 927 | 1,437 | 1,437 |
+| policy | Tinyscript | 28,307 | 28,929 | 528,496 | 20,016 | 20,590 | 12,718 |
+| user | QuickJS | 835 | 1,202 | 841 | 714 | 1,079 | 1,079 |
+| user | Tinyscript | 28,558 | 29,809 | 528,496 | 20,252 | 21,508 | 13,268 |
+| job | QuickJS | 2,468 | 2,468 | 2,440 | 2,270 | 2,269 | 2,269 |
+| job | Tinyscript | 44,963 | 45,235 | 528,496 | 36,664 | 36,992 | 24,376 |
+
+Resident fell by 16.4 to 18.8 KB a session (43,571 to 27,157 B for the
+counter), and the engine heap, which counted the 169 KB invocation, is
+now the record and the heap: 18.9 to 36.7 KB. A collection no longer
+grows resident: the scratch it touches is the thread's. What is left, in
+the order of the steps that take it: the 512 KiB workspace, mostly
+untouched but reserved and paged in where the heap reaches (step 2); the
+built-ins, about 9 KB of each live heap (step 3); the closures and
+dictionaries `create()` makes per session (`bind_global` 10.8 KB,
+`dictionary` 5.0 KB for the counter; steps 4 and 5).
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
