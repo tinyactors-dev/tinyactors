@@ -338,7 +338,10 @@ module Core
                            'BENCH_REPO_DIR' => ROOT }),
     # What each capacity adds to a segment's region, by ta_system_layout;
     # `mise run layout` checks it against the types' debug information.
-    Program.new(name: 'ta-layout', uses: %w[system compile], sources: %w[tools/layout/layout.c], defines: {})
+    Program.new(name: 'ta-layout', uses: %w[system compile], sources: %w[tools/layout/layout.c], defines: {}),
+    # What each host operation costs at a population, counted by callgrind
+    # for the scaling gate (tools/scale/README.md, `mise run scale`).
+    Program.new(name: 'ta-scale', uses: %w[host runtime compile], sources: %w[tools/scale/scale.c], defines: {})
   ].freeze
 
   WARNINGS = %w[-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Wcast-align

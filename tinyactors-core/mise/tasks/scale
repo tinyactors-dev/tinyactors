@@ -1,0 +1,114 @@
+#!/usr/bin/env ruby
+#MISE description="The scaling gate: every host operation's instructions per call (callgrind) and the host's bytes per actor, at populations 8 times apart, resident and hibernated; fails when one grows past FACTOR from one population to the next"
+#USAGE flag "--full" help="Up to 1,048,576 actors (the fast pass stops at 131,072)"
+#USAGE flag "--throughput" help="Also events a second at each population, natively: a report for the benchmark machine, never gated"
+#USAGE flag "--json <file>" help="Where to write the numbers (default build/scale/scale.json)"
+# vim:ft=ruby
+
+# tools/scale/README.md says what it measures and why. ta-scale
+# (tools/scale/scale.c) makes the population and runs each operation inside
+# one call of scale_measured; callgrind, counting only inside it, dumps
+# each operation's instructions. Instructions are the same on every run of
+# the same build, so the gate needs no samples, no quiet machine and no
+# allowance for noise: a growth past FACTOR from one population to the
+# next, eight times larger, is work that grows with the population.
+require 'etc'
+require 'fileutils'
+require 'json'
+require 'open3'
+require_relative '../core'
+
+FACTOR = 1.35
+SCENARIOS = %w[resident hibernated].freeze
+full = ENV['usage_full'] == 'true' || ARGV.include?('--full')
+timed = ENV['usage_throughput'] == 'true' || ARGV.include?('--throughput')
+POPULATIONS = [2048, 16_384, 131_072, *(full ? [1_048_576] : [])].freeze
+json = ENV['usage_json'] || ARGV.each_cons(2).find { |flag, _| flag == '--json' }&.last ||
+       Core::ROOT.join('build/scale/scale.json').to_s
+
+program = Core::TOOLS.find { |tool| tool.name == 'ta-scale' }
+Core.build_layers('release', program.uses)
+Core.build_program('release', program)
+binary = Core.program_path('release', 'ta-scale').to_s
+valgrind = Toolchain::Tool[:valgrind]
+scratch = Core::ROOT.join('build/scale')
+
+# One run of ta-scale under callgrind: each operation's instructions per
+# call, and the host's bytes.
+measure = lambda do |scenario, population|
+  dir = scratch.join("#{scenario}-#{population}")
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir)
+  out, err, status = valgrind.capture('--tool=callgrind', '--collect-atstart=no', '--toggle-collect=scale_measured',
+                                      '--dump-after=scale_measured', binary, population, scenario, chdir: dir)
+  abort "scale: ta-scale #{population} #{scenario} failed:\n#{out}#{err}" unless status.success?
+  dumps = Dir[dir.join('callgrind.out.*.*').to_s].sort_by { |file| file[/\.(\d+)\z/, 1].to_i }
+  operations = out.lines.grep(/\Ameasure /).map { |line| line.chomp.match(/\Ameasure (.+) (\d+)\z/).captures }
+  abort "scale: #{operations.size} operations, #{dumps.size} dumps" unless operations.size == dumps.size
+  costs = operations.zip(dumps).to_h do |(name, calls), dump|
+    [name, Integer(File.read(dump)[/^summary: (\d+)$/, 1]) / Integer(calls)]
+  end
+  { 'memory' => Integer(out[/^memory (\d+)$/, 1]), 'instructions' => costs }
+end
+
+runs = SCENARIOS.product(POPULATIONS)
+results = {}
+queue = Queue.new
+runs.each { |run| queue << run }
+workers = Array.new([Etc.nprocessors, runs.size].min) do
+  Thread.new do
+    while (run = (queue.pop(true) rescue nil))
+      results[run] = measure.call(*run)
+    end
+  end
+end
+workers.each(&:join)
+
+if timed
+  runs.each do |scenario, population|
+    out, status = Open3.capture2(binary, '--throughput', population.to_s, scenario)
+    abort "scale: ta-scale --throughput #{population} #{scenario} failed" unless status.success?
+    results[[scenario, population]]['throughput'] = Integer(out[/^throughput (\d+)$/, 1])
+  end
+end
+
+failures = []
+check = lambda do |scenario, what, values|
+  values.each_cons(2).with_index do |(before, after), index|
+    growth = after.to_f / before
+    next if growth <= FACTOR
+
+    failures << format('%s, %s: %d at %d actors, %d at %d (x%.2f, more than x%.2f)', scenario, what, before,
+                       POPULATIONS[index], after, POPULATIONS[index + 1], growth, FACTOR)
+  end
+end
+
+SCENARIOS.each do |scenario|
+  rows = POPULATIONS.map { |population| results[[scenario, population]] }
+  puts "#{scenario}: instructions per call"
+  puts format('  %-20s %s', 'operation', POPULATIONS.map { |population| format('%10d', population) }.join)
+  rows.first['instructions'].each_key do |name|
+    values = rows.map { |row| row['instructions'].fetch(name) }
+    puts format('  %-20s %s  x%.2f', name, values.map { |value| format('%10d', value) }.join, values.last.to_f / values.first)
+    check.call(scenario, name, values)
+  end
+  per_actor = POPULATIONS.zip(rows).map { |population, row| row['memory'] / population }
+  puts format('  %-20s %s', 'bytes per actor', per_actor.map { |value| format('%10d', value) }.join)
+  check.call(scenario, 'bytes per actor', per_actor)
+  if timed
+    puts format('  %-20s %s', 'events a second', rows.map { |row| format('%10d', row['throughput']) }.join)
+  end
+end
+
+FileUtils.mkdir_p(File.dirname(json))
+File.write(json, JSON.pretty_generate(
+  'factor' => FACTOR, 'populations' => POPULATIONS, 'valgrind' => valgrind.identity,
+  'machine' => Toolchain::Host.current.hardware,
+  'scenarios' => SCENARIOS.to_h { |scenario| [scenario, POPULATIONS.to_h { |population| [population, results[[scenario, population]]] }] }
+))
+puts "scale: wrote #{json}"
+unless failures.empty?
+  failures.each { |failure| warn "scale: #{failure}" }
+  exit 1
+end
+puts "scale: every operation and the bytes per actor grow at most x#{FACTOR} per eightfold population"

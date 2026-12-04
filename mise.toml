@@ -26,6 +26,10 @@ clang = "22"
 "conda:patch" = "2.7.6"
 # The static analysis of the build scripts (mise run check-portability).
 ast-grep = "0.45.3"
+# valgrind's callgrind counts the instructions of every operation at
+# populations of 2k to 1M actors (mise run //tinyactors-core:scale); Linux
+# only (Toolchain::Tool::PINNED), the gate runs there.
+"conda:valgrind" = { version = "3.28.0", os = ["linux"] }
 # The XML toolchain that checks and queries ADR work packets
 # (docs/adr/packets/, mise run packets:*): XSD, Schematron, XQuery, XSLT.
 "github:tinyactors-dev/sxml" = "0.5.0"

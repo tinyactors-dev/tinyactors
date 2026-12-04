@@ -168,7 +168,9 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   - one core test program: `tinyactors-core/build/dev/bin/<name>` after
     `mise run build` in `tinyactors-core` (the sanitizer build);
   - one part of core's suite, as a task in `tinyactors-core`: `conform`
-    (the conformance suite against `ta-conform`), `wasm:test`, `torture:test`, `check:wasm`, `check:freestanding`
+    (the conformance suite against `ta-conform`), `wasm:test`, `torture:test`, `check:wasm`, `check:freestanding`,
+    `scale` (each host operation's instructions at populations eight times
+    apart, under callgrind: `tools/scale/README.md`)
     (`mise tasks` lists them);
   - one tinyparse gate: `mise run //tinyparse:gate:cc-diff` (`--full` for
     its exhaustive version);

@@ -56,8 +56,15 @@ puts "tinyactors-core: #{runs.size + alone.size} test programs pass"
 # from the types' debug information, against ta_system_layout, so a struct
 # that grows is explained on the commit that grows it; `cli:doc` checks that
 # docs/cli.md names exactly the commands and options the built tinyactors
-# lists (`help -f json`), and that its help's examples use only those.
+# lists (`help -f json`), and that its help's examples use only those;
+# `scale` counts each host operation's instructions at populations eight
+# times apart (tools/scale/README.md), where valgrind is pinned (Linux).
 tasks = [%w[lint], %w[check:freestanding], %w[api --check], %w[wasm:test], %w[conform], %w[check:wasm], %w[run:schema],
          %w[run:conform], %w[layout], %w[cli:doc]]
+if Toolchain::Tool[:valgrind].here?
+  tasks << ['scale', *(full ? ['--full'] : [])]
+else
+  puts 'test: scale needs valgrind, pinned for Linux only: run it there'
+end
 tasks += [%w[torture:test], %w[check:cross]] if full
 tasks.each { |task| Core.run('mise', 'run', *task) }

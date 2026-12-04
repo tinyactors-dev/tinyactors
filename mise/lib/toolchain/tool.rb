@@ -18,7 +18,8 @@ module Toolchain
     Missing = Class.new(Error)
     Failed = Class.new(Error)
 
-    # name => [program, the mise.toml entry that provides it]
+    # name => [program, the mise.toml entry that provides it, and the only
+    # host OS it is pinned for when there is one]
     PINNED = {
       zig: %w[zig zig],
       clang: %w[clang clang],
@@ -35,7 +36,10 @@ module Toolchain
       patch: %w[patch conda:patch],
       node: %w[node node],
       ast_grep: %w[ast-grep ast-grep],
-      sxml: %w[sxml github:tinyactors-dev/sxml]
+      sxml: %w[sxml github:tinyactors-dev/sxml],
+      # callgrind counts the scaling gate's instructions (tinyactors-core's
+      # `mise run scale`); valgrind has no build for macOS on arm64.
+      valgrind: ['valgrind', 'conda:valgrind', :linux]
     }.freeze
 
     # The argument that prints a tool's version; `--version` unless listed.
@@ -44,26 +48,33 @@ module Toolchain
     def self.[](name)
       @tools ||= {}
       @tools[name] ||= begin
-        program, package = PINNED.fetch(name) do
+        program, package, os = PINNED.fetch(name) do
           raise Error, "#{name} is not a pinned tool: add it to Toolchain::Tool::PINNED and to the root mise.toml"
         end
-        new(name, program, package)
+        new(name, program, package, os)
       end
     end
 
-    def self.each(&) = PINNED.each_key.map { |name| self[name] }.each(&)
+    # The tools pinned for this host.
+    def self.each(&) = PINNED.each_key.map { |name| self[name] }.select(&:here?).each(&)
 
     attr_reader :program, :package
 
-    def initialize(name, program, package)
+    def initialize(name, program, package, os = nil)
       @name = name
       @program = program
       @package = package
+      @os = os
     end
+
+    # Whether the tool is pinned for this host's OS.
+    def here? = @os.nil? || @os == Host.current.os
 
     # The absolute path of the pinned program.
     def path
       @path ||= begin
+        raise Missing, "#{@program} is pinned for #{@os} only, not for this #{Host.current.os} host" unless here?
+
         out, status = Open3.capture2e('mise', 'which', @program, chdir: ROOT.to_s)
         raise Missing, "#{@program} is not installed: pin #{@package} in the root mise.toml and run `mise install`" unless status.success?
 
