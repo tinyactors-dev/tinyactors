@@ -26,6 +26,7 @@ typedef struct ta_call_site {
 
 typedef struct {
     ta_bytes name;
+    const ta_token *shape;
     bool writable;
 } ta_capture;
 
@@ -303,14 +304,20 @@ static int32_t ta_shape_slot(const ta_token *shape, ta_token field)
 {
     int32_t slot = 0;
     for (const ta_token *at = shape + 1; at->offset < shape->type_end;) {
-        if (at->type_fact != TA_TS_FIELD && at->type_fact != TA_TS_OTHER_MEMBER) {
+        if (at->type_fact != TA_TS_FIELD && at->type_fact != TA_TS_OTHER_MEMBER && at->type_fact != TA_LITERAL_MEMBER) {
             if (at->source_end == shape->type_end) break;
             ++at;
             continue;
         }
         ta_bytes key = at->text;
         if (at->kind == TA_LITERAL_STRING && key.length >= 2) key = (ta_bytes){key.data + 1, key.length - 2};
-        if (at->type_fact == TA_TS_FIELD && ta_equal(key, field.text)) return slot;
+        if (at->type_fact == TA_LITERAL_MEMBER) {
+            /* A spread or a computed name can contribute any number of
+             * own slots. Stop predicting subsequent ordinals. */
+            if (at->kind != TA_WORD && at->kind != TA_LITERAL_STRING) return -1;
+            if (ta_equal(key, ta_text("__proto__"))) return -1;
+        }
+        if (at->type_fact != TA_TS_OTHER_MEMBER && ta_equal(key, field.text)) return slot;
         uint32_t end = at->type_end;
         ++slot;
         do { ++at; } while (at->offset < end);
@@ -381,19 +388,22 @@ static uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *argument
     return type;
 }
 
+static const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8_t type)
+{
+    if (type != TA_DYNAMIC || reader->position <= colon + 1) return NULL;
+    const ta_token *token = &reader->source->tokens[colon + 1];
+    uint32_t end = token->type_fact == TA_TS_OBJECT ? token->type_end : token->source_end;
+    if (reader->source->tokens[reader->position - 1].source_end != end) return NULL;
+    return ta_annotation_shape(reader, token);
+}
+
 static uint8_t ta_parameter_type(ta_reader *reader, ta_function *function, unsigned index,
                                  uint8_t fallback, bool *arguments)
 {
     uint32_t colon = reader->position;
     uint8_t type = ta_annotation(reader, fallback, arguments);
-    if (type != TA_DYNAMIC || reader->position <= colon + 1) return type;
-    ta_reader start = *reader;
-    start.position = colon + 1;
-    const ta_token *token = &reader->source->tokens[start.position];
-    const ta_token *shape = ta_annotation_shape(&start, token);
+    const ta_token *shape = ta_declared_shape(reader, colon, type);
     if (!shape) return type;
-    uint32_t end = token->type_fact == TA_TS_OBJECT ? token->type_end : token->source_end;
-    if (reader->source->tokens[reader->position - 1].source_end != end) return type;
     if (!function->parameter_shapes) {
         size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_shapes;
         function->parameter_shapes = ta_allocate(&reader->compilation->arena, bytes, _Alignof(const ta_token *));
@@ -1330,7 +1340,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         }
         ta_box_value(body, expression->types[operator.base]);
         if (operator.opcode) ta_compound_value(body, operator.opcode);
-        ta_call_intrinsic(body, operator.function == TA_INTRINSIC_PROPERTY_WRITE ? TA_INTRINSIC_PROPERTY_WRITE : TA_INTRINSIC_ARRAY_WRITE);
+        ta_call_intrinsic(body, operator.function);
         expression->types[operator.base] = TA_DYNAMIC;
         return true;
     }
@@ -2448,7 +2458,7 @@ static bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
         const ta_binding *b = &body->bindings[i];
         if (!b->cell || ta_local(body, b->name) != b || !ta_lexical_uses(program, fn, b->name)) continue;
         slots[count] = b->slot;
-        captures[count++] = (ta_capture){b->name, b->writable};
+        captures[count++] = (ta_capture){.name = b->name, .shape = b->shape, .writable = b->writable};
     }
     if (count && !fn->captures) {
         /* Capture layouts survive speculative emission rollback. The inventory
@@ -4250,11 +4260,11 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
                 bool call = next_call;
+                int32_t slot = expression.shape && expression.shape_field == reader->position - 1 ?
+                    ta_shape_slot(expression.shape, field) : -1;
                 if (!call && !assignment) {
-                    if (receiver != TA_RECORD && receiver != TA_DYNAMIC) ta_box_value(body, receiver);
+                    if (slot >= 0 || (receiver != TA_RECORD && receiver != TA_DYNAMIC)) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
-                    int32_t slot = receiver == TA_DYNAMIC && expression.shape && expression.shape_field == reader->position - 1 ?
-                        ta_shape_slot(expression.shape, field) : -1;
                     if (slot >= 0) {
                         ta_integer(&body->writer, (uint32_t)slot);
                         ta_call_intrinsic(body, TA_INTRINSIC_SHAPE_READ);
@@ -4263,6 +4273,30 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     continue;
                 }
                 ta_box_value(body, receiver);
+                if (slot >= 0 && assignment) {
+                    uint32_t name, saved = 0;
+                    if (!ta_intern_string(reader, body, field, &name, NULL)) return 0;
+                    if (opcode) {
+                        if (!ta_argument_locals(reader, body, 1)) return 0;
+                        saved = body->argument_slots[0];
+                        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, saved);
+                    }
+                    ta_integer(&body->writer, name);
+                    ta_integer(&body->writer, (uint32_t)slot);
+                    if (opcode) {
+                        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+                        ta_box_value(body, TA_VOID);
+                        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, saved);
+                        ta_integer(&body->writer, name);
+                        ta_integer(&body->writer, (uint32_t)slot);
+                        ta_call_intrinsic(body, TA_INTRINSIC_SHAPE_READ);
+                    }
+                    ++reader->position;
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE, .opcode = opcode,
+                        .function = TA_INTRINSIC_SHAPE_WRITE, .base = --expression.depth};
+                    expression.wants_operand = true;
+                    continue;
+                }
                 if (call && !ta_duplicate_receiver(reader, body)) return 0;
                 if (!ta_emit_string(reader, body, field)) return 0;
                 ta_box_value(body, TA_STRING);
@@ -4737,6 +4771,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
         return ta_error(reader, "shadowing is outside the initial profile");
     uint32_t declaration = reader->position; /* One-based binding identifier. */
     uint8_t expected = ta_annotation(reader, 0, NULL);
+    const ta_token *shape = ta_declared_shape(reader, declaration, expected);
     bool inferred_local = writable && !expected;
     if (inferred_local && !body->original_math && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
     bool initialized = ta_take(reader, "=");
@@ -4749,9 +4784,13 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
         type = ta_compile_expression(reader, body);
         body->initializing = (ta_bytes){0};
         if (!type) return false;
+        const ta_token *first = &reader->source->tokens[start];
+        if (!shape && first->type_fact == TA_LITERAL_LAYOUT && first->type_end == reader->source->tokens[reader->position - 1].source_end)
+            shape = first;
     }
     if (!initialized || (!expected && writable && type == TA_VOID)) expected = TA_DYNAMIC;
     if (predeclared) {
+        pending->shape = shape;
         ta_box_value(body, type);
         if (pending->global) {
             ta_integer(&body->writer, pending->slot);
@@ -4762,7 +4801,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     if (ta_captured(body, name)) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many captured bindings");
         ta_binding *b = &body->bindings[body->binding_count++];
-        *b = (ta_binding){.name = name, .writable = writable};
+        *b = (ta_binding){.name = name, .writable = writable, .shape = shape};
         ta_box_value(body, type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
         return ta_store_cell_local(reader, body, b);
@@ -4781,7 +4820,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     ta_targets targets = {0};
     if (!writable && type == TA_FUNCTION) targets = ta_initializer_targets(reader, body, start);
     if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
-    body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = slot, .type = type, .writable = writable, .targets = targets,
+    body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = slot, .type = type, .writable = writable, .targets = targets, .shape = shape,
         .declaration = inferred_local ? declaration : 0};
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
     return true;
@@ -5728,7 +5767,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         for (uint32_t i = 0; i < lexical->capture_count; ++i) {
             ta_capture capture = lexical->captures[i];
             ta_binding *b = &body->bindings[body->binding_count++];
-            *b = (ta_binding){.name = capture.name, .writable = capture.writable};
+            *b = (ta_binding){.name = capture.name, .shape = capture.shape, .writable = capture.writable};
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, function->parameter_count - 3);
             ta_integer(&body->writer, i);
             ta_call_intrinsic(body, TA_INTRINSIC_CLOSURE_CELL);

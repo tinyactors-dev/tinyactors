@@ -264,6 +264,17 @@ awk '
     { slot = $2 == "i32.const" && $3 == 1 }
     END { exit !(hinted && fallback) }
 ' "$scratch/shape-assembly"
+# Inspect a literal-only JavaScript function as well as typed parameters:
+# both the write and the following read must use the suggested own slot.
+cat > "$scratch/shape-literal.js" <<'EOF'
+export function main() { const row = {other: 8, score: 0}; row.score = 7; return row.score; }
+EOF
+"$binary" compile --out "$scratch/build/" "$scratch/shape-literal.js"
+test "$("$binary" run "$scratch/build/shape-literal.wasm")" = 7
+"$binary" disassemble "$scratch/build/shape-literal.wasm" > "$scratch/shape-literal-assembly"
+grep -Eq '^func [0-9]+ shape_write$' "$scratch/shape-literal-assembly"
+grep -Eq '^func [0-9]+ shape_read$' "$scratch/shape-literal-assembly"
+test "$("$binary" run tests/shape-writes.ts)" = 0
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
