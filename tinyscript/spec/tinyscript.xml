@@ -2112,7 +2112,7 @@ while (true) {
           <check kind="query">validate.xq refuses a built-in module that needs the heap's own header.</check>
         </done-when>
       </packet><packet id="p1-writable" status="done" after="p1-heap-api" decisions="d-writable-const" landed="25f92f82"><title>Mutation of shared objects goes through the writable calls</title><covers case="managed-heap-and-weak-reachability"/><now>ta_writable_record and ta_writable_array exist and return what ta_record_at and ta_array_at return; no built-in calls them, and both read calls give mutable pointers.</now><then>ta_record_at and ta_array_at give const pointers; every mutation of a record or array a built-in did not create in the same operation goes through ta_writable_record or ta_writable_array, and handles their LIMIT.</then><work><step>Make the read calls const and move each mutation site the compiler then reports onto the writable calls.</step></work><done-when><check kind="test">The test task and the transcripts pass.</check><check kind="measure">Every Callgrind workload retires at most the instructions it retired before.</check></done-when></packet>
-      <packet id="p1-sessions" status="todo" after="p1-heap-api p0-memory p1-writable" gates="g-memory g-w3c" decisions="d-memory d-session-shape d-writable-pointer d-executor-api d-session-allocator d-executor-cost d-heap-moves d-heap-sizing d-image-heap d-global-copy d-image-heap-cost d-session-variables d-native-flags-sessions d-heap-sizing-small d-session-kept d-pack-at-park d-effect-message-lifetime d-pinned-main">
+      <packet id="p1-sessions" status="done" after="p1-heap-api p0-memory p1-writable" gates="g-memory g-w3c" decisions="d-memory d-session-shape d-writable-pointer d-executor-api d-session-allocator d-executor-cost d-heap-moves d-heap-sizing d-image-heap d-global-copy d-image-heap-cost d-session-variables d-native-flags-sessions d-heap-sizing-small d-session-kept d-pack-at-park d-effect-message-lifetime d-pinned-main" landed="6b232c8d">
         <title>Many sessions in one instance's memory</title>
         <covers case="managed-heap-and-weak-reachability"/>
         <covers case="image-deployment-and-inspection"/>
@@ -2315,7 +2315,7 @@ while (true) {
         <then>Every member of these built-ins; Date reads the host's clock and time zone as injected policies.</then>
         <work>
           <step>Implement Date over an injected clock and time-zone rules.</step>
-          <step>Complete the remaining members.</step>
+          <step>Complete the remaining members.</step><step>Find what takes a 4 KiB temporary through a session heap's overflow path for "entry " + amount (number to string is the suspect, p1-sessions' report): in a packed heap it doubles the overflow blocks past 16 KiB and forces a settle mid-run (d-pinned-main). Size it to its result or take it from the executor's scratch.</step>
         </work>
         <done-when>
           <check kind="suite">test262's tests for these built-ins pass in strict mode, except listed failures.</check>
