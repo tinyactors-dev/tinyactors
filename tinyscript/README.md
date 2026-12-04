@@ -99,7 +99,11 @@ Nested array literals preserve holes and identity. Numeric indexed reads,
 writes, and membership work across dense and sparse arrays. For example,
 `1 in [0,,2]` is false and `1 in [0,undefined,2]` is true. Setting
 `length` drops indexed elements above the new bound. Extending it adds
-holes. Arrays currently accept numeric keys, including non-index numbers.
+holes. `Array(3)` creates three holes and `Array.of(3)` creates one element.
+`push` evaluates its arguments before appending them. `pop` removes the
+last position, including a hole. A `for...of` loop observes an array's
+current length on each advance. On strings it consumes Unicode code points.
+Arrays currently accept numeric keys, including non-index numbers.
 String property access, custom prototypes, and spread remain open.
 
 Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`

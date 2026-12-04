@@ -230,7 +230,7 @@
     <feature name="for" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="for-await...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...in" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="for...of" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="for...of" area="statements" status="partial">Loop over live arrays and string code points with a const or let binding. An array iterator reads length on each advance and visits holes as undefined. The built-in cursor lives in the invocation frame. General iterator protocol dispatch and closing remain in scope.</feature>
     <feature name="function" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="function*" area="statements" status="partial">An exported numeric generator can suspend, resume and unwind through its handlers using the host API. Guest generator objects remain open.</feature>
     <feature name="if...else" area="statements" status="partial">Braced and single-statement branches use ECMAScript truth conversion on supported values.</feature>
@@ -353,6 +353,11 @@
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
+    <member path="Array.Array" status="partial" evidence="tests/array-methods.ts">Callable and constructible. A single Number sets length. Other argument lists initialize elements in order.</member>
+    <member path="Array.of" status="partial" evidence="tests/array-methods.ts">Creates an array containing all supplied arguments.</member>
+    <member path="Array.isArray" status="partial" evidence="tests/array-methods.ts">Reads the runtime array brand for supported values.</member>
+    <member path="Array.push" status="partial" evidence="tests/array-methods.ts">Appends all evaluated arguments in order and returns the new length.</member>
+    <member path="Array.pop" status="partial" evidence="tests/array-methods.ts">Removes the last index and returns the removed value or undefined.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
     <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, an array, or string code points.</member>
     <member path="Set.add" status="partial" evidence="tests/sets.js">Returns the receiver, with identity and value semantics for executable types.</member>
@@ -553,6 +558,7 @@
     <signature name="array-index-write" arguments="i32 f64 i64" result="i64" extension="array"/>
     <signature name="key-in-array" arguments="f64 i32" result="i32" extension="array"/>
     <signature name="value-pair" arguments="i64 i64" result="i64" extension="value"/>
+    <signature name="handle-to-value" arguments="i32" result="i64" extension="array"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -624,6 +630,10 @@
     <intrinsic id="66" name="array_has" type="key-in-array" extension="array"/>
     <intrinsic id="67" name="array_set_length" type="string-index-to-number" extension="array"/>
     <intrinsic id="68" name="value_default" type="value-pair" extension="value"/>
+    <intrinsic id="69" name="array_pop" type="handle-to-value" extension="array"/>
+    <intrinsic id="70" name="array_single" type="set-value" extension="array"/>
+    <intrinsic id="71" name="array_is_array" type="value-to-test" extension="array"/>
+    <intrinsic id="72" name="string_iter_element" type="string-index-to-unit" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

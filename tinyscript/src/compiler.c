@@ -72,6 +72,8 @@ typedef struct {
     ta_loop *loop;
     uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
+    uint8_t argument_slots[TA_MAX_LOCALS];
+    uint32_t argument_slot_count;
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool saw_return;
@@ -81,7 +83,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_ARRAY_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -93,6 +95,7 @@ typedef struct {
     uint32_t intrinsic_count;
     uint32_t local_count;
     uint32_t temporary_slots[4];
+    uint32_t argument_slot_count;
     bool input_memory;
     bool export_memory;
 } ta_emission_mark;
@@ -182,7 +185,7 @@ static bool ta_collection_types(ta_reader *reader, bool map)
     return ta_expect(reader, ">");
 }
 
-static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
+static uint8_t ta_annotation_atom(ta_reader *reader)
 {
     if (ta_take(reader, "unknown") || ta_take(reader, "any")) return TA_DYNAMIC;
     if (ta_take(reader, "undefined")) return TA_VOID;
@@ -194,15 +197,25 @@ static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
     if (ta_take(reader, "null")) return TA_NULL;
     if (ta_take(reader, "void")) return TA_VOID;
-    if (ta_take(reader, "string")) {
-        if (!ta_is(ta_peek(reader), "[")) return TA_STRING;
-        if (arguments != NULL && ta_take(reader, "[") && ta_expect(reader, "]")) {
-            *arguments = true;
-            return TA_VOID;
-        }
-    }
+    if (ta_take(reader, "string")) return TA_STRING;
     ta_error(reader, "unsupported type annotation");
     return TA_VOID;
+}
+
+static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
+{
+    uint8_t element = ta_annotation_atom(reader);
+    uint32_t dimensions = 0;
+    while (ta_take(reader, "[")) {
+        if (!ta_expect(reader, "]")) return 0;
+        ++dimensions;
+    }
+    if (!dimensions) return element;
+    if (arguments && dimensions == 1 && element == TA_STRING) {
+        *arguments = true;
+        return TA_VOID;
+    }
+    return TA_ARRAY;
 }
 
 static uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments)
@@ -260,7 +273,7 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
         bool arguments = false;
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
-        uint8_t type = ta_annotation(reader, TA_NUMBER, &arguments);
+        uint8_t type = ta_annotation(reader, TA_NUMBER, index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL);
         if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         if (arguments) {
             if (index != 0 || !ta_equal(function->name, ta_text("main")) || !ta_expect(reader, ")"))
@@ -701,6 +714,7 @@ static ta_emission_mark ta_mark_emission(const ta_body *body)
     return (ta_emission_mark){
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .intrinsic_count = program->intrinsic_count,
+        .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
         .input_memory = program->input_memory, .export_memory = program->export_memory,
@@ -757,6 +771,7 @@ static void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->export_memory = mark->export_memory;
     body->function->local_count = mark->local_count;
     ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
+    body->argument_slot_count = mark->argument_slot_count;
     program->scratch->used = mark->arena_used;
 }
 
@@ -1270,6 +1285,31 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     return true;
 }
 
+/* Static Array factories and instance methods share argument evaluation.
+ * A fresh receiver is private until construction completes. */
+static bool ta_array_factory(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    bool construct = ta_take(reader, "new");
+    ++reader->position; /* Array */
+    uint8_t operation = TA_INTRINSIC_ARRAY_SINGLE;
+    if (!construct && ta_take(reader, ".")) {
+        if (ta_take(reader, "isArray")) operation = TA_INTRINSIC_ARRAY_IS_ARRAY;
+        else if (ta_take(reader, "of")) operation = TA_INTRINSIC_ARRAY_APPEND;
+        else return ta_error(reader, "unsupported static Array method");
+    }
+    if (!ta_collection_types(reader, false)) return false;
+    if (operation != TA_INTRINSIC_ARRAY_IS_ARRAY) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    if (construct && !ta_is(ta_peek(reader), "(")) {
+        expr->types[expr->depth++] = TA_ARRAY;
+        expr->wants_operand = false;
+        return true;
+    }
+    if (!ta_expect(reader, "(")) return false;
+    expr->operators[expr->count++] = (ta_operator){.kind = TA_ARRAY_CALL, .base = expr->depth,
+        .function = operation, .value_type = operation == TA_INTRINSIC_ARRAY_IS_ARRAY ? TA_BOOLEAN : TA_ARRAY};
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
@@ -1278,6 +1318,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->operators[expression->count++] = (ta_operator){.kind = TA_TYPEOF, .precedence = 7};
         return true;
     }
+    ta_token constructor = token;
+    if (ta_is(token, "new") && reader->position + 1 < reader->source->count)
+        constructor = reader->source->tokens[reader->position + 1];
+    if (ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
+        ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX)
+        return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
         bool map = ta_is(name, "Map");
@@ -1706,6 +1752,52 @@ static void ta_call_argument(ta_body *body, ta_expression *expr, const ta_operat
     }
 }
 
+static bool ta_array_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator *call = &expr->operators[expr->count - 1];
+    if (expr->depth != call->base + 1) return ta_error(reader, "expected array method argument");
+    uint8_t type = expr->types[--expr->depth];
+    if (call->function == TA_INTRINSIC_ARRAY_POP ||
+        (call->function == TA_INTRINSIC_ARRAY_IS_ARRAY && call->commas != 0)) {
+        if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+    } else ta_box_value(body, type);
+    return true;
+}
+
+/* Once all argument expressions finish, save the tail in frame locals,
+ * then append left to right. Calls of any arity share these slots, since
+ * no user code runs during the append. A one-element push needs no spill. */
+static bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression *expr)
+{
+    ta_operator call = expr->operators[expr->count - 1];
+    unsigned count = call.commas + (expr->wants_operand ? 0u : 1u);
+    if (!expr->wants_operand && !ta_array_argument(reader, body, expr)) return false;
+    if (call.function == TA_INTRINSIC_ARRAY_IS_ARRAY) {
+        if (count == 0) ta_box_value(body, TA_VOID);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_IS_ARRAY);
+    } else if (call.function == TA_INTRINSIC_ARRAY_POP) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_POP);
+    else if (call.function == TA_INTRINSIC_ARRAY_SINGLE && count == 1) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_SINGLE);
+    else {
+        unsigned tail = count > 0 ? count - 1 : 0;
+        while (body->argument_slot_count < tail) {
+            ta_function *fn = body->function;
+            unsigned slot = fn->parameter_count + fn->local_count;
+            if (slot >= TA_MAX_LOCALS) return ta_error(reader, "array arguments exceed local limit");
+            fn->local_types[fn->local_count++] = TA_DYNAMIC;
+            body->argument_slots[body->argument_slot_count++] = (uint8_t)slot;
+        }
+        for (unsigned i = tail; i > 0; --i)
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[i - 1]);
+        for (unsigned i = 0; i < count; ++i) {
+            if (i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i - 1]);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        }
+        if (call.value_type == TA_NUMBER) ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LENGTH);
+    }
+    expr->types[expr->depth++] = call.value_type;
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -1727,6 +1819,13 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if ((marker.kind == TA_COLLECTION_CALL || marker.kind == TA_COLLECTION_CONSTRUCTOR) && !expression->wants_operand) {
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
+    }
+    if (marker.kind == TA_ARRAY_CALL) {
+        if (!ta_finish_array_call(reader, body, expression)) return false;
+        --expression->count;
+        expression->wants_operand = false;
+        ++reader->position;
+        return true;
     }
     --expression->count;
     if (marker.kind == TA_GROUP) {
@@ -1906,6 +2005,16 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_operand(reader, body, &expression)) return 0;
         } else if (ta_take(reader, ".")) {
             if (expression.depth != 0 && expression.types[expression.depth - 1] == TA_ARRAY) {
+                if (ta_is(ta_peek(reader), "push") || ta_is(ta_peek(reader), "pop")) {
+                    bool push = ta_take(reader, "push");
+                    if (!push) ++reader->position;
+                    if (!ta_expect(reader, "(")) return 0;
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_CALL, .base = --expression.depth,
+                        .function = push ? TA_INTRINSIC_ARRAY_APPEND : TA_INTRINSIC_ARRAY_POP,
+                        .value_type = push ? TA_NUMBER : TA_DYNAMIC};
+                    expression.wants_operand = true;
+                    continue;
+                }
                 if (!ta_expect(reader, "length")) return 0;
                 if (ta_take(reader, "=")) {
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
@@ -1944,7 +2053,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_COLLECTION_CALL || marker->kind == TA_COLLECTION_CONSTRUCTOR) {
+            if (marker->kind == TA_ARRAY_CALL) {
+                if (!ta_array_argument(reader, body, &expression)) return 0;
+            } else if (marker->kind == TA_COLLECTION_CALL || marker->kind == TA_COLLECTION_CONSTRUCTOR) {
                 if (!ta_collection_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, body, &expression)) return 0;
@@ -2266,9 +2377,66 @@ static bool ta_condition(ta_reader *reader, ta_body *body)
     return ta_expect(reader, ")");
 }
 
+/* Built-in arrays and strings have no iterator return hook. The two
+ * iterator slots can live directly in the frame and survive a yield.
+ * No IteratorResult objects escape this loop. */
+static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    bool writable = ta_take(reader, "let");
+    if (!writable && !ta_expect(reader, "const")) return false;
+    ta_bytes name;
+    if (!ta_identifier(reader, &name) || !ta_expect(reader, "of")) return false;
+    if (ta_local(body, name) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+        ta_equal(name, ta_text("console")) || (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
+        return ta_error(reader, "shadowing is outside the initial profile");
+    body->initializing = name;
+    uint8_t type = ta_compile_expression(reader, body);
+    body->initializing = (ta_bytes){0};
+    if (!ta_expect(reader, ")")) return false;
+    if (type != TA_ARRAY && type != TA_STRING) return ta_error(reader, "for-of requires a built-in array or string");
+    ta_function *fn = body->function;
+    unsigned receiver = fn->parameter_count + fn->local_count;
+    if (receiver > TA_MAX_LOCALS - 3) return ta_error(reader, "for-of exceeds local limit");
+    unsigned index = receiver + 1, value = receiver + 2;
+    uint8_t value_type = type == TA_ARRAY ? TA_DYNAMIC : TA_STRING;
+    fn->local_types[fn->local_count++] = type;
+    fn->local_types[fn->local_count++] = TA_NUMBER;
+    fn->local_types[fn->local_count++] = value_type;
+    body->bindings[body->binding_count++] = (ta_binding){name, value, value_type, writable};
+    scope->body_bindings = body->binding_count;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
+    ta_number_constant(&body->writer, 0);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_open_label(body, TA_OP_LOOP);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, index);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+    ta_call_intrinsic(body, type == TA_ARRAY ? TA_INTRINSIC_ARRAY_LENGTH : TA_INTRINSIC_STRING_LENGTH);
+    if (type == TA_STRING) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+    ta_write_byte(&body->writer, TA_OP_F64_GE);
+    ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, index);
+    ta_call_intrinsic(body, type == TA_ARRAY ? TA_INTRINSIC_ARRAY_READ : TA_INTRINSIC_STRING_ITER_ELEMENT);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, value);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, index);
+    if (type == TA_ARRAY) ta_number_constant(&body->writer, 1);
+    else {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
+        ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
+        ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+    }
+    ta_write_byte(&body->writer, TA_OP_F64_ADD);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
+    ta_open_label(body, TA_OP_BLOCK); /* continue uses the consumed cursor. */
+    return true;
+}
+
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     if (!ta_expect(reader, "(")) return false;
+    if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const")) && reader->position + 2 < reader->source->count &&
+        ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
     if (!ta_take(reader, ";")) {
         if (!ta_simple_statement(reader, body) ||
             !ta_is(reader->source->tokens[reader->position - 1], ";"))
