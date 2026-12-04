@@ -152,6 +152,7 @@ static void ta_clear_caches(ta_tinyscript_executor *executor)
     ta_invalidate_fields(executor);
     for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
     ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+    executor->layouts_indexed = false;
 }
 
 ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
@@ -1176,8 +1177,9 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
     }
     if (!ta_heap_plan(&trace) || !ta_collect_place(state, &trace)) return false;
+    state->layouts_indexed = true;
+    ta_zero(state->layout_buckets, sizeof state->layout_buckets);
     if (state->has_layouts) {
-        ta_zero(state->layout_buckets, sizeof state->layout_buckets);
         state->has_layouts = false;
         for (uint32_t i = 0; i < trace.count; ++i) {
             ta_object *obj = trace.heap.end - trace.live[i];
