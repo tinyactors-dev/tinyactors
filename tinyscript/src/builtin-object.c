@@ -713,3 +713,34 @@ bool ta_value_predicate(ta_tinyscript_executor *state)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_push(state, ta_number_predicate(value, predicate));
 }
+
+/* Object.fromEntries (20.1.2.7) over an iterable a native iterator walks: each entry's 0 and 1
+ * become a data property of a new ordinary object. A guest iterator, an accessor element and a
+ * key that needs ToPrimitive are unsupported (d-native-reentry). */
+bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
+{
+    ta_binary64 iterator;
+    if (!ta_native_iterator(state, iterable, &iterator)) return false;
+    if (ta_tag_kind(iterator.bits) == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.fromEntries: the value is not iterable");
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
+    if (!ta_push_slot(state, target)) return false; /* The result, left on the stack. */
+    const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+    for (;;) {
+        ta_list_step step;
+        if (!ta_native_iterator_step(state, iterator, &step)) return false;
+        if (!step.more) break;
+        if (!ta_object_type(ta_tag_kind(step.value.bits)))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.fromEntries: an entry is not an object");
+        ta_binary64 name, value;
+        ta_key key;
+        if (!ta_element_get(state, step.value, 0, &name) || !ta_element_get(state, step.value, 1, &value) ||
+            !ta_property_key(state, name, &key)) return false;
+        ta_descriptor_input d = {.fields = (1u << TA_DESC_VALUE) | (1u << TA_DESC_WRITABLE) |
+                (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE),
+            .values = {[TA_DESC_VALUE] = value, [TA_DESC_WRITABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_ENUMERABLE] = yes}};
+        if (!ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, d)) return false;
+        ta_drop(state, 1);
+    }
+    return true;
+}

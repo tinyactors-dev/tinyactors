@@ -433,6 +433,7 @@
     <member path="Object.keys" static-length="1" static-intrinsic="object_keys" status="partial" evidence="tests/own-keys.ts">Returns enumerable own string keys in property order.</member>
     <member path="Object.values" static-length="1" static-intrinsic="object_values" status="partial" evidence="tests/accessor-enumeration.js">Snapshots own string keys in property order and rechecks enumerability immediately before each read. A suspended getter resumes without repeating earlier reads.</member>
     <member path="Object.entries" static-length="1" static-intrinsic="object_entries" status="partial" evidence="tests/accessor-enumeration.js">Creates a fresh key/value array for each currently enumerable own string key. Getters can change later keys or throw.</member>
+    <member path="Object.fromEntries" static-length="1" status="partial" evidence="tests/object-from-entries.js">Makes an ordinary object of the key and value of each entry of an iterable whose Symbol.iterator is built in. A guest iterator, an accessor element and a key that needs ToPrimitive are unsupported (d-native-reentry).</member>
     <member path="Object.getOwnPropertyNames" static-length="1" static-intrinsic="object_names" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" static-length="1" static-intrinsic="object_symbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
     <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
@@ -527,6 +528,7 @@
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
     <member path="Array.Array" status="partial" evidence="tests/array-constructor.js">Writable first-class realm constructor, available through identifiers, aliases and globalThis. A single Number sets length. Other argument lists initialize elements in order.</member>
     <member path="Array.of" static-length="0" status="partial" evidence="tests/array-constructor.js">Creates an array containing all supplied arguments. Aliases share the callable and replacements affect subsequent method lookup. Generic construction with user-defined receivers requires the guest construction protocol.</member>
+    <member path="Array.from" static-length="1" status="partial" evidence="tests/array-from.js">Copies an iterable or an array-like into a new array. Iterables whose Symbol.iterator is built in (arrays, strings, Map, Set and their iterators) are walked in C. A mapping function, a guest Symbol.iterator, an accessor element and a constructor other than Array as this are unsupported (d-native-reentry).</member>
     <member path="Array.isArray" static-length="1" status="partial" evidence="tests/array-constructor.js">First-class writable static method reads the runtime brand independent of the receiver. Proxy unwrapping requires Proxy.</member>
     <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
     <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
@@ -1126,6 +1128,8 @@
     <entry id="235" name="PROTO_ARRAY_TOSPLICED"/>
     <entry id="236" name="PROTO_ARRAY_SORT"/>
     <entry id="237" name="PROTO_ARRAY_TOSORTED"/>
+    <entry id="238" name="STATIC_ARRAY_FROM"/>
+    <entry id="239" name="STATIC_OBJECT_FROMENTRIES"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

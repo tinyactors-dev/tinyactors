@@ -148,6 +148,8 @@ test "$("$binary" run tests/array-join.js)" = 0
 test "$("$binary" run tests/array-reorder.js)" = 0
 test "$("$binary" run tests/array-splice.js)" = 0
 test "$("$binary" run tests/array-sort.js)" = 0
+test "$("$binary" run tests/array-from.js)" = 0
+test "$("$binary" run tests/object-from-entries.js)" = 0
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
