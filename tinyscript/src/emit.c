@@ -221,27 +221,36 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_section(&module, 13, &body);
     }
     if (image->binding_count) {
-        ta_write_unsigned(&body, image->binding_count);
+        ta_write_unsigned(&body, image->binding_count + image->flag_count);
         for (const ta_module_binding *b = image->bindings; b; b = b->next) {
             uint8_t lane = ta_wasm_type(b->type);
             ta_write_byte(&body, lane);
-            ta_write_byte(&body, b->writable);
+            ta_write_byte(&body, image->start_function || b->writable);
+            uint64_t bits = image->start_function ? (b->type == TA_DYNAMIC ? ta_tag_prefix(TA_VOID) : 0) : b->bits;
             if (lane == TA_I64) {
                 ta_write_byte(&body, TA_OP_I64_CONST);
-                ta_write_signed64(&body, b->bits);
+                ta_write_signed64(&body, bits);
             } else if (lane == TA_NUMBER) {
                 ta_write_byte(&body, TA_OP_F64_CONST);
-                ta_write_double(&body, (ta_binary64){.bits = b->bits}.number);
+                ta_write_double(&body, (ta_binary64){.bits = bits}.number);
             } else {
                 ta_write_byte(&body, TA_OP_I32_CONST);
-                ta_write_signed(&body, (int32_t)b->bits);
+                ta_write_signed(&body, (int32_t)bits);
             }
             ta_write_byte(&body, TA_OP_END);
+        }
+        for (uint32_t i = 0; i < image->flag_count; ++i) {
+            static const uint8_t unset[] = {TA_BOOLEAN, 1, TA_OP_I32_CONST, 0, TA_OP_END};
+            ta_write(&body, (ta_bytes){unset, sizeof unset});
         }
         ta_section(&module, 6, &body);
     }
     ta_exports(&body, image);
     ta_section(&module, 7, &body);
+    if (image->start_function) {
+        ta_write_unsigned(&body, image->start_function - 1 + image->import_count);
+        ta_section(&module, 8, &body);
+    }
     if (image->table_count) {
         uint32_t live = 0;
         for (uint32_t i = 0; i < image->table_count; ++i)

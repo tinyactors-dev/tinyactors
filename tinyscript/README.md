@@ -22,11 +22,13 @@ tinyscript/build/tinyscript help
 A directory defaults to `index.ts` then `index.js`. Both file and directory
 entry points load explicit relative named imports on demand. A specifier
 must start with `./`, include its `.js` or `.ts` extension, and use ordinary
-path segments. Named imports can also refer to a live module binding. A
-module can declare a primitive literal or an uninitialized variable and assign
-objects, closures, or other values to its mutable bindings later. Calls within
-one realm share those values, including across garbage collection. General
-initializer expressions and top-level evaluation are still pending. Export a
+path segments. Named imports can also refer to a live module binding. Initializers run once per realm, in dependency order. A circular import can
+observe a hoisted `var` as `undefined`; reading a lexical binding before its
+declaration executes raises `ReferenceError`. An initializer can create managed
+objects or closures, call functions, or suspend for a host reply. The first
+admitted export call drives initialization with its own fuel budget. If
+initialization fails, later calls report the failure. A graph containing only
+primitive initializers needs no startup code. Export a
 `main()` function for a numerical program or a `main(args: string[])` function
 for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
