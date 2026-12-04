@@ -13,6 +13,9 @@ typedef struct {
     bool first_returns;
     uint8_t try_clauses;
     bool single; /* Close when one complete statement has been emitted. */
+    bool closes; /* A for-of over a value that may follow the iteration protocol. */
+    ta_iterator_slots record; /* Its iterator and next method, while generic is set. */
+    uint32_t generic; /* i32 local: the iterator came from the value's Symbol.iterator. */
 } ta_scope;
 
 /* The token of a for head's keyword (in or of) at the top level, before a
@@ -46,6 +49,99 @@ static bool ta_head_target(const ta_reader *reader, ta_body *body, ta_head_assig
     target.source = &tokens;
     target.position = head.start;
     return ta_assign_head(&target, body, head.source);
+}
+
+/* A for-of over a dynamic value, with the value on the stack: a block whose
+ * end follows IteratorClose, so that the loop's normal end skips it; then
+ * GetIterator (ECMA-262 7.4.3) when the value is not a string, an array or a
+ * collection. Otherwise the built-in iterator is left on the stack inside
+ * an else arm, which the caller ends once it has stored it. */
+static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    ta_function *fn = body->function;
+    uint32_t source = ta_frame_local(fn, TA_DYNAMIC), kind = ta_frame_local(fn, TA_BOOLEAN);
+    scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC)};
+    scope->generic = ta_frame_local(fn, TA_BOOLEAN);
+    if (source == UINT32_MAX || kind == UINT32_MAX || scope->record.iterator == UINT32_MAX ||
+        scope->record.method == UINT32_MAX || scope->generic == UINT32_MAX)
+        return ta_error(reader, "for-of exceeds local limit");
+    scope->closes = true;
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, source);
+    ta_open_label(body, TA_OP_BLOCK); /* after IteratorClose */
+    /* Built-in when tagged with a kind in {string 3, set 4, map 6, array 7, iterator 8}. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, 40);
+    ta_write_byte(w, TA_OP_I64_SHR_U);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(0) >> 40);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, 32);
+    ta_write_byte(w, TA_OP_I64_SHR_U);
+    ta_write_byte(w, TA_OP_I32_WRAP_I64);
+    ta_integer(w, 255);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_integer(w, TA_STRING);
+    ta_write_byte(w, TA_OP_I32_SUB);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
+    ta_integer(w, TA_ITERATOR - TA_STRING + 1);
+    ta_write_byte(w, TA_OP_I32_LT_U);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_integer(w, 1u << (TA_STRING - TA_STRING) | 1u << (TA_SET - TA_STRING) | 1u << (TA_MAP - TA_STRING) |
+                  1u << (TA_ARRAY - TA_STRING) | 1u << (TA_ITERATOR - TA_STRING));
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_write_byte(w, TA_OP_I32_SHR_U);
+    ta_integer(w, 1);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_write_byte(w, TA_OP_I32_AND);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, scope->generic);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_read_protocol_property(body, source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.method);
+    ta_dispatch_no_arguments(body, source, scope->record.method);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.iterator);
+    ta_read_protocol_property(body, scope->record.iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.method);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
+    ta_integer(w, TA_ITER_DEFAULT);
+    ta_call_intrinsic(body, TA_INTRINSIC_ITER_MAKE);
+    return true;
+}
+
+/* One step of a for-of that may follow the protocol: IteratorStep and
+ * IteratorValue into cursor.method's local (here the value), or the built-in
+ * iterator's step. A done result leaves the loop past IteratorClose. */
+static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_slots cursor)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_GET, scope->generic);
+    ta_empty_block(w, TA_OP_IF);
+    ta_dispatch_no_arguments(body, scope->record.iterator, scope->record.method);
+    ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+    ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_index_instruction(w, TA_OP_BR_IF, 3); /* if, loop, stop, after */
+    ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+    ta_write_byte(w, TA_OP_ELSE);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.iterator);
+    ta_call_intrinsic(body, TA_INTRINSIC_ITER_STEP);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, cursor.method);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(0)); /* End is distinct from a yielded undefined. */
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_index_instruction(w, TA_OP_BR_IF, 2); /* if, loop, stop */
+    ta_write_byte(w, TA_OP_END);
 }
 
 /* Built-in arrays and strings have no iterator return hook. The two
@@ -86,9 +182,14 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     body->initializing = (ta_bytes){0};
     if (!ta_expect(reader, ")")) return false;
     bool indexed = type == TA_ARRAY || type == TA_STRING;
-    if (!indexed && type != TA_ITERATOR && type != TA_DYNAMIC && !ta_collection_type(type))
+    /* A dynamic value takes the built-in iterator when it is a string, an
+     * array or a collection, and the iteration protocol otherwise, as an
+     * object does. */
+    bool protocol = type == TA_DYNAMIC || (ta_object_type(type) && !indexed && type != TA_ITERATOR && !ta_collection_type(type));
+    if (!indexed && type != TA_ITERATOR && !protocol && !ta_collection_type(type))
         return ta_error(reader, "for-of requires an iterable");
-    if (!indexed && type != TA_ITERATOR) {
+    if (protocol) ta_box_value(body, type);
+    if (!indexed && type != TA_ITERATOR && !protocol) {
         ta_box_value(body, type);
         ta_integer(&body->writer, TA_ITER_DEFAULT);
         ta_call_intrinsic(body, TA_INTRINSIC_ITER_MAKE);
@@ -106,7 +207,11 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = value, .type = value_type, .writable = writable};
     }
     scope->body_bindings = body->binding_count;
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
+    if (protocol) {
+        if (!ta_open_protocol(reader, body, scope)) return false;
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
+        ta_write_byte(&body->writer, TA_OP_END);
+    } else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
     if (indexed) {
         ta_number_constant(&body->writer, 0);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
@@ -133,6 +238,8 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         }
         ta_write_byte(&body->writer, TA_OP_F64_ADD);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
+    } else if (protocol) {
+        ta_protocol_step(body, scope, (ta_iterator_slots){receiver, value});
     } else ta_loop_iterator_value(body, receiver, value);
     if (pattern || assignment.end) {
         /* Each iteration binds the pattern's names afresh from the value, or assigns it. */
@@ -886,6 +993,15 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         body->loop = scope->loop.parent;
     }
     ta_close_label(body);
+    if (scope->closes) {
+        /* break left a protocol iterator that is not done (ECMA-262 14.7.5.7, 7.4.11). */
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->generic);
+        ta_empty_block(&body->writer, TA_OP_IF);
+        if (!ta_close_iterator(reader, body, scope->record)) return false;
+        ta_write_byte(&body->writer, TA_OP_END);
+        ta_close_label(body);
+        scope->closes = false;
+    }
     scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
                                        (scope->kind == TA_SCOPE_ELSE && scope->first_returns));
     scope->kind = TA_SCOPE_FUNCTION;
