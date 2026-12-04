@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A drawing's animation changes opacity and stroke only: one that
+     changes a class stops the build. expect: attributeName="class" on <animate>: a drawing's animation may change -->
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://www.tinyactors.dev">
+  <name>t</name>
+  <tagline>A test site.</tagline>
+  <nav><link to="news">News</link></nav>
+  <pages><page src="pages/news.xml"/><page src="pages/sketch.xml"/></pages>
+  <footer><links><link href="https://example.com">Example</link></links></footer>
+</site>

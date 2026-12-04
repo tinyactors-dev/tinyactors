@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news" path="/news/"><title>News</title><description>Posts.</description><reference><headline>News</headline><news><post>Post</post><release>Release</release></news></reference></page>

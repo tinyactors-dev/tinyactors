@@ -253,6 +253,9 @@
         <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api or .//s:prompt">
           <script type="module" src="/assets/components/copy.mjs?v={$version}"></script>
         </xsl:if>
+        <xsl:if test=".//s:figure[starts-with(@src, '../images/news/')]">
+          <script type="module" src="/assets/components/drawing.mjs?v={$version}"></script>
+        </xsl:if>
         <xsl:if test=".//s:demo">
           <script type="module" src="/assets/components/demo.mjs?v={$version}"></script>
         </xsl:if>
@@ -974,8 +977,14 @@
        the build, naming the file. Its ids and the references to them take
        the figure's id as a prefix, so two drawings of one page keep
        their own markers and patterns. -->
-  <xsl:variable name="f:svg-elements" select="('svg', 'g', 'defs', 'title', 'desc', 'pattern', 'marker', 'clipPath', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan')"/>
-  <xsl:variable name="f:svg-attributes" select="('id', 'class', 'viewBox', 'preserveAspectRatio', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform', 'dx', 'dy', 'patternUnits', 'patternContentUnits', 'patternTransform', 'clipPathUnits', 'markerWidth', 'markerHeight', 'markerUnits', 'refX', 'refY', 'orient', 'marker-start', 'marker-mid', 'marker-end', 'clip-path', 'fill', 'stroke', 'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity')"/>
+  <xsl:variable name="f:svg-elements" select="('svg', 'g', 'defs', 'title', 'desc', 'pattern', 'marker', 'clipPath', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'animate', 'animateMotion')"/>
+  <xsl:variable name="f:svg-attributes" select="('id', 'class', 'viewBox', 'preserveAspectRatio', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform', 'dx', 'dy', 'patternUnits', 'patternContentUnits', 'patternTransform', 'clipPathUnits', 'markerWidth', 'markerHeight', 'markerUnits', 'refX', 'refY', 'orient', 'marker-start', 'marker-mid', 'marker-end', 'clip-path', 'fill', 'stroke', 'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity', 'attributeName', 'values', 'keyTimes', 'keyPoints', 'keySplines', 'calcMode', 'dur', 'repeatCount', 'path', 'rotate')"/>
+  <!-- What a drawing's animation may change, and the shape of its other attributes' values (tinyactors-support's lib/news/drawing.mjs says the same). -->
+  <xsl:variable name="f:svg-animated" select="('opacity', 'fill-opacity', 'stroke-opacity', 'stroke-dashoffset', 'stroke-dasharray')"/>
+  <xsl:variable name="f:svg-values" as="map(xs:string, xs:string)" select="map {
+    'values': '^[0-9.;\s-]*$', 'keyTimes': '^[0-9.;\s]*$', 'keyPoints': '^[0-9.;\s]*$', 'keySplines': '^[0-9.;,\s]*$',
+    'calcMode': '^(discrete|linear|paced|spline)$', 'dur': '^[0-9]+(\.[0-9]+)?(ms|s)$', 'repeatCount': '^(indefinite|[0-9]+(\.[0-9]+)?)$',
+    'path': '^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$', 'rotate': '^(auto|auto-reverse|-?[0-9]+(\.[0-9]+)?)$'}"/>
 
   <xsl:template match="s:figure" mode="post-figure">
     <xsl:param name="id"/>
@@ -991,6 +1000,9 @@
       <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
     </figure>
   </xsl:template>
+
+  <!-- The drawing's preview colours, for Obsidian and file viewers: the page has its own. -->
+  <xsl:template match="*:style[parent::*[not(parent::*)]]" mode="post-svg" priority="2"/>
 
   <xsl:template match="*" mode="post-svg">
     <xsl:param name="file" tunnel="yes"/>
@@ -1018,6 +1030,18 @@
       </xsl:when>
       <xsl:when test="local-name() = 'class' and (some $c in tokenize($value) satisfies not(matches($c, '^figure__[a-z0-9-]+$')))">
         <xsl:message terminate="yes">site: {$file}: the class "{$value}" on &lt;{name(..)}&gt;: a drawing's classes are figure__* (its colors come from the page)</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = 'attributeName' and not($value = $f:svg-animated)">
+        <xsl:message terminate="yes">site: {$file}: attributeName="{$value}" on &lt;{name(..)}&gt;: a drawing's animation may change {string-join($f:svg-animated, ', ')}</xsl:message>
+      </xsl:when>
+      <xsl:when test="map:contains($f:svg-values, local-name()) and not(matches($value, $f:svg-values(local-name())))">
+        <xsl:message terminate="yes">site: {$file}: {name()}="{$value}" on &lt;{name(..)}&gt; is not one a drawing's animation may say</xsl:message>
+      </xsl:when>
+      <xsl:when test="local-name() = 'fill' and local-name(..) = ('animate', 'animateMotion')">
+        <xsl:if test="not($value = ('freeze', 'remove'))">
+          <xsl:message terminate="yes">site: {$file}: fill="{$value}" on &lt;{name(..)}&gt;: freeze or remove</xsl:message>
+        </xsl:if>
+        <xsl:attribute name="fill" select="$value"/>
       </xsl:when>
       <xsl:when test="local-name() = ('fill', 'stroke') and not(matches($value, '^(none|url\(#[A-Za-z0-9_-]+\))$'))">
         <xsl:message terminate="yes">site: {$file}: {name()}="{$value}" on &lt;{name(..)}&gt;: a drawing's colors are its figure__* classes; fill and stroke may say only none or url(#id)</xsl:message>

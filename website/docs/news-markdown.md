@@ -246,12 +246,24 @@ in the light and the dark theme and its fonts:
 - The drawing holds only shapes, text, patterns and markers (`svg`, `g`,
   `defs`, `title`, `desc`, `pattern`, `marker`, `clipPath`, `path`,
   `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`,
-  `tspan`) and their geometry and text attributes: no script, style,
-  link, image or `foreignObject`. Its colors and font families are the
+  `tspan`) and their geometry and text attributes: no script, link,
+  image or `foreignObject`. Its colors and font families are the
   page's `figure__*` classes (`figure__ink`, `figure__accent-chip`,
   `figure__mono`, ... in `style/site.css`); `fill` and `stroke` may say
   only `none` or `url(#id)`. The support server refuses any other at its
   upload, and the build stops on it, naming the file.
+- It may move: `animate` changes `opacity`, `fill-opacity`,
+  `stroke-opacity`, `stroke-dashoffset` or `stroke-dasharray`, and
+  `animateMotion` moves an element along a `path` (with `values`,
+  `keyTimes`, `keyPoints`, `keySplines`, `calcMode`, `dur`,
+  `repeatCount`, `rotate`, and `fill` as `freeze` or `remove`). The page
+  plays it while it is on screen; with reduced motion it stands still at
+  90 % of its longest `dur`, so draw that frame as the still picture.
+- One `<style>` right under `<svg>`, of plain rules for the `figure__*`
+  classes (no `@import`, no escapes, no `url()` but `url(#id)`), colours
+  the drawing where the page's classes are missing: in Obsidian and in a
+  file viewer, a `prefers-color-scheme: dark` block for the dark theme.
+  The page drops it.
 - Its ids may repeat another drawing's: the page prefixes each
   drawing's ids and the references to them.
 - At most 512 KB. A share or mood image is a picture, never a drawing.

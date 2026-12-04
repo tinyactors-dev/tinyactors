@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- placed and paid, an arrow between -->
 <svg xmlns="http://www.w3.org/2000/svg" class="figure__sheet" viewBox="0 0 200 40" width="200" height="40">
+  <style>.figure__ink{fill:#2A2622}@media (prefers-color-scheme: dark){.figure__ink{fill:#F1E6D2}}</style>
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="figure__accent-head"/></marker></defs>
   <rect x="2" y="2" width="70" height="36" rx="18" class="figure__accent-chip"/>
   <text x="37" y="25" text-anchor="middle" class="figure__mono figure__accent-ink" font-size="12">placed</text>
-  <path d="M72 20H126" class="figure__accent-trace" marker-end="url(#arrow)"/>
+  <path d="M72 20H126" class="figure__accent-trace" marker-end="url(#arrow)"><animate attributeName="stroke-opacity" values="0;1;1" keyTimes="0;0.5;1" dur="4s" repeatCount="indefinite" fill="freeze"/></path>
   <rect x="128" y="2" width="70" height="36" rx="18" class="figure__chip" fill="none"/>
   <text x="163" y="25" text-anchor="middle" class="figure__mono figure__ink" font-size="12">paid</text>
 </svg>

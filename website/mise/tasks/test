@@ -71,7 +71,8 @@ puts "website: the build refuses #{broken.size} sites, each with its message (#{
 
 # 2'. A post's drawings (test/drawing/): written into the page as images
 #     named by their descriptions, each one's ids and references prefixed,
-#     so two drawings with the same ids keep their own.
+#     so two drawings with the same ids keep their own; their animations
+#     kept, their preview <style> dropped.
 Dir.mktmpdir('website-drawing') do |dir|
   out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", Website::STYLESHEET, Website::ROOT.join('test/drawing/site.xml'))
   html = Pathname.new(dir).join('news/sketch/index.html')
@@ -83,6 +84,9 @@ Dir.mktmpdir('website-drawing') do |dir|
     labels = roots.map { |root| root[/\baria-labelledby="([^"]+)"/, 1] }
     failures << 'test/drawing: a drawing is not an image named by its description' unless roots.all? { |root| root.include?('role="img"') } && labels.all? { |label| label && page.include?(%(id="#{label}">)) }
     failures << 'test/drawing: a drawing keeps its width and height' if roots.any? { |root| root.match?(/\s(width|height)=/) }
+    failures << 'test/drawing: a drawing keeps its preview <style>' if page.match?(/<style>\.figure__/)
+    failures << 'test/drawing: a drawing lost its animation' unless page.include?('<animate attributeName="stroke-opacity" values="0;1;1"') && page.include?('fill="freeze"')
+    failures << 'test/drawing: the page does not load the drawing component' unless page.include?('/assets/components/drawing.mjs')
     labels.compact.each do |label|
       failures << "test/drawing: #{label}'s marker is not its own" unless page.include?(%(id="#{label}-arrow")) && page.include?(%(marker-end="url(##{label}-arrow)"))
     end

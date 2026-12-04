@@ -22,13 +22,31 @@ test('a drawing of shapes, text, patterns and markers in the page\'s classes is 
   assert.equal(sniffImage(Buffer.from(svg(''))), 'image/svg+xml');
 });
 
+test('a drawing may move: opacity and stroke by <animate>, position by <animateMotion>, coloured by a preview <style> for other viewers', () => {
+  const drawing = svg('<style>.figure__ink{fill:#2a2622}@media (prefers-color-scheme: dark){.figure__ink{fill:#f1e6d2}}</style>'
+    + '<rect class="figure__chip" opacity="0"><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.2;0.8;1" dur="8s" repeatCount="indefinite"/></rect>'
+    + '<g><animateMotion path="M0 0H40V20" keyPoints="0;0;1;1" keyTimes="0;0.1;0.5;1" calcMode="linear" dur="8s" fill="freeze"/></g>');
+  assert.equal(drawingRefusal(drawing), null);
+});
+
 test('everything else is refused, naming what', () => {
   const cases = [
     [svg('<script>fetch("/")</script>'), /^the element <script> is not one/],
     [svg('<foreignObject/>'), /^the element <foreignObject>/],
     [svg('<a href="https://example.com"><rect/></a>'), /^the element <a>/],
     [svg('<image href="x.png"/>'), /^the element <image>/],
-    [svg('<style>rect{}</style>'), /^the element <style>/],
+    [svg('<g><style>rect{}</style></g>'), /^a <style> is right under <svg>, once/],
+    [svg('<style media="x">rect{}</style>'), /^a <style> has no attributes/],
+    [svg('<style>@import "https://example.com/a.css";</style>'), /^its <style> imports/],
+    [svg('<style>rect{fill:url(https://example.com/a.svg#b)}</style>'), /^its <style> names a url/],
+    [svg('<style>rect{background:\\75rl(x)}</style>'), /^its <style> imports, escapes/],
+    [svg('<rect><animate attributeName="href" values="1"/></rect>'), /^attributeName="href" on <animate>/],
+    [svg('<rect><animate attributeName="class" values="a"/></rect>'), /^attributeName="class"/],
+    [svg('<rect><animate attributeName="opacity" values="javascript:x"/></rect>'), /^values="javascript:x" on <animate>/],
+    [svg('<rect><animate attributeName="opacity" dur="soon"/></rect>'), /^dur="soon"/],
+    [svg('<rect><animate attributeName="opacity" fill="red"/></rect>'), /^fill="red" on <animate>: freeze or remove/],
+    [svg('<rect><set attributeName="opacity" to="1"/></rect>'), /^the element <set>/],
+    [svg('<rect><animate attributeName="opacity" from="0"/></rect>'), /^the attribute from on <animate>/],
     [svg('<use href="#a"/>'), /^the element <use>/],
     [svg('<rect onclick="x()"/>'), /^the attribute onclick on <rect>/],
     [svg('<rect style="fill:red"/>'), /^the attribute style on <rect>/],
