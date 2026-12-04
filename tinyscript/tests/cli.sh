@@ -228,6 +228,18 @@ for ext in js ts; do
         grep -Eq "syntax|invalid source" "$scratch/power-error"
     done
 done
+# Inspect the actual artifact. The second declared field must supply slot 1
+# to shape_read, and a union parameter must still perform ordinary lookup.
+"$binary" compile --out "$scratch/build/" tests/shape-hints.ts
+test "$("$binary" run "$scratch/build/shape-hints.wasm")" = 0
+"$binary" disassemble "$scratch/build/shape-hints.wasm" > "$scratch/shape-assembly"
+awk '
+    $1 == "func" && $3 == "shape_read" { target = $2; found = 1 }
+    $1 == "func" && $3 == "value_read_field" { fallback = 1 }
+    found && $2 == "call" && $3 == target && slot { hinted = 1 }
+    { slot = $2 == "i32.const" && $3 == 1 }
+    END { exit !(hinted && fallback) }
+' "$scratch/shape-assembly"
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
