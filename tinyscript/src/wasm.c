@@ -2305,20 +2305,6 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
     }
 }
 
-/* String iteration consumes a valid surrogate pair together. A lone
- * surrogate is itself an element, including at the end of the string. */
-static uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
-{
-    size_t i = *cursor;
-    uint32_t high = units.data[i] | ((uint32_t)units.data[i + 1] << 8);
-    *cursor += 2;
-    if (high < 0xd800 || high > 0xdbff || *cursor == units.length) return high;
-    uint32_t low = units.data[i + 2] | ((uint32_t)units.data[i + 3] << 8);
-    if (low < 0xdc00 || low > 0xdfff) return high;
-    *cursor += 2;
-    return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
-}
-
 static bool ta_string_iter_element(ta_tinyscript_invocation *state)
 {
     double index = ta_pop(state);
@@ -2852,7 +2838,11 @@ static bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
                 frame = child;
                 storage->capacity = end - (uintptr_t)storage->data;
             }
-        } else if (!frame && kind == TA_SYMBOL) {
+        } else if (kind == TA_SYMBOL) {
+            if (frame) {
+                arena->used = before;
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+            }
             ta_symbol symbol;
             if (!ta_read_symbol(state, ta_unpack_scalar(value), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             ta_write_ascii_units(&writer, ta_text("Symbol("));
@@ -3528,6 +3518,35 @@ static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binar
 
 static bool ta_invoke_collection_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
 
+/* Use the free end of the managed arena while transforming. A malformed
+ * escape can throw without committing the partially produced output. */
+static bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument)
+{
+    if (ta_tag_kind(argument.bits) == TA_SYMBOL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    if (!ta_value_string(state, argument)) return false;
+    double reference = ta_pop(state);
+    ta_string_view source;
+    if (!ta_string_view_at(state, reference, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_arena *arena = &state->managed;
+    ta_buffer result = {arena->data + arena->used, arena->capacity - arena->used, 0};
+    ta_tinyscript_status status = operation == TA_LEGACY_ESCAPE || operation == TA_LEGACY_UNESCAPE ?
+        ta_string_legacy_escape(operation, source.units, &result) : ta_string_uri(operation, source.units, &result);
+    if (status == TA_TINYSCRIPT_INVALID) return ta_language_error(state, TA_ERROR_URIERROR, "Malformed URI");
+    if (status != TA_TINYSCRIPT_OK || result.length / 2 > INT32_MAX)
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (result.length == 2) reference = (double)INT32_MIN + 1 + result.data[0] + ((uint32_t)result.data[1] << 8);
+    else if (result.length) {
+        arena->used += result.length;
+        ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+        if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *storage = (ta_buffer){result.data, result.length, result.length};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, result.length}})) return false;
+        reference = ta_pop(state);
+    }
+    return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
+}
+
 typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_arguments;
 
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
@@ -3539,6 +3558,14 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     uint32_t id = (uint32_t)method.bits;
     if (ta_tag_kind(method.bits) != TA_NATIVE || !id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    switch (id) {
+        case TA_NATIVE_GLOBAL_ESCAPE: return ta_invoke_escape(state, TA_LEGACY_ESCAPE, arg);
+        case TA_NATIVE_GLOBAL_UNESCAPE: return ta_invoke_escape(state, TA_LEGACY_UNESCAPE, arg);
+        case TA_NATIVE_GLOBAL_ENCODEURI: return ta_invoke_escape(state, TA_URI_ENCODE, arg);
+        case TA_NATIVE_GLOBAL_ENCODEURICOMPONENT: return ta_invoke_escape(state, TA_URI_ENCODE_COMPONENT, arg);
+        case TA_NATIVE_GLOBAL_DECODEURI: return ta_invoke_escape(state, TA_URI_DECODE, arg);
+        case TA_NATIVE_GLOBAL_DECODEURICOMPONENT: return ta_invoke_escape(state, TA_URI_DECODE_COMPONENT, arg);
+    }
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

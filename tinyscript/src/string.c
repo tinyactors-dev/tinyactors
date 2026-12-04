@@ -184,32 +184,188 @@ static uint32_t ta_unit_at(ta_bytes units, size_t pos)
     return units.data[pos] | ((uint32_t)units.data[pos + 1] << 8);
 }
 
+static void ta_write_utf8_point(ta_writer *out, uint32_t point)
+{
+    if (point < 0x80) {
+        ta_write_byte(out, (uint8_t)point);
+        return;
+    }
+    unsigned tail = point < 0x800 ? 1u : point < 0x10000 ? 2u : 3u;
+    static const uint8_t prefix[] = {0, 0xc0, 0xe0, 0xf0};
+    ta_write_byte(out, (uint8_t)(prefix[tail] | (point >> (tail * 6))));
+    while (tail != 0) {
+        --tail;
+        ta_write_byte(out, (uint8_t)(0x80 | ((point >> (tail * 6)) & 0x3f)));
+    }
+}
+
 bool ta_string_utf8(ta_bytes units, ta_buffer *output)
 {
     if ((units.length & 1u) != 0) return false;
     ta_writer out = {output, false};
-    for (size_t pos = 0; pos < units.length; pos += 2) {
-        uint32_t point = ta_unit_at(units, pos);
-        if (point >= 0xd800 && point <= 0xdfff) {
-            uint32_t next = pos + 2 < units.length ? ta_unit_at(units, pos + 2) : 0;
-            if (point <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-                point = 0x10000 + ((point - 0xd800) << 10) + next - 0xdc00;
-                pos += 2;
-            } else point = 0xfffd;
-        }
-        if (point < 0x80) ta_write_byte(&out, (uint8_t)point);
-        else {
-            unsigned tail = point < 0x800 ? 1u : point < 0x10000 ? 2u : 3u;
-            static const uint8_t prefix[] = {0, 0xc0, 0xe0, 0xf0};
-            ta_write_byte(&out, (uint8_t)(prefix[tail] | (point >> (tail * 6))));
-            while (tail != 0) {
-                --tail;
-                ta_write_byte(&out, (uint8_t)(0x80 | ((point >> (tail * 6)) & 0x3f)));
-            }
-        }
+    for (size_t pos = 0; pos < units.length;) {
+        uint32_t point = ta_next_codepoint(units, &pos);
+        if (point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
+        ta_write_utf8_point(&out, point);
         if (out.failed) return false;
     }
     return true;
+}
+
+static bool ta_uri_reserved(uint32_t unit)
+{
+    switch (unit) {
+        case ';': case '/': case '?': case ':': case '@': case '&':
+        case '=': case '+': case '$': case ',': case '#': return true;
+        default: return false;
+    }
+}
+
+static bool ta_ascii_alphanumeric(uint32_t unit)
+{
+    return (unit >= 'A' && unit <= 'Z') || (unit >= 'a' && unit <= 'z') || (unit >= '0' && unit <= '9');
+}
+
+static bool ta_uri_unescaped(uint32_t unit)
+{
+    if (ta_ascii_alphanumeric(unit)) return true;
+    switch (unit) {
+        case '-': case '_': case '.': case '!': case '~': case '*': case '\'': case '(': case ')': return true;
+        default: return false;
+    }
+}
+
+static bool ta_percent_byte(ta_bytes input, size_t *cursor, uint8_t *value)
+{
+    if (input.length - *cursor < 6 || ta_unit_at(input, *cursor) != '%') return false;
+    uint32_t high = ta_unit_at(input, *cursor + 2), low = ta_unit_at(input, *cursor + 4);
+    if (high > 127 || low > 127) return false;
+    high = ta_hex_digit((uint8_t)high);
+    low = ta_hex_digit((uint8_t)low);
+    if (high == 16 || low == 16) return false;
+    *value = (uint8_t)((high << 4) | low);
+    *cursor += 6;
+    return true;
+}
+
+/* Each scalar occupies one to four percent-encoded UTF-8 bytes. The UTF-8
+ * reader also rejects overlong sequences, surrogates and non-scalars. */
+static bool ta_percent_point(ta_bytes input, size_t *cursor, uint32_t *point)
+{
+    uint8_t bytes[4];
+    if (!ta_percent_byte(input, cursor, &bytes[0])) return false;
+    unsigned width = bytes[0] < 0x80 ? 1u : bytes[0] < 0xe0 ? 2u : bytes[0] < 0xf0 ? 3u : 4u;
+    for (unsigned i = 1; i < width; ++i)
+        if (!ta_percent_byte(input, cursor, &bytes[i])) return false;
+    size_t position = 0;
+    return ta_source_point((ta_bytes){bytes, width}, &position, point);
+}
+
+static void ta_write_percent_hex(ta_writer *out, uint32_t value, unsigned digits)
+{
+    static const uint8_t hex[] = "0123456789ABCDEF";
+    ta_write_unit(out, '%');
+    if (digits == 4) ta_write_unit(out, 'u');
+    while (digits > 0) {
+        --digits;
+        ta_write_unit(out, hex[(value >> (4 * digits)) & 15u]);
+    }
+}
+
+static void ta_write_percent_point(ta_writer *output, uint32_t point)
+{
+    uint8_t bytes[4];
+    ta_buffer encoded = {bytes, sizeof bytes, 0};
+    ta_write_utf8_point(&(ta_writer){&encoded, false}, point);
+    for (size_t i = 0; i < encoded.length; ++i) ta_write_percent_hex(output, bytes[i], 2);
+}
+
+/* ECMA-262 Encode/Decode. Keep runs of unchanged UTF-16 as slices. In
+ * particular, decodeURI preserves the original hex case of a reserved byte
+ * and leaves literal UTF-16 units (including lone surrogates) untouched. */
+ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input, ta_buffer *output)
+{
+    bool encode = operation == TA_URI_ENCODE || operation == TA_URI_ENCODE_COMPONENT;
+    bool preserve = operation == TA_URI_ENCODE || operation == TA_URI_DECODE;
+    size_t copied = 0;
+    ta_writer out = {output, false};
+    for (size_t cursor = 0; cursor < input.length;) {
+        size_t start = cursor;
+        uint32_t point;
+        if (encode) {
+            point = ta_next_codepoint(input, &cursor);
+            if (point >= 0xd800 && point <= 0xdfff) return TA_TINYSCRIPT_INVALID;
+            if (ta_uri_unescaped(point)) continue;
+        } else {
+            if (ta_unit_at(input, cursor) != '%') {
+                cursor += 2;
+                continue;
+            }
+            if (!ta_percent_point(input, &cursor, &point)) return TA_TINYSCRIPT_INVALID;
+        }
+        if (preserve && ta_uri_reserved(point)) continue;
+        ta_write(&out, (ta_bytes){input.data + copied, start - copied});
+        if (encode) ta_write_percent_point(&out, point);
+        else ta_write_point(&out, point);
+        if (out.failed) return TA_TINYSCRIPT_LIMIT;
+        copied = cursor;
+    }
+    if (copied) ta_write(&out, (ta_bytes){input.data + copied, input.length - copied});
+    return out.failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+/* Annex B uses code units and two escape widths. Malformed input remains
+ * literal. A failed %u attempt still permits escapes at later positions. */
+static bool ta_legacy_safe(uint32_t unit)
+{
+    if (ta_ascii_alphanumeric(unit)) return true;
+    switch (unit) {
+        case '@': case '*': case '_': case '+': case '-': case '.': case '/': return true;
+        default: return false;
+    }
+}
+
+static bool ta_legacy_hex(ta_bytes digits, uint32_t *value)
+{
+    uint32_t unit = 0;
+    for (size_t i = 0; i < digits.length; i += 2) {
+        uint32_t code = ta_unit_at(digits, i);
+        if (code > 127) return false;
+        uint32_t digit = ta_hex_digit((uint8_t)code);
+        if (digit == 16) return false;
+        unit = 16 * unit + digit;
+    }
+    *value = unit;
+    return true;
+}
+
+ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output)
+{
+    size_t copied = 0;
+    ta_writer out = {output, false};
+    for (size_t cursor = 0; cursor < input.length;) {
+        size_t start = cursor;
+        uint32_t unit = ta_unit_at(input, cursor);
+        cursor += 2;
+        if (operation == TA_LEGACY_ESCAPE) {
+            if (ta_legacy_safe(unit)) continue;
+            ta_write(&out, (ta_bytes){input.data + copied, start - copied});
+            ta_write_percent_hex(&out, unit, unit <= 255 ? 2u : 4u);
+        } else {
+            if (unit != '%' || input.length - cursor < 4) continue;
+            bool wide = ta_unit_at(input, cursor) == 'u';
+            size_t bytes = wide ? 8u : 4u, prefix = wide ? 2u : 0u;
+            if (input.length - cursor < bytes + prefix ||
+                !ta_legacy_hex((ta_bytes){input.data + cursor + prefix, bytes}, &unit)) continue;
+            cursor += prefix + bytes;
+            ta_write(&out, (ta_bytes){input.data + copied, start - copied});
+            ta_write_unit(&out, unit);
+        }
+        if (out.failed) return TA_TINYSCRIPT_LIMIT;
+        copied = cursor;
+    }
+    if (copied) ta_write(&out, (ta_bytes){input.data + copied, input.length - copied});
+    return out.failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
 ta_tinyscript_status ta_tinyscript_encode_utf8(ta_bytes units, ta_buffer *output)

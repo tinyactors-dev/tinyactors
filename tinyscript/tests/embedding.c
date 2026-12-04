@@ -1093,6 +1093,25 @@ static int indirect_calls(regions memory)
     return 1;
 }
 
+static int uri_workspace(void)
+{
+    static const uint8_t space[] = {' ', 0};
+    static const uint8_t output[] = {'%', 0, '2', 0, '0', 0};
+    static const uint8_t reserved[] = {'%', 0, '2', 0, 'f', 0};
+    uint8_t memory[sizeof output];
+    for (size_t size = 0; size <= sizeof memory; ++size) {
+        ta_buffer result = {memory, size, 0};
+        ta_tinyscript_status status = ta_string_uri(TA_URI_ENCODE_COMPONENT, (ta_bytes){space, sizeof space}, &result);
+        if (size < sizeof output) {
+            if (!check(status == TA_TINYSCRIPT_LIMIT, "URI expansion respects the destination capacity")) return 0;
+        } else if (!check(status == TA_TINYSCRIPT_OK && ta_equal((ta_bytes){memory, result.length},
+                         (ta_bytes){output, sizeof output}), "URI expansion fits exactly")) return 0;
+    }
+    ta_buffer empty = {memory, 0, 0};
+    return check(ta_string_uri(TA_URI_DECODE, (ta_bytes){reserved, sizeof reserved}, &empty) == TA_TINYSCRIPT_OK &&
+                 empty.length == 0, "decoding an unchanged reserved escape needs no destination space");
+}
+
 static int unicode_boundary(void)
 {
     static const uint8_t input[] = {'a',0,0xf0,0x9f,0xaa,0xb2,0x5c,'n'};
@@ -1195,7 +1214,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !global_environment(memory) || !host_globals(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !host_globals(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
