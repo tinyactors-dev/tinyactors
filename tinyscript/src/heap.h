@@ -28,12 +28,20 @@ typedef struct {
 
 typedef struct { uint64_t value; bool done; } ta_iteration_result;
 
-enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1 };
+enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_FIELDS = 6 };
+
+/* Shared layouts contain only immutable image-backed string keys. The
+ * object's own values and its prototype remain independent of the layout. */
+typedef struct {
+    uint32_t identity, parent, count;
+    ta_key keys[];
+} ta_record_shape;
 
 typedef struct ta_record {
     struct ta_record *prototype;
     union {
         ta_map_pair fields[TA_INLINE_FIELDS];
+        struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_FIELDS]; } compact;
         ta_ordered_table properties;
     };
     uint32_t identity, field_count;
@@ -46,13 +54,14 @@ typedef struct {
     uint32_t cells[];
 } ta_closure;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_FREE } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
     uint32_t kept_next; /* Zero when absent from the job keep-alive list, UINT32_MAX at its tail. */
     union {
         const ta_bigint *bigint;
+        ta_record_shape *shape;
         ta_string_prefix string;
         ta_ordered_table *table;
         ta_array *array;

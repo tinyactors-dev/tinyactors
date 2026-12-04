@@ -93,6 +93,7 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 test "$("$binary" run tests/array-constructor.js)" = 0
 test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
+test "$("$binary" run tests/record-layouts.js)" = 0
 test "$("$binary" run tests/array-copy.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/array-mutator-dispatch.js
 test "$("$binary" run "$scratch/build/array-mutator-dispatch.wasm")" = 0
@@ -201,18 +202,18 @@ test "$(cat "$scratch/output")" = 17
 grep -q "uncaught exception" "$scratch/error"
 echo 'export function main() { const a=Object.create(null); const b=Object.create(a); Object.setPrototypeOf(a,b); }' > "$scratch/prototype-cycle.js"
 if "$binary" run "$scratch/prototype-cycle.js" > "$scratch/prototype-error" 2>&1; then exit 1; fi
-grep -q trap "$scratch/prototype-error"
+grep -q "uncaught exception" "$scratch/prototype-error"
 echo 'export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }' > "$scratch/duplicate-proto.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-proto.js" > "$scratch/duplicate-result" 2>&1; then exit 1; fi
 grep -q -e 'duplicate object literal prototype' -e 'syntax' "$scratch/duplicate-result"
-for js in '[].some(1)' 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})'; do
+for js in 'Object.setPrototypeOf(Object.prototype,{})' '[].some(1)' 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})'; do
     echo "export function main(){ try { $js; return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}" > "$scratch/invalid-list.js"
     test "$("$binary" run "$scratch/invalid-list.js")" = 0
 done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
+for js in 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
