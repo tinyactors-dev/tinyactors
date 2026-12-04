@@ -4711,7 +4711,10 @@ static uint32_t ta_text_unit(ta_bytes text, size_t index)
 
 static bool ta_text_number(ta_tinyscript_invocation *state, ta_binary64 value, double *out)
 {
-    if (ta_tag_kind(value.bits) == TA_NUMBER) { *out = value.number; return true; }
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_NUMBER) { *out = value.number; return true; }
+    if (kind == TA_SYMBOL || kind == TA_BIGINT)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String index or length requires a Number");
     if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *out = ta_pop(state);
     return true;
@@ -4860,6 +4863,74 @@ static bool ta_string_well_formed(ta_tinyscript_invocation *state, bool repair)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {copy, copy->length}});
 }
 
+typedef struct {
+    ta_bytes pattern;
+    size_t bytes;
+    bool before;
+} ta_text_fill;
+
+/* The final length is known. Write the fixed part once and grow the filled
+ * region from its own prefix, including a truncated final pattern. */
+static bool ta_filled_string(ta_tinyscript_invocation *state, ta_bytes fixed, ta_text_fill fill)
+{
+    size_t length = fixed.length + fill.bytes;
+    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *output = ta_allocate(&state->managed, length, 1);
+    if (!storage || !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_copy(output + (fill.before ? fill.bytes : 0), fixed.data, fixed.length);
+    uint8_t *start = output + (fill.before ? 0 : fixed.length);
+    size_t copied = fill.pattern.length < fill.bytes ? fill.pattern.length : fill.bytes;
+    ta_copy(start, fill.pattern.data, copied);
+    while (copied < fill.bytes) {
+        size_t remaining = fill.bytes - copied;
+        size_t chunk = remaining < copied ? remaining : copied;
+        ta_copy(start + copied, start, chunk);
+        copied += chunk;
+    }
+    *storage = (ta_buffer){output, length, length};
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
+}
+
+static bool ta_string_repeat(ta_tinyscript_invocation *state)
+{
+    ta_binary64 argument = state->values[--state->value_count];
+    double ref = ta_pop(state), count;
+    ta_string_view text;
+    if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_text_number(state, argument, &count)) return false;
+    if (count <= -1 || count == ta_binary64_infinity())
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid string repeat count");
+    if (!(count >= 1) || !text.units.length) return ta_push(state, INT32_MIN);
+    if (count < 2) return ta_push(state, ref);
+    if (count >= (double)(INT32_MAX / (text.units.length / 2)) + 1)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid string length");
+    return ta_filled_string(state, (ta_bytes){0}, (ta_text_fill){text.units, (size_t)count * text.units.length, false});
+}
+
+static bool ta_string_pad(ta_tinyscript_invocation *state, bool before)
+{
+    ta_binary64 filler = state->values[--state->value_count], width = state->values[--state->value_count];
+    double ref = ta_pop(state), target;
+    ta_string_view text;
+    if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_text_number(state, width, &target)) return false;
+    if (!(target >= (double)(text.units.length / 2) + 1)) return ta_push(state, ref);
+
+    static const uint8_t space[] = {' ', 0};
+    ta_string_view pattern = {.units = {space, sizeof space}};
+    if (ta_tag_kind(filler.bits) != TA_VOID) {
+        if (ta_tag_kind(filler.bits) == TA_SYMBOL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot use a Symbol as string padding");
+        if (!ta_value_string(state, filler)) return false;
+        if (!ta_string_view_at(state, ta_pop(state), &pattern)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    if (!pattern.units.length) return ta_push(state, ref);
+    if (target >= (double)INT32_MAX + 1)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid string length");
+    size_t fill = (size_t)target * 2 - text.units.length;
+    return ta_filled_string(state, text.units, (ta_text_fill){pattern.units, fill, before});
+}
+
 static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     double index = ta_pop(invocation);
@@ -4877,6 +4948,9 @@ static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t i
 
 static bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
+    if (intrinsic == TA_INTRINSIC_STRING_REPEAT) return ta_string_repeat(invocation);
+    if (intrinsic == TA_INTRINSIC_STRING_PAD_START || intrinsic == TA_INTRINSIC_STRING_PAD_END)
+        return ta_string_pad(invocation, intrinsic == TA_INTRINSIC_STRING_PAD_START);
     if (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_SUBSTRING)
         return ta_string_position_method(invocation, intrinsic);
     if (intrinsic >= TA_INTRINSIC_STRING_INDEX_OF && intrinsic <= TA_INTRINSIC_STRING_ENDS_WITH)
@@ -6039,7 +6113,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     *left = ta_number_remainder(*left, right);
                     return true;
                 }
-                if ((intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_TO_WELL_FORMED) ||
+                if ((intrinsic >= TA_INTRINSIC_STRING_REPEAT && intrinsic <= TA_INTRINSIC_STRING_PAD_END) ||
+                    (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_TO_WELL_FORMED) ||
                     intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
                     return ta_apply_text_method(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||
