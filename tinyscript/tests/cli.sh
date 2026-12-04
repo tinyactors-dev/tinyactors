@@ -50,6 +50,14 @@ for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_
     grep -q 'execution trapped' "$scratch/error"
 done
 test "$("$binary" run tests/decimal.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/division.ts
+test "$("$binary" run "$scratch/build/division.wasm")" = 0
+for jsop in / %; do
+    echo "export function main() { return 1n $jsop 0n; }" > "$scratch/zero.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/zero.js"
+    if "$binary" run "$scratch/build/zero.wasm" > "$scratch/zero-output" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/zero-output"
+done
 echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-number.js"
 "$binary" compile --out "$scratch/build/" "$scratch/constant-number.js"
 "$binary" disassemble "$scratch/build/constant-number.wasm" > "$scratch/constant-number.txt"

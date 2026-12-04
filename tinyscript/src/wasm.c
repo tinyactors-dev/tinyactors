@@ -1132,8 +1132,16 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
     const ta_bigint *left = ta_bigint_at(invocation, ta_pop(invocation));
     if (left == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_BIGINT_COMPARE) return ta_push(invocation, ta_bigint_compare(left, right));
-    ta_bigint_operator operator = intrinsic == TA_INTRINSIC_BIGINT_ADD ? TA_BIGINT_ADD :
-        intrinsic == TA_INTRINSIC_BIGINT_SUBTRACT ? TA_BIGINT_SUBTRACT : TA_BIGINT_MULTIPLY;
+    ta_bigint_operator operator;
+    switch (intrinsic) {
+        case TA_INTRINSIC_BIGINT_ADD: operator = TA_BIGINT_ADD; break;
+        case TA_INTRINSIC_BIGINT_SUBTRACT: operator = TA_BIGINT_SUBTRACT; break;
+        case TA_INTRINSIC_BIGINT_MULTIPLY: operator = TA_BIGINT_MULTIPLY; break;
+        default:
+            if (right->count == 0) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+            operator = intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ? TA_BIGINT_DIVIDE : TA_BIGINT_REMAINDER;
+            break;
+    }
     return ta_managed_store(invocation, ta_bigint_calculate(&invocation->managed,
         (ta_bigint_operation){left, right, operator}));
 }
@@ -1887,8 +1895,15 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             if (operation->argument < invocation->module->import_count) {
                 uint32_t intrinsic = invocation->module->imports[operation->argument];
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
-                    intrinsic == TA_INTRINSIC_BIGINT_NONZERO)
+                    intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
+                    intrinsic == TA_INTRINSIC_BIGINT_REMAINDER)
                     return ta_bigint_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER) {
+                    double right = ta_pop(invocation);
+                    double *left = &invocation->values[invocation->value_count - 1].number;
+                    *left = ta_number_remainder(*left, right);
+                    return true;
+                }
                 if (intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
                     return ta_string_character(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||

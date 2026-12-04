@@ -497,10 +497,13 @@ static void ta_call_definition(ta_body *body, uint32_t function)
     ta_write_byte(&body->writer, 0);
 }
 
+/* Internal operator marker. WASM has no floating-point remainder instruction. */
+enum { TA_REMAINDER = 0xff };
+
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
     static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
-        {"*", TA_OP_F64_MUL, 6}, {"/", TA_OP_F64_DIV, 6},
+        {"*", TA_OP_F64_MUL, 6}, {"/", TA_OP_F64_DIV, 6}, {"%", TA_REMAINDER, 6},
         {"+", TA_OP_F64_ADD, 5}, {"-", TA_OP_F64_SUB, 5},
         {"<", TA_OP_F64_LT, 4}, {"<=", TA_OP_F64_LE, 4},
         {">", TA_OP_F64_GT, 4}, {">=", TA_OP_F64_GE, 4},
@@ -532,6 +535,8 @@ static uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
         case TA_OP_F64_ADD: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_ADD); return TA_BIGINT;
         case TA_OP_F64_SUB: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_SUBTRACT); return TA_BIGINT;
         case TA_OP_F64_MUL: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_MULTIPLY); return TA_BIGINT;
+        case TA_OP_F64_DIV: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_DIVIDE); return TA_BIGINT;
+        case TA_REMAINDER: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_REMAINDER); return TA_BIGINT;
         case TA_OP_F64_NEG: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_NEGATE); return TA_BIGINT;
         default: break;
     }
@@ -782,7 +787,8 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             ta_write_byte(&body->writer, TA_OP_END);
             --body->labels;
         }
-    } else ta_write_byte(&body->writer, operator.opcode);
+    } else if (operator.opcode == TA_REMAINDER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
+    else ta_write_byte(&body->writer, operator.opcode);
     return true;
 }
 
@@ -1733,6 +1739,8 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
             return ta_error(reader, "BigInt compound assignment operator is not implemented");
     } else if (type == TA_STRING && opcode == TA_OP_F64_ADD) {
         ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
+    } else if (opcode == TA_REMAINDER) {
+        ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
     } else if (opcode != 0) {
         ta_write_byte(&body->writer, opcode);
     }
@@ -1807,6 +1815,7 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if (ta_is(next, "+=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_ADD});
         if (ta_is(next, "-=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_SUB});
         if (ta_is(next, "*=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_MUL});
+        if (ta_is(next, "%=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_REMAINDER});
         if (ta_is(next, "/=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_DIV});
         if (ta_is(next, "++") && ta_same_line_after(reader))
             return ta_increment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_ADD});

@@ -128,7 +128,7 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. Invalid conversions currently trap. Catchable error objects, division, shifts, bitwise operations, exponentiation and mixed comparisons remain open.</feature>
+    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. Invalid conversions currently trap. Catchable error objects, division, shifts, bitwise operations, exponentiation and mixed comparisons remain open.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="partial">Boolean(value) performs truth conversion on executable values. Boxed Boolean objects and their prototypes remain open.</feature>
@@ -259,8 +259,8 @@
     <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Both branches currently share a scalar representation.</feature>
     <feature name="Decrement" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Division" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Division_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
+    <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
+    <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Equality" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -287,8 +287,8 @@
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Property_accessors" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Remainder" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Remainder_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Remainder" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
+    <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Right_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Spread_syntax" area="operators" status="planned">Array and argument spreads consume iterators. Object spread enumerates own keys, including Symbols, reads enumerable values and creates own data properties.</feature>
@@ -517,6 +517,7 @@
     <signature name="set-key-to-i32" arguments="i32 f64 i32" result="i32" extension="set"/>
     <signature name="number-to-handle" arguments="f64" result="i32" extension="conversion"/>
     <signature name="handle-to-number" arguments="i32" result="f64" extension="conversion"/>
+    <signature name="numbers-to-number" arguments="f64 f64" result="f64" extension="arithmetic"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -554,6 +555,9 @@
     <intrinsic id="32" name="bigint_from_string" type="i32-to-i32" extension="conversion"/>
     <intrinsic id="33" name="bigint_to_number" type="handle-to-number" extension="conversion"/>
     <intrinsic id="34" name="string_to_number" type="handle-to-number" extension="conversion"/>
+    <intrinsic id="35" name="bigint_divide" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="36" name="bigint_remainder" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="37" name="number_remainder" type="numbers-to-number" extension="arithmetic"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
