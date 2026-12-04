@@ -4,6 +4,7 @@
 #include "bigint.h"
 #include "heap.h"
 #include "number.h"
+#include "json.h"
 
 enum {
     TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS,
@@ -2987,6 +2988,116 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
     return ta_push(state, ref);
 }
 
+static bool ta_json_string_value(ta_tinyscript_invocation *state, const ta_json_token *token, ta_binary64 *value)
+{
+    size_t bytes = token->decoded_bytes;
+    if (bytes <= 2) {
+        uint8_t unit[2] = {0};
+        ta_json_unescape(token, unit);
+        double ref = INT32_MIN;
+        if (bytes) ref += 1u + unit[0] + ((uint32_t)unit[1] << 8);
+        *value = ta_pack_value(TA_STRING, ref);
+        return true;
+    }
+    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(&state->managed, bytes, 1);
+    if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_json_unescape(token, units);
+    *storage = (ta_buffer){units, bytes, bytes};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, bytes}})) return false;
+    *value = ta_pack_value(TA_STRING, ta_pop(state));
+    return true;
+}
+
+typedef struct ta_json_frame {
+    struct ta_json_frame *previous;
+    ta_binary64 container, key;
+    bool object;
+} ta_json_frame;
+
+static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *reader, ta_json_frame *frame,
+                           ta_json_token *token)
+{
+    if (!frame->object) return true;
+    if (token->kind != TA_JSON_TEXT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_json_string_value(state, token, &frame->key)) return false;
+    if (ta_json_next(reader).kind != TA_JSON_COLON) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *token = ta_json_next(reader);
+    return true;
+}
+
+/* JSON containers are built directly in the guest heap. Frames are reused
+ * across siblings, so scratch space depends on nesting depth. */
+static bool ta_parse_json(ta_tinyscript_invocation *state)
+{
+    ta_binary64 reviver = state->values[--state->value_count], source = state->values[--state->value_count];
+    if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_value_string(state, source)) return false;
+    ta_string_view text;
+    if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_json_reader reader = {text.units, 0};
+    ta_json_token token = ta_json_next(&reader);
+    ta_json_frame *frame = NULL, *spare = NULL;
+    ta_binary64 value;
+    for (;;) {
+        switch (token.kind) {
+            case TA_JSON_TEXT:
+                if (!ta_json_string_value(state, &token, &value)) return false;
+                break;
+            case TA_JSON_NUMBER:
+                if (!ta_parse_number(token.text, TA_NUMBER_STRING, &value.number)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                break;
+            case TA_JSON_TRUE: case TA_JSON_FALSE: value = ta_pack_value(TA_BOOLEAN, token.kind == TA_JSON_TRUE); break;
+            case TA_JSON_NULL: value = ta_pack_value(TA_NULL, 0); break;
+            case TA_JSON_OBJECT: case TA_JSON_ARRAY: {
+                bool object = token.kind == TA_JSON_OBJECT;
+                if (object ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_LITERAL) :
+                             !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+                value = ta_pack_value(object ? TA_RECORD : TA_ARRAY, ta_pop(state));
+                token = ta_json_next(&reader);
+                if (token.kind == (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) break;
+                ta_json_frame *next = spare;
+                if (next) spare = next->previous;
+                else next = ta_allocate(&state->managed, sizeof *next, _Alignof(ta_json_frame));
+                if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                *next = (ta_json_frame){.previous = frame, .container = value, .object = object};
+                frame = next;
+                if (!ta_json_member(state, &reader, frame, &token)) return false;
+                continue;
+            }
+            default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+        while (frame) {
+            double ref = ta_unpack_scalar(frame->container);
+            if (!ta_push(state, ref)) return false;
+            if (frame->object && !ta_push_slot(state, frame->key)) return false;
+            if (!ta_push_slot(state, value)) return false;
+            if (frame->object ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_DEFINE) :
+                                !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+            --state->value_count;
+            token = ta_json_next(&reader);
+            if (token.kind == TA_JSON_COMMA) {
+                token = ta_json_next(&reader);
+                if (!ta_json_member(state, &reader, frame, &token)) return false;
+                break;
+            }
+            if (token.kind != (frame->object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            value = frame->container;
+            ta_json_frame *finished = frame;
+            frame = finished->previous;
+            finished->previous = spare;
+            spare = finished;
+        }
+        if (!frame) {
+            if (ta_json_next(&reader).kind != TA_JSON_END) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            uint8_t kind = ta_tag_kind(reviver.bits);
+            if (kind == TA_FUNCTION || kind == TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+            return ta_push_slot(state, value);
+        }
+    }
+}
+
 static bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 arg = state->values[--state->value_count];
@@ -4083,6 +4194,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     const uint8_t *unit = view.units.data + (size_t)index * 2;
                     return ta_push(invocation, unit[0] | ((uint32_t)unit[1] << 8));
                 }
+                if (intrinsic == TA_INTRINSIC_JSON_PARSE) return ta_parse_json(invocation);
                 if (intrinsic == TA_INTRINSIC_STRING_COERCE) {
                     ta_binary64 value = invocation->values[--invocation->value_count];
                     return ta_tag_kind(value.bits) == TA_SYMBOL ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :

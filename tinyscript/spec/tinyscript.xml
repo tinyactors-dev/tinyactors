@@ -156,7 +156,7 @@
     <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Intl" area="built-in" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
     <feature name="Iterator" area="built-in" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
-    <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="JSON" area="built-in" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. Revivers and serialization remain in scope.</feature>
     <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
@@ -362,6 +362,7 @@
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="BigInt.asIntN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Errors currently trap.</member>
     <member path="BigInt.asUintN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
+    <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Callable revivers remain planned.</member>
     <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
@@ -568,8 +569,10 @@
     <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Ordered Set and Map storage, SameValueZero lookup, dense Map values, promotion to keyed storage, compaction and deletion.</module>
     <module path="src/heap.h" layer="runtime" needs="src/bigint.h src/collection.h">Invocation objects, stable handles and collector interface.</module>
     <module path="src/heap.c" layer="runtime" needs="src/heap.h src/common.c">Iterative tracing and in-place compaction with caller-supplied planning scratch.</module>
-    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/json.h src/json.c src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
+    <module path="src/json.h" layer="runtime" needs="src/internal.h">JSON tokens over a UTF-16 source and their decoded string sizes.</module>
+    <module path="src/json.c" layer="runtime" needs="src/json.h src/common.c">Scan the JSON grammar and unescape strings into caller storage.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
     <module path="src/number.c" layer="runtime" needs="src/number.h">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
     <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
@@ -851,6 +854,7 @@
     <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
     <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
+    <intrinsic id="140" name="json_parse" type="value-pair" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
