@@ -420,6 +420,8 @@
     <member path="JSON.stringify" status="partial" evidence="tests/json.ts">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. Guest toJSON methods and callable replacers remain planned.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
     <member path="JSON.parse" status="partial" evidence="tests/json.ts">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. Callable revivers remain planned.</member>
+    <member path="JSON.rawJSON" static-length="1" status="partial" evidence="tests/json-raw.js">Makes a frozen object of null prototype whose rawJSON is the text of a JSON primitive, which JSON.stringify writes unquoted; text with surrounding whitespace, an object, an array or invalid JSON throws SyntaxError. An argument whose string needs a guest toString is unsupported.</member>
+    <member path="JSON.isRawJSON" static-length="1" status="implemented" evidence="tests/json-raw.js">True only for an object JSON.rawJSON made: the mark is an internal slot, not a property.</member>
     <member path="RegExp.source" getter-name="get source" status="partial" evidence="tests/regexp-search.js">Compiled regexp instances inherit a source getter that reads the immutable pattern spelling in their image. The prototype returns (?:).</member>
     <member path="RegExp.flags" getter-name="get flags" status="partial" evidence="tests/regexp-search.js">The inherited getter reports the supported empty and i flag sets. Other flags and generic flag accessors remain pending.</member>
     <member path="RegExp.@@search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">A compiled regexp scans UTF-16 backwards to find the leftmost accepted start. Captures and stateful flags remain pending.</member>
@@ -530,7 +532,7 @@
     <member path="Array.of" static-length="0" status="partial" evidence="tests/array-constructor.js">Creates an array containing all supplied arguments. Aliases share the callable and replacements affect subsequent method lookup. Generic construction with user-defined receivers requires the guest construction protocol.</member>
     <member path="Array.from" static-length="1" status="partial" evidence="tests/array-from.js">Copies an iterable or an array-like into a new array. Iterables whose Symbol.iterator is built in (arrays, strings, Map, Set and their iterators) are walked in C. A mapping function, a guest Symbol.iterator, an accessor element and a constructor other than Array as this are unsupported (d-native-reentry).</member>
     <member path="Array.isArray" static-length="1" status="partial" evidence="tests/array-constructor.js">First-class writable static method reads the runtime brand independent of the receiver. Proxy unwrapping requires Proxy.</member>
-    <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
+    <member path="Array.concat" status="partial" evidence="tests/concat.ts" prototype-length="1">A function on Array.prototype. A direct call on an array whose concat is the built-in keeps its compiled loop; other calls copy the receiver and each argument, spreading arrays and objects whose Symbol.isConcatSpreadable is truthy, into an ArraySpeciesCreate result, keeping holes. A guest species constructor and a guest Symbol.isConcatSpreadable getter are unsupported.</member>
     <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-mutator-dispatch.js">First-class method on the mutable Array.prototype. Reads inherited indices, removes own tail storage, decrements length, and returns the prior value on arrays and borrowed ordinary records. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.at" status="partial" evidence="tests/array-copy.js">Relative indexing reads inherited entries and returns undefined outside the range. Accepts array-like records and UTF-16 strings. Proxy and accessor descriptors depend on their respective object protocols.</member>
@@ -1130,6 +1132,9 @@
     <entry id="237" name="PROTO_ARRAY_TOSORTED"/>
     <entry id="238" name="STATIC_ARRAY_FROM"/>
     <entry id="239" name="STATIC_OBJECT_FROMENTRIES"/>
+    <entry id="240" name="PROTO_ARRAY_CONCAT"/>
+    <entry id="241" name="STATIC_JSON_RAWJSON"/>
+    <entry id="242" name="STATIC_JSON_ISRAWJSON"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

@@ -1,6 +1,19 @@
 /* Built-in JSON: parsing into records and arrays, stringifying with replacers and indentation. */
 #include "builtin.h"
 
+/* The [[IsRawJSON]] slot takes padding the ordinary object already had. */
+typedef struct { ta_record *record; uint32_t regexp; bool error, boxed; } ta_json_ordinary_before;
+_Static_assert(sizeof(((ta_object *)0)->value.ordinary) == sizeof(ta_json_ordinary_before),
+               "the raw JSON flag must not grow an object");
+
+/* The object behind a value when it is a raw JSON text (JSON.rawJSON), else NULL. */
+static const ta_record *ta_json_raw_record(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    return object && object->value.ordinary.raw_json ? object->value.ordinary.record : NULL;
+}
+
 static bool ta_json_string_value(ta_tinyscript_executor *state, const ta_json_token *token, ta_binary64 *value)
 {
     size_t bytes = token->decoded_bytes;
@@ -290,7 +303,16 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             value = ta_pack_value(TA_STRING, ta_pop(state));
         } else if (boxed && (ta_tag_kind(boxed->bits) == TA_BOOLEAN || ta_tag_kind(boxed->bits) == TA_BIGINT)) value = *boxed;
         uint8_t kind = ta_tag_kind(value.bits);
-        if (ta_object_type(kind) && !ta_json_omitted(kind)) {
+        const ta_record *raw = kind == TA_RECORD ? ta_json_raw_record(state, value) : NULL;
+        if (raw) {
+            ta_key name = ta_native_key(TA_NATIVE_STATIC_JSON_RAWJSON);
+            uint64_t text = 0;
+            ta_string_view units;
+            if (!ta_record_own(raw, &name, &text) || ta_tag_kind(text) != TA_STRING ||
+                !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = text}), &units))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_json_units(&out, units.units)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else if (ta_object_type(kind) && !ta_json_omitted(kind)) {
             ta_json_container *next = spare;
             ta_json_object_members *members = next ? next->members : NULL;
             if (next) spare = next->previous;
@@ -348,4 +370,32 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     *storage = out.text;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* JSON.rawJSON (25.5.3) and JSON.isRawJSON (25.5.2). A raw JSON object is a frozen object of
+ * null prototype whose one property, rawJSON, is the text JSON.stringify writes for it. */
+bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument)
+{
+    if (id == TA_NATIVE_STATIC_JSON_ISRAWJSON)
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_json_raw_record(state, argument) != NULL));
+    if (ta_tag_kind(argument.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    if (!ta_value_string(state, argument)) return false;
+    ta_binary64 text = ta_pack_value(TA_STRING, ta_pop(state));
+    ta_string_view units;
+    if (!ta_string_view_at(state, ta_unpack_scalar(text), &units)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t count = units.units.length / 2;
+    uint16_t first = count ? (uint16_t)(units.units.data[0] | units.units.data[1] << 8) : 0;
+    uint16_t last = count ? (uint16_t)(units.units.data[2 * count - 2] | units.units.data[2 * count - 1] << 8) : 0;
+    if (!count || first == '\t' || first == '\n' || first == '\r' || first == ' ' ||
+        last == '\t' || last == '\n' || last == '\r' || last == ' ' || first == '{' || first == '[')
+        return ta_language_error(state, TA_ERROR_SYNTAXERROR, "JSON.rawJSON: the text is not a JSON primitive");
+    if (!ta_push_slot(state, text) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_parse_json(state)) return false;
+    ta_drop(state, 1);
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    double handle = ta_pop(state);
+    ta_record *record = ta_new_record_at(state, handle);
+    ta_map_pair field = {.key = ta_native_key(TA_NATIVE_STATIC_JSON_RAWJSON), .value = text.bits};
+    if (!ta_put_data_field(state, record, &field)) return false;
+    ta_object_at(state, handle, TA_OBJECT_RECORD)->value.ordinary.raw_json = true;
+    return ta_integrity_level(state, ta_pack_value(TA_RECORD, handle), TA_NATIVE_STATIC_OBJECT_FREEZE);
 }

@@ -171,7 +171,8 @@ typedef struct {
         ta_array *array;
         ta_iterator *iterator;
         ta_symbol symbol;
-        struct { ta_record *record; uint32_t regexp; bool error, boxed; } ordinary;
+        /* raw_json is the [[IsRawJSON]] internal slot: hibernation and snapshots must carry it. */
+        struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json; } ordinary;
         ta_closure *closure;
         ta_bound_function *bound;
         uint64_t cell;
@@ -522,6 +523,7 @@ bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* builtin-json.c */
 bool ta_parse_json(ta_tinyscript_executor *state);
 bool ta_stringify_json(ta_tinyscript_executor *state);
+bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);
 
 /* builtin-regexp.c */
 uint32_t ta_regex_word(const uint8_t *p);

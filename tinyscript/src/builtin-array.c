@@ -1055,6 +1055,72 @@ static bool ta_list_to_sorted(ta_tinyscript_executor *state, ta_binary64 receive
     return ta_push_slot(state, list);
 }
 
+/* IsConcatSpreadable (23.1.3.2.1): Symbol.isConcatSpreadable when defined, else IsArray. A
+ * guest getter for it is UNSUPPORTED. */
+static bool ta_concat_spreadable(ta_tinyscript_executor *state, ta_binary64 item, bool *spread)
+{
+    uint8_t kind = ta_tag_kind(item.bits);
+    *spread = false;
+    if (!ta_object_type(kind)) return true;
+    ta_binary64 holder = item;
+    if (!ta_function_properties(state, &holder)) return false;
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ISCONCATSPREADABLE);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, holder, &key, &raw, NULL);
+    if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (ta_tag_kind(raw) == TA_VOID) {
+        *spread = kind == TA_ARRAY;
+        return true;
+    }
+    if (!ta_push_slot(state, (ta_binary64){.bits = raw}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+    *spread = ta_pop(state) != 0;
+    return true;
+}
+
+/* concat (23.1.3.2). The lengths are read in a first pass, which no guest code can observe, so
+ * a result past 2^32-1 is refused before its elements are copied one by one. */
+static bool ta_list_concat(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
+{
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
+    if (!ta_object_type(kind)) {
+        if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
+        receiver = ta_pop_slot(state);
+    }
+    ta_binary64 list;
+    if (!ta_species_list(state, receiver, 0, &list)) return false;
+    double total = 0;
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        double n = 0;
+        for (uint32_t i = 0; i <= args.count; ++i) {
+            ta_binary64 item = i ? args.values[i - 1] : receiver;
+            bool spread;
+            if (!ta_concat_spreadable(state, item, &spread)) return false;
+            if (!spread) {
+                if (pass && !ta_list_define(state, &(ta_list_item){.receiver = list, .index = n, .value = item})) return false;
+                if (++n > 9007199254740991.0) return ta_language_error(state, TA_ERROR_TYPEERROR, "Concatenated length exceeds the safe integer range");
+                continue;
+            }
+            double length;
+            if (!ta_list_receiver(state, &item, &length)) return false;
+            if (n + length > 9007199254740991.0)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Concatenated length exceeds the safe integer range");
+            for (double k = 0; pass && k < length; ++k) {
+                ta_list_item element = {.receiver = item, .index = k};
+                if (!ta_list_read(state, &element)) return false;
+                if (!element.present) continue;
+                element.receiver = list;
+                element.index = n + k;
+                if (!ta_list_define(state, &element)) return false;
+            }
+            n += length;
+        }
+        total = n;
+        if (total > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    }
+    return ta_list_finish(state, list, total);
+}
+
 bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     ta_binary64 receiver = call->receiver;
@@ -1073,6 +1139,7 @@ bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
         case TA_NATIVE_PROTO_ARRAY_FLAT: return ta_list_flat(state, receiver, args);
         case TA_NATIVE_PROTO_ARRAY_SORT: return ta_list_sort(state, receiver, ta_argument(args, 0));
         case TA_NATIVE_PROTO_ARRAY_TOSORTED: return ta_list_to_sorted(state, receiver, ta_argument(args, 0));
+        case TA_NATIVE_PROTO_ARRAY_CONCAT: return ta_list_concat(state, receiver, args);
         default: return ta_array_search(state, call->id, receiver, args);
     }
 }

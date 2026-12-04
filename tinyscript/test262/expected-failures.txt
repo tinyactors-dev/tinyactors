@@ -296,7 +296,7 @@ built-ins/AggregateError/prototype/message.js
 built-ins/AggregateError/prototype/name.js
 built-ins/AggregateError/prototype/prop-desc.js
 
-# built-ins/Array: 877 failing (compile-error 449, runtime-error 428); most often uncaught exception
+# built-ins/Array: 869 failing (compile-error 449, runtime-error 420); most often uncaught exception
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/Symbol.species/length.js
@@ -478,12 +478,10 @@ built-ins/Array/prototype/concat/15.4.4.4-5-c-i-1.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-to-string-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-value-of-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-primitive-non-number-length.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like-string-length.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like.js
+built-ins/Array/prototype/concat/Array.prototype.concat_array-like-to-length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_holey-sloppy-arguments.js
 built-ins/Array/prototype/concat/Array.prototype.concat_large-typed-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_length-throws.js
-built-ins/Array/prototype/concat/Array.prototype.concat_no-prototype.js
 built-ins/Array/prototype/concat/Array.prototype.concat_non-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments.js
@@ -494,15 +492,10 @@ built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws
 built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-number-wrapper.js
 built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-reg-exp.js
 built-ins/Array/prototype/concat/Array.prototype.concat_strict-arguments.js
-built-ins/Array/prototype/concat/S15.4.4.4_A2_T1.js
-built-ins/Array/prototype/concat/S15.4.4.4_A2_T2.js
-built-ins/Array/prototype/concat/S15.4.4.4_A3_T1.js
 built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
-built-ins/Array/prototype/concat/call-with-boolean.js
 built-ins/Array/prototype/concat/create-ctor-non-object.js
 built-ins/Array/prototype/concat/create-ctor-poisoned.js
-built-ins/Array/prototype/concat/create-non-array.js
 built-ins/Array/prototype/concat/create-proto-from-ctor-realm-array.js
 built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/concat/create-proxy.js
@@ -524,7 +517,6 @@ built-ins/Array/prototype/concat/is-concat-spreadable-proxy-revoked.js
 built-ins/Array/prototype/concat/is-concat-spreadable-proxy.js
 built-ins/Array/prototype/concat/length.js
 built-ins/Array/prototype/concat/name.js
-built-ins/Array/prototype/concat/not-a-constructor.js
 built-ins/Array/prototype/concat/prop-desc.js
 built-ins/Array/prototype/constructor.js
 built-ins/Array/prototype/copyWithin/coerced-values-start-change-start.js
@@ -4571,17 +4563,14 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 98 failing (compile-error 57, runtime-error 41); most often unsupported runtime operation
+# built-ins/JSON: 89 failing (compile-error 48, runtime-error 41); most often unsupported runtime operation
 built-ins/JSON/15.12-0-1.js
 built-ins/JSON/15.12-0-2.js
 built-ins/JSON/15.12-0-3.js
 built-ins/JSON/15.12-0-4.js
 built-ins/JSON/Symbol.toStringTag.js
-built-ins/JSON/isRawJSON/basic.js
-built-ins/JSON/isRawJSON/builtin.js
 built-ins/JSON/isRawJSON/length.js
 built-ins/JSON/isRawJSON/name.js
-built-ins/JSON/isRawJSON/not-a-constructor.js
 built-ins/JSON/isRawJSON/prop-desc.js
 built-ins/JSON/parse/builtin.js
 built-ins/JSON/parse/length.js
@@ -4615,16 +4604,10 @@ built-ins/JSON/parse/reviver-wrapper.js
 built-ins/JSON/parse/text-object-abrupt.js
 built-ins/JSON/parse/text-object.js
 built-ins/JSON/prop-desc.js
-built-ins/JSON/rawJSON/basic.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
-built-ins/JSON/rawJSON/builtin.js
-built-ins/JSON/rawJSON/illegal-empty-and-start-end-chars.js
-built-ins/JSON/rawJSON/invalid-JSON-text.js
 built-ins/JSON/rawJSON/length.js
 built-ins/JSON/rawJSON/name.js
-built-ins/JSON/rawJSON/not-a-constructor.js
 built-ins/JSON/rawJSON/prop-desc.js
-built-ins/JSON/rawJSON/returns-expected-object.js
 built-ins/JSON/stringify/builtin.js
 built-ins/JSON/stringify/length.js
 built-ins/JSON/stringify/name.js
@@ -5187,7 +5170,7 @@ built-ins/Number/prototype/valueOf/name.js
 built-ins/Number/prototype/valueOf/prop-desc.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 1364 failing (compile-error 1129, runtime-error 235); most often propertyHelper.js: first-class access to this global is not implemented
+# built-ins/Object: 1362 failing (compile-error 1128, runtime-error 234); most often propertyHelper.js: first-class access to this global is not implemented
 built-ins/Object/S15.2.1.1_A1_T1.js
 built-ins/Object/S15.2.1.1_A1_T2.js
 built-ins/Object/S15.2.1.1_A1_T3.js
@@ -6254,7 +6237,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-214.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-215.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-33.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-4.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-40.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-51.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js
@@ -6541,7 +6523,6 @@ built-ins/Object/seal/seal-uint32array.js
 built-ins/Object/seal/seal-uint8array.js
 built-ins/Object/seal/seal-uint8clampedarray.js
 built-ins/Object/seal/throws-when-false.js
-built-ins/Object/setPrototypeOf/bigint.js
 built-ins/Object/setPrototypeOf/length.js
 built-ins/Object/setPrototypeOf/name.js
 built-ins/Object/setPrototypeOf/property-descriptor.js
