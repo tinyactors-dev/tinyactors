@@ -509,6 +509,11 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             unit.export_name.length > UINT32_MAX || !ta_valid_utf8(unit.export_name) ||
             ta_equal(unit.export_name, ta_text("tinyscript.exception")) ||
             ta_equal(unit.export_name, ta_text("memory"))) return TA_TINYSCRIPT_INVALID;
+        if (unit.declare_name.length &&
+            (!unit.declare_name.data || unit.declare_name.length > UINT32_MAX || !ta_valid_utf8(unit.declare_name) ||
+             ta_equal(unit.declare_name, ta_text("tinyscript.exception")) ||
+             ta_equal(unit.declare_name, ta_text("memory")) || ta_equal(unit.declare_name, unit.export_name)))
+            return TA_TINYSCRIPT_INVALID;
     }
     result->image.length = 0;
     result->diagnostic = (ta_tinyscript_diagnostic){0};

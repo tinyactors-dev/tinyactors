@@ -1197,7 +1197,8 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (!ta_prepare_script(reader, body)) return false;
     } else if (!ta_hoist_vars(reader, body, parameter_base)) return false;
     if (!ta_scope_cells(reader, body)) return false;
-    if (!ta_statements(reader, body, (ta_statement_span){scopes, function->end})) return false;
+    if (!function->declarations_only && !ta_statements(reader, body, (ta_statement_span){scopes, function->end}))
+        return false;
     if (function->result_type != TA_VOID) {
         if (scopes[0].returns) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
         else if (derived) ta_get_binding(body, ta_local(body, ta_text("this")));

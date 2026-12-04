@@ -106,8 +106,8 @@ bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint6
 }
 
 /* A private record holds lexical values and remembers names declared with
- * var. Object properties with the same spelling retain independent values. */
-uint64_t ta_var_marker(void) { return ta_tag_prefix(0) | 1; }
+ * var or by a function declaration. Object properties with the same spelling
+ * retain independent values. */
 
 static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode, ta_binary64 name)
 {
@@ -116,7 +116,7 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
     const ta_record *global = ta_record_at(state, ta_pop(state));
     const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
     bool declared = env && ta_record_own(env, &entry.key, &entry.value);
-    bool lexical = declared && entry.value != ta_var_marker();
+    bool lexical = declared && ta_environment_lexical(entry.value);
     if (mode == TA_ENV_DELETE) {
         bool deleted = false;
         if (!lexical && !ta_delete_own(state, ta_record_ref(global), &entry.key, &deleted)) return false;
@@ -150,8 +150,9 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare a property on a non-extensible global");
         if (mode == TA_ENV_CHECK_FUNCTION && ta_readonly_property(state, ta_record_ref(global), &entry.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
-    } else if (!declared) {
-        entry.value = mode >= TA_ENV_CREATE_LET ? ta_tag_prefix(0) : ta_var_marker();
+    } else if (!declared || (mode == TA_ENV_CREATE_FUNCTION && entry.value == ta_var_marker())) {
+        entry.value = mode >= TA_ENV_CREATE_LET ? ta_tag_prefix(0) :
+            mode == TA_ENV_CREATE_FUNCTION ? ta_function_marker() : ta_var_marker();
         entry.key.immutable_binding = mode == TA_ENV_CREATE_CONST;
         if (!env) {
             if (!ta_new_record(state, NULL, &entry)) return false;
@@ -198,7 +199,7 @@ bool ta_constructor_original(ta_tinyscript_executor *state)
         if (!ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, 1);
         uint64_t value;
         const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
-        if (env && ta_record_own(env, &key, &value) && value != ta_var_marker()) return ta_push(state, 0);
+        if (env && ta_record_own(env, &key, &value) && ta_environment_lexical(value)) return ta_push(state, 0);
         return ta_push(state, ta_global_own(state, &key, &value) && value == ta_pack_value(TA_NATIVE, id).bits);
     }
     return ta_push(state, 0);
@@ -225,7 +226,7 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
         const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
         ta_map_pair field = {0};
         if (!ta_property_key(state, name, &field.key)) return false;
-        if (ta_record_own(env, &field.key, &field.value) && field.value != ta_var_marker()) {
+        if (ta_record_own(env, &field.key, &field.value) && ta_environment_lexical(field.value)) {
             if (intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL) {
                 if (field.value != ta_tag_prefix(0)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             } else {

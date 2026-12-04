@@ -241,6 +241,7 @@ typedef struct {
     bool arguments_main;
     bool generator;
     bool script;
+    bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
     uint8_t callable_kind, source_arity;
     uint32_t name_offset, inferred_name;
     uint32_t text_start, text_end;

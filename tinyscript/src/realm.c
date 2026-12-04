@@ -1167,6 +1167,286 @@ static ta_tinyscript_status ta_executor_read_cbor_slot(ta_tinyscript_executor *r
     return status;
 }
 
+/* ---- a session's globals as values (d-session-values) -------------------------------------------
+ * {"g": the global object's own enumerable data properties, "l": the script environment's lexical
+ * bindings as [kind] or [kind, value]}. A global that a function declaration made, still holding a
+ * function, is left out: the script's declare entry makes it again. */
+
+typedef enum { TA_GLOBALS_PROPERTIES, TA_GLOBALS_LEXICALS, TA_GLOBALS_PARTS } ta_globals_part;
+
+/* The records a session's globals live in: the global object, the script environment. */
+typedef struct {
+    const ta_record *global, *environment;
+} ta_globals_records;
+
+typedef struct {
+    ta_binary64 value;
+    ta_buffer scratch;
+} ta_globals_value;
+
+/* One part being written: where, with the request's scratch and the buffer for a refused name. */
+typedef struct {
+    ta_globals_part part;
+    ta_writer *writer;
+    ta_buffer scratch;
+    ta_buffer *refused;
+} ta_globals_output;
+
+/* The message being read, and the request's scratch for each value's import. */
+typedef struct {
+    ta_bytes *message;
+    ta_buffer scratch;
+} ta_globals_input;
+
+static ta_globals_records ta_session_globals(const ta_tinyscript_executor *realm)
+{
+    uint32_t global = ta_well_known_id(realm, TA_WELL_KNOWN_GLOBAL_OBJECT);
+    uint32_t environment = ta_well_known_id(realm, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT);
+    return (ta_globals_records){global ? ta_record_at(realm, global) : NULL,
+                                environment ? ta_record_at(realm, environment) : NULL};
+}
+
+/* A pair of the part's record that is a session's state; false for a built-in, a host-owned
+ * global, a var's or a function's marker, and a function a function declaration made. */
+static bool ta_global_state(const ta_globals_records *records, ta_globals_part part, const ta_map_pair *pair)
+{
+    if (!pair->key.type) return false;
+    if (part == TA_GLOBALS_LEXICALS) return ta_environment_lexical(pair->value);
+    if (pair->key.hidden || pair->key.host_owned) return false;
+    uint64_t marker;
+    return !(records->environment && ta_callable((ta_binary64){.bits = pair->value}) &&
+             ta_record_own(records->environment, &pair->key, &marker) && marker == ta_function_marker());
+}
+
+/* The UTF-8 name of a binding that cannot be stored when it fits, and its length either way. */
+static void ta_refuse_global(ta_tinyscript_executor *realm, const ta_key *key, ta_buffer *refused)
+{
+    if (!refused) return;
+    uint8_t digits[32];
+    ta_string_view view;
+    refused->length = 0;
+    if (key->type == TA_NUMBER) {
+        size_t n = ta_number_ascii(key->value, digits);
+        if (n <= refused->capacity) ta_copy(refused->data, digits, n);
+        refused->length = n;
+    } else if (key->type == TA_STRING && ta_string_view_at(realm, key->value, &view)) {
+        size_t n = 0;
+        for (size_t i = 0; i < view.units.length;) {
+            uint32_t point = ta_next_codepoint(view.units, &i);
+            n += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+        }
+        ta_buffer name = {refused->data, refused->capacity, 0};
+        if (n <= refused->capacity) (void)ta_tinyscript_encode_utf8(view.units, &name);
+        refused->length = n;
+    }
+}
+
+/* A binding's name as CBOR text, as ta_export_cbor writes a record's key. */
+static ta_tinyscript_status ta_global_name(ta_tinyscript_executor *realm, ta_writer *writer, const ta_key *key)
+{
+    if (key->type == TA_NUMBER) {
+        uint8_t digits[32];
+        size_t n = ta_number_ascii(key->value, digits);
+        ta_cbor_head(writer, TA_CBOR_TEXT, n);
+        ta_write(writer, (ta_bytes){digits, n});
+        return writer->failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+    }
+    if (key->type != TA_STRING) return TA_TINYSCRIPT_UNSUPPORTED;
+    return ta_cbor_write_scalar(realm, writer, ta_pack_value(TA_STRING, key->value));
+}
+
+/* One value at the end of the writer's buffer, as ta_tinyscript_read_cbor_slot writes it. */
+static ta_tinyscript_status ta_global_value(ta_tinyscript_executor *realm, ta_writer *writer, ta_globals_value value)
+{
+    ta_buffer *encoded = writer->output;
+    ta_buffer rest = {encoded->data + encoded->length, encoded->capacity - encoded->length, 0};
+    ta_tinyscript_status status = ta_export_cbor(realm, value.value, &rest, value.scratch);
+    if (status == TA_TINYSCRIPT_OK) encoded->length += rest.length;
+    return status;
+}
+
+/* One part's map: a pass that counts its pairs, then one that writes them. */
+static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm, const ta_globals_records *records,
+                                                  ta_globals_output *out)
+{
+    const ta_record *record = out->part == TA_GLOBALS_LEXICALS ? records->environment : records->global;
+    ta_own_source fields = {0};
+    uint32_t slots = 0, count = 0;
+    if (record) {
+        if (!ta_own_source_for(realm, ta_record_ref(record), &fields)) return TA_TINYSCRIPT_INVALID;
+        slots = fields.named + fields.slots;
+    }
+    for (uint32_t i = 0; i < slots; ++i) {
+        ta_map_pair pair = ta_own_slot(&fields, i);
+        count += ta_global_state(records, out->part, &pair);
+    }
+    ta_cbor_head(out->writer, TA_CBOR_TEXT, 1);
+    ta_write(out->writer, (ta_bytes){(const uint8_t *)(out->part == TA_GLOBALS_LEXICALS ? "l" : "g"), 1});
+    ta_cbor_head(out->writer, TA_CBOR_MAP, count);
+    for (uint32_t i = 0; i < slots && !out->writer->failed; ++i) {
+        ta_map_pair pair = ta_own_slot(&fields, i);
+        if (!ta_global_state(records, out->part, &pair)) continue;
+        ta_tinyscript_status status = ta_global_name(realm, out->writer, &pair.key);
+        if (status == TA_TINYSCRIPT_OK && out->part == TA_GLOBALS_LEXICALS) {
+            bool bound = pair.value != ta_tag_prefix(0);
+            bool constant = pair.key.immutable_binding;
+            ta_cbor_head(out->writer, TA_CBOR_ARRAY, bound ? 2 : 1);
+            ta_cbor_head(out->writer, TA_CBOR_TEXT, constant ? 5 : 3);
+            ta_write(out->writer, (ta_bytes){(const uint8_t *)(constant ? "const" : "let"), constant ? 5 : 3});
+            if (!bound) continue;
+        }
+        if (status == TA_TINYSCRIPT_OK && !out->writer->failed)
+            status = ta_global_value(realm, out->writer, (ta_globals_value){{.bits = pair.value}, out->scratch});
+        if (status == TA_TINYSCRIPT_UNSUPPORTED || status == TA_TINYSCRIPT_INVALID) ta_refuse_global(realm, &pair.key, out->refused);
+        if (status != TA_TINYSCRIPT_OK) return status;
+    }
+    return out->writer->failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+static ta_tinyscript_status ta_executor_read_globals(ta_tinyscript_executor *realm, const ta_tinyscript_globals_read *request,
+                                                     ta_buffer *output)
+{
+    if (!request || !ta_between_calls(realm) || !output || (output->capacity && !output->data) ||
+        (request->scratch.capacity && !request->scratch.data) ||
+        (request->refused && request->refused->capacity && !request->refused->data)) return TA_TINYSCRIPT_INVALID;
+    ta_globals_records records = ta_session_globals(realm);
+    ta_buffer encoded = {output->data, output->capacity, 0};
+    ta_writer writer = {&encoded, false};
+    ta_cbor_head(&writer, TA_CBOR_MAP, TA_GLOBALS_PARTS);
+    for (unsigned part = 0; part < TA_GLOBALS_PARTS; ++part) {
+        ta_tinyscript_status status = ta_write_globals_part(realm, &records,
+            &(ta_globals_output){(ta_globals_part)part, &writer, request->scratch, request->refused});
+        if (status != TA_TINYSCRIPT_OK) return status;
+    }
+    output->length = encoded.length;
+    return TA_TINYSCRIPT_OK;
+}
+
+/* The next whole data item of the input, skipped; false when the input ends inside it. */
+static bool ta_cbor_skip(ta_bytes *input)
+{
+    for (uint64_t remaining = 1; remaining; --remaining) {
+        if (!input->length) return false;
+        uint8_t major = (uint8_t)(input->data[0] >> 5), code = input->data[0] & 31;
+        uint64_t length;
+        if (major == 7) {
+            size_t width = code < 24 ? 1 : code <= 27 ? 1 + ((size_t)1 << (code - 24)) : 0;
+            if (!width || width > input->length) return false;
+            input->data += width;
+            input->length -= width;
+            continue;
+        }
+        if (!ta_cbor_read_head(input, major, &length)) return false;
+        if (major == TA_CBOR_BYTES || major == TA_CBOR_TEXT) {
+            if (length > input->length) return false;
+            input->data += (size_t)length;
+            input->length -= (size_t)length;
+        } else if (major == TA_CBOR_ARRAY || major == TA_CBOR_MAP || major == TA_CBOR_TAG) {
+            uint64_t items = major == TA_CBOR_TAG ? 1 : major == TA_CBOR_MAP ? 2 * length : length;
+            if (length > input->length || items > UINT64_MAX - remaining) return false;
+            remaining += items;
+        }
+    }
+    return true;
+}
+
+/* A binding's name from the message as its property key, its text in the realm's heap. */
+static ta_tinyscript_status ta_read_global_name(ta_tinyscript_executor *realm, ta_bytes *input, ta_key *key)
+{
+    ta_binary64 name;
+    ta_tinyscript_status status = ta_cbor_text_value(realm, input, &name);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    return ta_property_key(realm, name, key) ? TA_TINYSCRIPT_OK : realm->hot.status;
+}
+
+/* The next value of the message, imported, as ta_tinyscript_write_cbor_slot imports one. */
+static ta_tinyscript_status ta_read_global_value(ta_tinyscript_executor *realm, ta_globals_input *in, ta_binary64 *value)
+{
+    ta_bytes item = *in->message;
+    if (!ta_cbor_skip(in->message)) return TA_TINYSCRIPT_INVALID;
+    item.length = (size_t)(in->message->data - item.data);
+    return ta_import_cbor(realm, item, in->scratch, value);
+}
+
+/* A global property, written as the guest would: an existing built-in or host-owned one refused. */
+static ta_tinyscript_status ta_write_global_property(ta_tinyscript_executor *realm, ta_globals_input *in)
+{
+    ta_map_pair field = {0};
+    ta_tinyscript_status status = ta_read_global_name(realm, in->message, &field.key);
+    ta_binary64 value;
+    if (status == TA_TINYSCRIPT_OK) status = ta_read_global_value(realm, in, &value);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    field.value = value.bits;
+    if (!ta_global_object(realm)) return realm->hot.status;
+    const ta_record *global = ta_record_at(realm, ta_pop(realm));
+    const ta_key *stored = ta_own_key(global, &field.key);
+    if (stored) {
+        if (stored->hidden || stored->host_owned || stored->read_only) return TA_TINYSCRIPT_INVALID;
+        field.key = *stored;
+    } else if (global->nonextensible) return TA_TINYSCRIPT_INVALID;
+    ta_record *writable = ta_writable_record(realm, global);
+    if (!writable || !ta_record_put(writable, &field, &realm->hot.managed)) return TA_TINYSCRIPT_LIMIT;
+    ta_invalidate_fields(realm);
+    return TA_TINYSCRIPT_OK;
+}
+
+/* A lexical binding's value: the binding, of that kind, made by the script's declare entry. */
+static ta_tinyscript_status ta_write_global_lexical(ta_tinyscript_executor *realm, ta_globals_input *in)
+{
+    ta_map_pair field = {0};
+    ta_tinyscript_status status = ta_read_global_name(realm, in->message, &field.key);
+    uint64_t parts;
+    ta_bytes kind;
+    if (status != TA_TINYSCRIPT_OK) return status;
+    if (!ta_cbor_read_head(in->message, TA_CBOR_ARRAY, &parts) || parts < 1 || parts > 2 ||
+        !ta_cbor_read_span(in->message, TA_CBOR_TEXT, &kind)) return TA_TINYSCRIPT_INVALID;
+    bool constant = ta_equal(kind, ta_text("const"));
+    if (!constant && !ta_equal(kind, ta_text("let"))) return TA_TINYSCRIPT_INVALID;
+    const ta_record *environment = ta_session_globals(realm).environment;
+    uint64_t current;
+    if (!environment || !ta_record_own(environment, &field.key, &current) || current != ta_tag_prefix(0) ||
+        ta_own_key(environment, &field.key)->immutable_binding != constant) return TA_TINYSCRIPT_INVALID;
+    if (parts == 1) return TA_TINYSCRIPT_OK;
+    ta_binary64 value;
+    status = ta_read_global_value(realm, in, &value);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    /* The import may have moved records: take the environment again. */
+    environment = ta_session_globals(realm).environment;
+    field.key = *ta_own_key(environment, &field.key);
+    field.value = value.bits;
+    ta_record *writable = ta_writable_record(realm, environment);
+    return writable && ta_record_put(writable, &field, &realm->hot.managed) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
+}
+
+static ta_tinyscript_status ta_executor_write_globals(ta_tinyscript_executor *realm, const ta_tinyscript_globals_write *request)
+{
+    ta_heap_safe_point(realm);
+    if (!request || !ta_between_calls(realm) || !request->message.length || !request->message.data ||
+        (request->scratch.capacity && !request->scratch.data)) return TA_TINYSCRIPT_INVALID;
+    ta_bytes message = request->message;
+    uint64_t parts;
+    if (!ta_cbor_read_head(&message, TA_CBOR_MAP, &parts) || parts > TA_GLOBALS_PARTS) return TA_TINYSCRIPT_INVALID;
+    uint32_t previous = realm->hot.status;
+    realm->hot.value_count = 0;
+    ta_globals_input in = {&message, request->scratch};
+    ta_tinyscript_status status = TA_TINYSCRIPT_OK;
+    for (uint64_t part = 0; part < parts && status == TA_TINYSCRIPT_OK; ++part) {
+        ta_bytes name;
+        uint64_t count;
+        if (!ta_cbor_read_span(&message, TA_CBOR_TEXT, &name) || name.length != 1 || (name.data[0] != 'g' && name.data[0] != 'l') ||
+            !ta_cbor_read_head(&message, TA_CBOR_MAP, &count) || count > message.length) {
+            status = TA_TINYSCRIPT_INVALID;
+            break;
+        }
+        for (uint64_t i = 0; i < count && status == TA_TINYSCRIPT_OK; ++i)
+            status = name.data[0] == 'g' ? ta_write_global_property(realm, &in) : ta_write_global_lexical(realm, &in);
+    }
+    if (status == TA_TINYSCRIPT_OK && message.length) status = TA_TINYSCRIPT_INVALID;
+    realm->hot.value_count = 0;
+    realm->hot.status = previous;
+    return status;
+}
+
 static ta_tinyscript_status ta_result_bytes(ta_bytes bytes, ta_buffer *storage, ta_tinyscript_value *value)
 {
     storage->length = bytes.length;
@@ -1757,6 +2037,28 @@ ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *real
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
     return realm->executor->current == realm ? ta_executor_read_cbor_slot(realm->executor, request, output) : ta_swapped_read_cbor_slot(realm, request, output);
+}
+
+static __attribute__((noinline)) ta_tinyscript_status ta_swapped_read_globals(ta_tinyscript_invocation *realm, const ta_tinyscript_globals_read *request, ta_buffer *output)
+{
+    return ta_swap_in(realm) ? ta_executor_read_globals(realm->executor, request, output) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_invocation *realm, const ta_tinyscript_globals_read *request, ta_buffer *output)
+{
+    if (!realm) return TA_TINYSCRIPT_INVALID;
+    return realm->executor->current == realm ? ta_executor_read_globals(realm->executor, request, output) : ta_swapped_read_globals(realm, request, output);
+}
+
+static __attribute__((noinline)) ta_tinyscript_status ta_swapped_write_globals(ta_tinyscript_invocation *realm, const ta_tinyscript_globals_write *request)
+{
+    return ta_swap_in(realm) ? ta_executor_write_globals(realm->executor, request) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_write_globals(ta_tinyscript_invocation *realm, const ta_tinyscript_globals_write *request)
+{
+    if (!realm) return TA_TINYSCRIPT_INVALID;
+    return realm->executor->current == realm ? ta_executor_write_globals(realm->executor, request) : ta_swapped_write_globals(realm, request);
 }
 
 static __attribute__((noinline)) ta_tinyscript_status ta_swapped_end_job(ta_tinyscript_invocation *realm)

@@ -224,7 +224,7 @@ static const uint32_t system_slots[SYSTEM_VARIABLES] = {SESSION_ID, CHART_NAME, 
 static void add_script(chart_scripts *scripts, const char *name, ta_tinyscript_bytes source) {
     uint32_t index = scripts->count++;
     scripts->sources[index + 1] = (ta_tinyscript_source){text(name), source};
-    scripts->exports[index] = (ta_tinyscript_script){index + 1, text(name)};
+    scripts->exports[index] = (ta_tinyscript_script){.source = index + 1, .export_name = text(name)};
 }
 
 /* What an expression function allows: read calls it with no arguments, write (a location's)

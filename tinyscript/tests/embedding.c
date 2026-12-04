@@ -479,7 +479,7 @@ static int script_units(regions memory)
             "this.loose=4; if (!delete loose || 'loose' in this || !delete absent || delete items.length || delete items) throw 11; "
             "if(owner()!==this || !Object.hasOwn(this,'declared') || typeof i!=='number'){throw 12;}")},
     };
-    ta_tinyscript_script scripts[] = {{1, ta_text("begin")}, {2, ta_text("work")}};
+    ta_tinyscript_script scripts[] = {{.source = 1, .export_name = ta_text("begin")}, {.source = 2, .export_name = ta_text("work")}};
     ta_tinyscript_compile_request request = {
         .sources = sources, .source_count = 3, .scripts = scripts, .script_count = 2,
         .workspace = {memory.compilation, COMPILE_BYTES, 0}
@@ -537,7 +537,7 @@ static int session_variables(regions memory)
             "export function nested(){const f=()=>count*2;return f();}")},
         {ta_text("script.js"), ta_text("var count; count = (count|0) + 10; var helper = 7; if (frozen !== 'fixed') throw 1;")},
     };
-    ta_tinyscript_script scripts[] = {{1, ta_text("setup")}};
+    ta_tinyscript_script scripts[] = {{.source = 1, .export_name = ta_text("setup")}};
     ta_tinyscript_session_variable variables[] = {{ta_text("count"), 1, 0}, {ta_text("frozen"), 0, 1}};
     ta_tinyscript_compile_request request = {
         .sources = sources, .source_count = 2, .scripts = scripts, .script_count = 1,
@@ -660,8 +660,8 @@ static int script_lexicals(regions memory)
         {ta_text("restricted.js"), ta_text("var leak2; let Infinity=3;")},
         {ta_text("tdz.js"), ta_text("let early=typeof future; const future=2;")},
     };
-    ta_tinyscript_script scripts[] = {{1, ta_text("setup")}, {2, ta_text("declare")}, {3, ta_text("later")},
-        {4, ta_text("conflict")}, {5, ta_text("restricted")}, {6, ta_text("tdz")}};
+    ta_tinyscript_script scripts[] = {{.source = 1, .export_name = ta_text("setup")}, {.source = 2, .export_name = ta_text("declare")}, {.source = 3, .export_name = ta_text("later")},
+        {.source = 4, .export_name = ta_text("conflict")}, {.source = 5, .export_name = ta_text("restricted")}, {.source = 6, .export_name = ta_text("tdz")}};
     ta_tinyscript_compile_request request = {.sources=sources, .source_count=7, .scripts=scripts, .script_count=6,
         .workspace={memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result image = {.image={memory.image, IMAGE_BYTES, 0}};
@@ -689,6 +689,76 @@ static int script_lexicals(regions memory)
             "declarations reject redeclaration, restricted globals and premature typeof")) return 0;
     return check(run_export(realm, "leaks", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
         "validate every declaration before creating global properties");
+}
+
+/* A session's globals leave as values and come back into a new realm (d-session-values): the
+ * script's declare entry makes its function and its lexicals again and runs none of its
+ * statements, ta_tinyscript_write_globals gives back the vars, the guest's globals and the
+ * lexicals' values; a global holding another function refuses the read with its name. */
+static int stored_globals(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.js"), ta_text(
+            "export function check(){if(helper()!==2||counter!==3||tally!==11||limit!==5||runs!==1||"
+            "extra.items[1]!==2||extra.name!=='crate')return 1;"
+            "if(late!==undefined)return 2;"
+            "try{limit=6;return 4;}catch(e){if(e.name!=='TypeError')return 5;}"
+            "return Object.keys(globalThis).includes('extra')?0:6;}"
+            "export function renamed(){return helper;}"
+            "export function leak(){globalThis.callback=()=>1;}")},
+        {ta_text("chart.js"), ta_text(
+            "function helper(){return 2;} var counter=1; let tally=10; const limit=5; let late;"
+            "globalThis.runs=(globalThis.runs||0)+1; counter+=helper(); tally+=1;"
+            "globalThis.extra={name:'crate',items:[1,2]};")},
+        {ta_text("rename.js"), ta_text("helper=7;")},
+    };
+    ta_tinyscript_script scripts[] = {
+        {.source = 1, .export_name = ta_text("chart"), .declare_name = ta_text("chartDeclare")},
+        {.source = 2, .export_name = ta_text("rename")}};
+    ta_tinyscript_compile_request request = {.sources = sources, .source_count = 3, .scripts = scripts, .script_count = 2,
+        .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result image = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile a script with a declare entry")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK, "prepare a script with a declare entry")) return 0;
+    static uint8_t stored[4096], scratch[65536], name[8];
+    ta_buffer state = {stored, sizeof stored, 0}, refused = {name, sizeof name, 0};
+    ta_tinyscript_globals_read read = {.scratch = {scratch, sizeof scratch, 0}, .refused = &refused};
+    ta_tinyscript_realm_request open = {.executor = executor(), .module = module.module,
+                                        .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1};
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "chart", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+               ta_tinyscript_read_globals(realm, &read, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+               "read a session's globals as values")) return 0;
+    ta_tinyscript_globals_write write = {.message = {stored, state.length}, .scratch = {scratch, sizeof scratch, 0}};
+    if (!check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "chartDeclare", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+               "the declare entry and the stored values make the globals again, no statement run")) return 0;
+    /* A declared function's name given a value: the value is state, and comes back over the function. */
+    static uint8_t other[4096];
+    state = (ta_buffer){stored, sizeof stored, 0};
+    if (!check(ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_INVALID &&
+               run_export(realm, "rename", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_globals(realm, &read, &state) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "leak", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_globals(realm, &read, &(ta_buffer){other, sizeof other, 0}) == TA_TINYSCRIPT_UNSUPPORTED &&
+               refused.length == 8 && memcmp(name, "callback", 8) == 0 &&
+               ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+               "a global holding another function refuses the read with its name")) return 0;
+    write.message = (ta_bytes){stored, state.length};
+    return check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "chartDeclare", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+                 ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "renamed", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 7 &&
+                 ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+                 "a value given to a declared function's name comes back over the function");
 }
 
 static bool image_imports(ta_buffer image, const char *name)
@@ -2428,7 +2498,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
