@@ -1,0 +1,24 @@
+export function main() {
+    const a = [10, 9, 1, 100];
+    if (a.sort() !== a || a.join() !== "1,10,100,9") return 1;
+    const b = ["b", undefined, "a", , "c"];
+    b.sort();
+    if (b.length !== 5 || b[0] !== "a" || b[2] !== "c" || b[3] !== undefined || !Object.hasOwn(b, 3) || Object.hasOwn(b, 4)) return 2;
+    const pairs = [[2, "x"], [1, "y"], [2, "a"], [1, "b"]].map(p => ({key: String(p[0]), name: p[1], toString() { return this.key; }}));
+    const high = String.fromCharCode(0xffff), pair = String.fromCharCode(0xd83d, 0xde00);
+    const words = [pair, high, "z"].sort();
+    if (words[0] !== "z" || words[1] !== pair || words[2] !== high) return 3;
+    const stable = ["b1", "a1", "b2", "a2"].map(s => [s[0], s]);
+    stable.sort();
+    if (stable[0][1] !== "a1" || stable[3][1] !== "b2") return 4;
+    const rec = {length: 3, 0: "c", 2: "a"};
+    Array.prototype.sort.call(rec);
+    if (rec[0] !== "a" || rec[1] !== "c" || Object.hasOwn(rec, 2)) return 5;
+    const t = [3, , 1];
+    const sorted = t.toSorted();
+    if (sorted.join() !== "1,3," || !Object.hasOwn(sorted, 2) || t[0] !== 3) return 6;
+    try { [1].sort(1); return 7; } catch (e) { if (e.name !== "TypeError") return 8; }
+    try { [1].toSorted(null); return 9; } catch (e) { if (e.name !== "TypeError") return 10; }
+    if (Array.prototype.sort.length !== 1 || Array.prototype.toSorted.length !== 1 || pairs.length !== 4) return 11;
+    return 0;
+}

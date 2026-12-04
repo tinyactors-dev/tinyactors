@@ -549,6 +549,19 @@
     <member path="Array.findLastIndex" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching index.</member>
     <member path="Array.reduce" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Folds present elements from left to right with optional initial accumulator.</member>
     <member path="Array.reduceRight" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Folds present elements from right to left with optional initial accumulator.</member>
+    <member path="Array.join" prototype-length="1" status="partial" evidence="tests/array-join.js">Joins the string of each element with the separator, or a comma; null, undefined and holes are empty. Reads inherited indices of arrays, array-like records and strings. Accessor elements and elements whose string needs a guest toString are unsupported.</member>
+    <member path="Array.toString" prototype-length="0" status="partial" evidence="tests/array-join.js">Calls the built-in join, or Object.prototype.toString when join is not callable. A guest join is unsupported (d-native-reentry).</member>
+    <member path="Array.reverse" prototype-length="0" status="partial" evidence="tests/array-reorder.js">Swaps elements in place, deleting the mirror of a hole. Dense arrays swap their storage; other receivers go through Get, Set and Delete.</member>
+    <member path="Array.shift" prototype-length="0" status="partial" evidence="tests/array-reorder.js">Removes and returns the first element, moving the rest down and setting the length, on arrays and array-like records.</member>
+    <member path="Array.unshift" prototype-length="1" status="partial" evidence="tests/array-reorder.js">Inserts the arguments at the start, moving the elements up, and returns the new length; a safe-integer overflow is a TypeError.</member>
+    <member path="Array.slice" prototype-length="2" status="partial" evidence="tests/array-splice.js">Copies the present elements of a relative range into a new array, keeping holes. A species constructor other than Array is unsupported.</member>
+    <member path="Array.splice" prototype-length="2" status="partial" evidence="tests/array-splice.js">Removes a relative range into a new array and inserts the remaining arguments in its place. Dense arrays move their storage; other receivers go through Get, Set and Delete. A species constructor other than Array is unsupported.</member>
+    <member path="Array.fill" prototype-length="1" status="partial" evidence="tests/array-reorder.js">Writes the value over a relative range, through Set on array-like receivers.</member>
+    <member path="Array.copyWithin" prototype-length="2" status="partial" evidence="tests/array-reorder.js">Copies a relative range within the receiver in the order that keeps overlapping elements, deleting where the source is a hole.</member>
+    <member path="Array.flat" prototype-length="0" status="partial" evidence="tests/array-splice.js">Flattens nested arrays to the given depth, default one, skipping holes, with an explicit stack of at most 1024 levels. A species constructor other than Array is unsupported.</member>
+    <member path="Array.toSpliced" prototype-length="2" status="partial" evidence="tests/array-splice.js">Returns a new dense array with a relative range replaced by the remaining arguments, holes read as undefined.</member>
+    <member path="Array.sort" prototype-length="1" status="partial" evidence="tests/array-sort.js">Stable sort by the UTF-16 units of each element's string, undefined after the rest and holes last. A comparator function is unsupported until it runs on a guest frame (d-native-reentry); any other non-undefined comparator is a TypeError.</member>
+    <member path="Array.toSorted" prototype-length="1" status="partial" evidence="tests/array-sort.js">Sorts a dense copy as sort does, holes read as undefined.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
     <member path="String.@@iterator" prototype-length="0" status="implemented" evidence="tests/iterator-protocol.js">Stringifies its receiver and advances by Unicode code point.</member>
     <member path="Iterator.@@iterator" prototype-length="0" status="implemented" evidence="tests/iterator-protocol.js">Returns the receiver unchanged. The four built-in iterator families inherit this same method.</member>
@@ -1100,6 +1113,19 @@
     <entry id="202" name="PROTO_STRING_TOLOCALEUPPERCASE"/>
     <entry id="203" name="PROTO_STRING_LOCALECOMPARE"/>
     <entry id="204" name="PROTO_STRING_NORMALIZE"/>
+    <entry id="225" name="PROTO_ARRAY_JOIN"/>
+    <entry id="226" name="PROTO_ARRAY_TOSTRING"/>
+    <entry id="227" name="PROTO_ARRAY_REVERSE"/>
+    <entry id="228" name="PROTO_ARRAY_SHIFT"/>
+    <entry id="229" name="PROTO_ARRAY_UNSHIFT"/>
+    <entry id="230" name="PROTO_ARRAY_SLICE"/>
+    <entry id="231" name="PROTO_ARRAY_SPLICE"/>
+    <entry id="232" name="PROTO_ARRAY_FILL"/>
+    <entry id="233" name="PROTO_ARRAY_COPYWITHIN"/>
+    <entry id="234" name="PROTO_ARRAY_FLAT"/>
+    <entry id="235" name="PROTO_ARRAY_TOSPLICED"/>
+    <entry id="236" name="PROTO_ARRAY_SORT"/>
+    <entry id="237" name="PROTO_ARRAY_TOSORTED"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
