@@ -4,6 +4,7 @@
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference.</section>
+    <section title="Retained realms">A prepared module is shared across isolated caller-owned realms. A host slot stores a tagged guest value as a collector root. Export calls in one realm see the same object identities, prototypes, registered symbols and captured bindings. A running or suspended call owns its frames until completion. A call rejected at entry leaves the prior result and roots available. CBOR request identifiers remain monotonic across calls in a realm.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
     <section title="Runtime-typed JavaScript values">A TypeScript any, unknown or heterogeneous union, a heterogeneous JavaScript conditional, and an inferred function with different return types use a tagged i64 word. Numbers retain their binary64 bits except that numerical NaNs are canonicalized at the boxing boundary. Negative quiet-NaN space encodes the type and a signed i32 payload for references, booleans, null and undefined. Known single-type paths continue to use native lanes. Strict equality compares strings and BigInts by value and collections by identity. The public API copies dynamic primitive results using their concrete public kinds. Generic objects, property dispatch and general operator overloading remain in scope.</section>
     <section title="Heap and identity">An invocation owns an arena. Object handles grow down from its upper end and typed payloads grow up from its lower end. A tracing collector keeps stable identities while it compacts payloads and recycles dead handle slots. It traces guest frames, the operand stack, closures, registered symbols, collections and the realm prototype. Shared string backing buffers move once. Collection can run at a host boundary or under allocation pressure before an image import. The pending effect message remains borrowed until reply. For a live WeakMap, values wait on their keys during tracing. Discovery of a reachable key releases its waiting values into the same mark queue. Sweep removes dead keys before reusing handles. WeakRef targets stay alive through the current JavaScript job. The embedder can end a job after a yield or completion. Finalization callbacks still require cleanup jobs.</section>
@@ -591,6 +592,10 @@
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_invoke_values">Invoke with checked source-level values. Copy UTF-16LE strings and CBOR bignum magnitudes into invocation storage. Standalone WASM i64 arguments carry exactly eight little-endian bytes. Encoded byte arrays are owned by the caller.</function>
+    <function name="ta_tinyscript_open_realm">Open a prepared JavaScript image in caller storage with an explicit number of retained value slots.</function>
+    <function name="ta_tinyscript_write_slot">Between calls, copy a primitive or release a slot by setting it to undefined.</function>
+    <function name="ta_tinyscript_save_result">Keep a completed guest value by identity in a realm slot, including closures and cyclic objects.</function>
+    <function name="ta_tinyscript_call">Invoke another export in the same realm using slot indices as arguments. Check source types before replacing the previous call result.</function>
     <function name="ta_tinyscript_read_result">Return a tagged terminal value. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</function>
     <function name="ta_tinyscript_end_job">Clear kept objects at an explicit ECMAScript job boundary after a yielded, returned or thrown invocation. Synchronous host requests and fuel pauses remain in the current job.</function>
     <function name="ta_tinyscript_collect">Trace an invocation between execution slices. Preserve pending host messages and terminal values. Compact live payload allocations, reuse unreachable handle slots and return measured heap usage. Insufficient scratch leaves the invocation intact.</function>
@@ -651,7 +656,19 @@
     <type name="void" tag="64" wasm="void">A function completing without a value returns undefined.</type>
     <type name="number" tag="124" wasm="f64">Pass and return binary64 Numbers.</type>
     <type name="boolean" tag="127" wasm="i32">Boolean values at the public boundary use zero or one.</type>
-    <type name="dynamic" tag="5" wasm="i64">An invocation-local tagged JavaScript value. The embedding API exchanges primitive values using their concrete public kinds. Object identities remain inside an invocation.</type>
+    <type name="dynamic" tag="5" wasm="i64">An invocation-local tagged JavaScript value. The embedding API exchanges primitive values using their concrete public kinds. Object identities can be retained across calls in the same realm.</type>
+    <type name="set" tag="4" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="map" tag="6" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="array" tag="7" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="iterator" tag="8" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="iter_result" tag="9" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="symbol" tag="10" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="record" tag="11" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="native" tag="12" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="function" tag="14" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="weak_map" tag="15" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="weak_set" tag="16" wasm="i32">Realm-local identity retained and passed through host slots.</type>
+    <type name="weak_ref" tag="17" wasm="i32">Realm-local identity retained and passed through host slots.</type>
   </export-abi>
   <wasm-signatures>
     <signature name="number-to-void" arguments="f64" result="void"/>

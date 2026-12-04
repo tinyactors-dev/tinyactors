@@ -4214,13 +4214,6 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 body = (ta_body){.function = function, .owner = entry->index, .program = program,
                     .private_disabled = private_disabled, .writer = {&program->code, false}};
             }
-            if (function->exported && function->source == compilation->request->entry_source) {
-                if (ta_object_type(function->result_type) || function->result_type == TA_SYMBOL)
-                    return ta_error(&reader, "object and symbol identities remain inside the invocation");
-                for (uint32_t i = 0; i < function->parameter_count; ++i)
-                    if (ta_object_type(function->parameter_types[i]) || function->parameter_types[i] == TA_SYMBOL)
-                        return ta_error(&reader, "object and symbol identities remain inside the invocation");
-            }
             uint8_t assumed = program->assumed_results[entry->index];
             if (assumed != 0 && assumed != function->result_type)
                 return ta_error(&reader, "recursive returns require a consistent representation");
