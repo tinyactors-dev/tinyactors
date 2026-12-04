@@ -62,8 +62,9 @@ The upgrader in the tinyactors repository, run as mise run upgrade -- PATH (tool
 - read_snapshot over core's snapshot reader, with request(method, params) (3b0f41c)
 
 <details>
-<summary>Internal (19)</summary>
+<summary>Internal (20)</summary>
 
+- run the --full gates at 200,000 actors (70fcfa4)
 - scenarios for portable modules (a088837)
 - the W3C suite runs on QuickJS only (cc1abea)
 - two kinds of chart, logic in host modules (8a4754e)

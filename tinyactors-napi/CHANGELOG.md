@@ -120,8 +120,9 @@ The upgrader in the tinyactors repository, run as mise run upgrade -- PATH (tool
 - a channel's history is data the application stores (cb6c033)
 
 <details>
-<summary>Internal (25)</summary>
+<summary>Internal (26)</summary>
 
+- run the --full gates at 200,000 actors (70fcfa4)
 - portable and runtime charts in the README, the guides and AGENTS.md (276ef71)
 - conform runs M6 on "node" and "ecmascript"; confNode.xsl (ed5990c)
 - scenarios for portable modules (a088837)
