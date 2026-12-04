@@ -1,3 +1,9 @@
+declare function local:missing-include($module) {
+  let $includes := analyze-string(unparsed-text(string($module/@path)), '#include\s+"([^"]+)"')/*:match/*:group ! string(.)
+  let $needs := tokenize(string($module/@needs), ' ') ! tokenize(., '/')[last()]
+  return $includes[not(. = $needs) and not(. = 'tinyparse.h' and $module/@uses = 'tinyparse')]
+};
+
 let $root := /tinyscript
 let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
@@ -18,6 +24,15 @@ return
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
     then error((), 'Invalid Math member lowering')
   else if (count($root/modules/module) != count(distinct-values($root/modules/module/@path))) then error((), 'Duplicate source path')
+  else if (some $module in $root/modules/module satisfies
+    (some $path in tokenize(string($module/@needs), ' ') satisfies
+      ($path = $module/@path or not($path = $root/modules/module/@path))))
+    then error((), 'Unknown or self-referencing module dependency')
+  else if (exists($root/modules/module[@uses and not(@uses = $root/dependencies/dependency/@name)]))
+    then error((), 'Unknown external module dependency')
+  else if (some $module in $root/modules/module[@layer != 'generated'][matches(@path,'[.][ch]$')]
+           satisfies exists(local:missing-include($module)))
+    then error((), 'A local include is missing from its module dependency list')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
   else if (some $index in 1 to count($intrinsics) satisfies
     (xs:integer($intrinsics[$index]/@id) != $index - 1 or
