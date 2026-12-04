@@ -1,6 +1,6 @@
 /* Built-in RegExp: the prototype, objects over their image descriptors, and the native kernels that
- * run the backtracking engine (d-regexp-engine): exec, test, the flag getters, toString, @@search and
- * @@match. */
+ * run the backtracking engine (d-regexp-engine): exec, test, the flag getters, toString, @@search,
+ * @@match and @@replace. */
 #include "builtin.h"
 #include "regexp.h"
 
@@ -39,7 +39,8 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
     for (size_t index = 0; index < sizeof methods / sizeof methods[0]; ++index)
         if (!ta_hidden_field(state, proto, ta_native_key(methods[index]), ta_pack_value(TA_NATIVE, methods[index]))) return false;
     if (!ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH))) return false;
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH)) ||
+        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_REPLACE), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE))) return false;
     ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
     source.read_only = true;
     flags.read_only = true;
@@ -454,12 +455,11 @@ static bool ta_regexp_scan_next(ta_tinyscript_executor *state, ta_regexp_scan *s
     return true;
 }
 
-/* Under g: lastIndex set to 0, the exec checked to be the built-in one, and the scan made ready over
- * the input string on top of the stack. */
-static bool ta_regexp_scan_begin(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t flags, ta_regexp_scan *scan)
+/* Under g: lastIndex set to 0, the exec checked to be the built-in one, and the engine loaded for a
+ * scan whose input and full_unicode the caller set. */
+static bool ta_regexp_scan_begin(ta_tinyscript_executor *state, ta_binary64 regexp, ta_regexp_scan *scan)
 {
-    *scan = (ta_regexp_scan){.input = ta_unpack_scalar(*ta_peek(state, 0)),
-                             .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
+    scan->last = 0;
     return ta_regexp_set_index(state, regexp, 0) && ta_regexp_builtin(state, regexp) &&
            ta_regexp_load(state, ta_regexp_descriptor(state, regexp), &scan->engine);
 }
@@ -471,8 +471,9 @@ static bool ta_regexp_match_method(ta_tinyscript_executor *state, ta_binary64 re
     if (!ta_regexp_receiver(state, receiver) || !ta_regexp_input(state, argument) ||
         !ta_regexp_flags(state, receiver, &flags)) return false;
     if (!(flags & TA_REGEXP_GLOBAL)) return ta_regexp_builtin(state, receiver) && ta_regexp_builtin_exec(state, receiver);
-    ta_regexp_scan scan;
-    if (!ta_regexp_scan_begin(state, receiver, flags, &scan)) return false;
+    ta_regexp_scan scan = {.input = ta_unpack_scalar(*ta_peek(state, 0)),
+                           .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
+    if (!ta_regexp_scan_begin(state, receiver, &scan)) return false;
     uint32_t count = 0;
     bool matched;
     do {
@@ -494,6 +495,138 @@ static bool ta_regexp_match_method(ta_tinyscript_executor *state, ta_binary64 re
     }
     ta_binary64 result = ta_pop_slot(state);
     ta_drop(state, 1);
+    return ta_push_slot(state, result);
+}
+
+/* GetSubstitution (22.1.3.19.1) for a match of the built-in exec: its captures are the engine's slots
+ * and its named captures the program's names, so nothing is read through Get. */
+typedef struct {
+    ta_bytes input;       /* S, UTF-16 units. */
+    ta_bytes replacement; /* The template. */
+    const ta_regexp_program *program;
+    const uint32_t *slots;
+} ta_regexp_template;
+
+static ta_bytes ta_regexp_slice(ta_bytes units, size_t first, size_t last)
+{
+    return (ta_bytes){units.data + 2 * first, 2 * (last - first)};
+}
+
+/* A group's text, empty when it did not participate. */
+static ta_bytes ta_regexp_group_text(const ta_regexp_template *template, uint32_t group)
+{
+    uint32_t start = template->slots[2 * group], end = template->slots[2 * group + 1];
+    if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET || end < start) return (ta_bytes){template->input.data, 0};
+    return ta_regexp_slice(template->input, start, end);
+}
+
+/* $<name>: the text of the first group of that name that participated, else empty. */
+static ta_bytes ta_regexp_named_text(const ta_regexp_template *template, ta_bytes name)
+{
+    for (uint32_t index = 0; index < template->program->names; ++index) {
+        ta_bytes other;
+        uint32_t group = ta_regexp_name_at(template->program, index, &other);
+        if (ta_equal(name, other) && template->slots[2 * group] != TA_REGEXP_UNSET) return ta_regexp_group_text(template, group);
+    }
+    return (ta_bytes){template->input.data, 0};
+}
+
+static bool ta_regexp_digit(ta_bytes units, size_t index)
+{
+    if (index >= units.length / 2) return false;
+    uint32_t unit = ta_regexp_u16(units.data + 2 * index);
+    return unit >= '0' && unit <= '9';
+}
+
+static void ta_regexp_substitute(const ta_regexp_template *template, ta_writer *out)
+{
+    ta_bytes text = template->replacement;
+    size_t units = text.length / 2, length = template->input.length / 2, start = 0, index = 0;
+    uint32_t captures = template->program->captures - 1, end = template->slots[1];
+    while (index + 1 < units) {
+        if (ta_regexp_u16(text.data + 2 * index) != '$') { ++index; continue; }
+        uint32_t next = ta_regexp_u16(text.data + 2 * index + 2);
+        size_t consumed = 2;
+        ta_bytes piece;
+        if (next == '$') piece = ta_regexp_slice(text, index, index + 1);
+        else if (next == '&') piece = ta_regexp_group_text(template, 0);
+        else if (next == '`') piece = ta_regexp_slice(template->input, 0, template->slots[0]);
+        else if (next == '\'') piece = ta_regexp_slice(template->input, end < length ? end : length, length);
+        else if (ta_regexp_digit(text, index + 1)) {
+            /* $nn when nn names a group, else $n when n does; otherwise the $ is text. */
+            uint32_t group = next - '0';
+            if (ta_regexp_digit(text, index + 2)) {
+                uint32_t two = group * 10 + ta_regexp_u16(text.data + 2 * index + 4) - '0';
+                if (two >= 1 && two <= captures) { group = two; consumed = 3; }
+            }
+            if (group < 1 || group > captures) { ++index; continue; }
+            piece = ta_regexp_group_text(template, group);
+        } else if (next == '<' && template->program->names) {
+            size_t close = index + 2;
+            while (close < units && ta_regexp_u16(text.data + 2 * close) != '>') ++close;
+            if (close == units) { ++index; continue; }
+            piece = ta_regexp_named_text(template, ta_regexp_slice(text, index + 2, close));
+            consumed = close + 1 - index;
+        } else { ++index; continue; }
+        ta_write(out, ta_regexp_slice(text, start, index));
+        ta_write(out, piece);
+        index += consumed;
+        start = index;
+    }
+    ta_write(out, ta_regexp_slice(text, start, units));
+}
+
+/* RegExp.prototype[@@replace] (22.2.6.11) with a string replacement; a function's is a guest call
+ * (Q5). Without g one exec runs, with its observable steps; with g the scan replays the loop. */
+static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_regexp_call *call)
+{
+    ta_binary64 regexp = call->receiver;
+    if (!ta_regexp_receiver(state, regexp) || !ta_regexp_input(state, call->argument)) return false;
+    if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    uint32_t flags;
+    if (!ta_regexp_input(state, call->second) || !ta_regexp_flags(state, regexp, &flags)) return false;
+    ta_regexp_scan scan = {.input = ta_unpack_scalar(*ta_peek(state, 1)),
+                           .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
+    double replacement = ta_unpack_scalar(*ta_peek(state, 0));
+    bool global = (flags & TA_REGEXP_GLOBAL) != 0, matched;
+    if (global) {
+        if (!ta_regexp_scan_begin(state, regexp, &scan) || !ta_regexp_scan_next(state, &scan, &matched)) return false;
+    } else {
+        ta_regexp_subject subject = {.regexp = regexp, .input = scan.input};
+        if (!ta_regexp_builtin(state, regexp) || !ta_regexp_step(state, &subject, &matched)) return false;
+        scan.engine = subject.engine;
+    }
+    if (!matched) {
+        ta_drop(state, 1);
+        return true; /* S, unchanged. */
+    }
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        /* Each pass writes the whole text: under g the scan runs again from lastIndex 0. */
+        if (global) {
+            scan.last = 0;
+            if (!ta_regexp_scan_next(state, &scan, &matched)) return false;
+        } else matched = true; /* The one match stays in the slots. */
+        ta_string_view input, template_view;
+        if (!ta_string_view_at(state, scan.input, &input) || !ta_string_view_at(state, replacement, &template_view))
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        size_t previous = 0;
+        ta_regexp_template template = {input.units, template_view.units, &scan.engine.program, scan.engine.slots};
+        while (matched && !builder.writer.failed) {
+            if (scan.engine.slots[0] >= previous) {
+                ta_write(&builder.writer, ta_regexp_slice(input.units, previous, scan.engine.slots[0]));
+                ta_regexp_substitute(&template, &builder.writer);
+                previous = scan.engine.slots[1];
+            }
+            matched = false;
+            if (global && !ta_regexp_scan_next(state, &scan, &matched)) return false;
+        }
+        ta_write(&builder.writer, ta_regexp_slice(input.units, previous, input.units.length / 2));
+    } while (ta_text_again(state, &builder));
+    if (!ta_end_text(state, &builder)) return false;
+    ta_binary64 result = ta_pack_value(TA_STRING, ta_pop(state));
+    ta_drop(state, 2);
     return ta_push_slot(state, result);
 }
 
@@ -521,6 +654,7 @@ bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call)
         case TA_NATIVE_PROTO_REGEXP_TEST: return ta_regexp_test(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_SEARCH: return ta_regexp_search(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_MATCH: return ta_regexp_match_method(state, call->receiver, call->argument);
+        case TA_NATIVE_PROTO_REGEXP_REPLACE: return ta_regexp_replace(state, call);
         case TA_NATIVE_PROTO_STRING_SEARCH: return ta_regexp_string_search(state, call->receiver, call->argument);
         case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_to_string(state, call->receiver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* compile */
