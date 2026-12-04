@@ -937,6 +937,93 @@ while (true) {
   if (group === undefined) { group = []; result.set(key, group); }
   defineResult(group, group.length, item); at++;
 }</body></method>
+    <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.charCodeAt called on null or undefined");
+list = `${list}`;
+return list.charCodeAt(+callback);</body></method>
+    <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.charAt called on null or undefined");
+list = `${list}`;
+return list.charAt(+callback);</body></method>
+    <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.at called on null or undefined");
+list = `${list}`;
+return list.at(+callback);</body></method>
+    <method name="stringCodePointAt" path="String.codePointAt" native="STRING_CODE_POINT_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.codePointAt called on null or undefined");
+list = `${list}`;
+return list.codePointAt(+callback);</body></method>
+    <method name="stringSlice" path="String.slice" native="STRING_SLICE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.slice called on null or undefined");
+list = `${list}`;
+return list.slice(+callback, option === undefined ? undefined : +option);</body></method>
+    <method name="stringSubstring" path="String.substring" native="STRING_SUBSTRING" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.substring called on null or undefined");
+list = `${list}`;
+return list.substring(+callback, option === undefined ? undefined : +option);</body></method>
+    <method name="stringIndexOf" path="String.indexOf" native="STRING_INDEX_OF" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.indexOf called on null or undefined");
+list = `${list}`;
+return list.indexOf(`${callback}`, +option);</body></method>
+    <method name="stringLastIndexOf" path="String.lastIndexOf" native="STRING_LAST_INDEX_OF" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.lastIndexOf called on null or undefined");
+list = `${list}`;
+return list.lastIndexOf(`${callback}`, +option);</body></method>
+    <method name="stringIncludes" path="String.includes" native="STRING_INCLUDES" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.includes called on null or undefined");
+list = `${list}`;
+if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
+  const matcher = callback[Symbol.match];
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.includes: the search string must not be a regular expression");
+}
+return list.includes(`${callback}`, option === undefined ? undefined : +option);</body></method>
+    <method name="stringStartsWith" path="String.startsWith" native="STRING_STARTS_WITH" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.startsWith called on null or undefined");
+list = `${list}`;
+if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
+  const matcher = callback[Symbol.match];
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.startsWith: the search string must not be a regular expression");
+}
+return list.startsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
+    <method name="stringEndsWith" path="String.endsWith" native="STRING_ENDS_WITH" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.endsWith called on null or undefined");
+list = `${list}`;
+if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
+  const matcher = callback[Symbol.match];
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.endsWith: the search string must not be a regular expression");
+}
+return list.endsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
+    <method name="stringTrim" path="String.trim" native="STRING_TRIM" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trim called on null or undefined");
+list = `${list}`;
+return list.trim();</body></method>
+    <method name="stringTrimStart" path="String.trimStart" native="STRING_TRIM_START" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trimStart called on null or undefined");
+list = `${list}`;
+return list.trimStart();</body></method>
+    <method name="stringTrimEnd" path="String.trimEnd" native="STRING_TRIM_END" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trimEnd called on null or undefined");
+list = `${list}`;
+return list.trimEnd();</body></method>
+    <method name="stringIsWellFormed" path="String.isWellFormed" native="STRING_IS_WELL_FORMED" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.isWellFormed called on null or undefined");
+list = `${list}`;
+return list.isWellFormed();</body></method>
+    <method name="stringToWellFormed" path="String.toWellFormed" native="STRING_TO_WELL_FORMED" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toWellFormed called on null or undefined");
+list = `${list}`;
+return list.toWellFormed();</body></method>
+    <method name="stringRepeat" path="String.repeat" native="STRING_REPEAT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.repeat called on null or undefined");
+list = `${list}`;
+return list.repeat(+callback);</body></method>
+    <method name="stringPadStart" path="String.padStart" native="STRING_PAD_START" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.padStart called on null or undefined");
+list = `${list}`;
+return list.padStart(+callback, option === undefined ? undefined : `${option}`);</body></method>
+    <method name="stringPadEnd" path="String.padEnd" native="STRING_PAD_END" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.padEnd called on null or undefined");
+list = `${list}`;
+return list.padEnd(+callback, option === undefined ? undefined : `${option}`);</body></method>
+    <method name="stringToLowerCase" path="String.toLowerCase" native="PROTO_STRING_TOLOWERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLowerCase called on null or undefined");
+list = `${list}`;
+return list.toLowerCase();</body></method>
+    <method name="stringToUpperCase" path="String.toUpperCase" native="PROTO_STRING_TOUPPERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toUpperCase called on null or undefined");
+list = `${list}`;
+return list.toUpperCase();</body></method>
+    <method name="stringToLocaleLowerCase" path="String.toLocaleLowerCase" native="PROTO_STRING_TOLOCALELOWERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLocaleLowerCase called on null or undefined");
+list = `${list}`;
+return list.toLocaleLowerCase();</body></method>
+    <method name="stringToLocaleUpperCase" path="String.toLocaleUpperCase" native="PROTO_STRING_TOLOCALEUPPERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLocaleUpperCase called on null or undefined");
+list = `${list}`;
+return list.toLocaleUpperCase();</body></method>
+    <method name="stringLocaleCompare" path="String.localeCompare" native="PROTO_STRING_LOCALECOMPARE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.localeCompare called on null or undefined");
+list = `${list}`;
+return list.localeCompare(`${callback}`);</body></method>
+    <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.normalize called on null or undefined");
+list = `${list}`;
+return list.normalize(callback === undefined ? undefined : `${callback}`);</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>

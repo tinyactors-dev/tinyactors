@@ -1219,6 +1219,16 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
     call->list = receiver;
     call->callback = first;
     call->option = second;
+    if (ta_native_methods[call->id].owner == TA_STRING) {
+        /* A String method converts its receiver and arguments in guest code only when one of
+         * them is an object or a Symbol (ToPrimitive can call a guest method; ToString(Symbol)
+         * throws); primitives stay with the native kernel. */
+        uint8_t kinds[3] = {ta_tag_kind(receiver.bits), ta_tag_kind(first.bits), ta_tag_kind(second.bits)};
+        call->route = false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (kinds[i] == TA_SYMBOL || ta_object_type(kinds[i])) call->route = true;
+        return true;
+    }
     switch (call->id) {
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
