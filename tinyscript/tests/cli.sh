@@ -78,7 +78,7 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
@@ -182,7 +182,7 @@ for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;';
     echo "export function main() { $js return 1; }" > "$scratch/tdz.js"
     "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
     if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/tdz-result" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/tdz-result"
+    grep -q "uncaught exception" "$scratch/tdz-result"
 done
 "$binary" compile --out "$scratch/build/" tests/sets.js
 test "$("$binary" run "$scratch/build/sets.wasm")" = 0
@@ -300,7 +300,7 @@ SOURCE
 "$binary" compile --out "$scratch/build/" "$scratch/plain.js"
 cmp "$scratch/build/plain.wasm" "$scratch/build/erased.wasm"
 test "$("$binary" run "$scratch/build/erased.wasm")" = 12
-for expression in '0 ?? 1 || 2' '0 && 1 ?? 2' '0 ?? unknownName'; do
+for expression in '0 ?? 1 || 2' '0 && 1 ?? 2'; do
     echo "export function main() { return $expression; }" > "$scratch/invalid.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
 done

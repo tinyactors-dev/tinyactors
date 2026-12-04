@@ -122,7 +122,7 @@ typedef struct {
     uint32_t binding_count;
     bool saw_return;
     bool widen_result, widen_local;
-    bool private_disabled, retry_private, has_vars;
+    bool private_disabled, retry_private;
     bool library;
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
     ta_bytes initializing;
@@ -1629,8 +1629,6 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
     return true;
 }
 
-/* typeof has a special rule for a bare, unresolvable reference. An
- * operand with a call or property access still evaluates normally. */
 static uint8_t ta_error_class(ta_token token)
 {
     if (token.kind != TA_WORD || token.text.length < 5 ||
@@ -1640,6 +1638,35 @@ static uint8_t ta_error_class(ta_token token)
     return 0;
 }
 
+/* Globals that are still pending in the profile have a distinct diagnostic.
+ * An arbitrary unbound identifier is valid source and can throw at runtime. */
+static int ta_global_type(ta_token name)
+{
+    for (size_t i = 0; i < sizeof ta_global_names / sizeof ta_global_names[0]; ++i)
+        if (ta_is(name, ta_global_names[i].name)) return ta_global_names[i].type;
+    return -1;
+}
+
+static bool ta_reference_error(ta_reader *reader, ta_body *body, ta_token name, bool initializing)
+{
+    ta_bytes suffix = ta_text(initializing ? " is uninitialized" : " is not defined");
+    uint8_t *text = ta_allocate(body->program->scratch, name.text.length + suffix.length, 1);
+    if (!text) return ta_error(reader, "reference diagnostic exceeds compiler workspace");
+    ta_copy(text, name.text.data, name.text.length);
+    ta_copy(text + name.text.length, suffix.data, suffix.length);
+    ta_integer(&body->writer, TA_ERROR_REFERENCEERROR);
+    if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = {text, name.text.length + suffix.length}})) return false;
+    ta_box_value(body, TA_STRING);
+    ta_box_value(body, TA_VOID);
+    ta_call_intrinsic(body, TA_INTRINSIC_ERROR_NEW);
+    ta_box_value(body, TA_RECORD);
+    body->program->exception_tag = true;
+    ta_index_instruction(&body->writer, TA_OP_THROW, 0);
+    return true;
+}
+
+/* A bare unresolved reference under typeof has a special evaluation rule.
+ * Member access and calls still evaluate the reference normally. */
 static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     ta_reader look = *reader;
@@ -1656,25 +1683,10 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     }
     ta_token next = ta_peek(&look);
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
-    unsigned atom = TA_NAME_UNDEFINED;
-    if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
-        ta_error_class(name) || ta_is(name, "WeakRef") || ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
-        ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
-    else if (ta_is(name, "JSON") || ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
-    /* A later lexical declaration in this block or an enclosing block is
-     * already bound but uninitialized. Only trap if the path is executed. */
-    unsigned inner = 0;
-    if (ta_equal(name.text, body->initializing)) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
-    for (uint32_t at = look.position; at + 1 < body->function->end; ++at) {
-        ta_token token = look.source->tokens[at];
-        if (ta_is(token, "{")) ++inner;
-        else if (ta_is(token, "}")) { if (inner != 0) --inner; }
-        else if (inner == 0 && (ta_is(token, "let") || ta_is(token, "const")) &&
-                 !ta_is(look.source->tokens[at - 1], "(") && ta_equal(name.text, look.source->tokens[at + 1].text)) {
-            ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
-            break;
-        }
-    }
+    if (ta_equal(name.text, body->initializing)) return false;
+    int global = ta_global_type(name);
+    unsigned atom = ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ?
+        TA_NAME_FUNCTION : global >= 0 ? (unsigned)global : TA_NAME_UNDEFINED;
     reader->position = look.position;
     ta_emit_type_name(&body->writer, atom);
     expr->types[expr->depth++] = TA_STRING;
@@ -1829,6 +1841,14 @@ static bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (token.identifier && ta_equal(token.text, body->initializing) && !ta_local(body, token.text)) {
+        if (!ta_reference_error(reader, body, token, true)) return false;
+        ++reader->position;
+        expression->types[expression->depth++] = TA_DYNAMIC;
+        expression->wants_operand = false;
+        return true;
+    }
+
     if (reader->position + 1 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 1];
         bool prefix = ta_update_token(token);
@@ -2047,7 +2067,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 else if (ta_is(token, "Infinity")) ta_number_constant(&body->writer, ta_binary64_infinity());
                 else if (ta_is(token, "undefined")) type = TA_VOID;
                 else if (ta_is(token, "this")) { ta_box_value(body, TA_VOID); type = TA_DYNAMIC; }
-                else return ta_error(reader, "unknown binding");
+                else {
+                    if (!token.identifier) return ta_error(reader, "unsupported expression");
+                    if (ta_global_type(token) >= 0) return ta_error(reader, "first-class access to this global is not implemented");
+                    if (!ta_reference_error(reader, body, token, false)) return false;
+                    type = TA_DYNAMIC;
+                }
                 expression->types[expression->depth++] = type;
                 expression->wants_operand = false;
                 ++reader->position;
@@ -3561,7 +3586,6 @@ static bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_b
         ta_token name = tokens[i];
         if (name.closure) { i = body->program->closures[name.closure - 1]->after - 1; continue; }
         if (!name.function_var) continue;
-        body->has_vars = true;
         if (name.kind != TA_WORD || ta_is(name, "console"))
             return ta_error(reader, "unsupported var binding");
         ta_binding *b = ta_local(body, name.text);
@@ -3618,11 +3642,10 @@ static bool ta_var_statement(ta_reader *reader, ta_body *body)
 }
 
 /* Instantiate the enclosing block before running its statements. Functions
- * can capture an uninitialized binding. Reading or writing it still traps
- * until its declaration executes. Block entry runs anew on each iteration. */
+ * can capture an uninitialized binding. Reading or writing it throws
+ * ReferenceError until its declaration executes. Block entry runs anew on each iteration. */
 static bool ta_scope_cells(ta_reader *reader, ta_body *body)
 {
-    if (!body->program->closure_count && !body->has_vars) return true;
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     bool function_scope = reader->position == source->body;
     uint32_t first = body->binding_count, depth = 0;
@@ -3636,7 +3659,13 @@ static bool ta_scope_cells(ta_reader *reader, ta_body *body)
                 for (uint32_t j = 0; j < source->parameter_count; ++j)
                     if (ta_equal(source->parameters[j], name)) return ta_error(reader, "lexical declaration redeclares a parameter");
             }
-            if (declaration || ta_captured(body, name) || ta_local(body, name)) {
+            bool early_use = false;
+            for (uint32_t j = reader->position; j < i && !early_use; ++j) {
+                ta_token earlier = reader->source->tokens[j];
+                if (earlier.closure) j = body->program->closures[earlier.closure - 1]->after - 1;
+                else early_use = earlier.identifier && ta_equal(earlier.text, name);
+            }
+            if (declaration || early_use || ta_captured(body, name) || ta_local(body, name)) {
                 if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
                 for (uint32_t j = first; j < body->binding_count; ++j)
                     if (ta_equal(body->bindings[j].name, name)) return ta_error(reader, "duplicate lexical binding");
@@ -3947,6 +3976,17 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         return ta_end_statement(reader);
     }
     ta_binding *binding = ta_local(body, ta_peek(reader).text);
+    if (!binding && head.identifier && reader->position + 1 < reader->source->count &&
+        ta_is(reader->source->tokens[reader->position + 1], "=") &&
+        ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX && ta_global_type(head) < 0) {
+        /* Strict assignment resolves the reference, evaluates the RHS, then
+         * PutValue throws. RHS effects and exceptions therefore happen first. */
+        reader->position += 2;
+        uint8_t rhs = ta_compile_expression(reader, body);
+        if (!rhs) return false;
+        if (rhs != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+        return ta_reference_error(reader, body, head, false) && ta_end_statement(reader);
+    }
     if (binding != NULL && reader->position + 1 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 1];
         if (ta_is(next, "=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, 0});

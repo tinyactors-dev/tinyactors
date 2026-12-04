@@ -55,7 +55,7 @@ typedef struct {
 } message_data;
 
 typedef struct {
-    unsigned errors, evaluations, live_payloads;
+    unsigned errors, exceptions, evaluations, live_payloads;
 } observation;
 
 static ta_tinyscript_bytes text(const char *s) {
@@ -453,9 +453,16 @@ static ta_status evaluate(const ta_datamodel_call *call, uint32_t id, int write)
     ta_tinyscript_value number = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = id};
     const uint32_t slots[] = {FUNCTIONS, EXPRESSION, VALUE};
     if (refresh_states(instance, call->environment) &&
-        ta_tinyscript_write_slot(instance->realm, EXPRESSION, &number) == TA_TINYSCRIPT_OK &&
-        run(instance, write ? "write" : "read", slots, write ? 3u : 2u))
-        return TA_OK;
+        ta_tinyscript_write_slot(instance->realm, EXPRESSION, &number) == TA_TINYSCRIPT_OK) {
+        ta_tinyscript_status status = run_status(instance, write ? "write" : "read", slots, write ? 3u : 2u);
+        if (status == TA_TINYSCRIPT_DONE) return TA_OK;
+        if (status == TA_TINYSCRIPT_THROWN) {
+            /* The processor queues error.execution. The chart decides how to
+             * handle that event and must still reach its passing final state. */
+            ++stats->exceptions;
+            return TA_ERROR_EXECUTION;
+        }
+    }
     ++stats->errors;
     return TA_ERROR_EXECUTION;
 }
@@ -748,8 +755,8 @@ done:
     }
     free(memory);
     free(image_bytes);
-    printf("%s %s (%u Tinyscript evaluations, %u errors)\n", passed ? "PASS" : "FAIL", path,
-           stats.evaluations, stats.errors);
+    printf("%s %s (%u Tinyscript evaluations, %u guest exceptions, %u adapter errors)\n", passed ? "PASS" : "FAIL", path,
+           stats.evaluations, stats.exceptions, stats.errors);
     return passed;
 }
 

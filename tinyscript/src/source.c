@@ -115,6 +115,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
+                .identifier = ta_equal(name, ta_text("identifier")),
                 .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
             try_clauses = 0;
             function_var = false;
