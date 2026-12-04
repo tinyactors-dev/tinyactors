@@ -1,0 +1,33 @@
+export function main() {
+    const symbol = Symbol("field");
+    const parent = {[symbol]: 15, tag: 4};
+    const item = Object.create(parent);
+    item.own = undefined;
+    const get = Reflect.get, has = Reflect.has, ownKeys = Reflect.ownKeys;
+    const getParent = Reflect.getPrototypeOf, setParent = Reflect.setPrototypeOf;
+    if (get(item, symbol) !== 15 || get(item, "tag", null) !== 4 || !has(item, "own") || has(item, "missing")) return 1;
+    const keys = ownKeys(item);
+    if (keys.length !== 1 || keys[0] !== "own" || ownKeys(parent)[1] !== symbol) return 2;
+    const substitute = Object.create(null);
+    if (get(item, "__proto__", substitute) !== null || get(item, "__proto__") !== parent) return 3;
+    if (getParent(item) !== parent || !setParent(item, substitute) || getParent(item) !== substitute) return 4;
+    if (has(item, symbol) || setParent(substitute, item) || getParent(substitute) !== null) return 5;
+    if (setParent(Object.prototype, item) || !setParent(Object.prototype, null)) return 6;
+    const list = [5, 6];
+    if (!has(list, "length") || !has(list, 0) || get(list, 1) !== 6) return 7;
+    if (getParent(list) !== Array.prototype || !setParent(list, parent) || get(list, symbol) !== 15) return 8;
+    const a = new Map(), b = new Map();
+    a.set(1,2);
+    if (get(a, "size") !== 1 || get(a, "size", b) !== 0) return 9;
+    try { get(a, "size", []); return 10; } catch (e) { if (e.name !== "TypeError") return 11; }
+    try { get({}, "__proto__", null); return 12; } catch (e) { if (e.name !== "TypeError") return 13; }
+    try { has("hello", "length"); return 14; } catch (e) { if (e.name !== "TypeError") return 15; }
+    try { get(2, "toString"); return 16; } catch (e) { if (e.name !== "TypeError") return 17; }
+    try { setParent(1, {}); return 18; } catch (e) { if (e.name !== "TypeError") return 19; }
+    try { setParent({}, 2); return 20; } catch (e) { if (e.name !== "TypeError") return 21; }
+    try { getParent(2); return 22; } catch (e) { if (e.name !== "TypeError") return 23; }
+    if (get.name !== "get" || get.length !== 2 || ownKeys.name !== "ownKeys" || getParent.length !== 1) return 24;
+    try { ownKeys(1); return 25; } catch (e) { if (e.name !== "TypeError") return 26; }
+    try { Reflect.ownKeys("x"); return 27; } catch (e) { if (e.name !== "TypeError") return 28; }
+    return 0;
+}

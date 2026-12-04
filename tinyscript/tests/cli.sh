@@ -80,6 +80,7 @@ test "$("$binary" run tests/numeric-boxes.js)" = 0
 test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/new-target.js)" = 0
 test "$("$binary" run tests/reflect-construct.js)" = 0
+test "$("$binary" run tests/reflect-properties.js)" = 0
 for statement in 'const invalid = new.target;' 'const invalid = () => new.target;'; do
     echo "$statement export function main() { return invalid; }" > "$scratch/invalid-new-target.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-new-target.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -243,7 +244,7 @@ done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
+for js in 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' '/x/.test(Symbol())'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
