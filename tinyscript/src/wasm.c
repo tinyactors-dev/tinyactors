@@ -81,6 +81,21 @@ typedef struct {
     double locals[TA_MAX_LOCALS];
 } ta_frame;
 
+typedef struct {
+    ta_buffer *storage;
+    size_t length;
+} ta_string_prefix;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING } ta_object_kind;
+
+typedef struct {
+    ta_object_kind kind;
+    union {
+        const ta_bigint *bigint;
+        ta_string_prefix string;
+    } value;
+} ta_object;
+
 struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
     ta_frame frames[TA_FRAME_DEPTH];
@@ -93,7 +108,7 @@ struct ta_tinyscript_invocation {
     ta_bytes input;
     ta_wire_join cli_arguments;
     ta_arena managed;
-    const ta_bigint **objects;
+    ta_object *objects;
     uint32_t object_count;
     uint32_t object_capacity;
     uint32_t pending_intrinsic;
@@ -766,12 +781,12 @@ static const ta_bigint *ta_managed_bigint(ta_tinyscript_invocation *invocation)
 {
     double handle = ta_pop(invocation);
     if (handle < 1 || handle > invocation->object_count) return NULL;
-    return invocation->objects[(uint32_t)handle - 1];
+    const ta_object *object = &invocation->objects[(uint32_t)handle - 1];
+    return object->kind == TA_OBJECT_BIGINT ? object->value.bigint : NULL;
 }
 
-static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigint *value)
+static bool ta_store_object(ta_tinyscript_invocation *invocation, ta_object object)
 {
-    if (value == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     if (invocation->object_count == invocation->object_capacity) {
         uint32_t current = invocation->object_capacity;
         if (current > INT32_MAX / 2) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
@@ -779,15 +794,22 @@ static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigi
         size_t available = invocation->managed.capacity - invocation->managed.used;
         if (capacity > available / sizeof invocation->objects[0])
             return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        const ta_bigint **objects = ta_allocate(&invocation->managed,
-            (size_t)capacity * sizeof objects[0], _Alignof(ta_bigint *));
+        ta_object *objects = ta_allocate(&invocation->managed,
+            (size_t)capacity * sizeof objects[0], _Alignof(ta_object));
         if (objects == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
         ta_copy(objects, invocation->objects, (size_t)current * sizeof objects[0]);
         invocation->objects = objects;
         invocation->object_capacity = capacity;
     }
-    invocation->objects[invocation->object_count++] = value;
-    return ta_push(invocation, invocation->object_count);
+    invocation->objects[invocation->object_count++] = object;
+    double handle = invocation->object_count;
+    return ta_push(invocation, object.kind == TA_OBJECT_STRING ? -handle : handle);
+}
+
+static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigint *value)
+{
+    if (value == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_BIGINT, .value.bigint = value});
 }
 
 static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
@@ -819,26 +841,98 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
         (ta_bigint_operation){left, right, operator}));
 }
 
-static bool ta_read_string(ta_tinyscript_invocation *invocation, ta_bytes *units)
+typedef struct {
+    ta_bytes units;
+    ta_buffer *storage;
+    uint8_t single[2];
+} ta_string_view;
+
+/* Nonnegative string references address literal records in the image. Negative
+ * references address an immutable prefix in this invocation's object table. */
+static bool ta_string_view_at(ta_tinyscript_invocation *invocation, double reference, ta_string_view *view)
 {
-    double offset = ta_pop(invocation);
+    if (reference <= (double)INT32_MIN + 65536) {
+        uint32_t encoded = (uint32_t)(reference - (double)INT32_MIN);
+        uint32_t unit = encoded == 0 ? 0 : encoded - 1;
+        view->single[0] = (uint8_t)unit;
+        view->single[1] = (uint8_t)(unit >> 8);
+        view->units = (ta_bytes){view->single, encoded == 0 ? 0u : 2u};
+        view->storage = NULL;
+        return true;
+    }
+    if (reference < 0) {
+        if (-reference > invocation->object_count) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+        const ta_object *object = &invocation->objects[(uint32_t)-reference - 1];
+        if (object->kind != TA_OBJECT_STRING) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+        ta_string_prefix prefix = object->value.string;
+        *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
+        return true;
+    }
     ta_bytes data = invocation->module->data;
-    if (offset < 0 || data.length < 4 || offset > (double)(data.length - 4))
+    if (data.length < 4 || reference > (double)(data.length - 4))
         return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    const uint8_t *header = data.data + (size_t)offset;
+    const uint8_t *header = data.data + (size_t)reference;
     uint32_t count = 0;
     for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
-    if (count > (data.length - (size_t)offset - 4) / 2)
+    if (count > (data.length - (size_t)reference - 4) / 2)
         return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
-    *units = (ta_bytes){header + 4, (size_t)count * 2};
+    *view = (ta_string_view){.units = {header + 4, (size_t)count * 2}};
     return true;
 }
 
-static bool ta_string_equality(ta_tinyscript_invocation *invocation)
+static bool ta_string_concat(ta_tinyscript_invocation *invocation, ta_string_view left, ta_bytes right)
 {
-    ta_bytes right, left;
-    if (!ta_read_string(invocation, &right) || !ta_read_string(invocation, &left)) return false;
-    return ta_push(invocation, ta_equal(left, right));
+    if (right.length > SIZE_MAX - left.units.length) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    size_t length = left.units.length + right.length;
+    if (length / 2 > INT32_MAX) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    ta_buffer *storage = left.storage;
+    /* Only the newest prefix may append to a backing buffer. Older aliases
+     * retain their lengths, even if a different branch later appends to them. */
+    if (storage == NULL || left.units.length != storage->length || length > storage->capacity) {
+        ta_arena *arena = &invocation->managed;
+        storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+        if (storage == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        size_t available = arena->capacity - arena->used;
+        if (length > available) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        size_t capacity = length <= available / 2 ? length * 2 : length;
+        uint8_t *bytes = ta_allocate(arena, capacity, 1);
+        *storage = (ta_buffer){bytes, capacity, left.units.length};
+        ta_copy(bytes, left.units.data, left.units.length);
+    }
+    ta_copy(storage->data + left.units.length, right.data, right.length);
+    storage->length = length;
+    return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
+}
+
+static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+{
+    double index = ta_pop(invocation);
+    ta_string_view text;
+    if (!ta_string_view_at(invocation, ta_pop(invocation), &text)) return false;
+    if (index != index) index = 0;
+    bool code = intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT;
+    /* Truncate finite indices toward zero only after bounding the C cast. */
+    if (index <= -1 || index >= (double)(text.units.length / 2) || text.units.length == 0)
+        return ta_push(invocation, code ? ta_binary64_nan() : (double)INT32_MIN);
+    size_t position = index < 0 ? 0 : (size_t)index * 2;
+    uint32_t unit = text.units.data[position] | ((uint32_t)text.units.data[position + 1] << 8);
+    return ta_push(invocation, code ? (double)unit : (double)INT32_MIN + 1 + unit);
+}
+
+static bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+{
+    double right_ref = ta_pop(invocation);
+    ta_string_view right;
+    if (!ta_string_view_at(invocation, right_ref, &right)) return false;
+    if (intrinsic == TA_INTRINSIC_STRING_LENGTH) return ta_push(invocation, (double)(right.units.length / 2));
+    double left_ref = ta_pop(invocation);
+    ta_string_view left;
+    if (!ta_string_view_at(invocation, left_ref, &left)) return false;
+    if (intrinsic == TA_INTRINSIC_STRING_EQUAL)
+        return ta_push(invocation, left_ref == right_ref || ta_equal(left.units, right.units));
+    if (right.units.length == 0) return ta_push(invocation, left_ref);
+    if (left.units.length == 0) return ta_push(invocation, right_ref);
+    return ta_string_concat(invocation, left, right.units);
 }
 
 static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request *request, ta_buffer *bytes)
@@ -889,9 +983,9 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
                          invocation->managed.capacity - invocation->managed.used, 0};
     uint8_t magnitude[TA_BIGINT_BYTES];
     if (intrinsic == TA_INTRINSIC_STRING_LOG) {
-        ta_bytes units;
-        if (!ta_read_string(invocation, &units)) return false;
-        if (!ta_string_utf8(units, &message)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        ta_string_view view;
+        if (!ta_string_view_at(invocation, ta_pop(invocation), &view)) return false;
+        if (!ta_string_utf8(view.units, &message)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
         request.argument_count = 1;
         request.argument = (ta_wire_value){.kind = TA_WIRE_BYTES, .bytes = {message.data, message.length}};
         message.data += message.length;
@@ -1192,7 +1286,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO)
                     return ta_bigint_instruction(invocation, intrinsic);
-                if (intrinsic == TA_INTRINSIC_STRING_EQUAL) return ta_string_equality(invocation);
+                if (intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
+                    return ta_string_character(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||
+                    intrinsic == TA_INTRINSIC_STRING_LENGTH) return ta_string_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
                 if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
                 return ta_effect(invocation, intrinsic);

@@ -78,7 +78,7 @@ printf '🪲🪲🪲\n�x�\nABq\na\000b\010\013\014\n' > "$scratch/expected-s
 "$binary" compile --out "$scratch/build/" "$scratch/strings.js"
 "$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
 cmp "$scratch/expected-strings" "$scratch/actual-strings"
-printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\n' > "$scratch/expected-strings"
+printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\nABC\nABD\nAB\nABCABC\n6\n1\nABD\n🪲\n1\n55358\n57010\n55358\nnan\n0\n1\n9\nB\nempty\n' > "$scratch/expected-strings"
 "$binary" compile --out "$scratch/build/" tests/strings.ts
 "$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
 cmp "$scratch/expected-strings" "$scratch/actual-strings"

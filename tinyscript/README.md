@@ -98,7 +98,9 @@ direct function calls, named imports, if/else, while,
 classic for loops, break and continue, and host output. Conditions use JavaScript
 truth conversion for Number, boolean, BigInt, string, null and undefined.
 String literals retain their UTF-16 code units in the image. Internal functions
-can accept and return strings, compare them, and read their length. Passing a
+can accept and return strings, concatenate them, compare them, and read their length.
+The charAt and charCodeAt methods index UTF-16 code units. A concatenation can
+extend existing storage while earlier string values keep their original length and contents. Passing a
 literal through a branch or function needs no heap allocation. Console output
 converts lone surrogates to the UTF-8 replacement character. Conditional branches
 and logical operands currently need matching representations. Only the selected

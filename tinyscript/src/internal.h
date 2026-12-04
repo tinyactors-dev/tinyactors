@@ -18,7 +18,7 @@ enum {
     TA_BREAK_LOOP,
     TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
-    TA_STRING = 3, /* Immutable UTF-16 record in image memory. */
+    TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,

@@ -5,7 +5,7 @@
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for scalar binding and lowering. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
-    <section title="Heap and identity">The scalar profile uses caller-owned arenas and has no JavaScript heap. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
+    <section title="Heap and identity">The runtime stores immutable BigInts and dynamically concatenated strings in an invocation-owned arena with typed handles. String literals live in the image. An immutable string prefix can share its backing buffer with a longer string, and a branch from an older prefix gets separate storage. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
     <section title="WASM image linking">An artifact imports each intrinsic on its first emitted use. Standard numeric operations compile without imports or linear memory. Residual direct function calls are linked after all import slots are known. The tinyscript.abi custom section contains two bytes. Version 1 selects the scalar export convention. Its flags byte is 1 for the input region at address 65536, otherwise 0. Standard WASM hosts may ignore this section. The C loader resolves imports by name and type and also accepts the earlier fixed import tables.</section>
     <section title="Effects">The core has no ambient filesystem, clock, output or random source. Effects use a capability message boundary. The runtime parks an invocation on a request and resumes it on a validated reply carrying the same invocation-local request number. Generators suspend through a separate execution mechanism.</section>
@@ -164,7 +164,7 @@
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
     <feature name="Set" area="built-in" status="planned">Ordered SameValueZero set with mutation-visible iterators.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
-    <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Dynamic string construction, boxed strings and prototype methods are planned.</feature>
+    <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Mixed-type concatenation, boxed strings and other prototype methods are planned.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Symbol" area="built-in" status="planned">Identity keys, own symbol properties and well-known protocol symbols.</feature>
     <feature name="SyntaxError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -448,6 +448,8 @@
     <signature name="i32-to-void" arguments="i32" result="void" extension="bigint"/>
     <signature name="void-to-i32" arguments="" result="i32" extension="completion"/>
     <signature name="number-kind-to-void" arguments="f64 i32" result="void" extension="completion"/>
+    <signature name="string-index-to-number" arguments="i32 f64" result="f64" extension="string"/>
+    <signature name="string-index-to-unit" arguments="i32 f64" result="i32" extension="string"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -469,6 +471,10 @@
     <intrinsic id="16" name="bigint_nonzero" type="i32-to-i32" extension="bigint"/>
     <intrinsic id="17" name="string_equal" type="pair-to-i32" extension="string"/>
     <intrinsic id="18" name="string_log" method="console.write" type="i32-to-void" extension="string"/>
+    <intrinsic id="19" name="string_concat" type="pair-to-i32" extension="string"/>
+    <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string"/>
+    <intrinsic id="21" name="string_char_code_at" type="string-index-to-number" extension="string"/>
+    <intrinsic id="22" name="string_char_at" type="string-index-to-unit" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
