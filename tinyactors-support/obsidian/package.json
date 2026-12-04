@@ -1,0 +1,17 @@
+{
+  "name": "tinyactors-news-obsidian",
+  "private": true,
+  "version": "0.1.0",
+  "description": "tinyactors news: the Obsidian plugin that publishes news posts to tinyactors.dev through tinyactors-support (ADR 0023). main.js is CommonJS, as Obsidian loads plugins.",
+  "type": "commonjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@tinyactors/wasm": "0.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

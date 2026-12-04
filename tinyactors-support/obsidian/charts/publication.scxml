@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One publication: a news note and its images, on their way to tinyactors.dev
+  through tinyactors-support's news API.
+
+  An actor of this chart runs in the plugin, named publication.<slug>, from
+  "Publish" until the post is live on the site or will never be. It knows
+  only what it decides with: the images' names, which one is next, the
+  revision the server gave the draft, how often it has tried. The note, the
+  images' bytes and the network are the plugin's, behind two I/O processors
+  (src/publications.js):
+
+    http       put.image {index}   PUT /api/news/:slug/images/:name
+               put.draft           PUT /api/news/:slug (the Markdown)
+               post.publish {revision}   POST /api/news/:slug/publish
+               get.state           GET /api/news/:slug
+               each answers `response` {status, body}, whatever the server
+               said, or fails (error.communication) when nothing answered.
+               A 401 has been through the login actor already: a fresh
+               token was asked for and tried.
+    progress   notifications for the user; never answered
+
+  The steps, each a request that is safe to send again:
+
+    images     one PUT per image, idempotent by hash
+    draft      the Markdown; the server answers its revision and its
+               problems. A draft with problems is not published.
+    publish    publish that revision: 202, and the server builds and
+               deploys the website; 200 when it is live already
+    watching   the post's state, read now and then until the website build
+               says `published` (that revision) or `failed` (its problems)
+
+  Between attempts the actor waits: 2 s, 4 s, 8 s, ... up to five minutes,
+  cut short by `online`. A day after it started it gives up. Only an
+  answer to the request in flight counts: an answer to an earlier attempt,
+  arriving late, is recognised by its sendid and dropped, unless it says
+  that attempt worked, which is as good.
+
+  Outcomes, as donedata: published, failed (with the server's problems),
+  cancelled.
+-->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="publication" initial="active">
+
+  <datamodel>
+    <!-- given at spawn -->
+    <data id="slug" expr="''"/>
+    <data id="images" expr="[]"/>
+    <data id="requestTimeout" expr="60 * 1000"/>
+    <data id="giveUpAfter" expr="24 * 60 * 60 * 1000"/>
+    <data id="watchFirst" expr="5 * 1000"/>
+    <data id="watchMost" expr="30 * 1000"/>
+    <!-- the actor's own -->
+    <data id="step" expr="'images'"/>
+    <data id="index" expr="0"/>
+    <data id="attempts" expr="0"/>
+    <data id="watches" expr="0"/>
+    <data id="request" expr="null"/>
+    <data id="revision" expr="null"/>
+    <data id="post" expr="null"/>
+    <data id="problem" expr="null"/>
+  </datamodel>
+
+  <script>
+    // Worth asking again: no answer, a server or a proxy that is busy or
+    // restarting. Any other 4xx is the server saying no, and asking again
+    // would only hear no again.
+    function retryable(status) {
+      return status === 0 || status === 408 || status === 425 || status === 429 || status >= 500;
+    }
+    function succeeded(status) {
+      return status >= 200 &amp;&amp; status &lt; 300;
+    }
+    // 2 s, 4 s, 8 s, ... up to five minutes between attempts.
+    function backoff(attempts) {
+      return Math.min(2000 * Math.pow(2, attempts - 1), 5 * 60 * 1000);
+    }
+    // How long to wait before reading the post's state again: a build
+    // takes minutes, so soon at first, then every half minute.
+    function watchDelay(watches) {
+      return Math.min(watchFirst * Math.pow(1.5, watches), watchMost);
+    }
+    // Which request the current step sends, for the http processor.
+    function requestFor(step) {
+      return { images: 'put.image', draft: 'put.draft', publish: 'post.publish', watching: 'get.state' }[step];
+    }
+    function describe(step) {
+      if (step === 'images') return images[index] + ' (' + (index + 1) + '/' + images.length + ')';
+      return { draft: 'the draft', publish: 'the publish', watching: 'the website build' }[step];
+    }
+    // The server's problems, as lines: each {line, message} or a string.
+    function problemsOf(body) {
+      var list = (body &amp;&amp; body.problems) || [];
+      return list.map(function (p) {
+        if (typeof p === 'string') return p;
+        return (p.line ? 'line ' + p.line + ': ' : '') + (p.message || JSON.stringify(p));
+      });
+    }
+    function reason(data) {
+      var body = data.body;
+      if (data.status === 401) return 'not signed in: run "Sign in" and publish again';
+      return (body &amp;&amp; (body.message || body.error_description || body.error)) || ('HTTP ' + data.status);
+    }
+    // What the post's state says about our revision.
+    function live(body) {
+      return !!body &amp;&amp; body.state === 'published' &amp;&amp;
+        (body.publishedRevision === revision || body.revision === revision || body.published === revision);
+    }
+    function broken(body) {
+      return !!body &amp;&amp; body.state === 'failed';
+    }
+    // POST publish answered 200: the server had this revision live already.
+    function already(data) {
+      return data.status === 200 || (data.body &amp;&amp; data.body.state === 'published');
+    }
+  </script>
+
+  <state id="active" initial="start">
+    <onentry>
+      <send event="give-up" id="give-up" delayexpr="giveUpAfter + 'ms'"/>
+    </onentry>
+    <onexit>
+      <cancel sendid="give-up"/>
+    </onexit>
+
+    <transition event="cancel" target="cancelled"/>
+    <transition event="give-up" target="failed">
+      <assign location="problem" expr="({ status: 0, message: 'gave up after a day of trying: ' + describe(step) + ' never got through', problems: [] })"/>
+    </transition>
+
+    <!-- An answer to an earlier attempt: already handled, or overtaken. -->
+    <transition event="response" cond="_event.sendid !== request"/>
+    <transition event="error.communication" cond="_event.sendid !== request"/>
+
+    <state id="start">
+      <transition cond="images.length === 0" target="sending">
+        <assign location="step" expr="'draft'"/>
+      </transition>
+      <transition target="sending"/>
+    </state>
+
+    <!-- One request in flight, with a timeout. -->
+    <state id="sending">
+      <onentry>
+        <send type="http" eventexpr="requestFor(step)" idlocation="request">
+          <param name="index" expr="index"/>
+          <param name="revision" expr="revision"/>
+        </send>
+        <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
+        <send type="progress" event="sending">
+          <param name="step" expr="step"/>
+          <param name="what" expr="describe(step)"/>
+          <param name="attempt" expr="attempts + 1"/>
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="request-timeout"/>
+      </onexit>
+
+      <!-- The draft: its revision, and whether the server finds problems. -->
+      <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; problemsOf(_event.data.body).length &gt; 0" target="failed">
+        <assign location="problem" expr="({ status: _event.data.status, message: 'the server found problems in the note', problems: problemsOf(_event.data.body) })"/>
+      </transition>
+      <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; !(_event.data.body &amp;&amp; _event.data.body.revision)" target="failed">
+        <assign location="problem" expr="({ status: _event.data.status, message: 'the server saved the draft but gave no revision to publish', problems: [] })"/>
+      </transition>
+      <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status)" target="sending">
+        <assign location="revision" expr="_event.data.body.revision"/>
+        <assign location="step" expr="'publish'"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
+
+      <!-- The publish: live already, or a build on its way. -->
+      <transition event="response" cond="step === 'publish' &amp;&amp; succeeded(_event.data.status) &amp;&amp; already(_event.data)" target="published">
+        <assign location="post" expr="_event.data.body"/>
+      </transition>
+      <transition event="response" cond="step === 'publish' &amp;&amp; succeeded(_event.data.status)" target="watching">
+        <assign location="post" expr="_event.data.body"/>
+        <assign location="step" expr="'watching'"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
+
+      <!-- The post's state, while the website builds. -->
+      <transition event="response" cond="step === 'watching' &amp;&amp; succeeded(_event.data.status) &amp;&amp; live(_event.data.body)" target="published">
+        <assign location="post" expr="_event.data.body"/>
+      </transition>
+      <transition event="response" cond="step === 'watching' &amp;&amp; succeeded(_event.data.status) &amp;&amp; broken(_event.data.body)" target="failed">
+        <assign location="problem" expr="({ status: _event.data.status, message: 'the website did not take the post', problems: problemsOf(_event.data.body) })"/>
+      </transition>
+      <transition event="response" cond="step === 'watching' &amp;&amp; succeeded(_event.data.status)" target="watching">
+        <assign location="post" expr="_event.data.body"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
+
+      <!-- An image went through: the next, or the draft. -->
+      <transition event="response" cond="step === 'images' &amp;&amp; succeeded(_event.data.status)" target="sending">
+        <assign location="index" expr="index + 1"/>
+        <assign location="step" expr="index &lt; images.length ? 'images' : 'draft'"/>
+        <assign location="attempts" expr="0"/>
+      </transition>
+
+      <!-- The server said no, and would say it again. -->
+      <transition event="response" cond="!retryable(_event.data.status)" target="failed">
+        <assign location="problem" expr="({ status: _event.data.status, message: reason(_event.data), problems: problemsOf(_event.data.body) })"/>
+      </transition>
+      <transition event="response" target="waiting">
+        <assign location="problem" expr="({ status: _event.data.status, message: reason(_event.data), problems: [] })"/>
+      </transition>
+      <transition event="error.communication" target="waiting">
+        <assign location="problem" expr="({ status: 0, message: 'no answer from the server', problems: [] })"/>
+      </transition>
+      <transition event="request.timeout" target="waiting">
+        <assign location="problem" expr="({ status: 0, message: 'the server took too long to answer', problems: [] })"/>
+      </transition>
+    </state>
+
+    <!-- Between attempts: exponential backoff, cut short by `online`. -->
+    <state id="waiting">
+      <onentry>
+        <assign location="attempts" expr="attempts + 1"/>
+        <send event="retry" id="retry" delayexpr="backoff(attempts) + 'ms'"/>
+        <send type="progress" event="waiting">
+          <param name="step" expr="step"/>
+          <param name="what" expr="describe(step)"/>
+          <param name="seconds" expr="Math.round(backoff(attempts) / 1000)"/>
+          <param name="why" expr="problem.message"/>
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="retry"/>
+      </onexit>
+      <transition event="retry" target="sending"/>
+      <transition event="online" target="sending"/>
+      <!-- The request that timed out was answered after all, and it worked:
+           no point waiting out the backoff. -->
+      <transition event="response" cond="_event.sendid === request &amp;&amp; succeeded(_event.data.status)" target="sending"/>
+    </state>
+
+    <!-- The website builds: read the post's state again after a while. -->
+    <state id="watching">
+      <onentry>
+        <send event="look" id="look" delayexpr="watchDelay(watches) + 'ms'"/>
+        <assign location="watches" expr="watches + 1"/>
+        <send type="progress" event="building">
+          <param name="state" expr="(post &amp;&amp; post.state) || 'publishing'"/>
+          <param name="watches" expr="watches"/>
+        </send>
+      </onentry>
+      <onexit>
+        <cancel sendid="look"/>
+      </onexit>
+      <transition event="look" target="sending"/>
+      <transition event="online" target="sending"/>
+    </state>
+  </state>
+
+  <final id="published">
+    <donedata>
+      <param name="outcome" expr="'published'"/>
+      <param name="revision" expr="revision"/>
+      <param name="post" expr="post"/>
+    </donedata>
+  </final>
+
+  <final id="failed">
+    <donedata>
+      <param name="outcome" expr="'failed'"/>
+      <param name="status" expr="problem.status"/>
+      <param name="message" expr="problem.message"/>
+      <param name="problems" expr="problem.problems"/>
+    </donedata>
+  </final>
+
+  <final id="cancelled">
+    <donedata>
+      <param name="outcome" expr="'cancelled'"/>
+    </donedata>
+  </final>
+
+</scxml>
