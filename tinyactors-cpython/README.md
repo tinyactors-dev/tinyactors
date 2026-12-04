@@ -1047,9 +1047,13 @@ part, is in
   {"memory_limit": ...}}` sets another (the run above kept the default).
   It holds about a million started actors of this chart, 600 B each: at
   a million, the events after them did not fit, and at two million the
-  actors did not (the cells marked failed). Keep a larger quickjs
-  population hibernated, raise `memory_limit`, or use the `"python"`
-  datamodel. `host.quickjs_heap_bytes` reads the heap
+  actors did not (the cells marked failed). A second run the same day
+  on the same machine, with `memory_limit` at 6 GiB, fit: an actor
+  after an event accounts for 1372 B (1176 B of them quickjs's), and the
+  process holds 1687 B more for it at a million and at two million.
+  Keep a larger quickjs population hibernated, raise `memory_limit`
+  (about 1.2 KB an actor of this chart after an event), or use the
+  `"python"` datamodel. `host.quickjs_heap_bytes` reads the heap
   now, and `host.quickjs_heap_blocks` the blocks it is in, each with the
   C library's header of 16 B beside it.
 

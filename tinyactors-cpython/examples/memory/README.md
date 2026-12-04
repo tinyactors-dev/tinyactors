@@ -65,6 +65,22 @@ million the spawns did not fit (`MemoryError`). 4,000,000 was not run: it
 does not fit in the machine's 8 GiB. The other columns are the same at every count from
 100,000 up, within a byte.
 
+A second run the same day on the same machine raised quickjs's heap to
+6 GiB (`--quickjs-memory-limit 6442450944`) for the `ecmascript` rows at
+a million and two million, and every row fit. The process column of that
+run:
+
+| row | 1,000,000 | 2,000,000 |
+|---|---|---|
+| actor, started | 1087 B | 1087 B |
+| actor, after an event | 1687 B | 1687 B |
+| actor, hibernated | 85 B | 84 B |
+| message waiting | 305 B | 305 B |
+| delayed send pending | 354 B | 354 B |
+
+Its other columns are the first run's, and an actor after an event
+accounts for 1372 B: core 196 B and quickjs 1176 B.
+
 ## What the columns mean
 
 Each column but process comes from a count that is exact: the core's
@@ -121,8 +137,8 @@ column: the package has no API for them. Its tests count them.
 
 A row that fails prints what stopped it. quickjs's heap is limited to
 1 GiB unless a host's `datamodels` sets another `memory_limit`, and this
-program keeps the default: it holds about a million started actors of
-the program's chart.
+program keeps it unless `--quickjs-memory-limit` sets another: it holds
+about a million started actors of the program's chart.
 
 ## Options
 
@@ -175,6 +191,14 @@ for datamodel in python ecmascript; do
   python main.py --counts 10000,100000,1000000,2000000 \
     --datamodel $datamodel --csv results/2026-12-04.csv
 done
+```
+
+[`results/2026-12-04-quickjs-6gib.csv`](results/2026-12-04-quickjs-6gib.csv)
+holds the second run, with quickjs's heap at 6 GiB, on the same machine:
+
+```sh
+python main.py --counts 1000000,2000000 --datamodel ecmascript \
+  --quickjs-memory-limit 6442450944 --csv results/2026-12-04-quickjs-6gib.csv
 ```
 
 Each line is one row at one count: `runtime`, `datamodel`, `tracing`,
