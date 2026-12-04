@@ -2412,7 +2412,7 @@ while (true) {
         <covers case="realm-and-host-policies"/>
         <now>None of them exists.</now>
         <then>Uint8Array (which the encoders and the census need before the other typed arrays), URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</then>
-        <work>
+        <work><step>console.log, warn and error with any number of arguments, as the WHATWG Console standard's Logger does: a first string with format specifiers goes through its Formatter, and the rest are joined by single spaces into the one console.write message (today a second argument is a compile error); console.log read as a value then logs every argument too.</step>
           <step>Add the web-platform area to the features, with their sources.</step>
           <step>Implement URL with IDNA mapping tables generated from the pinned Unicode data.</step>
           <step>Run the Web Platform Tests' data files (urltestdata.json and the encoding tests).</step>
