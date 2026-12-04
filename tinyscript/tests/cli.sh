@@ -293,6 +293,15 @@ test "$("$binary" run "$scratch/build/shape-literal.wasm")" = 7
 "$binary" disassemble "$scratch/build/shape-literal.wasm" > "$scratch/shape-literal-assembly"
 grep -Eq '^func [0-9]+ shape_write$' "$scratch/shape-literal-assembly"
 grep -Eq '^func [0-9]+ shape_read$' "$scratch/shape-literal-assembly"
+"$binary" compile --out "$scratch/build/" tests/nested-shapes.ts
+test "$("$binary" run "$scratch/build/nested-shapes.wasm")" = 0
+"$binary" disassemble "$scratch/build/nested-shapes.wasm" > "$scratch/nested-assembly"
+awk '
+    $1 == "func" && $3 == "shape_read" { target = $2; found = 1 }
+    $1 == "func" { count = 0 }
+    found && $2 == "call" && $3 == target && ++count == 2 { chain = 1 }
+    END { exit !chain }
+' "$scratch/nested-assembly"
 test "$("$binary" run tests/shape-writes.ts)" = 0
 test "$("$binary" run tests/generic-shapes.ts)" = 0
 for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
