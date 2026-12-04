@@ -21,6 +21,7 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
@@ -31,6 +32,7 @@ enum {
 
 static inline uint8_t ta_wasm_type(uint8_t type)
 {
+    if (type == TA_DYNAMIC) return TA_I64;
     return type == TA_BIGINT || type == TA_NULL || type == TA_STRING || type == TA_SET ? TA_BOOLEAN : type;
 }
 
@@ -99,6 +101,18 @@ void ta_write_signed(ta_writer *writer, int32_t value);
 typedef union { double number; uint64_t bits; } ta_binary64;
 static inline double ta_binary64_nan(void) { return (ta_binary64){.bits = UINT64_C(0x7ff8000000000000)}.number; }
 static inline double ta_binary64_infinity(void) { return (ta_binary64){.bits = UINT64_C(0x7ff0000000000000)}.number; }
+
+/* Negative quiet-NaN space is private to tagged lanes. Numerical NaNs are
+ * canonicalized on entry. Every non-Number carries a signed i32 payload. */
+static inline uint64_t ta_tag_prefix(uint8_t kind)
+{
+    return UINT64_C(0xfff9000000000000) | ((uint64_t)kind << 32);
+}
+
+static inline uint8_t ta_tag_kind(uint64_t bits)
+{
+    return (bits >> 40) == UINT64_C(0xfff900) ? (uint8_t)(bits >> 32) : TA_NUMBER;
+}
 
 void ta_write_double(ta_writer *writer, double value);
 void ta_write_text(ta_writer *writer, const char *text);

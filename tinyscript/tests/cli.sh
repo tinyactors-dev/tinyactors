@@ -163,8 +163,10 @@ OUTPUT
 "$binary" run "$scratch/build/conditionals.wasm" > "$scratch/actual-choices"
 cmp "$scratch/expected-choices" "$scratch/actual-choices"
 printf '%s\n' 'export function main() { return true ? 1 : false; }' > "$scratch/mixed.js"
-if "$binary" compile --out "$scratch/build/" "$scratch/mixed.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'conditional branches require the same value representation' "$scratch/error"
+"$binary" compile --out "$scratch/build/" "$scratch/mixed.js"
+test "$("$binary" run "$scratch/build/mixed.wasm")" = 1
+"$binary" compile --out "$scratch/build/" tests/tagged.ts
+test "$("$binary" run "$scratch/build/tagged.wasm")" = 0
 # A known Number removes its fallback and all associated imports, data and relocations.
 cat > "$scratch/erased.js" <<'SOURCE'
 export function main() {
@@ -267,7 +269,9 @@ mv "$scratch/graph/policy/base.ts" "$scratch/graph/policy/unused.ts"
 if "$binary" run "$scratch/graph" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'policy/retry.ts:1:22: could not resolve imported source' "$scratch/error"
 printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
-if "$binary" run "$scratch/bad-return.js" > "$scratch/error" 2>&1; then exit 1; fi
+test -z "$("$binary" run "$scratch/bad-return.js")"
+printf '%s\n' 'export function main(): number { if (false) { return 12; } }' > "$scratch/typed-return.ts"
+if "$binary" run "$scratch/typed-return.ts" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'all normal paths' "$scratch/error"
 cat > "$scratch/for.js" <<'SOURCE'
 export function main() {

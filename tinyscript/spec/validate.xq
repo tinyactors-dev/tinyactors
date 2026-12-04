@@ -43,7 +43,7 @@ return
     then error((), 'Invalid Math member lowering')
   else if (count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@name)) or
            count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@tag ! xs:integer(.))) or
-           exists($root/export-abi/type[not(@wasm = ('i32','f64','void'))]))
+           exists($root/export-abi/type[not(@wasm = ('i32','i64','f64','void'))]))
     then error((), 'Invalid source ABI type')
   else if (count($root/modules/module) != count(distinct-values($root/modules/module/@path))) then error((), 'Duplicate source path')
   else if (some $module in $root/modules/module satisfies
@@ -65,7 +65,7 @@ return
   else if (count($signatures) != count(distinct-values($signatures/@name)) or
            exists($intrinsics[not(@type = $signatures/@name)]))
     then error((), 'Invalid intrinsic signature')
-  else if (exists($signatures[count(tokenize(@arguments, ' ')) > 3 or not(@result = ('i32', 'f64', 'void'))]))
+  else if (exists($signatures[count(tokenize(@arguments, ' ')) > 3 or not(@result = ('i32', 'i64', 'f64', 'void'))]))
     then error((), 'Unsupported intrinsic signature shape')
   else if (exists($intrinsics[not(@extension)][preceding-sibling::intrinsic[@extension]]) or
            exists($signatures[not(@extension)][preceding-sibling::signature[@extension]]))

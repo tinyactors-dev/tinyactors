@@ -12,13 +12,13 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 62,700,817 | 83,279,226 | 155,584,112 | 24.7% |
-| Numeric loop with a helper | 62,700,835 | 156,179,616 | 236,884,502 | 59.9% |
-| Branching reconnect policy | 194,701,093 | 328,454,104 | 576,553,938 | 40.7% |
-| Clamp a retry deadline with Math.min/max | 27,598,920 | 95,503,891 | 155,639,725 | 71.1% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,361,204 | 20,179,998 | 24,810,948 | 68.5% |
-| Append status lines and branch from a saved header | 1,896,369 | 2,601,207 | 3,445,453 | 27.1% |
-| Deduplicate message IDs within each batch | 31,726,635 | 35,740,047 | 93,969,309 | 11.2% |
+| Numeric loop | 62,700,809 | 83,279,226 | 155,584,112 | 24.7% |
+| Numeric loop with a helper | 62,700,827 | 156,179,616 | 236,884,502 | 59.9% |
+| Branching reconnect policy | 194,701,085 | 328,454,104 | 576,553,938 | 40.7% |
+| Clamp a retry deadline with Math.min/max | 27,598,912 | 95,503,891 | 155,639,725 | 71.1% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,181,174 | 20,179,998 | 24,810,940 | 69.4% |
+| Append status lines and branch from a saved header | 1,881,969 | 2,601,207 | 3,445,453 | 27.7% |
+| Deduplicate message IDs within each batch | 31,679,637 | 35,740,056 | 93,969,300 | 11.4% |
 
 ## Reproduce
 

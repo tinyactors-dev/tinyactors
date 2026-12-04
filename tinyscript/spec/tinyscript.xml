@@ -5,6 +5,7 @@
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
+    <section title="Runtime-typed JavaScript values">A TypeScript any, unknown or heterogeneous union, a heterogeneous JavaScript conditional, and an inferred function with different return types use a tagged i64 word. Numbers retain their binary64 bits except that numerical NaNs are canonicalized at the boxing boundary. Negative quiet-NaN space encodes the type and a signed i32 payload for references, booleans, null and undefined. Known single-type paths continue to use native lanes. Strict equality compares strings and BigInts by value and Sets by identity. The public API copies dynamic primitive results using their concrete public kinds. Generic objects, property dispatch and general operator overloading remain in scope.</section>
     <section title="Heap and identity">The runtime stores immutable BigInts and dynamically concatenated strings in an invocation-owned arena with typed handles. String literals live in the image. An immutable string prefix can share its backing buffer with a longer string, and a branch from an older prefix gets separate storage. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
     <section title="WASM image linking">An artifact imports each intrinsic on its first emitted use. Standard numeric operations compile without imports or linear memory. Residual direct function calls are linked after all import slots are known. The tinyscript.abi custom section begins with a version and flags byte. Version 1 ends there and selects the scalar export convention. Version 2 appends a nonempty unsigned LEB128 record count. Each record contains an exported function index as unsigned LEB128, its source result tag and one source tag per WASM parameter. The module signature supplies the arity. The loader validates records after decoding all sections. An implementation supporting only version 1 rejects version 2. Its flags byte is 1 for the input region at address 65536, otherwise 0. Standard WASM hosts may ignore this section. The C loader resolves imports by name and type and also accepts the earlier fixed import tables.</section>
@@ -256,7 +257,7 @@
     <feature name="Bitwise_XOR" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Bitwise_XOR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Comma_operator" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Both branches currently share a scalar representation.</feature>
+    <feature name="Conditional_operator" area="operators" status="partial">Conditional expressions evaluate the test once and execute the selected branch. Nested choices associate right. Matching branches retain their native representation. A mixed pair returns a tagged i64 word.</feature>
     <feature name="Decrement" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Destructuring" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
@@ -274,14 +275,14 @@
     <feature name="Left_shift_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Less_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Less_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Logical_AND" area="operators" status="partial">Short-circuits and returns the selected operand for matching Number, boolean, BigInt or undefined representations.</feature>
+    <feature name="Logical_AND" area="operators" status="partial">Short-circuits and returns the selected operand across the executable value types, including combinations with different runtime types.</feature>
     <feature name="Logical_AND_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Logical_NOT" area="operators" status="partial">Uses ECMAScript truth conversion on Number, boolean, BigInt and undefined.</feature>
-    <feature name="Logical_OR" area="operators" status="partial">Short-circuits and returns the selected operand for matching Number, boolean, BigInt or undefined representations.</feature>
+    <feature name="Logical_OR" area="operators" status="partial">Short-circuits and returns the selected operand across the executable value types, including combinations with different runtime types.</feature>
     <feature name="Logical_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Multiplication" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Nullish_coalescing" area="operators" status="partial">Scalar and BigInt expressions preserve their left value, including false, signed zero and NaN. Null and undefined evaluate the fallback. Known present operands remove fallback code and its imports from the image. Dynamic union types await tagged values.</feature>
+    <feature name="Nullish_coalescing" area="operators" status="partial">Scalar and BigInt expressions preserve their left value, including false, signed zero and NaN. Null and undefined evaluate the fallback. Known present operands remove fallback code and its imports from the image. For a tagged operand, a runtime null or undefined selects the fallback.</feature>
     <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
@@ -501,6 +502,7 @@
     <type name="void" tag="64" wasm="void">A function completing without a value returns undefined.</type>
     <type name="number" tag="124" wasm="f64">Pass and return binary64 Numbers.</type>
     <type name="boolean" tag="127" wasm="i32">Boolean values at the public boundary use zero or one.</type>
+    <type name="dynamic" tag="5" wasm="i64">An invocation-local tagged JavaScript value. The embedding API exchanges primitive values using their concrete public kinds. Object identities remain inside an invocation.</type>
   </export-abi>
   <wasm-signatures>
     <signature name="number-to-void" arguments="f64" result="void"/>
@@ -518,6 +520,12 @@
     <signature name="number-to-handle" arguments="f64" result="i32" extension="conversion"/>
     <signature name="handle-to-number" arguments="i32" result="f64" extension="conversion"/>
     <signature name="numbers-to-number" arguments="f64 f64" result="f64" extension="arithmetic"/>
+    <signature name="number-to-value" arguments="f64" result="i64" extension="value"/>
+    <signature name="value-to-test" arguments="i64" result="i32" extension="value"/>
+    <signature name="values-to-test" arguments="i64 i64" result="i32" extension="value"/>
+    <signature name="tagged-to-f64" arguments="i64" result="f64" extension="value"/>
+    <signature name="value-predicate" arguments="i64 i32" result="i32" extension="value"/>
+    <signature name="set-value" arguments="i32 i64" result="i32" extension="set"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -558,6 +566,16 @@
     <intrinsic id="35" name="bigint_divide" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="36" name="bigint_remainder" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="37" name="number_remainder" type="numbers-to-number" extension="arithmetic"/>
+    <intrinsic id="38" name="value_number" type="number-to-value" extension="value"/>
+    <intrinsic id="39" name="value_truth" type="value-to-test" extension="value"/>
+    <intrinsic id="40" name="value_equal" type="values-to-test" extension="value"/>
+    <intrinsic id="41" name="value_to_number" type="tagged-to-f64" extension="value"/>
+    <intrinsic id="42" name="value_numeric_plus" type="tagged-to-f64" extension="value"/>
+    <intrinsic id="43" name="value_to_bigint" type="value-to-test" extension="value"/>
+    <intrinsic id="44" name="value_number_predicate" type="value-predicate" extension="value"/>
+    <intrinsic id="45" name="set_add_value" type="set-value" extension="set"/>
+    <intrinsic id="46" name="set_has_value" type="set-value" extension="set"/>
+    <intrinsic id="47" name="set_delete_value" type="set-value" extension="set"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
