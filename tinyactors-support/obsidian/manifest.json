@@ -1,0 +1,10 @@
+{
+  "id": "tinyactors-news",
+  "name": "tinyactors news",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Write tinyactors.dev's news in Obsidian and publish it through tinyactors-support.",
+  "author": "tinyactors",
+  "authorUrl": "https://tinyactors.dev",
+  "isDesktopOnly": false
+}

@@ -1,0 +1,150 @@
+# tinyactors news for Obsidian
+
+An Obsidian plugin for writing tinyactors.dev's news as notes and publishing
+them through tinyactors-support's news API, signed in with GitHub. Only a
+maintainer of tinyactors-dev/tinyactors may publish; the server decides.
+
+## Install
+
+From a checkout, on a desktop:
+
+```sh
+tinyactors-support/obsidian/install.sh ~/path/to/vault
+```
+
+It builds the plugin (`npm ci`, then `node build.mjs`, with the node of the
+root `mise.toml`). Then it copies `dist/plugin/` into
+`<vault>/.obsidian/plugins/tinyactors-news/` and the rescue plugin into
+`tinyactors-news-rescue/`. Your settings (`data.json`) are kept. Then turn
+on "tinyactors news" in Settings → Community plugins. After that the plugin
+updates itself from the server.
+
+On a phone or a second computer, Obsidian Sync copies `main.js`,
+`manifest.json`, `styles.css` and `data.json`, and nothing else. On its
+first start the plugin fetches the other files of the server's latest
+release, checks each against its SHA-256, and reloads.
+
+## Sign in
+
+Run **Sign in** (command palette, or Settings → tinyactors news). The browser
+opens tinyactors-support's `/authorize` and you sign in with GitHub. The
+server then sends the browser to `/obsidian/callback`, and that page hands
+the code back to Obsidian at `obsidian://tinyactors-news`. This is OAuth 2.1
+with PKCE: the code is no use without the verifier, which only the plugin
+holds. The plugin's client ID is its metadata document,
+`https://mcp.tinyactors.dev/obsidian/client.json`.
+
+The access token and the refresh token are kept in Obsidian's secret
+storage, never in the vault. The plugin refreshes them before they expire,
+and once more when the server answers 401. Refreshes are made one at a time:
+the server rotates the refresh token and revokes the grant if an old one is
+used again. The settings say who is signed in. **Sign out** forgets both
+tokens.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| New news post | Asks for a title, a description and a kind. Makes `<news folder>/<Title>.md` with front matter `title`, `description`, `slug`, `kind`, `draft: true`, and asks first if the server already has that slug. |
+| Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live. Also in the ribbon and in a news note's file menu. |
+| Stop publishing current note | Cancels a publication on its way. The post on the site stays as it was. |
+| Unpublish current note | After a confirmation, takes the post off the site. The draft stays on the server, and the note is not changed. |
+| Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`. |
+| Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
+| Insert image | Inserts an image from the device or the vault, with the alt text it asks for, as `![[image|alt]]` on a line of its own. |
+| Set share image | Sets `share_image` in the front matter: the picture a shared link shows. |
+| Show share preview | Opens a side pane with the card a chat or a social site draws for the post's link, and what to fix. As you type, the draft is saved to the server (saved, never published) 1.5 s after the last change, and the server's preview is shown. |
+| Sign in, Sign out | Above. |
+| Check for a new version of this plugin, Go back to the previous version | The updater, below. |
+
+The settings hold the news folder (`News` by default), the site, the
+server, who is signed in, and the plugin's versions.
+
+## How a note becomes a post
+
+`src/core.js` turns the note into the Markdown the server takes
+(`prepare`). It changes nothing in the vault.
+
+- **Front matter.** `title`, `description` (required), `kind` (`explanation`
+  or `how-to`), `share_image`, `draft`. The slug is `slug` if it is set,
+  else the note's name made into a slug. The slug is the post's address,
+  `/news/<slug>/`, and goes in the request's URL, not in the post. A leading
+  `# Heading` is the title when there is no `title`, and is removed.
+- **Images.** `![[picture.png|alt text]]` becomes `![alt text](picture.png)`,
+  and the file is sent as `PUT /api/news/<slug>/images/picture.png`. Every
+  image needs alt text. Only png, jpeg and webp, at most 5 MB each.
+  Images on other sites are refused, and so are two images with the same
+  name.
+- **Links.** A link to another note in the news folder becomes a link to
+  its post, `/news/<its slug>/`. A link to any other note becomes plain text.
+- Every problem is listed with its line, and nothing is sent until there
+  are none.
+
+Then a **publication actor** (`charts/publication.scxml`) takes it over. It
+is named `publication.<slug>`:
+
+1. `PUT /api/news/<slug>/images/<name>` for each image (the same bytes
+   again change nothing);
+2. `PUT /api/news/<slug>` with the Markdown. The server answers the draft's
+   revision and its problems. A draft with problems is not published;
+3. `POST /api/news/<slug>/publish {revision}`. The server answers 202 and
+   builds and deploys the website, or 200 if that revision is live already;
+4. `GET /api/news/<slug>` now and then (5 s at first, then up to every
+   30 s) until the post's state is `published` at that revision, or
+   `failed` with the build's problems.
+
+A request that gets no answer, times out, or gets 408, 425, 429 or 5xx is
+sent again after 2 s, 4 s, 8 s and so on, at most five minutes apart. It is
+sent at once when the device comes back online. The actor gives up after a
+day. Any other 4xx is a refusal and ends the publication with the server's
+reason. If Obsidian closes during a publication, the note is published
+again from where it is now on the next start (the outbox in `data.json`).
+
+The **login actor** (`charts/login.scxml`) holds the sign-in, the refresh
+timer and the queue of requests waiting for a fresh token. The **updater**
+(`charts/updater.scxml`) checks `/obsidian/latest.json`. It fetches each
+changed file from `/obsidian/files/<sha256>`, checks its hash, keeps the
+versions it replaced in `versions/`, and can go back to one of them. If the
+plugin is too broken to go back by itself, turn on the rescue plugin and
+run "Put back an earlier version of tinyactors news". Each chart's comments
+give the decisions it makes and why. All three run on @tinyactors/wasm's
+`"ecmascript"` datamodel (QuickJS).
+
+## What the server serves at /obsidian/
+
+`node build.mjs [--server https://mcp.tinyactors.dev]` writes `dist/`.
+tinyactors-support serves it at `/obsidian/`:
+
+| Path | What |
+|---|---|
+| `plugin/` | the plugin's folder: `main.js` (src/ and @tinyactors/wasm in one CommonJS file), `tinyactors.wasm`, `login.scxml`, `publication.scxml`, `updater.scxml`, `manifest.json`, `styles.css`, `release.json` |
+| `latest.json` | the latest release: `{version, commit, date, message, files: {name: {sha256, bytes}}}` (the same as `plugin/release.json`) |
+| `files/<sha256>` | each file of a release under its hash, which the updater fetches and checks |
+| `rescue/` | the rescue plugin: `main.js`, `manifest.json` |
+| `client.json` | the OAuth client metadata document. Its URL is the client ID. |
+| `callback.html` | served at `/obsidian/callback`, the redirect URI. It opens `obsidian://tinyactors-news?code=…&state=…`. |
+
+The version is the first 12 hex digits of the SHA-256 of the file list.
+Keep earlier releases' `files/` beside the new ones: a device updates from
+whatever version it has.
+
+## Tests
+
+```sh
+cd tinyactors-support/obsidian && npm ci && node --test test/*.test.mjs
+```
+
+`mise run test` in tinyactors-support runs them too. They use a stand-in
+`obsidian` module (`test/harness.mjs`):
+
+- `prepare.test.mjs`: notes to posts, and the import back;
+- `publication.test.mjs`: the publication chart against a stand-in API on a
+  simulated clock: retries, backoff, late answers, refusals, give-up,
+  cancel;
+- `login.test.mjs`: the PKCE sign-in, refresh and whoami against
+  tinyactors-support's own server, with its stand-in GitHub login
+  (`SUPPORT_DIR` points at another checkout of the server);
+- `updater.test.mjs`: updates, kept versions, going back, a hash that does
+  not match;
+- `build.test.mjs`: `dist/`'s layout and hashes, and the bundle loading and
+  registering its commands.

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Back to Obsidian</title>
+<!--
+  Where GitHub sign-in ends for the tinyactors news plugin
+  (served at /obsidian/callback). It hands the code and the state to
+  Obsidian, at obsidian://tinyactors-news, which the plugin registered.
+  The code is useless without the verifier only that Obsidian holds.
+-->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 32em; margin: 4em auto; padding: 0 1em; }
+</style>
+<h1>Back to Obsidian</h1>
+<p id="say">Opening Obsidian to finish signing in…</p>
+<p><a id="open" href="obsidian://tinyactors-news">Open Obsidian</a></p>
+<script>
+  const params = new URLSearchParams(location.search);
+  const target = "obsidian://tinyactors-news?" + params.toString();
+  document.getElementById("open").href = target;
+  if (params.get("error")) document.getElementById("say").textContent =
+    "Signing in did not work: " + (params.get("error_description") || params.get("error")) + ". Obsidian will say so too.";
+  history.replaceState(null, "", location.pathname);
+  location.href = target;
+</script>
+</html>

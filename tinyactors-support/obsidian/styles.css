@@ -1,0 +1,23 @@
+/* tinyactors news: the plugin's few styles, in Obsidian's own variables. */
+
+.tinyactors-news-muted { color: var(--text-muted); }
+.tinyactors-news-problems { color: var(--text-error); white-space: pre-wrap; }
+.tinyactors-news-stacked { flex-direction: column; align-items: stretch; gap: var(--size-4-2); }
+.tinyactors-news-stacked .setting-item-control { width: 100%; }
+.tinyactors-news-stacked textarea { min-height: 4em; }
+
+/* The share preview: the card a chat or a social site draws for the link. */
+.tinyactors-news-share { padding: var(--size-4-3); }
+.tinyactors-news-share__card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--background-primary-alt);
+}
+.tinyactors-news-share__image { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; }
+.tinyactors-news-share__words { padding: var(--size-4-2) var(--size-4-3); display: grid; gap: var(--size-2-1); }
+.tinyactors-news-share__domain { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.tinyactors-news-share__title { font-weight: var(--font-semibold); }
+.tinyactors-news-share__description { color: var(--text-muted); font-size: var(--font-ui-small); }
+.tinyactors-news-share__warnings { color: var(--text-warning); margin-top: var(--size-4-3); }
+.tinyactors-news-share__ok { color: var(--text-success); margin-top: var(--size-4-3); }

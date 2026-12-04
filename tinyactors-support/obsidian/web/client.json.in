@@ -1,0 +1,9 @@
+{
+  "client_id": "@SERVER@/obsidian/client.json",
+  "client_name": "tinyactors news for Obsidian",
+  "client_uri": "@SERVER@/obsidian/",
+  "redirect_uris": ["@SERVER@/obsidian/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

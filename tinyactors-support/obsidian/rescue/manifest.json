@@ -1,0 +1,10 @@
+{
+  "id": "tinyactors-news-rescue",
+  "name": "tinyactors news rescue",
+  "version": "1.0.0",
+  "minAppVersion": "1.11.4",
+  "description": "Puts back an earlier version of \"tinyactors news\" when an update broke it. Never updates itself.",
+  "author": "tinyactors",
+  "authorUrl": "https://tinyactors.dev",
+  "isDesktopOnly": false
+}
