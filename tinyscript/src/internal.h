@@ -34,7 +34,7 @@ enum {
     TA_RECORD = 11, /* Ordinary object with an identity and prototype. */
     TA_SYMBOL = 10, /* Positive invocation handle or negative well-known ID. */
     TA_ITERATOR = 8,
-    TA_ITER_RESULT = 9,
+    TA_ITER_RESULT = 9, /* Legacy tagged representation for ordinary iterator result records. */
     TA_ARRAY = 7, /* Invocation-owned identity. */
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
@@ -260,7 +260,9 @@ static inline uint64_t ta_tag_prefix(uint8_t kind)
 
 static inline uint8_t ta_tag_kind(uint64_t bits)
 {
-    return (bits >> 40) == UINT64_C(0xfff900) ? (uint8_t)(bits >> 32) : TA_NUMBER;
+    if ((bits >> 40) != UINT64_C(0xfff900)) return TA_NUMBER;
+    uint8_t kind = (uint8_t)(bits >> 32);
+    return kind == TA_ITER_RESULT ? TA_RECORD : kind;
 }
 
 void ta_write_double(ta_writer *writer, double value);

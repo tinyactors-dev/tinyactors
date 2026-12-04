@@ -1280,7 +1280,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_WEAK_REF: case TA_WEAK_SET: case TA_WEAK_MAP: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
+        case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_WEAK_REF: case TA_WEAK_SET: case TA_WEAK_MAP: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -4800,7 +4800,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
-                ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
+                ((builtin_object || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
@@ -4879,13 +4879,6 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 expression.wants_operand = true;
                 continue;
             }
-            if (receiver == TA_ITER_RESULT) {
-                bool done = ta_take(reader, "done");
-                if (!done && !ta_expect(reader, "value")) return 0;
-                ta_call_intrinsic(body, done ? TA_INTRINSIC_ITER_RESULT_DONE : TA_INTRINSIC_ITER_RESULT_VALUE);
-                expression.types[expression.depth - 1] = done ? TA_BOOLEAN : TA_DYNAMIC;
-                continue;
-            }
             ta_token member = ta_peek(reader);
             bool factory = ta_collection_type(receiver) &&
                 (ta_is(member, "keys") || ta_is(member, "values") || ta_is(member, "entries"));
@@ -4896,7 +4889,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 expression.operators[expression.count++] = (ta_operator){.kind = TA_RECEIVER_CALL, .base = --expression.depth,
                     .opcode = ta_is(member, "keys") ? TA_ITER_KEYS : ta_is(member, "values") ? TA_ITER_VALUES : TA_ITER_ENTRIES,
                     .function = factory ? TA_INTRINSIC_ITER_MAKE : TA_INTRINSIC_ITER_NEXT,
-                    .value_type = factory ? TA_ITERATOR : TA_ITER_RESULT};
+                    .value_type = factory ? TA_ITERATOR : TA_RECORD};
                 expression.wants_operand = true;
                 continue;
             }
