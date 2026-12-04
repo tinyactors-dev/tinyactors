@@ -43,7 +43,7 @@
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const struct { const char *name; uint8_t type; } ta_global_names[] = {&#10;</xsl:text>
-    <xsl:for-each select="features/feature[@global-type]">
+    <xsl:for-each select="features/feature[@global-type and not(@native-length)]">
       <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_NAME_' || upper-case(@global-type) || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
@@ -67,8 +67,12 @@
     <xsl:for-each select="$callable-methods">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ',&#10;'"/>
     </xsl:for-each>
+    <xsl:variable name="global-functions" select="features/feature[@native-length]"/>
+    <xsl:for-each select="$global-functions">
+      <xsl:value-of select="'    TA_NATIVE_GLOBAL_' || upper-case(@name) || ',&#10;'"/>
+    </xsl:for-each>
     <xsl:text>    TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
-    <xsl:value-of select="2 * max((object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(substring-after(., '.'))))"/>
+    <xsl:value-of select="2 * max((object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(substring-after(., '.')), $global-functions/@name ! string-length(.)))"/>
     <xsl:text>]; uint8_t arity, intrinsic, result, owner; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf')) then '1' else '0') || ', 0, 0, TA_RECORD },&#10;'"/>
@@ -77,7 +81,13 @@
       <xsl:variable name="name" select="substring-after(@member, '.')"/>
       <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@name) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @function-length || ', ' || @id || ', TA_' || upper-case(@result-kind) || ', TA_' || upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_')) || ' },&#10;'"/>
     </xsl:for-each>
+    <xsl:for-each select="$global-functions">
+      <xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || @native-length || ', 0, 0, 0 },&#10;'"/>
+    </xsl:for-each>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },&#10;};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_initial_globals[] = { 0</xsl:text>
+    <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
+    <xsl:text> };&#10;_Static_assert(TA_NATIVE_COUNT &lt;= 256, "native function name references");&#10;</xsl:text>
     <xsl:text>enum ta_well_known_id {&#10;</xsl:text>
     <xsl:for-each select="well-known-symbols/symbol">
       <xsl:value-of select="'    TA_WELL_KNOWN_' || upper-case(@name) || ' = -' || @id || ',&#10;'"/>

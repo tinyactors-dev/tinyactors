@@ -3626,6 +3626,10 @@ static bool ta_global_object(ta_tinyscript_invocation *state)
         !ta_hidden_field(state, global, ta_index_key(ta_binary64_nan()), ta_pack_value(TA_NUMBER, ta_binary64_nan())) ||
         !ta_hidden_field(state, global, ta_index_key(ta_binary64_infinity()), ta_pack_value(TA_NUMBER, ta_binary64_infinity())))
         return false;
+    for (size_t i = 1; i < sizeof ta_initial_globals; ++i) {
+        unsigned id = ta_initial_globals[i];
+        if (!ta_hidden_field(state, global, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+    }
     state->global_object = global->identity;
     return ta_push(state, global->identity);
 }
