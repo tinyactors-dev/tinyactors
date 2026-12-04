@@ -1,0 +1,23 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-tui-view">
+  <description>c-cf-agents: packages/agents/src/experimental/channels/__tests__/tui-view.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/experimental/channels/__tests__/" entry="tui-view.test.ts" runner="vitest"/>
+  <stdout>✓ tui view &gt; attributes user messages by the ids this client sent
+✓ tui view &gt; reads a sender name from common metadata shapes
+✓ tui view &gt; splits an assistant message into blocks, streaming the last part
+✓ tui view &gt; links a saved message to the turn awaiting input on it
+✓ tui view &gt; places notices after their message, or at the end
+✓ tui view &gt; summarises turns and sends for the status bar
+✓ tui view helpers &gt; strips what could drive the terminal
+✓ tui view helpers &gt; toggles blocks one at a time and all of a kind
+✓ tui view helpers &gt; moves the selection through collapsible blocks
+✓ tui view helpers &gt; names where a tool call stands
+✓ tui view helpers &gt; asks this participant only for approvals and its own client calls
+✓ tui view helpers &gt; keeps one block per tool call when a live response overlaps its save
+✓ tui view helpers &gt; reads typed client tool output as JSON when it parses
+
+Tests  13 passed (13)
+</stdout>
+  <result>
+    <number>13</number>
+  </result>
+</transcript>

@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-intersection">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/intersection.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="intersection.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ intersection &gt; should be possible to use intersections
+✓ intersection &gt; should be possible to deref intersections
+✓ intersection &gt; should return `unevaluatedProperties` only if all of the multiple sub-schemas have additionalProperties set to false
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

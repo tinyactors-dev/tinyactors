@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-delayNames.types">
+  <description>c-xstate: packages/core/test/delayNames.types.test.ts</description>
+  <program root="../programs/" entry="xstate-delayNames.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ delay names in `after` &gt; rejects undeclared delay names when delays are declared
+✓ delay names in `after` &gt; accepts declared names, numbers and duration strings
+✓ delay names in `after` &gt; stays permissive without declared delays
+✓ delay names in `after` &gt; rejects malformed duration strings
+✓ delay names in `after` &gt; rejects signed shorthand unless it names a configured delay
+✓ delay names in `after` &gt; accepts the duration forms the runtime parses
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

@@ -1,0 +1,22 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-invokeInput.types">
+  <description>c-xstate: packages/core/test/invokeInput.types.test.ts</description>
+  <program root="../programs/" entry="xstate-invokeInput.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ required invoke input &gt; is required for inline actor logic that requires input
+✓ required invoke input &gt; is required for registered actor sources
+✓ required invoke input &gt; is required in invoke arrays and nested states
+✓ required invoke input &gt; is optional when the input type allows undefined
+✓ required invoke input &gt; is required in setup.createInvoke and setup.createStateConfig
+✓ required invoke input &gt; reports a readable error
+✓ required spawn input &gt; is required for context spawn and enq.spawn
+✓ undefined input &gt; does not provide required input
+✓ registered invoke input mappers &gt; types mapper arguments when actor input is unknown or any
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

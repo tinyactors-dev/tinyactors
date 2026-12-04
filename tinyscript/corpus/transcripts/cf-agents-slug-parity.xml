@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-slug-parity">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/slug-parity.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="slug-parity.test.ts" runner="vitest"/>
+  <stdout>✓ agent name slug parity &gt; "ChatAgent" → "chat-agent" (both functions agree)
+✓ agent name slug parity &gt; "MyAssistant" → "my-assistant" (both functions agree)
+✓ agent name slug parity &gt; "AIChatAgent" → "a-i-chat-agent" (both functions agree)
+✓ agent name slug parity &gt; "MCPServer" → "m-c-p-server" (both functions agree)
+✓ agent name slug parity &gt; "HTTPClient" → "h-t-t-p-client" (both functions agree)
+✓ agent name slug parity &gt; "SimpleBot" → "simple-bot" (both functions agree)
+✓ agent name slug parity &gt; "A" → "a" (both functions agree)
+✓ agent name slug parity &gt; "AB" → "ab" (both functions agree)
+✓ agent name slug parity &gt; "ThinkTestAgent" → "think-test-agent" (both functions agree)
+✓ agent name slug parity &gt; "TestAssistantAgentAgent" → "test-assistant-agent-agent" (both functions agree)
+✓ agent name slug parity &gt; "SCREAMING_CASE" → "screaming-case" (both functions agree)
+
+Tests  11 passed (11)
+</stdout>
+  <result>
+    <number>11</number>
+  </result>
+</transcript>

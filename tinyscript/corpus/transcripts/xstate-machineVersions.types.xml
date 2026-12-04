@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-machineVersions.types">
+  <description>c-xstate: packages/core/test/machineVersions.types.test.ts</description>
+  <program root="../programs/" entry="xstate-machineVersions.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ machine version types &gt; checks machine and migration versions at compile time
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

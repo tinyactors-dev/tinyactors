@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-get-response-ui-message-id">
+  <description>c-vercel-ai: packages/ai/src/ui-message-stream/get-response-ui-message-id.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/ui-message-stream/" entry="get-response-ui-message-id.test.ts" runner="vitest"/>
+  <stdout>✓ getResponseUIMessageId &gt; should return undefined when originalMessages is null
+✓ getResponseUIMessageId &gt; should return the last assistant message id when present
+✓ getResponseUIMessageId &gt; should generate new id when last message is not from assistant
+✓ getResponseUIMessageId &gt; should generate new id when messages array is empty
+✓ getResponseUIMessageId &gt; should use the responseMessageId when it is a string
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

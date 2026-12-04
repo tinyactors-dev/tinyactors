@@ -1,0 +1,35 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.cd">
+  <description>c-xstate: packages/core/test/examples.cd.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.cd.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example: CD Player &gt; should go from not_loaded to "loaded.stopped" on INSERT_CD
+✓ Example: CD Player &gt; should go from not_loaded to undefined on FAKE
+✓ Example: CD Player &gt; should go from loaded to "not_loaded" on EJECT
+✓ Example: CD Player &gt; should go from loaded to undefined on FAKE
+✓ Example: CD Player &gt; should go from {"loaded":"stopped"} to "loaded.playing" on PLAY
+✓ Example: CD Player &gt; should go from {"loaded":"stopped"} to "not_loaded" on EJECT
+✓ Example: CD Player &gt; should go from {"loaded":"stopped"} to undefined on FAKE
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to "loaded.playing" on EXPIRED_MID
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to "loaded.stopped" on EXPIRED_END
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to "loaded.stopped" on STOP
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to "not_loaded" on EJECT
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to "loaded.paused.not_blank" on PAUSE
+✓ Example: CD Player &gt; should go from {"loaded":"playing"} to undefined on FAKE
+✓ Example: CD Player &gt; should go from {"loaded":"paused"} to "loaded.playing" on PAUSE
+✓ Example: CD Player &gt; should go from {"loaded":"paused"} to "loaded.playing" on PLAY
+✓ Example: CD Player &gt; should go from {"loaded":"paused"} to "loaded.paused.blank" on TIMER
+✓ Example: CD Player &gt; should go from {"loaded":"paused"} to "not_loaded" on EJECT
+✓ Example: CD Player &gt; should go from {"loaded":"paused"} to "loaded.stopped" on STOP
+✓ Example: CD Player &gt; should go from {"loaded":{"paused": "blank"}} to "loaded.playing" on PAUSE
+✓ Example: CD Player &gt; should go from {"loaded":{"paused": "blank"}} to "loaded.playing" on PLAY
+✓ Example: CD Player &gt; should go from {"loaded":{"paused": "blank"}} to "loaded.paused.not_blank" on TIMER
+✓ Example: CD Player &gt; should go from {"loaded":{"paused": "blank"}} to "not_loaded" on EJECT
+✓ Example: CD Player &gt; should go from {"loaded":{"paused": "blank"}} to "loaded.stopped" on STOP
+
+Tests  23 passed (23)
+</stdout>
+  <result>
+    <number>23</number>
+  </result>
+</transcript>

@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-conversion">
+  <description>c-xstate: packages/core/test/conversion.test.ts</description>
+  <program root="../upstream/c-xstate/packages/core/test/" entry="conversion.test.ts" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ machineFromJSON &gt; should create a machine from a JSON config
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

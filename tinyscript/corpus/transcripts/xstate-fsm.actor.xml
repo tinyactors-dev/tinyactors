@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm.actor">
+  <description>c-xstate: packages/core/test/fsm.actor.test.ts</description>
+  <program root="../programs/" entry="xstate-fsm.actor.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ createFSM as actor logic &gt; runs in createActor
+✓ createFSM as actor logic &gt; works with transition()
+✓ createFSM as actor logic &gt; works with initialTransition()
+✓ createFSM as actor logic &gt; restores a persisted snapshot
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-versionRequiresId">
+  <description>c-xstate: packages/core/test/versionRequiresId.test.ts</description>
+  <program root="../programs/" entry="xstate-versionRequiresId.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ versioned machines require an id &gt; throws when a machine declares a version without an id
+✓ versioned machines require an id &gt; throws for setup machines
+✓ versioned machines require an id &gt; throws for JSON machines
+✓ versioned machines require an id &gt; accepts a version with an id, and neither
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

@@ -1,0 +1,28 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-typeHelpers">
+  <description>c-xstate: packages/core/test/typeHelpers.test.ts</description>
+  <program root="../programs/" entry="xstate-typeHelpers.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ ContextFrom &gt; should return context of a machine
+✓ EventFrom &gt; should return events for a machine
+✓ EventFrom &gt; should return events for an actor
+✓ MachineSourcesFrom &gt; should return sources for a machine
+✓ MachineSourcesFrom &gt; should reject an action that returns an arbitrary (non-void/assignment) value
+✓ StateValueFrom &gt; should return any from a machine
+✓ SnapshotFrom &gt; should return state type from a service that has concrete event type
+✓ SnapshotFrom &gt; should return state from a machine without context
+✓ SnapshotFrom &gt; should return state from a machine with context
+✓ ActorRefFrom &gt; should return `ActorRef` based on actor logic
+✓ helpers for a machine with internal events &gt; EventFrom returns the events of the machine
+✓ helpers for a machine with internal events &gt; ContextFrom returns the context of the machine and of its actor
+✓ helpers for a machine with internal events &gt; helpers resolve through ActorRefFrom
+✓ helpers for a machine with internal events &gt; machine helpers keep the machine types
+✓ tags &gt; derives string from StateMachine
+
+Tests  15 passed (15)
+</stdout>
+  <result>
+    <number>15</number>
+  </result>
+</transcript>

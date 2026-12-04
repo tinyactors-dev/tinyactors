@@ -1,0 +1,20 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-store-reset">
+  <description>c-xstate: packages/xstate-store/test/reset.test.ts</description>
+  <program root="../programs/" entry="xstate-store-reset.js" runner="vitest"/>
+  <stdout>✓ reset extension &gt; should reset to initial context
+✓ reset extension &gt; should reset multiple fields to initial context
+✓ reset extension &gt; should support partial reset via `to` option
+✓ reset extension &gt; should be idempotent when no changes have been made
+✓ reset extension &gt; should preserve snapshot status
+✓ reset extension &gt; should notify subscribers on reset
+✓ reset extension &gt; should work with undoRedo (reset is undoable)
+✓ reset extension &gt; should allow resetting after multiple operations
+✓ reset extension &gt; should detect reset event collisions in development
+✓ reset extension &gt; should return initial snapshot from getInitialSnapshot
+
+Tests  10 passed (10)
+</stdout>
+  <result>
+    <number>10</number>
+  </result>
+</transcript>

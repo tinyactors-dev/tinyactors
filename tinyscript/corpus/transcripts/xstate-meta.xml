@@ -1,0 +1,33 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-meta">
+  <description>c-xstate: packages/core/test/meta.test.ts</description>
+  <program root="../programs/" entry="xstate-meta.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ state meta data &gt; states should aggregate meta data
+✓ state meta data &gt; states should aggregate meta data (deep)
+✓ state meta data &gt; services started from a persisted state should calculate meta data
+✓ state meta data &gt; meta keys are strongly-typed
+✓ state meta data &gt; TS should error with unexpected meta property
+✓ state meta data &gt; TS should error with wrong meta value type
+✓ state meta data &gt; should allow states to omit meta
+✓ state meta data &gt; TS should error with unexpected transition meta property
+✓ state meta data &gt; TS should error with wrong transition meta value type
+✓ state meta data &gt; should support typing meta properties (no ts-expected errors)
+✓ state meta data &gt; should strongly type the state IDs in snapshot.getMeta()
+✓ state meta data &gt; should strongly type the state IDs in snapshot.getMeta() (no root ID)
+✓ transition meta data &gt; supports distinct state and transition metadata schemas
+✓ transition meta data &gt; rejects state and transition metadata in the wrong positions
+✓ transition meta data &gt; uses the state metadata schema for transitions by default
+✓ transition meta data &gt; preserves transition metadata on v6 transition definitions
+✓ transition meta data &gt; TS should error with unexpected transition meta property
+✓ transition meta data &gt; TS should error with wrong transition meta value type
+✓ state description &gt; state node should have its description
+✓ transition description &gt; state node should have its description
+
+Tests  20 passed (20)
+</stdout>
+  <result>
+    <number>20</number>
+  </result>
+</transcript>

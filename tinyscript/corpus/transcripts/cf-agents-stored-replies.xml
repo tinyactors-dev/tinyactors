@@ -1,0 +1,25 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-stored-replies">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/stored-replies.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="stored-replies.test.ts" runner="vitest"/>
+  <stdout>✓ keepStoredReplies &gt; keeps the stored reply when the client's copy is a prefix of it
+✓ keepStoredReplies &gt; keeps the stored reply when the client's copy has fewer parts
+✓ keepStoredReplies &gt; stores a copy with more parts than the stored one
+✓ keepStoredReplies &gt; stores a copy whose tool part the client settled
+✓ keepStoredReplies &gt; stores a copy that changes any part, not only the last
+✓ keepStoredReplies &gt; stores a copy whose part has another type at the same place
+✓ keepStoredReplies &gt; covers reasoning by prefix, like text
+✓ keepStoredReplies &gt; does not take a text part with no text in the stored copy as covering
+✓ keepStoredReplies &gt; compares other parts by value, whatever their key order
+✓ keepStoredReplies &gt; compares nested values, not only their keys
+✓ keepStoredReplies &gt; leaves user messages and replies with no stored copy alone
+✓ keepStoredReplies &gt; never replaces a message with a stored message of another role
+✓ keepStoredReplies &gt; compares a missing array item as null, as JSON stores it
+✓ keepStoredReplies &gt; returns the incoming array itself when nothing is stored
+✓ keepStoredReplies &gt; replaces each covered reply and keeps the rest
+
+Tests  15 passed (15)
+</stdout>
+  <result>
+    <number>15</number>
+  </result>
+</transcript>

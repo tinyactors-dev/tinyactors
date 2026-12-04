@@ -1,0 +1,32 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-sourceTyping.types">
+  <description>c-xstate: packages/core/test/sourceTyping.types.test.ts</description>
+  <program root="../programs/" entry="xstate-sourceTyping.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ setup() source typing &gt; requires machine-level source overrides to satisfy setup contracts
+✓ setup() source typing &gt; checks schema-only source contracts on createMachine and extend
+✓ setup() source typing &gt; checks dictionary values against every source they could replace
+✓ setup() source typing &gt; checks string and numeric aliases for source names
+✓ setup() source typing &gt; checks each possible action and guard map in a union of overrides
+✓ setup() source typing &gt; rejects unknown action and guard names in transition functions
+✓ setup() source typing &gt; preserves provided action result types and checks their arguments and names
+✓ setup() source typing &gt; checks the result of a provided action against the declared result
+✓ setup() source typing &gt; preserves explicit undefined and never action result contracts
+✓ setup() source typing &gt; contextually types guards and delays from schemas
+✓ setup() source typing &gt; accepts plain positional guards
+✓ setup() source typing &gt; accepts loosely-typed guards and delays without schemas
+✓ setup() source typing &gt; contextually types extend() guards and delays from base schemas
+✓ setup() source typing &gt; merges base and extension event schemas for extend() sources
+✓ setup() source typing &gt; checks return types of sources passed to provide()
+✓ setup() source typing &gt; allows provide() to swap a fixed delay for a computed one and back
+✓ setup() source typing &gt; contextually types machine-level guards from machine schemas
+✓ setup() source typing &gt; surfaces guards on args with their declared plain signatures
+✓ spawned actor refs as consumer ActorRefs &gt; allows ActorRefFrom-typed refs with enq.spawn/stop/sendTo/listen/subscribeTo
+
+Tests  19 passed (19)
+</stdout>
+  <result>
+    <number>19</number>
+  </result>
+</transcript>

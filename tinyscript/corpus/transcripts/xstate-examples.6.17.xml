@@ -1,0 +1,20 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.17">
+  <description>c-xstate: packages/core/test/examples.6.17.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.6.17.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example 6.17 &gt; should go from X to {"Y":{"A":"D","B":"G"}} on 1
+✓ Example 6.17 &gt; should go from X to {"Y":{"A":"C","B":"G"}} on 2
+✓ Example 6.17 &gt; should go from X to {"Y":{"A":"C","B":"G"}} on 2, back, 4
+✓ Example 6.17 &gt; should go from {"Y":{"A":"C","B":"G"}} to "X" on back
+✓ Example 6.17 &gt; should go from {"Y":{"A":"C"}} to "X" on back
+✓ Example 6.17 &gt; should go from {"Y":{"B":"G"}} to "X" on back
+✓ Jump to ID &gt; should go from {"Y":{"B":"G"}} to "X" on kill
+✓ Jump to ID &gt; should go from {"Y":{"A":"C","B":"H"}} to "X" on finish
+
+Tests  8 passed (8)
+</stdout>
+  <result>
+    <number>8</number>
+  </result>
+</transcript>

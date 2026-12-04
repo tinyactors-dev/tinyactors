@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-get-potential-start-index">
+  <description>c-vercel-ai: packages/ai/src/util/get-potential-start-index.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/util/" entry="get-potential-start-index.test.ts" runner="vitest"/>
+  <stdout>✓ getPotentialStartIndex &gt; should return null when searchedText is empty
+✓ getPotentialStartIndex &gt; should return null when searchedText is not in text
+✓ getPotentialStartIndex &gt; should return index when searchedText is in text
+✓ getPotentialStartIndex &gt; should return index when searchedText might start in text
+✓ getPotentialStartIndex &gt; should return index when searchedText might start in text
+✓ getPotentialStartIndex &gt; should return index when searchedText might start in text
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

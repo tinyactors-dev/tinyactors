@@ -1,0 +1,23 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm.always">
+  <description>c-xstate: packages/core/test/fsm.always.test.ts</description>
+  <program root="../programs/" entry="xstate-fsm.always.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ compact FSM eventless transitions &gt; settles initialization through string and object targets
+✓ compact FSM eventless transitions &gt; rechecks context-only steps and preserves the original snapshot
+✓ compact FSM eventless transitions &gt; passes the triggering event and an initialization event
+✓ compact FSM eventless transitions &gt; does not rerun always after ignored or declined events
+✓ compact FSM eventless transitions &gt; detects always on non-enumerable own state definitions
+✓ compact FSM eventless transitions &gt; detects an always transition targeting the empty state name
+✓ compact FSM eventless transitions &gt; does not read inherited state configurations
+✓ compact FSM eventless transitions &gt; settles a long initialization chain without a transition-count limit
+✓ compact FSM eventless transitions &gt; settles a long event-triggered chain without a transition-count limit
+✓ compact FSM eventless transitions &gt; exposes only settled actor snapshots
+✓ compact FSM eventless transitions &gt; preserves setup state-specific context and required target patches
+
+Tests  11 passed (11)
+</stdout>
+  <result>
+    <number>11</number>
+  </result>
+</transcript>

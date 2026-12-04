@@ -1,0 +1,24 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-persistedSnapshot.types">
+  <description>c-xstate: packages/core/test/persistedSnapshot.types.test.ts</description>
+  <program root="../programs/" entry="xstate-persistedSnapshot.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ persisted snapshot round-trip types &gt; should round-trip getPersistedSnapshot into createActor without a cast
+✓ persisted snapshot round-trip types &gt; should round-trip a versioned machine snapshot without a cast
+✓ persisted snapshot round-trip types &gt; should accept a snapshot persisted from a different version of the same machine (migration path)
+✓ persisted snapshot round-trip types &gt; should reject a snapshot persisted from a machine with a different ID
+✓ persisted snapshot round-trip types &gt; should reject a snapshot from an unversioned machine with a different ID
+✓ persisted snapshot round-trip types &gt; should round-trip a provided machine snapshot without a cast
+✓ persisted snapshot round-trip types &gt; preserves identity through repeated provision of a versioned setup machine
+✓ persisted snapshot round-trip types &gt; should accept a revived (unbranded) snapshot
+✓ persisted snapshot round-trip types &gt; should be usable where a plain Snapshot&lt;unknown&gt; is expected
+✓ persisted snapshot round-trip types &gt; should be assignable to PersistedSnapshotFrom&lt;typeof machine&gt;
+✓ persisted snapshot round-trip types &gt; should be assignable to PersistedSnapshotFrom&lt;typeof machine&gt; for a versioned machine
+✓ persisted snapshot round-trip types &gt; should reject a PersistedSnapshotFrom of a machine with a different ID
+
+Tests  12 passed (12)
+</stdout>
+  <result>
+    <number>12</number>
+  </result>
+</transcript>

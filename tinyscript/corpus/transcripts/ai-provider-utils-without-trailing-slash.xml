@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-without-trailing-slash">
+  <description>c-vercel-ai: packages/provider-utils/src/without-trailing-slash.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="without-trailing-slash.test.ts" runner="vitest"/>
+  <stdout>✓ withoutTrailingSlash &gt; removes a trailing slash
+✓ withoutTrailingSlash &gt; returns undefined when the URL is undefined
+✓ withoutTrailingSlash &gt; preserves an empty string
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

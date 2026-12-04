@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-typeStates">
+  <description>c-xstate: packages/core/test/typeStates.test.ts</description>
+  <program root="../programs/" entry="xstate-typeStates.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ typeStates &gt; should be able to type the states
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

@@ -1,0 +1,19 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-stateIds.types">
+  <description>c-xstate: packages/core/test/stateIds.types.test.ts</description>
+  <program root="../programs/" entry="xstate-stateIds.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ StateId &gt; derives paths without a machine id
+✓ StateId &gt; derives paths prefixed by the machine id
+✓ StateId &gt; types the id of a machine without one as the empty string
+✓ StateId &gt; accepts implicit `#` targets
+✓ StateId &gt; rejects unknown implicit `#` targets
+✓ StateId &gt; accepts `#` targets only as whole ids
+✓ StateId &gt; keeps child state ids indexable on `self` in callbacks
+
+Tests  7 passed (7)
+</stdout>
+  <result>
+    <number>7</number>
+  </result>
+</transcript>

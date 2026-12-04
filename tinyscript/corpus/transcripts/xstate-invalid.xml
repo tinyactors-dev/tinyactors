@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-invalid">
+  <description>c-xstate: packages/core/test/invalid.test.ts</description>
+  <program root="../programs/" entry="xstate-invalid.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ invalid or resolved states &gt; should resolve a String state
+✓ invalid or resolved states &gt; should resolve transitions from empty states
+✓ invalid or resolved states &gt; should allow transitioning from valid states
+✓ invalid or resolved states &gt; should reject transitioning from bad state configs
+✓ invalid or resolved states &gt; should resolve transitioning from partially valid states
+✓ invalid transition &gt; should throw when attempting to create a machine with a sibling target on the root node
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

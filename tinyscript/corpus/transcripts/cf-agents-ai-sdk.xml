@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-ai-sdk">
+  <description>c-cf-agents: packages/agents/src/experimental/channels/__tests__/ai-sdk.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/experimental/channels/__tests__/" entry="ai-sdk.test.ts" runner="vitest"/>
+  <stdout>✓ AI SDK turn conversions &gt; records a rejected approval as denied
+✓ AI SDK turn conversions &gt; records a client tool's result after its approval
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

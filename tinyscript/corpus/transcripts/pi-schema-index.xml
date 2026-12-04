@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-schema-index">
+  <description>c-pi: packages/schema/src/index.ts</description>
+  <program root="../upstream/c-pi/packages/schema/src/" entry="index.ts"/>
+</transcript>

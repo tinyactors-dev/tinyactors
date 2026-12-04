@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-vizTypeFriction.types">
+  <description>c-xstate: packages/core/test/vizTypeFriction.types.test.ts</description>
+  <program root="../programs/" entry="xstate-vizTypeFriction.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Viz v6 type ergonomics &gt; preserves an inline machine id for ID targets without as const
+✓ Viz v6 type ergonomics &gt; accepts setup-provided named delays in nested states
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

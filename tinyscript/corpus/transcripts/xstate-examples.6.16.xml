@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-examples.6.16">
+  <description>c-xstate: packages/core/test/examples.6.16.test.ts</description>
+  <program root="../programs/" entry="xstate-examples.6.16.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Example 6.16 &gt; should go from {"A":"D","B":"F"} to {"A":"C","B":"E"} on 1
+✓ Example 6.16 &gt; should go from {"A":"D","B":"F"} to undefined on 2
+✓ Example 6.16 &gt; should go from {"A":"D","B":"F"} to {"A":"C","B":"F"} on 1, 5, 3
+✓ Example 6.16 &gt; should go from {"A":"C","B":"E"} to undefined on 1
+✓ Example 6.16 &gt; should go from {"A":"C","B":"E"} to {"A":"D","B":"E"} on 2
+✓ Example 6.16 &gt; should go from {"A":"C","B":"E"} to {"A":"C","B":"G"} on 5
+✓ Example 6.16 &gt; should go from {"A":"C","B":"G"} to undefined on 1
+✓ Example 6.16 &gt; should go from {"A":"C","B":"G"} to undefined on 2
+✓ Example 6.16 &gt; should go from {"A":"C","B":"G"} to {"A":"C","B":"F"} on 3
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

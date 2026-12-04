@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-allocator">
+  <description>c-pi: packages/chord/test/store/allocator.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/store/" entry="allocator.test.ts" runner="vitest"/>
+  <stdout>✓ the allocator &gt; mints from its value, and an explicit id raises it above itself, never lowering it
+✓ the allocator &gt; saturates at Number.MAX_SAFE_INTEGER: that id may be written, every later mint is refused
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

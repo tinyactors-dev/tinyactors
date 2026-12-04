@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-readonly">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/readonly.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="readonly.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ readonly &gt; should be possible to use readonly
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

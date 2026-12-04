@@ -1,0 +1,24 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-issueRegressions.types">
+  <description>c-xstate: packages/core/test/issueRegressions.types.test.ts</description>
+  <program root="../programs/" entry="xstate-issueRegressions.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ types &gt; #4915 createActor does not require input when restoring a snapshot
+✓ types &gt; #4855 generic actor stubs in setup keep invoke inference
+✓ types &gt; #4925 snapshot.value includes compound state values
+✓ types &gt; #4913 each invoked child ref is typed with its own events
+✓ types &gt; #5375 after keys must be declared delays
+✓ types &gt; #4802 enq.spawn accepts dynamic logic when actors are declared
+✓ types &gt; #4853 unknown keys in a transition object are rejected
+✓ types &gt; #5024 spawned child input sees the narrowed event
+✓ types &gt; #4725 sendTo accepts a plain event object with payload
+✓ types &gt; #5880 onSnapshot types event.snapshot from the invoked source
+✓ types &gt; #5900 a created invoke keeps the registered source name on `src`
+
+Tests  11 passed (11)
+</stdout>
+  <result>
+    <number>11</number>
+  </result>
+</transcript>

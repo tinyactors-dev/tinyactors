@@ -1,0 +1,43 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-string">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/string.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="string.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ string &gt; should be possible to describe minimum length of a string
+✓ string &gt; should be possible to describe maximum length of a string
+✓ string &gt; should be possible to describe both minimum and maximum length of a string
+✓ string &gt; should be possible to use email constraint
+✓ string &gt; should be possible to use uuid constraint
+✓ string &gt; should be possible to use url constraint
+✓ string &gt; should be possible to use regex constraint
+✓ string &gt; should be possible to use CUID constraint
+✓ string &gt; should be possible to use Cuid2 constraint
+✓ string &gt; should be possible to use datetime constraint
+✓ string &gt; should be possible to use date constraint
+✓ string &gt; should be possible to use time constraint
+✓ string &gt; should be possible to use duration constraint
+✓ string &gt; should be possible to use length constraint
+✓ string &gt; should be possible to use length with min and max constraints
+✓ string &gt; should gracefully ignore the .trim() "check"
+✓ string &gt; should gracefully ignore the .toLowerCase() "check"
+✓ string &gt; should gracefully ignore the .toUpperCase() "check"
+✓ string &gt; should work with the startsWith check
+✓ string &gt; should work with the endsWith check
+✓ string &gt; should work with the includes check
+✓ string &gt; should work with the preserve patternStrategy
+✓ string &gt; should bundle multiple pattern type checks in an allOf container
+✓ string &gt; should pick correct value if multiple min/max are present
+✓ string &gt; should bundle multiple formats into anyOf
+✓ string &gt; should default to contentEncoding for base64, but format and pattern should also work
+✓ string &gt; should be possible to use nanoid constraint
+✓ string &gt; should be possible to use ulid constraint
+✓ string &gt; should be possible to pick format:email, format:idn-email or pattern:zod
+✓ string &gt; should correctly handle reasonable non-contrived regexes with flags
+✓ string &gt; Unescape forward slashes
+
+Tests  31 passed (31)
+</stdout>
+  <result>
+    <number>31</number>
+  </result>
+</transcript>

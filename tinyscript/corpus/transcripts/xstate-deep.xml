@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-deep">
+  <description>c-xstate: packages/core/test/deep.test.ts</description>
+  <program root="../programs/" entry="xstate-deep.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ deep transitions &gt; exiting super/substates &gt; should exit all substates when superstates exits
+✓ deep transitions &gt; exiting super/substates &gt; should exit substates and superstates when exiting (B_EVENT)
+✓ deep transitions &gt; exiting super/substates &gt; should exit substates and superstates when exiting (C_EVENT)
+✓ deep transitions &gt; exiting super/substates &gt; should exit superstates when exiting (D_EVENT)
+✓ deep transitions &gt; exiting super/substates &gt; should exit substate when machine handles event (MACHINE_EVENT)
+✓ deep transitions &gt; exiting super/substates &gt; should exit deep and enter deep (A_S)
+✓ deep transitions &gt; exiting super/substates &gt; should exit deep and enter deep (D_P)
+✓ deep transitions &gt; exiting super/substates &gt; should exit deep and enter deep when targeting an ancestor of the final resolved deep target
+✓ deep transitions &gt; exiting super/substates &gt; should exit deep and enter deep when targeting a deep state
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

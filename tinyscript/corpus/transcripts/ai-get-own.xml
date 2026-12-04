@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-get-own">
+  <description>c-vercel-ai: packages/ai/src/util/get-own.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/util/" entry="get-own.test.ts" runner="vitest"/>
+  <stdout>✓ getOwn &gt; returns own properties
+✓ getOwn &gt; returns undefined for absent keys
+✓ getOwn &gt; returns undefined for inherited object properties rather than a prototype value
+✓ getOwn &gt; still returns an own property that shadows an inherited name
+✓ getOwn &gt; returns undefined for null/undefined objects
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

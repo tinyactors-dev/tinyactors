@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-remove-undefined-entries">
+  <description>c-vercel-ai: packages/provider-utils/src/remove-undefined-entries.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="remove-undefined-entries.test.ts" runner="vitest"/>
+  <stdout>✓ should remove undefined entries from record
+✓ should handle empty object
+✓ should handle object with all undefined values
+✓ should remove null values
+✓ should preserve falsy values except null and undefined
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

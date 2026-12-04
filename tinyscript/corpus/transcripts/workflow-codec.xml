@@ -1,0 +1,25 @@
+<transcript xmlns="urn:tinyscript:transcript" name="workflow-codec">
+  <description>c-vercel-workflow: packages/world-vercel/src/run-id/codec.test.ts</description>
+  <program root="../upstream/c-vercel-workflow/packages/world-vercel/src/run-id/" entry="codec.test.ts" runner="vitest"/>
+  <stdout>✓ codec / ulidToBytes &amp; bytesToUlid &gt; round-trips the all-zero ULID
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; round-trips the all-ones ULID
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; round-trips a typical ULID-shaped value
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; decodes lowercase Crockford characters and emits uppercase
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; rejects strings of the wrong length
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; rejects strings with invalid Crockford characters
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; rejects ULIDs whose first character is &gt; '7'
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; throws on non-string inputs
+✓ codec / ulidToBytes &amp; bytesToUlid &gt; rejects wrong-length byte arrays
+✓ codec / isTaggedString &gt; returns false for the zero ULID
+✓ codec / isTaggedString &gt; returns true for a ULID with the tag bit manually set
+✓ codec / isTaggedString &gt; returns true for any ULID whose first char is in [4..7]
+✓ codec / isTaggedString &gt; returns false for non-strings, wrong lengths, and invalid chars
+✓ codec / isTaggedString &gt; rejects ULIDs with invalid Crockford characters after index 0
+✓ codec / isTaggedString &gt; rejects ULIDs whose first char is &gt; '7' (overflows 128 bits)
+
+Tests  15 passed (15)
+</stdout>
+  <result>
+    <number>15</number>
+  </result>
+</transcript>

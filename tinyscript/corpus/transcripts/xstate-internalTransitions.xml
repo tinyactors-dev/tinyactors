@@ -1,0 +1,26 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-internalTransitions">
+  <description>c-xstate: packages/core/test/internalTransitions.test.ts</description>
+  <program root="../programs/" entry="xstate-internalTransitions.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ internal transitions &gt; parent state should enter child state without re-entering self
+✓ internal transitions &gt; parent state should re-enter self upon transitioning to child state if transition is reentering
+✓ internal transitions &gt; parent state should only exit/reenter if there is an explicit self-transition
+✓ internal transitions &gt; parent state should only exit/reenter if there is an explicit self-transition (to child)
+✓ internal transitions &gt; should listen to events declared at top state
+✓ internal transitions &gt; should work with targetless transitions (in conditional array)
+✓ internal transitions &gt; should work with targetless transitions (in object)
+✓ internal transitions &gt; should work on parent with targetless transitions (in conditional array)
+✓ internal transitions &gt; should work on parent with targetless transitions (in object)
+✓ internal transitions &gt; should maintain the child state when targetless transition is handled by parent
+✓ internal transitions &gt; should reenter proper descendants of a source state of an internal transition
+a111 exit
+✓ internal transitions &gt; should exit proper descendants of a source state of an internal transition
+
+Tests  12 passed (12)
+</stdout>
+  <result>
+    <number>12</number>
+  </result>
+</transcript>

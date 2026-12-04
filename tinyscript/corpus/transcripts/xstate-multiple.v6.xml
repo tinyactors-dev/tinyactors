@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-multiple.v6">
+  <description>c-xstate: packages/core/test/multiple.v6.test.ts</description>
+  <program root="../programs/" entry="xstate-multiple.v6.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ multiple &gt; transitions to parallel states &gt; should enter initial states of parallel states
+✓ multiple &gt; transitions to parallel states &gt; should enter specific states in one region
+✓ multiple &gt; transitions to parallel states &gt; should enter specific states in all regions
+✓ multiple &gt; transitions to parallel states &gt; should enter specific states in some regions
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

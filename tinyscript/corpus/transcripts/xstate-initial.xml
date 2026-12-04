@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-initial">
+  <description>c-xstate: packages/core/test/initial.test.ts</description>
+  <program root="../programs/" entry="xstate-initial.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ Initial states &gt; should support object syntax for initial
+✓ Initial states &gt; should support nested object syntax for initial
+✓ Initial states &gt; should return the correct initial state
+✓ Initial states &gt; should return the correct initial state (parallel)
+✓ Initial states &gt; should return the correct initial state (deep parallel)
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

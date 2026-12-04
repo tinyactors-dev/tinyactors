@@ -1,0 +1,29 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-machineOutput.types">
+  <description>c-xstate: packages/core/test/machineOutput.types.test.ts</description>
+  <program root="../programs/" entry="xstate-machineOutput.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ machine output type inference &gt; accepts machines created from never configs in generic consumers
+✓ machine output type inference &gt; infers the output type from the config output mapper
+✓ machine output type inference &gt; infers the output type from a static config output value
+✓ machine output type inference &gt; infers the output type from the config output mapper of a plain machine
+✓ machine output type inference &gt; keeps an inline schemas.output authoritative
+✓ machine output type inference &gt; keeps a setup-level schemas.output authoritative
+✓ machine output type inference &gt; contextually types the output mapper arguments
+✓ machine output type inference &gt; leaves the output type at its default when no output is declared
+✓ machine output type inference &gt; flows an inferred output into an invoking parent
+✓ machine output type inference &gt; infers the root output as the union of top-level final-state outputs
+✓ machine output type inference &gt; infers root output from top-level final states of a plain machine
+✓ machine output type inference &gt; includes undefined for a top-level final state without output
+✓ machine output type inference &gt; prefers a setup-declared per-state output schema for root output
+✓ machine output type inference &gt; prefers an inline per-state output schema for root output
+✓ machine output type inference &gt; keeps the root output mapper authoritative over final-state outputs
+✓ machine output type inference &gt; does not regress state completion output typing
+✓ empty events map &gt; keeps context, input and self typed in a final state output mapper
+
+Tests  17 passed (17)
+</stdout>
+  <result>
+    <number>17</number>
+  </result>
+</transcript>

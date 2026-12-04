@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-origin-message-ids">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/origin-message-ids.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="origin-message-ids.test.ts" runner="vitest"/>
+  <stdout>✓ originMessageIds (#2280) &gt; returns the trailing run of user message ids
+✓ originMessageIds (#2280) &gt; returns undefined when the request does not end with a user message
+✓ withOriginMessageIds (#2280) &gt; adds ids to done and error frames only
+✓ withOriginMessageIds (#2280) &gt; keeps ids a frame already carries
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

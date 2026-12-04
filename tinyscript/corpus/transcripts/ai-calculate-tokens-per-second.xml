@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-calculate-tokens-per-second">
+  <description>c-vercel-ai: packages/ai/src/generate-text/calculate-tokens-per-second.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/generate-text/" entry="calculate-tokens-per-second.test.ts" runner="vitest"/>
+  <stdout>✓ calculateTokensPerSecond &gt; should calculate average output tokens per second
+✓ calculateTokensPerSecond &gt; should return 0 when output token count is unknown
+✓ calculateTokensPerSecond &gt; should return 0 when response time is 0
+✓ calculateTokensPerSecond &gt; should return 0 when response time is 0 and output tokens are unknown
+✓ calculateTokensPerSecond &gt; should return 0 when computed tokens per second is not JSON-serializable
+✓ calculateTokensPerSecond &gt; should return 0 when duration is unknown
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

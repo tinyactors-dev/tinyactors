@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-transitionTargets.types">
+  <description>c-xstate: packages/core/test/transitionTargets.types.test.ts</description>
+  <program root="../programs/" entry="xstate-transitionTargets.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ transition target types &gt; accepts valid static, returned and dynamic targets
+✓ transition target types &gt; rejects unknown targets in createMachine
+✓ transition target types &gt; rejects unknown targets in setup().createMachine
+✓ checks choice literals while accepting valid and dynamic choice targets
+
+Tests  4 passed (4)
+</stdout>
+  <result>
+    <number>4</number>
+  </result>
+</transcript>

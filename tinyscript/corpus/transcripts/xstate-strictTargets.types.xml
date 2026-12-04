@@ -1,0 +1,27 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-strictTargets.types">
+  <description>c-xstate: packages/core/test/strictTargets.types.test.ts</description>
+  <program root="../programs/" entry="xstate-strictTargets.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ strict authored targets &gt; requires defaults for authored history states
+✓ strict authored targets &gt; rejects empty history default target sets
+✓ strict authored targets &gt; rejects an unknown literal descendant target
+✓ strict authored targets &gt; rejects an unknown literal state ID target
+✓ strict authored targets &gt; rejects literal target sets that select two children of one compound state
+✓ strict authored targets &gt; accepts a legal partial or complete parallel target specification
+✓ strict authored targets &gt; rejects a target set containing an ancestor and its descendant
+✓ strict authored targets &gt; rejects a target set spanning different top-level roots
+✓ strict authored targets &gt; rejects an unknown literal returned from a transition function
+✓ strict authored targets &gt; rejects an unknown literal initial target
+✓ strict authored targets &gt; accepts a legal multi-target default for deep parallel history
+✓ strict authored targets &gt; resolves bare targets as siblings of source keys containing dots
+✓ strict authored targets &gt; resolves escaped dots in target paths as literal key dots
+✓ strict authored targets &gt; applies SCXML target-set legality to state ID targets
+✓ strict authored targets &gt; localizes validation escape hatches to opaque state subtrees
+
+Tests  15 passed (15)
+</stdout>
+  <result>
+    <number>15</number>
+  </result>
+</transcript>

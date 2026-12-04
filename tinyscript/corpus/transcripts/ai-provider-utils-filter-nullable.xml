@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-filter-nullable">
+  <description>c-vercel-ai: packages/provider-utils/src/filter-nullable.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="filter-nullable.test.ts" runner="vitest"/>
+  <stdout>✓ filterNullable &gt; removes null and undefined values from a value list
+✓ filterNullable &gt; preserves other falsy values
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

@@ -1,0 +1,19 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-descendantRefinement.types">
+  <description>c-xstate: packages/core/test/descendantRefinement.types.test.ts</description>
+  <program root="../programs/" entry="xstate-descendantRefinement.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ requires ancestor context when targeting descendants
+✓ retains enclosing context for sibling-relative descendant targets
+✓ retains disjoint ancestor context keys in sibling-target patches
+✓ checks refinements for array targets
+✓ combines context requirements across parallel target arrays
+✓ allows array targets when root context already satisfies the refinement
+✓ preserves union root context for unrefined array targets
+
+Tests  7 passed (7)
+</stdout>
+  <result>
+    <number>7</number>
+  </result>
+</transcript>

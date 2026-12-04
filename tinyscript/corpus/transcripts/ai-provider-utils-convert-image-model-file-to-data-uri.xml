@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-convert-image-model-file-to-data-uri">
+  <description>c-vercel-ai: packages/provider-utils/src/convert-image-model-file-to-data-uri.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="convert-image-model-file-to-data-uri.test.ts" runner="vitest"/>
+  <stdout>✓ convertImageModelFileToDataUri() &gt; URL files &gt; should return the URL as-is for URL type files
+✓ convertImageModelFileToDataUri() &gt; URL files &gt; should handle URLs with query parameters
+✓ convertImageModelFileToDataUri() &gt; base64 string files &gt; should return a data URI for base64 string data
+✓ convertImageModelFileToDataUri() &gt; base64 string files &gt; should handle different media types
+✓ convertImageModelFileToDataUri() &gt; Uint8Array files &gt; should convert Uint8Array to base64 and return a data URI
+✓ convertImageModelFileToDataUri() &gt; Uint8Array files &gt; should handle empty Uint8Array
+✓ convertImageModelFileToDataUri() &gt; Uint8Array files &gt; should handle different media types with Uint8Array
+
+Tests  7 passed (7)
+</stdout>
+  <result>
+    <number>7</number>
+  </result>
+</transcript>

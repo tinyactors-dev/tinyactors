@@ -1,0 +1,4 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-index">
+  <description>c-vercel-ai: packages/provider/src/index.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider/src/" entry="index.ts"/>
+</transcript>

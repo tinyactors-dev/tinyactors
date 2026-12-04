@@ -1,0 +1,23 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-eventDescriptors.types">
+  <description>c-xstate: packages/core/test/eventDescriptors.types.test.ts</description>
+  <program root="../programs/" entry="xstate-eventDescriptors.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="zod" to="../vendor/zod@4.6.7/index.js"/>
+  </program>
+  <stdout>✓ event descriptor keys in `on` &gt; rejects undeclared event keys when schemas.events is declared (setup)
+✓ event descriptor keys in `on` &gt; rejects undeclared event keys when schemas.events is declared (createMachine)
+✓ event descriptor keys in `on` &gt; accepts declared, internal, wildcard and xstate.* descriptors
+✓ event descriptor keys in `on` &gt; checks state configs without rejecting reserved descriptors
+✓ event descriptor keys in `on` &gt; stays permissive without schemas.events
+✓ narrows bare reserved descriptors and rejects suffixed descriptors
+✓ partial wildcard descriptors include the bare prefix event &gt; keeps the prefix event when assertEvent narrows a concrete event
+✓ partial wildcard descriptors include the bare prefix event &gt; keeps the prefix event when assertEvent narrows an event with a generic payload
+✓ partial wildcard descriptors include the bare prefix event &gt; keeps nested prefixes in descriptor arrays
+✓ partial wildcard descriptors include the bare prefix event &gt; includes bare and nested prefixes in ExtractEvent
+
+Tests  10 passed (10)
+</stdout>
+  <result>
+    <number>10</number>
+  </result>
+</transcript>

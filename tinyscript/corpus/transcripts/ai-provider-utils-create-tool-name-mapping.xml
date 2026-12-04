@@ -1,0 +1,16 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-create-tool-name-mapping">
+  <description>c-vercel-ai: packages/provider-utils/src/create-tool-name-mapping.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/" entry="create-tool-name-mapping.test.ts" runner="vitest"/>
+  <stdout>✓ createToolNameMapping &gt; should create mappings for provider-defined tools
+✓ createToolNameMapping &gt; should ignore function tools
+✓ createToolNameMapping &gt; should return input name when tool is not in providerToolNames
+✓ createToolNameMapping &gt; should return input name when mapping does not exist
+✓ createToolNameMapping &gt; should handle empty tools array
+✓ createToolNameMapping &gt; should handle mixed function and provider-defined tools
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

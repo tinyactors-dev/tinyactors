@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm.differential">
+  <description>c-xstate: packages/core/test/fsm.differential.test.ts</description>
+  <program root="../programs/" entry="xstate-fsm.differential.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ createFSM differential behavior &gt; matches equivalent flat createMachine transitions
+✓ createFSM differential behavior &gt; matches pure context updates
+✓ createFSM differential behavior &gt; matches initialization and eventless chains after handled events
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

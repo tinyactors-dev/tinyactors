@@ -1,0 +1,25 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-match">
+  <description>c-xstate: packages/core/test/match.test.ts</description>
+  <program root="../programs/" entry="xstate-match.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ matchesState() &gt; should return true if two states are equivalent
+✓ matchesState() &gt; should return true if two state values are equivalent
+✓ matchesState() &gt; should return true if two parallel states are equivalent
+✓ matchesState() &gt; should return true if a state is a substate of a superstate
+✓ matchesState() &gt; should return true if a state value is a substate of a superstate value
+✓ matchesState() &gt; should return true if a parallel state value is a substate of a superstate value
+✓ matchesState() &gt; should return false if two states are not equivalent
+✓ matchesState() &gt; should return false if parent state is more specific than child state
+✓ matchesState() &gt; should return false if two state values are not equivalent
+✓ matchesState() &gt; should return false if a state is not a substate of a superstate
+✓ matchesState() &gt; should return false if a state value is not a substate of a superstate value
+✓ matchesState() &gt; should mix/match string state values and object state values
+✓ matches() method &gt; should execute matchesState on a State given the parent state value
+
+Tests  13 passed (13)
+</stdout>
+  <result>
+    <number>13</number>
+  </result>
+</transcript>

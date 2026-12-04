@@ -1,0 +1,11 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-usage">
+  <description>c-vercel-ai: packages/ai/src/types/usage.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/ai/src/types/" entry="usage.test.ts" runner="vitest"/>
+  <stdout>✓ addLanguageModelUsage &gt; should preserve raw usage when aggregating a single step
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

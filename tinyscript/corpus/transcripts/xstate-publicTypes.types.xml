@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="xstate-publicTypes.types">
+  <description>c-xstate: packages/core/test/publicTypes.types.test.ts</description>
+  <program root="../programs/" entry="xstate-publicTypes.types.js" runner="vitest">
+    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+  </program>
+  <stdout>✓ public actor options &gt; do not accept a parent actor
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

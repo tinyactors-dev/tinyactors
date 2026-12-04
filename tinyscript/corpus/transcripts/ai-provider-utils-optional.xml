@@ -1,0 +1,19 @@
+<transcript xmlns="urn:tinyscript:transcript" name="ai-provider-utils-optional">
+  <description>c-vercel-ai: packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/optional.test.ts</description>
+  <program root="../upstream/c-vercel-ai/packages/provider-utils/src/to-json-schema/zod3-to-json-schema/parsers/" entry="optional.test.ts" runner="vitest">
+    <import specifier="zod/v3" to="../vendor/zod@4.6.7/v3/index.js"/>
+  </program>
+  <stdout>✓ Standalone optionals &gt; should work as unions with undefined
+✓ Standalone optionals &gt; should work as unions with void
+✓ Standalone optionals &gt; should not affect object properties
+✓ Standalone optionals &gt; should work with nested properties
+✓ Standalone optionals &gt; should work with nested properties as object properties
+✓ Standalone optionals &gt; should work with nested properties with nested object property parents
+✓ Standalone optionals &gt; should work with ref pathing
+
+Tests  7 passed (7)
+</stdout>
+  <result>
+    <number>7</number>
+  </result>
+</transcript>

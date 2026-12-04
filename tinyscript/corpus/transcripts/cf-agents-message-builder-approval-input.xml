@@ -1,0 +1,22 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-message-builder-approval-input">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/message-builder-approval-input.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="message-builder-approval-input.test.ts" runner="vitest"/>
+  <stdout>✓ tool input around approval requests (#1872) &gt; keeps the canonical input in the normal order
+✓ tool input around approval requests (#1872) &gt; recovers the input from deltas when tool-input-available never arrives
+✓ tool input around approval requests (#1872) &gt; fills the input from a tool-input-available that follows the approval request
+✓ tool input around approval requests (#1872) &gt; keeps the title a late tool-input-available carries
+✓ tool input around approval requests (#1872) &gt; lets the canonical input replace one reconstructed from truncated deltas
+✓ tool input around approval requests (#1872) &gt; never replaces a complete input once the approval was requested
+✓ tool input around approval requests (#1872) &gt; does not write partial delta text into the part's input
+✓ tool input around approval requests (#1872) &gt; still accepts a parsed input on delta chunks from older emitters
+✓ tool input around approval requests (#1872) &gt; ignores deltas replayed after the input is complete
+✓ tool input around approval requests (#1872) &gt; classifies only tool-input-available on an approval part as late input
+✓ tool input around approval requests (#1872) &gt; keeps the approval state when a late input arrives on a direct apply
+✓ tool input around approval requests (#1872) &gt; lets the canonical input replace a partial input from an older emitter's delta
+
+Tests  12 passed (12)
+</stdout>
+  <result>
+    <number>12</number>
+  </result>
+</transcript>

@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="cf-agents-text-segment-joiner">
+  <description>c-cf-agents: packages/agents/src/chat/__tests__/text-segment-joiner.test.ts</description>
+  <program root="../upstream/c-cf-agents/packages/agents/src/chat/__tests__/" entry="text-segment-joiner.test.ts" runner="vitest"/>
+  <stdout>✓ TextSegmentJoiner &gt; classifies structured chunks and separates non-adjacent text
+✓ TextSegmentJoiner &gt; treats text and stream lifecycle chunks as boundaries
+✓ TextSegmentJoiner &gt; does not duplicate whitespace already provided by either segment
+✓ TextSegmentJoiner &gt; reports only the first repeated boundary
+✓ TextSegmentJoiner &gt; does not add whitespace without text on both sides
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>
