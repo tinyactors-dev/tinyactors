@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- bench/policy.js as a chart: a session inherits the service's retry delay
+     unless it supplies an override (its own object whose prototype is the
+     defaults), and each tick adds the tick and the session's delay to `due`. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="policy" initial="healthy">
+  <datamodel>
+    <data id="defaults" expr="({delay: 30})"/>
+    <data id="session" expr="Object.create(defaults)"/>
+    <data id="due" expr="0"/>
+  </datamodel>
+  <state id="healthy">
+    <transition event="tick">
+      <assign location="due" expr="due + _event.data.tick + Number(session.delay)"/>
+    </transition>
+    <transition event="congest" target="congested">
+      <assign location="session.delay" expr="90"/>
+    </transition>
+  </state>
+  <state id="congested">
+    <transition event="tick">
+      <assign location="due" expr="due + _event.data.tick + Number(session.delay)"/>
+    </transition>
+  </state>
+</scxml>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The counter of the bindings' memory example (tinyactors-napi/examples/memory/main.mjs,
+     CHART): one <data>, a transition that assigns it, one that arms a delayed send. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="counter" initial="idle">
+  <datamodel>
+    <data id="count" expr="0"/>
+  </datamodel>
+  <state id="idle">
+    <transition event="message">
+      <assign location="count" expr="count + 1"/>
+    </transition>
+    <transition event="arm">
+      <send event="later" delay="3600s"><content expr="_event.data"/></send>
+    </transition>
+  </state>
+</scxml>
