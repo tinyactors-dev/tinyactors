@@ -17,6 +17,11 @@ export function main() {
     if (Object.hasOwn(arr,"prototype") || Object.hasOwn(obj.method,"prototype") || arr.length !== 1) return 7;
     try { a.length = 99; return 8; } catch (e) { if (e.name !== "TypeError") return 9; }
     try { a.name = "new"; return 10; } catch (e) { if (e.name !== "TypeError") return 11; }
+    function Parent(a,b,c) {}
+    function Ctor() {}
+    Ctor.prototype = Parent;
+    const instance = new Ctor();
+    if (instance.length !== 3 || instance.name !== "Parent" || instance.prototype !== Parent.prototype) return 12;
     return names();
 }
 
