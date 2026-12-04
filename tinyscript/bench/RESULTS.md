@@ -12,16 +12,17 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 65,100,829 | 83,279,226 | 155,584,112 | 21.8% |
-| Numeric loop with a helper | 65,100,847 | 156,179,616 | 236,884,502 | 58.3% |
-| Branching reconnect policy | 206,451,107 | 328,454,104 | 576,553,938 | 37.1% |
-| Clamp a retry deadline with Math.min/max | 28,398,932 | 95,503,891 | 155,639,725 | 70.3% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,431,211 | 20,180,006 | 24,810,948 | 68.1% |
-| Append status lines and branch from a saved header | 2,007,103 | 2,601,207 | 3,445,453 | 22.8% |
-| Deduplicate message IDs within each batch | 32,464,737 | 35,740,056 | 93,969,284 | 9.2% |
-| Track the last offset for each of 64 partitions | 9,084,762 | 13,125,413 | 39,035,131 | 30.8% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,893,911 | 8,699,925 | 15,294,250 | 20.8% |
-| Sum pending counts across live partition records | 5,921,821 | 8,454,669 | 11,364,454 | 30.0% |
+| Numeric loop | 65,100,839 | 83,279,226 | 155,584,112 | 21.8% |
+| Numeric loop with a helper | 65,100,857 | 156,179,616 | 236,884,502 | 58.3% |
+| Branching reconnect policy | 206,451,117 | 328,454,104 | 576,553,938 | 37.1% |
+| Clamp a retry deadline with Math.min/max | 28,398,942 | 95,503,891 | 155,639,725 | 70.3% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,431,231 | 20,180,006 | 24,810,932 | 68.1% |
+| Append status lines and branch from a saved header | 2,015,305 | 2,601,207 | 3,445,453 | 22.5% |
+| Deduplicate message IDs within each batch | 32,567,947 | 35,740,047 | 93,969,293 | 8.9% |
+| Track the last offset for each of 64 partitions | 9,168,772 | 13,125,404 | 39,035,131 | 30.1% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,885,953 | 8,699,925 | 15,294,250 | 20.9% |
+| Sum pending counts across live partition records | 5,889,919 | 8,454,669 | 11,364,454 | 30.3% |
+| Read inherited and overridden session retry delays | 7,306,550 | 7,929,299 | 13,001,214 | 7.9% |
 
 ## Reproduce
 

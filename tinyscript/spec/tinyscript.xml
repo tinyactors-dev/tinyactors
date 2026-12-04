@@ -157,7 +157,7 @@
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
-    <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Object" area="built-in" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Descriptor objects, intrinsic prototypes and exotic receivers remain in scope.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -205,7 +205,7 @@
     <feature name="string values" area="language" status="partial">Image-backed UTF-16 literals, length, equality, selection, internal string parameters and results, console output and command-line argument joining.</feature>
     <feature name="generators" area="language" status="partial">Numeric generator exports implement next, return and throw across nested try/catch/finally. A finalizer can yield, request a host effect or replace a pending completion. Delegated yield and generator objects remain planned.</feature>
     <feature name="iteration" area="language" status="planned">Iterator protocol and iterator closing for loops, spread and destructuring.</feature>
-    <feature name="objects" area="language" status="planned">Identity, descriptors, symbol keys, prototypes, getters and setters.</feature>
+    <feature name="objects" area="language" status="partial">Ordinary objects can store string and symbol data properties, inherit from another ordinary object, and retain identity in collections. Prototypes are traversed without C recursion. Descriptors, accessors and intrinsic prototypes remain in scope.</feature>
     <feature name="classes" area="language" status="planned">Class construction, inheritance and private fields after the object model.</feature>
     <feature name="exceptions" area="language" status="partial">Numeric generators handle source and injected exceptions in their frame. Cross-function exceptions, arbitrary thrown values and disposal remain planned.</feature>
     <feature name="async" area="language" status="planned">Host-driven resumption without an ambient job scheduler.</feature>
@@ -287,7 +287,7 @@
     <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
     <feature name="Optional_chaining" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Property_accessors" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Property_accessors" area="operators" status="partial">Dot and computed access read and write ordinary record data. Computed keys preserve symbol identity and normalize string and number spellings. Arrays retain their indexed and length behavior.</feature>
     <feature name="Remainder" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Remainder_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero traps in the executable profile.</feature>
     <feature name="Right_shift" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -310,7 +310,7 @@
     <feature name="function*" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="import" area="operators" status="planned">Dynamic import uses the explicit module loading policy.</feature>
     <feature name="import.meta" area="operators" status="planned">Expose stable metadata from the embedding module loader.</feature>
-    <feature name="in" area="operators" status="partial">Numeric array membership distinguishes holes from present values. Inherited properties and general property keys remain in scope.</feature>
+    <feature name="in" area="operators" status="partial">Membership checks own array indices, named keys and length, and traverses ordinary-object prototypes. Built-in prototype members remain in scope.</feature>
     <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="new" area="operators" status="partial">Construct built-in Sets. General constructor functions, classes and new.target remain open.</feature>
     <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -346,11 +346,16 @@
     <review owner="Map"/>
     <review owner="String"/>
     <review owner="Symbol"/>
+    <review owner="Object"/>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
+    <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null or ordinary-object prototype. The descriptors argument currently accepts only undefined.</member>
+    <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
+    <member path="Object.getPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Retrieves the ordinary object or null at the head of the prototype chain.</member>
+    <member path="Object.hasOwn" status="partial" evidence="tests/ordinary-objects.ts">Tests own data properties of ordinary objects and arrays.</member>
     <member path="Symbol.Symbol" status="partial" evidence="tests/symbols.ts">Creates a fresh symbol with an optional string description.</member>
     <member path="Symbol.for" status="partial" evidence="tests/symbols.ts">Interns a string key in this agent.</member>
     <member path="Symbol.keyFor" status="partial" evidence="tests/symbols.ts">Returns the registered key or undefined. Non-symbol arguments trap.</member>
@@ -546,7 +551,7 @@
   </host-protocol>
   <type-names>
     <atom name="undefined" kinds="void"/>
-    <atom name="object" kinds="null set map array iterator iter_result"/>
+    <atom name="object" kinds="null set map array iterator iter_result record"/>
     <atom name="boolean" kinds="boolean"/>
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
@@ -612,6 +617,8 @@
     <signature name="iterator-factory" arguments="i64 i32" result="i32" extension="iterator"/>
     <signature name="table-consume" arguments="i32 i64" result="void" extension="iterator"/>
     <signature name="tagged-to-tagged" arguments="i64" result="i64" extension="symbol"/>
+    <signature name="three-values" arguments="i64 i64 i64" result="i64" extension="property"/>
+    <signature name="record-field" arguments="i32 i32" result="i64" extension="object"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -700,6 +707,14 @@
     <intrinsic id="83" name="symbol_for" type="value-to-test" extension="symbol"/>
     <intrinsic id="84" name="symbol_key_for" type="tagged-to-tagged" extension="symbol"/>
     <intrinsic id="85" name="symbol_description" type="handle-to-value" extension="symbol"/>
+    <intrinsic id="86" name="property_read" type="value-pair" extension="property"/>
+    <intrinsic id="87" name="property_write" type="three-values" extension="property"/>
+    <intrinsic id="88" name="property_has" type="values-to-test" extension="property"/>
+    <intrinsic id="89" name="object_create" type="values-to-test" extension="object"/>
+    <intrinsic id="90" name="object_prototype" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="91" name="object_set_prototype" type="value-pair" extension="object"/>
+    <intrinsic id="92" name="object_has_own" type="values-to-test" extension="object"/>
+    <intrinsic id="93" name="object_read_field" type="record-field" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
