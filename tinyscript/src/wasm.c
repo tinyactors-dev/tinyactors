@@ -1093,19 +1093,28 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
 typedef struct {
     ta_bytes units;
     ta_buffer *storage;
-    uint8_t single[2];
+    uint8_t single[4];
 } ta_string_view;
 
 /* Nonnegative string references address literal records in the image. Negative
- * references address an immutable prefix in this invocation's object table. */
+ * references encode one code point or address an invocation-owned prefix. */
 static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double reference, ta_string_view *view)
 {
-    if (reference <= (double)INT32_MIN + 65536) {
+    if (reference <= (double)INT32_MIN + 0x110000) {
         uint32_t encoded = (uint32_t)(reference - (double)INT32_MIN);
         uint32_t unit = encoded == 0 ? 0 : encoded - 1;
+        size_t length = encoded == 0 ? 0u : 2u;
+        if (unit >= 0x10000) {
+            uint32_t offset = unit - 0x10000;
+            uint32_t low = 0xdc00 + (offset & 1023);
+            view->single[2] = (uint8_t)low;
+            view->single[3] = (uint8_t)(low >> 8);
+            unit = 0xd800 + (offset >> 10);
+            length = 4;
+        }
         view->single[0] = (uint8_t)unit;
         view->single[1] = (uint8_t)(unit >> 8);
-        view->units = (ta_bytes){view->single, encoded == 0 ? 0u : 2u};
+        view->units = (ta_bytes){view->single, length};
         view->storage = NULL;
         return true;
     }
@@ -1155,9 +1164,12 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, uint32_t type, do
         case TA_STRING: {
             ta_string_view view;
             if (!ta_string_view_at(state, value, &view)) return false;
-            if (view.units.length > 2) key->tail = view.units;
-            else if (view.units.length == 2)
-                key->bits = 65536u + view.units.data[0] + ((uint32_t)view.units.data[1] << 8);
+            if (view.units.length > sizeof view.single) key->tail = view.units;
+            else {
+                key->bits = (uint64_t)view.units.length << 32;
+                for (size_t i = 0; i < view.units.length; ++i)
+                    key->bits |= (uint64_t)view.units.data[i] << (8 * i);
+            }
             return true;
         }
         case TA_BIGINT: {
@@ -1175,14 +1187,47 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, uint32_t type, do
     }
 }
 
+/* String iteration consumes a valid surrogate pair together. A lone
+ * surrogate is itself an element, including at the end of the string. */
+static uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
+{
+    size_t i = *cursor;
+    uint32_t high = units.data[i] | ((uint32_t)units.data[i + 1] << 8);
+    *cursor += 2;
+    if (high < 0xd800 || high > 0xdbff || *cursor == units.length) return high;
+    uint32_t low = units.data[i + 2] | ((uint32_t)units.data[i + 3] << 8);
+    if (low < 0xdc00 || low > 0xdfff) return high;
+    *cursor += 2;
+    return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
+}
+
+static bool ta_construct_set(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    ta_ordered_set *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_set));
+    if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *set = (ta_ordered_set){0};
+    if (intrinsic == TA_INTRINSIC_SET_FROM_SET) {
+        const ta_ordered_set *source = ta_set_at(state, ta_pop(state));
+        if (source == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_set_copy(set, source, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else if (intrinsic == TA_INTRINSIC_SET_FROM_STRING) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        size_t cursor = 0;
+        while (cursor < text.units.length) {
+            double element = (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor);
+            ta_key key;
+            if (!ta_make_key(state, TA_STRING, element, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+    }
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SET, .value.set = set});
+}
+
 static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    if (intrinsic == TA_INTRINSIC_SET_NEW) {
-        ta_ordered_set *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_set));
-        if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        *set = (ta_ordered_set){0};
-        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SET, .value.set = set});
-    }
+    if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic >= TA_INTRINSIC_SET_FROM_SET)
+        return ta_construct_set(state, intrinsic);
     ta_key key;
     if (intrinsic >= TA_INTRINSIC_SET_ADD && intrinsic <= TA_INTRINSIC_SET_DELETE) {
         uint32_t type = (uint32_t)(int32_t)ta_pop(state);
@@ -1669,7 +1714,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     intrinsic == TA_INTRINSIC_STRING_LENGTH) return ta_string_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
                 if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
-                if (intrinsic >= TA_INTRINSIC_SET_NEW && intrinsic <= TA_INTRINSIC_SET_CLEAR)
+                if (intrinsic >= TA_INTRINSIC_SET_NEW && intrinsic <= TA_INTRINSIC_SET_FROM_STRING)
                     return ta_set_instruction(invocation, intrinsic);
                 return ta_effect(invocation, intrinsic);
             }

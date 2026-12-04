@@ -78,7 +78,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_STRING_CALL, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_STRING_CALL, TA_SET_CONSTRUCTOR, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -991,10 +991,14 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
             return ta_error(reader, "unsupported constructor");
         ++reader->position;
-        if (!ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
-        ta_call_intrinsic(body, TA_INTRINSIC_SET_NEW);
-        expression->types[expression->depth++] = TA_SET;
-        expression->wants_operand = false;
+        if (ta_take(reader, "(")) {
+            expression->operators[expression->count++] = (ta_operator){
+                .kind = TA_SET_CONSTRUCTOR, .base = expression->depth, .function = TA_INTRINSIC_SET_NEW};
+        } else {
+            ta_call_intrinsic(body, TA_INTRINSIC_SET_NEW);
+            expression->types[expression->depth++] = TA_SET;
+            expression->wants_operand = false;
+        }
         return true;
     }
     if (token.kind == TA_LITERAL_STRING) {
@@ -1272,11 +1276,16 @@ static bool ta_set_member(ta_reader *reader, ta_body *body, ta_expression *expre
 
 static bool ta_set_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
 {
-    const ta_operator *call = &expression->operators[expression->count - 1];
+    ta_operator *call = &expression->operators[expression->count - 1];
     if (expression->depth != call->base + 1) return ta_error(reader, "expected Set method argument");
     uint8_t type = expression->types[--expression->depth];
     if (call->commas != 0 || call->function == TA_INTRINSIC_SET_CLEAR) {
         if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
+    } else if (call->kind == TA_SET_CONSTRUCTOR) {
+        if (type == TA_SET) call->function = TA_INTRINSIC_SET_FROM_SET;
+        else if (type == TA_STRING) call->function = TA_INTRINSIC_SET_FROM_STRING;
+        else if (type == TA_NULL) ta_write_byte(writer, TA_OP_DROP);
+        else if (type != TA_VOID) return ta_error(reader, "unsupported Set iterable");
     } else {
         if (type == TA_VOID) ta_number_constant(writer, 0);
         else if (type != TA_NUMBER) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
@@ -1295,12 +1304,17 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         !ta_math_argument(reader, &body->writer, expression)) return false;
     if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
         !ta_string_argument(reader, &body->writer, expression)) return false;
-    if (marker.kind == TA_SET_CALL && !expression->wants_operand &&
-        !ta_set_argument(reader, &body->writer, expression)) return false;
+    if ((marker.kind == TA_SET_CALL || marker.kind == TA_SET_CONSTRUCTOR) && !expression->wants_operand) {
+        if (!ta_set_argument(reader, &body->writer, expression)) return false;
+        marker = expression->operators[expression->count - 1];
+    }
     --expression->count;
     if (marker.kind == TA_GROUP) {
         if (expression->wants_operand || expression->depth != marker.base + 1)
             return ta_error(reader, "parentheses must hold one expression");
+    } else if (marker.kind == TA_SET_CONSTRUCTOR) {
+        ta_call_intrinsic(body, (uint8_t)marker.function);
+        expression->types[expression->depth++] = TA_SET;
     } else if (marker.kind == TA_SET_CALL) {
         if (expression->wants_operand && marker.commas == 0 && marker.function != TA_INTRINSIC_SET_CLEAR) {
             ta_number_constant(&body->writer, 0);
@@ -1426,7 +1440,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
-            if (marker->kind == TA_SET_CALL) {
+            if (marker->kind == TA_SET_CALL || marker->kind == TA_SET_CONSTRUCTOR) {
                 if (!ta_set_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, &body->writer, &expression)) return 0;

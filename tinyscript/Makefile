@@ -7,8 +7,8 @@ CPPFLAGS += -Iinclude -Isrc -Ibuild -I../tinyparse/include
 PARSE_SRC := $(filter-out ../tinyparse/src/cli.c,$(wildcard ../tinyparse/src/*.c))
 PARSE_OBJ := $(patsubst ../tinyparse/src/%.c,build/parse/%.o,$(PARSE_SRC))
 OBJ := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
-JAVASCRIPT_GRAMMAR := ../tinyparse/grammars/std/javascript/grammar.scm
-TYPESCRIPT_GRAMMAR := ../tinyparse/grammars/std/typescript/grammar.scm
+JAVASCRIPT_GRAMMAR := grammar/javascript.scm
+TYPESCRIPT_GRAMMAR := grammar/typescript-base.scm
 PARSERS := build/javascript-parser.o build/typescript-parser.o
 
 .PHONY: all clean test spec
