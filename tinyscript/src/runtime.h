@@ -232,6 +232,7 @@ struct ta_tinyscript_executor {
     ta_frame frames[TA_FRAME_DEPTH];
     /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace). */
     uint32_t regexp_words[TA_REGEXP_WORDS];
+    ta_native_journal journal; /* ta_native_journal_of. */
 };
 
 enum {
@@ -349,6 +350,7 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
+ta_tinyscript_status ta_executor_run_paused(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 value,
                                            ta_buffer *output, ta_buffer scratch);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
@@ -394,6 +396,8 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
 bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted, bool construct, bool has_receiver);
+/* Finishes the native that paused (hot.pending), its result pushed as its call would have. */
+bool ta_native_resume(ta_tinyscript_executor *state);
 
 /* Helpers only the run loop inlines. */
 

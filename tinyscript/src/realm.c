@@ -358,6 +358,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
     if (executor) {
         executor->current = NULL;
         executor->allocator = (ta_tinyscript_allocator){0};
+        executor->journal.pausable = executor->journal.replaying = false;
     }
     return executor;
 }
@@ -1432,6 +1433,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     for (uint32_t i = 0; i < state->slot_count; ++i)
         if (ta_tag_kind(state->slots[i].bits) != TA_NUMBER) ta_heap_root(&trace, state->slots[i]);
     if (state->overrides) ta_heap_root(&trace, (ta_binary64){.number = state->overrides});
+    if (state->hot.pending) ta_heap_root(&trace, (ta_binary64){.number = state->hot.pending});
     if (state->nonextensible_natives) ta_heap_root(&trace, (ta_binary64){.number = state->nonextensible_natives});
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->hot.objects[-(ptrdiff_t)id].kept_next)
         ta_heap_root(&trace, (ta_binary64){.number = id});
@@ -1746,15 +1748,22 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *realm, const
     return realm->executor->current == realm ? ta_executor_resume(realm->executor, request) : ta_swapped_resume(realm, request);
 }
 
+/* A run; one whose native paused finishes that native first (d-native-fuel). */
+static ta_tinyscript_status ta_metered_run(ta_tinyscript_executor *executor, uint64_t fuel, ta_tinyscript_outcome *outcome)
+{
+    return __builtin_expect(executor->hot.pending != 0, 0) ?
+        ta_executor_run_paused(executor, fuel, outcome) : ta_executor_run(executor, fuel, outcome);
+}
+
 static __attribute__((noinline)) ta_tinyscript_status ta_swapped_run(ta_tinyscript_invocation *realm, uint64_t fuel, ta_tinyscript_outcome *outcome)
 {
-    return ta_swap_in(realm) ? ta_executor_run(realm->executor, fuel, outcome) : TA_TINYSCRIPT_LIMIT;
+    return ta_swap_in(realm) ? ta_metered_run(realm->executor, fuel, outcome) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *realm, uint64_t fuel, ta_tinyscript_outcome *outcome)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
-    return realm->executor->current == realm ? ta_executor_run(realm->executor, fuel, outcome) : ta_swapped_run(realm, fuel, outcome);
+    return realm->executor->current == realm ? ta_metered_run(realm->executor, fuel, outcome) : ta_swapped_run(realm, fuel, outcome);
 }
 
 /* Reading a result swaps the session in, which changes its executor, not the session's state. */

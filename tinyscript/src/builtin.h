@@ -252,6 +252,7 @@ typedef struct {
     uint32_t value_count;
     uint32_t status;
     unsigned pending_error;
+    uint32_t pending; /* A native paused mid-run (TA_PENDING_*), a handle of its resume object, or 0. */
     const char *error_message;
     ta_object *objects;
     uint32_t object_count, free_head;
@@ -351,6 +352,23 @@ ta_bytes ta_module_data(const ta_tinyscript_executor *state);
 bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program);
 /* The executor's words for a match: captures, registers and the backtrack stack. */
 uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words);
+/* What a native that may pause keeps on the executor while it runs (d-native-fuel). fuel is the
+ * steps natives may still take in this run, which ta_executor_run sets and counts. A kernel whose
+ * replay repeats it exactly may pause (pausable): it logs the result of each engine run it
+ * finishes, and when the fuel runs out in one, the paused run and the log go into the session's
+ * resume object (hot.pending). Its replay takes the logged runs from the log and continues the
+ * paused one (replaying, the paused run's ordinal in resumed). aside is a value the kernel read
+ * before it changed it (@@search's lastIndex). A full log ends the pausing: that call runs to its
+ * end. */
+enum { TA_NATIVE_LOG_WORDS = 4096 };
+typedef struct {
+    uint64_t fuel;
+    bool pausable, replaying, overflowed;
+    uint32_t count, words, next, resumed;
+    uint64_t aside;
+    uint32_t log[TA_NATIVE_LOG_WORDS];
+} ta_native_journal;
+ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state);
 ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot);
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uint8_t expected,
                                             const ta_tinyscript_value *value);
@@ -610,6 +628,18 @@ bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_bin
 /* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
 typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
+/* The kinds of a resume object (hot.pending): its first field. */
+enum { TA_PENDING_REGEXP = 1 };
+/* A paused call: the native, its receiver and arguments, and whether its caller wanted the result
+ * as a truth (a bound @@hasInstance). */
+typedef struct { ta_regexp_call call; bool truth_result; } ta_pending_call;
+/* The pausable kernels run between these (native.c, builtin-string.c). */
+void ta_native_journal_begin(ta_tinyscript_executor *state);
+void ta_native_journal_end(ta_tinyscript_executor *state);
+/* Records the paused call in the resume object a kernel left; false, for the run loop to stop. */
+bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *call);
+/* Reads the paused call back and readies its replay. */
+bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call);
 /* The next step of a RegExp String Iterator: sets its current and done, as ta_iterator_advance. */
 bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator);
 /* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */

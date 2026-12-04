@@ -775,7 +775,7 @@ static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
     return ta_unwind(state, tag, lane, carries, value);
 }
 
-static bool ta_dispatch_error(ta_tinyscript_executor *state)
+static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscript_executor *state)
 {
     unsigned kind = state->hot.pending_error;
     state->hot.pending_error = 0;
@@ -1499,6 +1499,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
 {
     if (invocation == NULL || outcome == NULL) return TA_TINYSCRIPT_INVALID;
     uint64_t spent = 0;
+    invocation->journal.fuel = fuel; /* Natives take their steps from the run's fuel too (d-native-fuel). */
     if (invocation->hot.status == TA_TINYSCRIPT_YIELD) {
         for (; spent < fuel;) {
             ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
@@ -1524,6 +1525,24 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
     *outcome = invocation->effect;
     if (invocation->hot.status == TA_TINYSCRIPT_DONE && ta_wasm_type(invocation->result_type) != invocation->result_type)
         outcome->number = 0; /* The managed reference stays private to this invocation. */
-    outcome->instructions = spent;
+    /* What natives took counts too, at most the run's fuel in all. */
+    uint64_t native = fuel - invocation->journal.fuel;
+    outcome->instructions = native > fuel - spent ? fuel : spent + native;
     return (ta_tinyscript_status)invocation->hot.status;
+}
+
+/* A run of a session whose native paused (hot.pending): the native finishes first, then the run
+ * goes on with what is left of its fuel. An error it throws is dispatched as the call's would
+ * have been; one that pauses again, or an error no handler takes, ends the run. */
+__attribute__((noinline)) ta_tinyscript_status ta_executor_run_paused(ta_tinyscript_executor *invocation, uint64_t fuel,
+                                                                      ta_tinyscript_outcome *outcome)
+{
+    if (outcome == NULL) return TA_TINYSCRIPT_INVALID;
+    invocation->journal.fuel = fuel;
+    bool goes = invocation->hot.status == TA_TINYSCRIPT_YIELD && fuel && (ta_native_resume(invocation) ||
+        (invocation->hot.pending_error && ta_dispatch_error(invocation)));
+    uint64_t taken = fuel - invocation->journal.fuel;
+    ta_tinyscript_status status = ta_executor_run(invocation, goes ? fuel - taken : 0, outcome);
+    outcome->instructions += taken;
+    return status;
 }
