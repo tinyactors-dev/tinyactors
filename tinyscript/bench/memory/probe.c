@@ -35,19 +35,25 @@ static struct {
     ta_memory_calls calls;
 } probe;
 
-/* The session's heap as it stands: in its executor while it is the one swapped in, else in its
- * record (the first bytes of ta_hot_state). */
-static const ta_hot_state *hot_of(const ta_tinyscript_invocation *realm) {
+/* The session's heap as it stands: in its executor while it is the one swapped in, else in what
+ * its record keeps (a session at rest) or in the session part it parked (the first bytes of
+ * ta_hot_state, at parked_at). */
+typedef struct { const uint8_t *data; size_t used; uint32_t object_count; } heap_view;
+
+static heap_view heap_of(const ta_tinyscript_invocation *realm) {
     const ta_tinyscript_executor *executor = realm->executor;
-    return executor->current == realm ? &executor->hot : (const ta_hot_state *)(const void *)realm->hot;
+    const ta_hot_state *hot = executor->current == realm ? &executor->hot :
+        realm->parked ? (const ta_hot_state *)(const void *)realm->parked_at : NULL;
+    if (hot) return (heap_view){hot->managed.data, hot->managed.used, hot->object_count};
+    return (heap_view){realm->spill.main, realm->kept.used, realm->kept.object_count};
 }
 
 ta_memory_realm ta_memory_realm_of(const ta_tinyscript_invocation *realm) {
-    const ta_hot_state *hot = hot_of(realm);
+    heap_view heap = heap_of(realm);
     return (ta_memory_realm){
-        .header = realm->record_bytes ? realm->record_bytes : (size_t)(hot->managed.data - (const uint8_t *)realm),
-        .heap = hot->managed.used,
-        .handles = (size_t)hot->object_count * sizeof *hot->objects,
+        .header = realm->record_bytes ? realm->record_bytes : (size_t)(heap.data - (const uint8_t *)realm),
+        .heap = heap.used,
+        .handles = (size_t)heap.object_count * sizeof(ta_object),
     };
 }
 

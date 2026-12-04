@@ -22,6 +22,12 @@ static ta_tinyscript_allocator *ta_spill_allocator(ta_arena_spill *spill)
     return &ta_spill_session(spill)->executor->allocator;
 }
 
+/* A session's overflow: its executor's, since only the running session allocates. */
+static ta_heap_overflow *ta_spill_overflow(ta_arena_spill *spill)
+{
+    return &ta_spill_session(spill)->executor->overflow;
+}
+
 enum { TA_OVERFLOW_HEADER = (sizeof(ta_overflow) + 7u) & ~7u };
 
 /* ta_allocate's slow path for a heap from the allocator: the newest overflow block, or a new one of
@@ -30,12 +36,13 @@ enum { TA_OVERFLOW_HEADER = (sizeof(ta_overflow) + 7u) & ~7u };
 void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
 {
     ta_arena_spill *spill = arena->spill;
-    if (!spill->closed) { /* The gap left stays the handles' until the next collection. */
-        spill->closed = true;
-        spill->floor = arena->used;
+    ta_heap_overflow *overflow = ta_spill_overflow(spill);
+    if (!overflow->closed) { /* The gap left stays the handles' until the next collection. */
+        overflow->closed = true;
+        overflow->floor = arena->used;
         arena->used = arena->capacity;
     }
-    void *result = spill->room.data ? ta_allocate(&spill->room, count, alignment) : NULL;
+    void *result = overflow->room.data ? ta_allocate(&overflow->room, count, alignment) : NULL;
     if (result) return result;
     if (count > SIZE_MAX - TA_OVERFLOW_HEADER - alignment) return NULL;
     size_t need = TA_OVERFLOW_HEADER + count + alignment;
@@ -48,13 +55,13 @@ void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
     if (bytes > left) return NULL;
     ta_overflow *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
     if (!block) return NULL;
-    *block = (ta_overflow){spill->blocks, bytes, (uint8_t *)block};
-    spill->blocks = block;
+    *block = (ta_overflow){overflow->blocks, bytes, (uint8_t *)block};
+    overflow->blocks = block;
     spill->total += bytes;
-    spill->room = (ta_arena){(uint8_t *)block + TA_OVERFLOW_HEADER, bytes - TA_OVERFLOW_HEADER, 0, NULL};
+    overflow->room = (ta_arena){(uint8_t *)block + TA_OVERFLOW_HEADER, bytes - TA_OVERFLOW_HEADER, 0, NULL};
     ta_tinyscript_invocation *session = ta_spill_session(spill);
     if (session->executor->current == session) session->executor->collect_below = SIZE_MAX; /* Settle next. */
-    return ta_allocate(&spill->room, count, alignment);
+    return ta_allocate(&overflow->room, count, alignment);
 }
 
 /* Handles and linear memory outgrew the main block between safe points: they move to the top of a
@@ -76,19 +83,19 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     if (total < keep + bytes) return false;
     uint8_t *old = spill->main;
     uintptr_t header = ((uintptr_t)(old + spill->main_bytes) - sizeof(ta_overflow)) & ~(uintptr_t)7;
-    if (header < (uintptr_t)(old + (spill->closed ? spill->floor : arena->used))) return false;
+    if (header < (uintptr_t)(old + (state->overflow.closed ? state->overflow.floor : arena->used))) return false;
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return false;
     ta_object *objects = (ta_object *)(void *)(block + total - memory);
     ta_copy(objects - count, state->hot.objects - count, handles);
     if (memory) ta_copy(objects, state->hot.objects, memory);
     ta_overflow *retired = (ta_overflow *)header;
-    *retired = (ta_overflow){spill->blocks, spill->main_bytes, old};
-    spill->blocks = retired;
+    *retired = (ta_overflow){state->overflow.blocks, spill->main_bytes, old};
+    state->overflow.blocks = retired;
     spill->main = block;
     spill->main_bytes = total;
     spill->total += total;
-    spill->closed = false;
+    state->overflow.closed = false;
     *arena = (ta_arena){block, (size_t)((uint8_t *)(objects - count) - block), 0, spill};
     state->hot.objects = objects;
     state->workspace_start = block;
@@ -101,12 +108,13 @@ __attribute__((noinline)) bool ta_spill_lower_top(ta_arena *arena, size_t bytes)
 {
     ta_arena_spill *spill = arena->spill;
     if (!spill) return false;
-    if (spill->closed) {
+    ta_heap_overflow *overflow = ta_spill_overflow(spill);
+    if (overflow->closed) {
         /* A built-in that gave back its last bytes reopened the gap below its top: payloads end
          * there now. */
-        size_t low = arena->used < arena->capacity && arena->used > spill->floor ? arena->used : spill->floor;
+        size_t low = arena->used < arena->capacity && arena->used > overflow->floor ? arena->used : overflow->floor;
         if (bytes <= arena->capacity - low) {
-            spill->floor = low;
+            overflow->floor = low;
             arena->capacity -= bytes;
             arena->used = arena->capacity;
             return true;
@@ -117,31 +125,139 @@ __attribute__((noinline)) bool ta_spill_lower_top(ta_arena *arena, size_t bytes)
     return true;
 }
 
-/* Writes the executor's current session back into its record, its live values and frames above
- * its heap's bump pointer, or in a block of their own from the allocator when they do not fit
- * there. False when neither has room. */
+enum {
+    TA_KEPT_READ_ONLY_FIELDS = 1, TA_KEPT_GUEST_ACCESSORS = 2, TA_KEPT_HOST_GLOBALS = 4,
+    TA_KEPT_STARTED = 8, TA_KEPT_LAYOUTS = 16, TA_KEPT_RESULT = 32, TA_KEPT_WORKSPACE = 64,
+};
+
+static const char ta_default_input[] = "undefined";
+
+/* The session's slots and globals, which follow its record (ta_open_state). */
+static ta_binary64 *ta_session_slots(ta_tinyscript_invocation *session, const ta_tinyscript_module *module);
+
+/* A session at rest between events: everything ta_session_kept leaves out is empty, derived from
+ * its heap's main block, or the module's. */
+static bool ta_at_rest(const ta_tinyscript_executor *executor)
+{
+    uint32_t status = executor->hot.status;
+    return !executor->overflow.blocks && !executor->overflow.closed &&
+        (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
+        !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
+        !executor->hot.importing_data && !executor->effect_truth_result &&
+        executor->resume_kind == TA_TINYSCRIPT_NEXT && !executor->host_packet.data && !executor->host_scratch.data &&
+        !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
+        !executor->effect.message.length && executor->input.data == (const uint8_t *)ta_default_input;
+}
+
+static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invocation *session)
+{
+    ta_session_kept *kept = &session->kept;
+    if (!executor->hot.managed.spill) {
+        session->workspace.heap = executor->hot.managed.data;
+        session->workspace.start = executor->workspace_start;
+        session->workspace.end = executor->workspace_end;
+    }
+    const ta_hot_state *hot = &executor->hot;
+    *kept = (ta_session_kept){.module = executor->module, .root = hot->root, .symbols = executor->symbols,
+        .result_bits = executor->result_bits, .next_request = executor->next_request,
+        .result_number = executor->effect.number, .used = hot->managed.used, .capacity = hot->managed.capacity,
+        .collect_below = executor->collect_below, .object_count = hot->object_count, .free_head = hot->free_head,
+        .slot_count = executor->slot_count, .pages = executor->pages, .kept_head = executor->kept_head,
+        .initializing = executor->initializing, .nonextensible_natives = executor->nonextensible_natives,
+        .pending_intrinsic = executor->pending_intrinsic, .iterator_result_layout = executor->iterator_result_layout,
+        .overrides = executor->overrides, .status = (uint8_t)hot->status, .result_type = executor->result_type,
+        .flags = (uint8_t)((hot->has_read_only_fields ? TA_KEPT_READ_ONLY_FIELDS : 0) |
+            (hot->has_guest_accessors ? TA_KEPT_GUEST_ACCESSORS : 0) | (executor->host_globals ? TA_KEPT_HOST_GLOBALS : 0) |
+            (executor->started ? TA_KEPT_STARTED : 0) | (executor->has_layouts ? TA_KEPT_LAYOUTS : 0) |
+            (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE))};
+}
+
+/* The executor's session part from a session at rest. */
+static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation *session)
+{
+    const ta_session_kept *kept = &session->kept;
+    const ta_tinyscript_module *module = kept->module;
+    ta_zero(executor, TA_SESSION_HOT_BYTES);
+    ta_zero((uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
+    ta_hot_state *hot = &executor->hot;
+    bool workspace = kept->flags & TA_KEPT_WORKSPACE;
+    uint8_t *main = workspace ? session->workspace.heap : session->spill.main;
+    executor->workspace_start = workspace ? session->workspace.start : main;
+    executor->workspace_end = workspace ? session->workspace.end : main + session->spill.main_bytes;
+    size_t memory = module->memory_writable ? (size_t)kept->pages * TA_PAGE_BYTES : 0;
+    hot->status = kept->status;
+    hot->objects = (ta_object *)(void *)(executor->workspace_end - memory);
+    hot->object_count = kept->object_count;
+    hot->free_head = kept->free_head;
+    hot->has_read_only_fields = kept->flags & TA_KEPT_READ_ONLY_FIELDS;
+    hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
+    hot->root = kept->root;
+    hot->managed = (ta_arena){main, kept->capacity, kept->used, workspace ? NULL : &session->spill};
+    if (module->table_count) {
+        hot->image_slots = module->tables[0].slots;
+        hot->image_slot_count = module->tables[0].length;
+    }
+    executor->module = module;
+    executor->slots = ta_session_slots(session, module);
+    executor->slot_count = kept->slot_count;
+    executor->globals = module->mutable_globals ? executor->slots + kept->slot_count : NULL;
+    executor->result_bits = kept->result_bits;
+    executor->effect.has_result = (kept->flags & TA_KEPT_RESULT) != 0;
+    executor->effect.number = kept->result_number;
+    executor->result_type = kept->result_type;
+    executor->next_request = kept->next_request;
+    executor->input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+    executor->pages = kept->pages;
+    executor->collect_below = kept->collect_below;
+    executor->kept_head = kept->kept_head;
+    executor->host_globals = kept->flags & TA_KEPT_HOST_GLOBALS;
+    executor->started = kept->flags & TA_KEPT_STARTED;
+    executor->initializing = kept->initializing;
+    executor->symbols = kept->symbols;
+    executor->nonextensible_natives = kept->nonextensible_natives;
+    executor->pending_intrinsic = kept->pending_intrinsic;
+    executor->resume_kind = TA_TINYSCRIPT_NEXT;
+    executor->iterator_result_layout = kept->iterator_result_layout;
+    executor->overrides = kept->overrides;
+    executor->has_layouts = kept->flags & TA_KEPT_LAYOUTS;
+}
+
+/* Writes the executor's current session back into its record: what a session at rest keeps, or the
+ * executor's whole session part with its live values and frames above its heap's bump pointer, or
+ * in a block of their own from the allocator when they do not fit there. False when neither has
+ * room. */
 static bool ta_park(ta_tinyscript_executor *executor)
 {
     ta_tinyscript_invocation *session = executor->current;
-    size_t values = executor->hot.value_count * sizeof *executor->hot.values;
-    size_t frames = executor->frame_count * sizeof *executor->frames;
-    ta_arena *heap = &executor->hot.managed;
-    uint8_t *parked = heap->data + heap->used;
-    if (values + frames > heap->capacity - heap->used) {
-        ta_tinyscript_allocator *allocator = &executor->allocator;
-        if (!session->spill.main) return false; /* A heap in a caller's workspace has no allocator. */
-        parked = allocator->allocate(allocator->context, values + frames, 8);
-        if (!parked) return false;
-        session->parked_block = parked;
-    }
-    ta_copy(parked, executor->hot.values, values);
-    ta_copy(parked + values, executor->frames, frames);
-    session->parked = values + frames;
     const ta_image_heap *image = &executor->module->image;
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         session->well_known[i] = executor->hot.well_known[image->session_well_known[i]];
-    ta_copy(session->hot, executor, TA_SESSION_HOT_BYTES);
-    ta_copy(session->rest, (uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
+    session->kept.parked_block = false;
+    if (ta_at_rest(executor)) {
+        ta_keep(executor, session);
+        session->parked = 0;
+        executor->current = NULL;
+        return true;
+    }
+    size_t values = executor->hot.value_count * sizeof *executor->hot.values;
+    size_t frames = executor->frame_count * sizeof *executor->frames;
+    size_t bytes = TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES + values + frames;
+    ta_arena *heap = &executor->hot.managed;
+    uint8_t *parked = heap->data + heap->used;
+    if (bytes > heap->capacity - heap->used) {
+        ta_tinyscript_allocator *allocator = &executor->allocator;
+        if (!heap->spill) return false; /* A heap in a caller's workspace has no allocator. */
+        parked = allocator->allocate(allocator->context, bytes, 8);
+        if (!parked) return false;
+        session->kept.parked_block = true;
+    }
+    ta_copy(parked, executor, TA_SESSION_HOT_BYTES);
+    ta_copy(parked + TA_SESSION_HOT_BYTES, (uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
+    parked += TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES;
+    ta_copy(parked, executor->hot.values, values);
+    ta_copy(parked + values, executor->frames, frames);
+    session->parked_at = parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES;
+    session->parked = bytes;
     executor->current = NULL;
     return true;
 }
@@ -159,23 +275,26 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
 {
     ta_tinyscript_executor *executor = session->executor;
     if (executor->current && !ta_park(executor)) return NULL;
-    ta_copy(executor, session->hot, TA_SESSION_HOT_BYTES);
-    ta_copy((uint8_t *)executor + TA_SESSION_REST_START, session->rest, TA_SESSION_REST_BYTES);
+    if (session->parked) {
+        const uint8_t *parked = session->parked_at;
+        ta_copy(executor, parked, TA_SESSION_HOT_BYTES);
+        parked += TA_SESSION_HOT_BYTES;
+        ta_copy((uint8_t *)executor + TA_SESSION_REST_START, parked, TA_SESSION_REST_BYTES);
+        parked += TA_SESSION_REST_BYTES;
+        size_t values = executor->hot.value_count * sizeof *executor->hot.values;
+        ta_copy(executor->hot.values, parked, values);
+        ta_copy(executor->frames, parked + values, session->parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES - values);
+        if (session->kept.parked_block)
+            executor->allocator.release(executor->allocator.context, session->parked_at, session->parked);
+        session->kept.parked_block = false;
+        session->parked = 0;
+    } else {
+        ta_unkeep(executor, session);
+    }
     const ta_image_heap *image = &executor->module->image;
     ta_copy(executor->hot.well_known, image->well_known, sizeof executor->hot.well_known);
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         executor->hot.well_known[image->session_well_known[i]] = session->well_known[i];
-    if (session->parked) {
-        const uint8_t *parked = session->parked_block ? session->parked_block :
-            executor->hot.managed.data + executor->hot.managed.used;
-        size_t values = executor->hot.value_count * sizeof *executor->hot.values;
-        ta_copy(executor->hot.values, parked, values);
-        ta_copy(executor->frames, parked + values, session->parked - values);
-        if (session->parked_block)
-            executor->allocator.release(executor->allocator.context, session->parked_block, session->parked);
-        session->parked_block = NULL;
-        session->parked = 0;
-    }
     ta_clear_caches(executor);
     executor->current = session;
     return executor;
@@ -211,6 +330,12 @@ static size_t ta_session_bytes(const ta_tinyscript_module *module)
     return sizeof(ta_tinyscript_invocation) + module->image.session_well_known_count * sizeof(uint32_t);
 }
 
+static ta_binary64 *ta_session_slots(ta_tinyscript_invocation *session, const ta_tinyscript_module *module)
+{
+    uintptr_t at = (uintptr_t)session + ta_session_bytes(module);
+    return (ta_binary64 *)(at + (-at & (uintptr_t)(_Alignof(ta_binary64) - 1)));
+}
+
 typedef struct {
     ta_tinyscript_executor *executor; /* NULL: the record arena holds one of its own. */
     ta_bytes input;
@@ -233,7 +358,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     if (state->current && !ta_park(state)) return TA_TINYSCRIPT_LIMIT;
     session->executor = state; /* Its saved state is written when it is parked. */
     session->parked = 0;
-    session->parked_block = NULL;
+    session->parked_at = NULL;
+    session->kept.parked_block = false;
     session->record_bytes = 0;
     session->spill = (ta_arena_spill){0};
     if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
@@ -274,7 +400,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     state->hot.objects = (ta_object *)(end - padding);
     state->collect_below = module->explicit_abi ? state->hot.managed.capacity / 2 : 0;
     for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) state->hot.image_keys[i].name = -1;
-    state->input = input.data ? input : (ta_bytes){(const uint8_t *)"undefined", sizeof "undefined" - 1};
+    state->input = input.data ? input : (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
     state->workspace_end = (uint8_t *)state->hot.objects;
     if (!ta_grow_memory(state, module->pages)) return TA_TINYSCRIPT_LIMIT;
     if (module->memory_writable) {
@@ -340,17 +466,25 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request 
 ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
-    if (realm->executor->current == realm) realm->executor->current = NULL;
+    ta_tinyscript_executor *executor = realm->executor;
+    ta_heap_overflow overflow = {0};
+    if (executor->current == realm) {
+        overflow = executor->overflow;
+        executor->current = NULL;
+    } else if (realm->parked) {
+        ta_copy(&overflow, realm->parked_at + TA_SESSION_HOT_BYTES +
+            (offsetof(ta_tinyscript_executor, overflow) - TA_SESSION_REST_START), sizeof overflow);
+    }
     if (!realm->record_bytes) return TA_TINYSCRIPT_OK;
     ta_arena_spill spill = realm->spill;
-    ta_tinyscript_allocator allocator = realm->executor->allocator;
+    ta_tinyscript_allocator allocator = executor->allocator;
     void *context = allocator.context;
-    for (ta_overflow *block = spill.blocks, *next; block; block = next) {
+    for (ta_overflow *block = overflow.blocks, *next; block; block = next) {
         next = block->next;
         allocator.release(context, block->start, block->bytes);
     }
     allocator.release(context, spill.main, spill.main_bytes);
-    if (realm->parked_block) allocator.release(context, realm->parked_block, realm->parked);
+    if (realm->kept.parked_block) allocator.release(context, realm->parked_at, realm->parked);
     allocator.release(context, realm, realm->record_bytes);
     return TA_TINYSCRIPT_OK;
 }
@@ -590,7 +724,7 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
     realm->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
     realm->result_bits = 0;
     realm->effect = (ta_tinyscript_outcome){0};
-    realm->input = ta_text("undefined");
+    realm->input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
     realm->cli_arguments = (ta_wire_join){0};
     realm->resume_kind = TA_TINYSCRIPT_NEXT;
     realm->hot.status = TA_TINYSCRIPT_YIELD;
@@ -1047,10 +1181,10 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
 }
 
 /* Compacts down within the main block; its payloads end below the gap again. */
-static bool ta_collect_in_place(ta_arena_spill *spill, ta_heap_trace *trace)
+static bool ta_collect_in_place(ta_heap_overflow *overflow, ta_heap_trace *trace)
 {
     if (!ta_heap_apply(trace, NULL)) return false;
-    spill->closed = false;
+    overflow->closed = false;
     return true;
 }
 
@@ -1070,23 +1204,23 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t least = live / 4 > TA_HEAP_MINIMUM_FREE ? live / 4 : TA_HEAP_MINIMUM_FREE;
     /* All the ceiling leaves beside the record block. */
     size_t room = spill->ceiling - (spill->total - spill->main_bytes);
-    for (ta_overflow *block = spill->blocks; block; block = block->next) room += block->bytes;
+    for (ta_overflow *block = state->overflow.blocks; block; block = block->next) room += block->bytes;
     size_t total = spill->main_bytes;
     size_t spare = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
-    bool oversized = !spill->blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
-    bool resize = spill->blocks || total < live + least || (oversized && spill->oversized);
+    bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
+    bool resize = state->overflow.blocks || total < live + least || (oversized && spill->oversized);
     spill->oversized = oversized && !resize;
     if (resize) {
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
     if (total > room) total = room - room % 8;
-    if (total < live + sizeof(ta_object)) return spill->blocks ? false : ta_collect_in_place(spill, trace);
+    if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
     state->collect_below = least < gap ? least : gap / 2;
-    if (!spill->blocks && total == spill->main_bytes) return ta_collect_in_place(spill, trace);
+    if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
-    if (!block) return spill->blocks ? false : ta_collect_in_place(spill, trace);
+    if (!block) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     ta_object *old_objects = trace->heap.end;
     if (!ta_heap_apply(trace, block)) {
         ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, block, total);
@@ -1099,7 +1233,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     trace->heap.end = objects;
     trace->heap.payload.capacity = (size_t)((uint8_t *)(objects - high) - block);
     void *context = ta_spill_allocator(spill)->context;
-    for (ta_overflow *old = spill->blocks, *next; old; old = next) {
+    for (ta_overflow *old = state->overflow.blocks, *next; old; old = next) {
         next = old->next;
         ta_spill_allocator(spill)->release(context, old->start, old->bytes);
     }
@@ -1107,9 +1241,9 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     spill->total = spill->ceiling - room + total;
     spill->main = block;
     spill->main_bytes = total;
-    spill->blocks = NULL;
-    spill->room = (ta_arena){0};
-    spill->closed = false;
+    state->overflow.blocks = NULL;
+    state->overflow.room = (ta_arena){0};
+    state->overflow.closed = false;
     state->hot.objects = objects;
     state->workspace_start = block;
     state->workspace_end = block + total;
@@ -1121,14 +1255,14 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     ta_heap heap = {.payload = state->hot.managed, .end = state->hot.objects, .count = state->hot.object_count,
         .free_head = state->hot.free_head, .root = state->hot.root, .symbols = state->symbols};
     const ta_arena_spill *spill = state->hot.managed.spill;
-    if (spill && spill->blocks) {
+    if (spill && state->overflow.blocks) {
         uint32_t blocks = 0;
-        for (const ta_overflow *block = spill->blocks; block; block = block->next) ++blocks;
+        for (const ta_overflow *block = state->overflow.blocks; block; block = block->next) ++blocks;
         ta_arena carve = {scratch.data, scratch.capacity, 0, NULL};
         ta_heap_block *overflow = ta_allocate(&carve, blocks * sizeof *overflow, _Alignof(ta_heap_block));
         if (!overflow) return false;
         blocks = 0;
-        for (const ta_overflow *block = spill->blocks; block; block = block->next)
+        for (const ta_overflow *block = state->overflow.blocks; block; block = block->next)
             overflow[blocks++] = (ta_heap_block){block->start, block->bytes};
         heap.overflow = overflow;
         heap.overflow_count = blocks;
@@ -1214,7 +1348,7 @@ bool ta_heap_settle(ta_tinyscript_executor *state)
     ta_arena_spill *spill = state->hot.managed.spill;
     size_t count = state->hot.object_count;
     uint32_t blocks = 0;
-    for (const ta_overflow *block = spill->blocks; block; block = block->next) ++blocks;
+    for (const ta_overflow *block = state->overflow.blocks; block; block = block->next) ++blocks;
     size_t bytes = 256 + count * (1 + sizeof(uint32_t) + 2 * sizeof(void *) + 16) +
         (count * 5 + 8) * sizeof(ta_heap_range) + blocks * sizeof(ta_heap_block);
     uint8_t *scratch = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);

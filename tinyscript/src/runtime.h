@@ -159,12 +159,26 @@ typedef struct {
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
+/* A block of payloads beside the main block: an overflow block, whose header this is, or a main
+ * block retired when handles outgrew it, whose header lies at its free end. */
+typedef struct ta_overflow { struct ta_overflow *next; size_t bytes; uint8_t *start; } ta_overflow;
+
+/* What a heap from the allocator took beyond its main block since the last safe point, which
+ * compacts it away (ta_heap_safe_point): the running session's, so the executor's. */
+typedef struct {
+    ta_overflow *blocks;  /* Newest first. */
+    ta_arena room;        /* The newest overflow block's free part. */
+    size_t floor;         /* Once closed, where the main block's payloads end: the gap above is the handles'. */
+    bool closed;          /* Payloads go to overflow blocks until the next collection. */
+} ta_heap_overflow;
+
 /* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
- * that share it take turns. Its first part is the running session's own state, swapped in from the
- * session's record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to
- * hot.fields, then the fields from module up to layout_fields. The rest (the field, key and layout
- * caches, the value stack and the frames) is the executor's; a session parked with live frames or
- * values keeps them in its own heap while another session runs. */
+ * that share it take turns. Its first part is the running session's state, made from the session's
+ * record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to hot.fields,
+ * then the fields from module up to layout_fields. A session at rest keeps only ta_session_kept of
+ * it; one parked mid-run keeps the whole part, with its live values and frames, in its own heap. The
+ * rest (the field, key and layout caches, the value stack and the frames) is the executor's, lent
+ * to whichever session runs. */
 struct ta_tinyscript_executor {
     ta_hot_state hot;
     const ta_tinyscript_module *module;
@@ -194,6 +208,7 @@ struct ta_tinyscript_executor {
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
     bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
+    ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot; int32_t name; } layout_fields[TA_FIELD_CACHE_SIZE];
@@ -213,38 +228,49 @@ enum {
     TA_SESSION_REST_BYTES = offsetof(ta_tinyscript_executor, layout_fields) - TA_SESSION_REST_START,
 };
 
-/* A heap's overflow block: this header, then payloads. */
-/* A block of payloads beside the main block: an overflow block, whose header this is, or a main
- * block retired when handles outgrew it, whose header lies at its free end. */
-typedef struct ta_overflow { struct ta_overflow *next; size_t bytes; uint8_t *start; } ta_overflow;
 
-/* A heap from the host's allocator: its main block and the overflow blocks allocations that did not
- * fit its gap took between safe points. The next safe point (ta_heap_safe_point) compacts them all
- * into one main block. Empty (no allocate) for a heap in a caller's workspace. */
+/* A heap from the host's allocator: its main block, and the overflow blocks allocations that did not
+ * fit its gap took between safe points (the executor's overflow). The next safe point
+ * (ta_heap_safe_point) compacts them all into one main block. Empty (no main) for a heap in a
+ * caller's workspace. */
 struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. */
     uint8_t *main;        /* The main block: payloads, gap, handles, then linear memory. */
     size_t main_bytes;
-    ta_overflow *blocks;  /* Newest first. */
-    ta_arena room;        /* The newest overflow block's free part. */
-    size_t total, ceiling; /* Bytes in all blocks, and their most. */
-    size_t floor;         /* Once closed, where the main block's payloads end: the gap above is the handles'. */
-    bool closed;          /* Payloads go to overflow blocks until the next collection. */
+    size_t total, ceiling; /* Bytes in all blocks, the record's included, and their most. */
     bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
 };
 
-/* A session: what of the executor's state it owns, kept here while another session runs. A parked
- * session's live values and frames lie above its heap's bump pointer (parked bytes), or in a block
- * of their own (parked_block) when they did not fit there, until it runs again; nothing allocates
- * there meanwhile, since every call swaps the session in first. A session never moves: its heap's
- * blocks do. */
+/* What a session at rest keeps of the executor's state between events: no frames or values, no
+ * error pending, no host buffers or input of the call's (ta_park). The rest of the executor's
+ * session part is derived from the record and its heap, or starts empty, when it runs again. */
+typedef struct {
+    const ta_tinyscript_module *module;
+    const ta_record *root;
+    ta_ordered_table *symbols;
+    uint64_t result_bits, next_request;
+    double result_number;
+    size_t used, capacity, collect_below; /* Of its heap's main block. */
+    uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
+    uint32_t nonextensible_natives, pending_intrinsic, iterator_result_layout, overrides;
+    uint8_t status, result_type, flags;
+    bool parked_block; /* The full state lies in a block of the allocator's (parked_at). */
+} ta_session_kept;
+
+/* A session: what of the executor's state it owns, kept here while another session runs. A session
+ * at rest keeps only kept; any other writes the executor's whole session part, its live values and
+ * frames to parked_at: above its heap's bump pointer, or a block of its own when they do not fit
+ * there, until it runs again; nothing allocates there meanwhile, since every call swaps the session
+ * in first. A session never moves: its heap's blocks do. */
 struct ta_tinyscript_invocation {
     ta_tinyscript_executor *executor;
-    size_t parked;
-    uint8_t *parked_block;
+    size_t parked; /* Bytes at parked_at; 0 for a session at rest. */
+    uint8_t *parked_at;
     size_t record_bytes;  /* This record with its slots and globals, when the allocator's. */
-    ta_arena_spill spill;
-    _Alignas(8) uint8_t hot[TA_SESSION_HOT_BYTES];
-    _Alignas(8) uint8_t rest[TA_SESSION_REST_BYTES];
+    union {
+        ta_arena_spill spill; /* A heap from the allocator. */
+        struct { uint8_t *heap, *start, *end; } workspace; /* A heap in the caller's workspace, at rest. */
+    };
+    ta_session_kept kept;
     uint32_t well_known[]; /* The module's session_well_known entries, in their order. */
 };
 

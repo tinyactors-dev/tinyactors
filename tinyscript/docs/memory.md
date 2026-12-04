@@ -628,6 +628,64 @@ clears the index, also in a session without layouts, because the index
 may hold another session's. requests retires 4,760 more instructions
 (+0.016 %). The other 17 workloads are unchanged.
 
+## 2026-12-04: a session at rest keeps 120 B of the executor's state
+
+Between events, a session record used to keep the executor's whole
+session part: 104 B of hot state and 268 B of the rest. That includes
+fields no session at rest needs:
+- its workspace bounds and handle pointer, which follow from its main
+  block;
+- its slot and global pointers, which follow the record;
+- the host buffers, input and command-line arguments of a call;
+- the overflow state of a heap between safe points.
+
+`ta_park` now tells two cases apart.
+
+A session at rest keeps only `ta_session_kept`, 120 B. A session is at
+rest when it has no values or frames, no pending error and no overflow
+blocks, its status is OK, DONE or THROWN, and nothing of a call's is
+left. Swap-in rebuilds the rest: from the main block, the record and the
+module, or empty.
+
+Any other session writes the whole part, with its values and frames,
+above its heap's bump pointer, or into a block of the allocator's when
+the gap is too small.
+
+The overflow state (blocks, room, floor, closed) moves from the
+session's spill into the executor. Only the running session allocates.
+
+The record's fixed part falls from 496 to 192 B: header 32, spill 40,
+kept 120. The record's well-known ids and slots follow it as before. Every
+session of the benchmark parks at rest.
+
+A temporary check ran over the embedding tests, the W3C suite, the
+transcripts and the memory benchmark. At every park at rest, it rebuilt
+the executor's session part from what was kept and compared it, byte for
+byte, with the part it had replaced.
+
+Same machine and method; 10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|---|
+| counter | 1,521 (1,825) | 1,521 (1,825) | 1,520 | 1,520 | 530 (834) | 860 | 648 | 1,015 |
+| policy | 1,537 (1,841) | 3,108 (3,413) | 1,536 | 2,096 | 820 (1,124) | 1,332 | 1,048 | 1,590 |
+| user | 1,518 (1,821) | 2,814 (3,118) | 1,520 | 1,776 | 776 (1,080) | 1,168 | 835 | 1,202 |
+| job | 3,620 (3,807) | 3,620 (3,807) | 3,248 | 3,248 | 2,475 (2,779) | 2,803 | 2,468 | 2,468 |
+
+Parentheses hold the figures before this change, measured at the same
+commit's parent.
+
+The 18 workloads run one session per executor and never swap.
+
+Callgrind:
+- Each workload retires 8 more instructions, at open.
+- requests retires 6,254 more (+0.021 %).
+- The memory benchmark at 1,000 sessions retires fewer instructions:
+  - counter −0.10 %;
+  - policy −0.09 %;
+  - user −0.15 %;
+  - job −0.25 %.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
