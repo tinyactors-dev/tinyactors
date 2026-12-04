@@ -112,8 +112,9 @@ The upgrader in this repository, run as mise run upgrade -- PATH (tools/upgrade/
 - QuickJS's runtime is made at the first chart attached (1763f95)
 
 <details>
-<summary>Internal (9)</summary>
+<summary>Internal (10)</summary>
 
+- the torture dashboard's test retries removing Chrome's profile (adc9888)
 - scenarios for portable modules (a088837)
 - a portable chart with modules, the fixture every implementation runs (1b9c81f)
 - a module's state is the host's: never stored, evaluated again on restore (6c9ebad)
