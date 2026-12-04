@@ -58,7 +58,7 @@ bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t valu
 
 unsigned ta_iterator_next_id(const ta_iterator *it)
 {
-    if (it->array_like) return TA_NATIVE_ARRAY_ITERATOR_NEXT;
+    if (it->array_like && it->source != TA_REGEXPSTRING) return TA_NATIVE_ARRAY_ITERATOR_NEXT;
     return it->source < sizeof ta_iterator_next_ids / sizeof ta_iterator_next_ids[0] ? ta_iterator_next_ids[it->source] : 0;
 }
 
@@ -67,6 +67,7 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
     if (it->done) return true;
     uint64_t key = 0, value = 0;
     if (it->array_like) {
+        if (__builtin_expect(it->source == TA_REGEXPSTRING, 0)) return ta_regexp_string_next(state, it);
         uint64_t length;
         if (!ta_array_like_length(state, ta_pack_value(it->source, it->receiver), &length)) return false;
         if (it->index >= length) it->done = true;
@@ -94,8 +95,6 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
             value = ta_pack_value(TA_STRING, character).bits;
             it->index = (uint32_t)(cursor / 2);
         }
-    } else if (it->source == TA_REGEXPSTRING) {
-        if (!ta_regexp_string_next(state, it, &value)) return false;
     } else {
         const ta_ordered_table *table = ta_table_at(state, it->receiver, it->source);
         uint32_t slot = ta_table_advance(table, &it->table);
@@ -159,10 +158,10 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
  * objects need a property record. Internal traversal needs just the cursor. */
 unsigned ta_iterator_family(const ta_iterator *it)
 {
+    if (it->source == TA_REGEXPSTRING) return 4;
     if (it->array_like || it->source == TA_ARRAY) return 0;
     if (it->source == TA_MAP) return 1;
     if (it->source == TA_SET) return 2;
-    if (it->source == TA_REGEXPSTRING) return 4;
     return 3;
 }
 
