@@ -169,6 +169,43 @@ function obsidianCallback(query) {
 <script>location.href = document.getElementById('open').href; history.replaceState(null, '', location.pathname);</script></body>`;
 }
 
+// The install page and script, for a phone with no checkout: the files a
+// vault needs (the plugin fetches the rest of its release itself on its
+// first start), by name, and a script for a shell that can write into the
+// vault's hidden .obsidian folder (a-Shell on an iPhone, Termux on Android).
+const INSTALL_FILES = { plugin: ['main.js', 'manifest.json', 'styles.css'], rescue: ['main.js', 'manifest.json'] };
+const INSTALL_FOLDERS = { plugin: 'tinyactors-news', rescue: 'tinyactors-news-rescue' };
+
+function obsidianInstallScript(base) {
+  const lines = ['#!/bin/sh', '# tinyactors news for Obsidian: run in your vault\'s folder (the one holding .obsidian).', 'set -e',
+    '[ -d .obsidian ] || { echo "no .obsidian here: cd into your vault first"; exit 1; }'];
+  for (const [kind, names] of Object.entries(INSTALL_FILES)) {
+    const folder = `.obsidian/plugins/${INSTALL_FOLDERS[kind]}`;
+    lines.push(`mkdir -p ${folder}`);
+    for (const name of names) lines.push(`curl -fsSL -o ${folder}/${name} ${base}/obsidian/${kind}/${name}`);
+  }
+  lines.push('echo "installed: in Obsidian, Settings > Community plugins, turn on tinyactors news and tinyactors news rescue, then run Sign in"');
+  return lines.join('\n') + '\n';
+}
+
+function obsidianInstallPage(base) {
+  const links = Object.entries(INSTALL_FILES).map(([kind, names]) =>
+    `<li><code>.obsidian/plugins/${INSTALL_FOLDERS[kind]}/</code>: ${names.map((n) => `<a href="${base}/obsidian/${kind}/${n}" download>${n}</a>`).join(', ')}</li>`).join('');
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>tinyactors news for Obsidian</title><body style="font: 16px/1.5 system-ui; max-width: 36rem; margin: 3rem auto; padding: 0 1rem">
+<h1>tinyactors news for Obsidian</h1>
+<p>Write tinyactors.dev's news as notes and publish them, signed in with GitHub. Put these files into your vault, then turn the two plugins on in <b>Settings &gt; Community plugins</b> and run <b>Sign in</b>. On its first start the plugin fetches the rest of its release and keeps itself up to date.</p>
+<h2>iPhone and iPad</h2>
+<p>The Files app hides <code>.obsidian</code>. Use <a href="https://apps.apple.com/app/a-shell/id1473805438">a-Shell</a>: run <code>pickFolder</code> and choose your vault's folder, then</p>
+<pre style="white-space: pre-wrap">curl -fsSL ${base}/obsidian/install.sh | sh</pre>
+<h2>Android</h2>
+<p>The same command in Termux, from your vault's folder, or download the files and move them with a file manager:</p>
+<ul>${links}</ul>
+<h2>A computer</h2>
+<p>The same command, or <code>tinyactors-support/obsidian/install.sh &lt;vault&gt;</code> from a checkout.</p>
+</body>`;
+}
+
 const OBSIDIAN = new URL('../obsidian/dist/', import.meta.url);
 
 // The bearer token of a request, or null.
@@ -386,12 +423,35 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
   function plugin(request, response, path, query) {
     if (path === '/obsidian/client.json') return send(response, 200, obsidianClient(base()), { 'cache-control': 'public, max-age=300' });
     if (path === '/obsidian/callback') return send(response, 200, obsidianCallback(query));
+    if (path === '/obsidian/' || path === '/obsidian') return send(response, 200, obsidianInstallPage(base()));
+    if (path === '/obsidian/install.sh') {
+      response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' });
+      return response.end(obsidianInstallScript(base()));
+    }
+    const named = /^\/obsidian\/(plugin|rescue)\/([a-z.]+)$/.exec(path);
+    if (named) return installFile(response, named[1], named[2]);
     const file = path === '/obsidian/latest.json' ? 'latest.json' : /^\/obsidian\/files\/([0-9a-f]{64})$/.exec(path)?.[1];
     if (!file) return send(response, 404, { error: 'not found' });
     const at = new URL(file === 'latest.json' ? file : `files/${file}`, obsidian);
     if (!existsSync(at)) return send(response, 404, { error: 'no plugin release on this server' });
     response.writeHead(200, { 'content-type': file === 'latest.json' ? 'application/json' : 'application/octet-stream',
       'x-content-type-options': 'nosniff', 'cache-control': file === 'latest.json' ? 'no-cache' : 'public, max-age=31536000, immutable' });
+    return response.end(readFileSync(at));
+  }
+
+  // A file of the latest release by its name (the plugin's, through
+  // latest.json's hashes; the rescue's, from its build), for a download.
+  function installFile(response, kind, name) {
+    if (!INSTALL_FILES[kind].includes(name)) return send(response, 404, { error: 'not found' });
+    let at;
+    if (kind === 'plugin') {
+      const latest = new URL('latest.json', obsidian);
+      const hash = existsSync(latest) ? JSON.parse(readFileSync(latest, 'utf8')).files?.[name]?.sha256 : null;
+      at = hash && /^[0-9a-f]{64}$/.test(hash) ? new URL(`files/${hash}`, obsidian) : null;
+    } else at = new URL(`rescue/${name}`, obsidian);
+    if (!at || !existsSync(at)) return send(response, 404, { error: 'no plugin release on this server' });
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"`,
+      'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
     return response.end(readFileSync(at));
   }
 

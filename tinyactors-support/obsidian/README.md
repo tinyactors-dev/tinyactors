@@ -6,6 +6,18 @@ maintainer of tinyactors-dev/tinyactors may publish; the server decides.
 
 ## Install
 
+On a phone, or anywhere without a checkout, open
+`https://mcp.tinyactors.dev/obsidian/`: it lists the files a vault needs
+and gives one command, run in the vault's folder, that puts them there:
+
+```sh
+curl -fsSL https://mcp.tinyactors.dev/obsidian/install.sh | sh
+```
+
+On an iPhone, run it in a-Shell after `pickFolder` (the Files app hides
+`.obsidian`); on Android, in Termux, or move the downloaded files with a file
+manager.
+
 From a checkout, on a desktop:
 
 ```sh

@@ -25,7 +25,9 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
     ann = (await s.signIn('code-ann')).access_token;
     plugin = mkdtempSync(join(tmpdir(), 'plugin-'));
     mkdirSync(join(plugin, 'files'));
-    writeFileSync(join(plugin, 'latest.json'), JSON.stringify({ version: 'v1', files: {} }));
+    writeFileSync(join(plugin, 'latest.json'), JSON.stringify({ version: 'v1', files: { 'main.js': { sha256: sha('main.js bytes') } } }));
+    mkdirSync(join(plugin, 'rescue'));
+    writeFileSync(join(plugin, 'rescue', 'main.js'), 'rescue bytes');
     writeFileSync(join(plugin, 'files', sha('main.js bytes')), 'main.js bytes');
     server = await serve({ support: s.support, gateway: s.gateway, standinUsers: ['ann', 'bob'], obsidian: pathToFileURL(`${plugin}/`) });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -93,10 +95,24 @@ describe('the news over HTTP, and the Obsidian plugin\'s paths', () => {
   });
 
   it('serves the plugin\'s releases from its build, and 404 for what is not there', async () => {
-    assert.deepEqual(await (await fetch(`${base}/obsidian/latest.json`)).json(), { version: 'v1', files: {} });
+    assert.deepEqual(await (await fetch(`${base}/obsidian/latest.json`)).json(), { version: 'v1', files: { 'main.js': { sha256: sha('main.js bytes') } } });
     const file = await fetch(`${base}/obsidian/files/${sha('main.js bytes')}`);
     assert.equal(await file.text(), 'main.js bytes');
     assert.equal((await fetch(`${base}/obsidian/files/${sha('nope')}`)).status, 404);
     assert.equal((await fetch(`${base}/obsidian/files/%2e%2e%2flatest.json`)).status, 404);
+  });
+
+  it('installs from a phone: a page, a script for the vault\'s folder, and the files by name', async () => {
+    const page = await (await fetch(`${base}/obsidian/`)).text();
+    assert.ok(page.includes(`curl -fsSL ${base}/obsidian/install.sh | sh`), page);
+    const script = await (await fetch(`${base}/obsidian/install.sh`)).text();
+    assert.ok(script.includes(`curl -fsSL -o .obsidian/plugins/tinyactors-news/main.js ${base}/obsidian/plugin/main.js`), script);
+    assert.ok(script.includes('.obsidian/plugins/tinyactors-news-rescue/manifest.json'), script);
+    const main = await fetch(`${base}/obsidian/plugin/main.js`);
+    assert.equal(main.headers.get('content-disposition'), 'attachment; filename="main.js"');
+    assert.equal(await main.text(), 'main.js bytes');
+    assert.equal(await (await fetch(`${base}/obsidian/rescue/main.js`)).text(), 'rescue bytes');
+    assert.equal((await fetch(`${base}/obsidian/plugin/styles.css`)).status, 404);   // not in this release
+    assert.equal((await fetch(`${base}/obsidian/plugin/data.json`)).status, 404);    // not a file a vault gets
   });
 });
