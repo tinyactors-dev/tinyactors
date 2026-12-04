@@ -10,9 +10,30 @@ group, the words build on each other.
   states, transitions, executable content, a datamodel. Each `<scxml>`
   document is one chart, named by its `name` attribute.
 - **Datamodel.** The language a chart's expressions and data are written
-  in, named by its `datamodel` attribute: `ecmascript` (quickjs, in core)
-  or `python` (the CPython binding's). It holds each session's variables
-  and `_event`, and it owns payloads.
+  in, named by its `datamodel` attribute. It holds each session's
+  variables and `_event`, and it owns payloads. There are two kinds: the
+  portable datamodel and the runtime datamodels. A host registers the
+  ones its charts need (`datamodels`), and refuses an image whose chart
+  names another.
+- **Portable datamodel, portable chart.** `ecmascript`: QuickJS, in core,
+  the same on every binding and on the command line, and sandboxed. A
+  portable chart declares it; it may keep its logic in the chart and in
+  portable modules.
+- **Runtime datamodel.** A datamodel named for the runtime it runs in,
+  using that language's own values and engine: `node` (Node.js and Bun)
+  and `python`. A runtime chart keeps its state in `<data>` and calls the
+  application's functions through host modules; a `<script>` is a
+  function body, its declarations its own.
+- **Host module.** A module of the application's own language, given to
+  a host by name (`modules`), which every runtime chart of the host calls
+  as `name.function(...)`. Its function sees the evaluating session only
+  during the call (as `this` in Node, its first parameter in Python);
+  values cross by copy.
+- **Portable module, module table.** A JavaScript module (`.mjs`) a
+  portable chart declares with a chart-level `<script src>`. The compiler
+  stores each once, by its path, in the image's module table; QuickJS
+  compiles it when the chart is attached and finds its imports there. A
+  module's state is shared by the image's sessions and never stored.
 - **Image.** The compiled form of one or more charts (a `.tai` file):
   `ta_compile_charts` writes it, a host runs it. One image becomes one
   segment.
