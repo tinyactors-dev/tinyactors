@@ -778,7 +778,7 @@ def _function(body, parameters, namespace, file):
     return local["_ta_f"]
 
 
-CONDITION, VALUE_KIND, LOCATION, SCRIPT, STRING, CONTENT, ITEM, GLOBAL_SCRIPT = 1, 2, 3, 4, 5, 6, 7, 8
+CONDITION, VALUE_KIND, LOCATION, SCRIPT, STRING, CONTENT, ITEM, GLOBAL_SCRIPT, MODULE = 1, 2, 3, 4, 5, 6, 7, 8, 9
 SCRIPTS = (SCRIPT, GLOBAL_SCRIPT)  # in executable content, and the chart's top-level ones: the same here
 
 
@@ -828,7 +828,8 @@ def attach(name, data, expressions, namespace, file, modules):
     of system variables the chart reads; variables the session's
     variables: the <data> ids, then the names a <foreach> item or index
     binds, which the chart declares too (SCXML 4.6). A script the rewrite
-    refuses, and a variable that is a module's name, refuse the chart:
+    refuses, a portable module's declaration (a .mjs src), and a variable
+    that is a module's name, refuse the chart:
     ChartRefusal, its text naming the chart, its file and the line."""
     modules = modules or {}
     for identifier in data:
@@ -846,6 +847,10 @@ def attach(name, data, expressions, namespace, file, modules):
     system = set()
     functions = []
     for kind, source, line in expressions:
+        if kind == MODULE:  # a chart-level <script src="x.mjs">: a portable module, QuickJS's
+            raise ChartRefusal("chart `%s` (%s), the <script src> at line %d: a `.mjs` file is a portable module of an "
+                               "\"ecmascript\" chart; a \"python\" chart gets its modules from the host's `modules`"
+                               % (name, file, line))
         rewrite = Rewrite(names, file, 1 if kind in SCRIPTS else line, modules)
         if kind in SCRIPTS:
             try:

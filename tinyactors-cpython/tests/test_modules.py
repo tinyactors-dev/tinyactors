@@ -112,6 +112,16 @@ class Modules(unittest.TestCase):
         self.assertIn("`clash`", str(raised.exception))
         self.assertIn("`pricing`", str(raised.exception))
 
+    def test_a_python_chart_that_declares_a_portable_module_is_refused(self):
+        source = fixture("test_modules/pricing.mjs")
+        with tinyactors.compile_charts([("portable.scxml", fixture("test_modules/portable.python.scxml"))],
+                                       lambda base, name: source) as compiled:
+            with self.assertRaises(tinyactors.UnsupportedError) as raised:
+                tinyactors.Host(compiled, system="t", config=CONFIG, datamodels={"python": {}})
+        self.assertIn("chart `portable` (portable.scxml), the <script src> at line 2: a `.mjs` file is a portable "
+                      "module of an \"ecmascript\" chart; a \"python\" chart gets its modules from the host's "
+                      "`modules`", str(raised.exception))
+
     def test_registration_refuses_async_functions_generators_and_taken_names(self):
         async def total(session):
             return 1
