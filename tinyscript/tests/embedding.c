@@ -487,7 +487,7 @@ int main(void)
     static const uint8_t source[] =
         "function start(){ let now = 0; const read = () => now; "
         "const fetch = () => { [0].forEach(() => { now = Date.now(); }); }; return {read,fetch}; } "
-        "export function main() { const clock = start(); clock.fetch(); const now = Number(clock.read()); "
+        "export function main() { const clock = start(); Reflect.apply(clock.fetch,clock,[]); const now = Number(clock.read()); "
         "console.log(now); console.log(-1n); return now + Math.random(); }";
     static const uint8_t name[] = "main";
     void *compilation = malloc(COMPILE_BYTES);

@@ -40,7 +40,7 @@
       <constraint>Model thenable assimilation, promise reaction jobs, async iteration and rejection hooks under an explicit scheduler.</constraint>
       <witness>Replay two promises that settle in opposite orders, including thenable reentry and IteratorClose for an async source.</witness>
     </case>
-    <case name="objects-and-metaobject-protocol" state="planned">
+    <case name="objects-and-metaobject-protocol" state="partial">
       <constraint>Implement own keys, descriptors, prototypes, accessors, Proxy invariants, receiver binding, class brands and private slots over a shared object representation.</constraint>
       <witness>An inherited getter observes the receiver while Reflect, a proxy trap and a private field each enforce their own rules.</witness>
     </case>
@@ -164,7 +164,7 @@
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Reflect" area="built-in" status="partial">Reflect.ownKeys enumerates supported objects in ECMAScript property order. Additional internal methods and Proxy remain in scope.</feature>
+    <feature name="Reflect" area="built-in" status="partial">Reflect.apply forwards a receiver and array-like arguments to an ordinary function. Reflect.ownKeys enumerates supported objects in ECMAScript property order. Additional internal methods and Proxy remain in scope.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
     <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
@@ -365,6 +365,7 @@
     <member path="Object.entries" status="partial" evidence="tests/own-keys.ts">Creates a fresh key/value array for each enumerable own string key.</member>
     <member path="Object.getOwnPropertyNames" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
+    <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
     <member path="Reflect.ownKeys" status="partial" evidence="tests/own-keys.ts">Returns indices, other string keys and symbols, including non-enumerable own properties. Primitive receivers trap.</member>
     <member path="Object.create" status="partial" evidence="tests/ordinary-objects.ts">Creates an ordinary object with a null or ordinary-object prototype. The descriptors argument currently accepts only undefined.</member>
     <member path="Object.setPrototypeOf" status="partial" evidence="tests/ordinary-objects.ts">Replaces an ordinary-object prototype and checks for cycles.</member>
@@ -791,6 +792,7 @@
     <intrinsic id="116" name="value_relational" type="ordered-comparison" extension="value"/>
     <intrinsic id="117" name="array_lookup_method" type="value-pair" extension="array"/>
     <intrinsic id="118" name="array_number_span" type="numeric-span" extension="array"/>
+    <intrinsic id="119" name="argument_length" type="value-to-test" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
