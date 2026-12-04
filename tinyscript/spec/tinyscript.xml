@@ -1595,7 +1595,7 @@
     </corpus>
 
     <phase id="p0" title="Land the project and build the instruments">
-      <packet id="p0-land" status="todo" decisions="d-in-repo">
+      <packet id="p0-land" status="done" landed="8ccad33a" decisions="d-in-repo">
         <title>Tinyscript follows the repository's rules on its branch</title>
         <now>Tinyscript is built by a Makefile that calls cc from PATH into one build directory. Five public functions take four parameters, commit subjects lost their scope, and the project has no AGENTS.md.</now>
         <then>Work stays on the tinyscript branch, where progress is shown. mise tasks build, test and benchmark it on the pinned toolchain; every build writes into a directory the caller names, so agents sharing one checkout never share objects; its public functions take at most three parameters; its commits use the tinyscript scope; tinyscript/AGENTS.md holds its rules and the execution rules of the plan. Merging onto main is a later decision of the maintainer.</then>
