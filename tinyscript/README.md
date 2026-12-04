@@ -144,8 +144,16 @@ holes. `Array(3)` creates three holes and `Array.of(3)` creates one element.
 `push` evaluates its arguments before appending them. `pop` removes the
 last position, including a hole. A `for...of` loop observes an array's
 current length on each advance. On strings it consumes Unicode code points.
-Arrays currently accept numeric keys, including non-index numbers.
-String property access, custom prototypes, and spread remain open.
+Named calls to `map`, `filter`, `forEach`, `some`, `every`, `find`,
+`findLast`, `findIndex`, `findLastIndex`, `reduce`, and `reduceRight`
+capture the initial length and read elements as they visit them. A callback
+can change later elements or suspend for a host reply. SXML describes each
+method's traversal. The compiler links the methods a program uses as
+ordinary WASM functions. A pure numeric reducer can run in the traversal's
+own frame across contiguous numbers. At a hole or mixed value, the traversal
+resumes ordinary callback dispatch at that index. Borrowing methods from
+Array.prototype, subclass species constructors, and inherited indexed
+getters remain open.
 
 Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
 compile directly to WASM. The eight standard Math constants become binary64

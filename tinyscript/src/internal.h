@@ -104,6 +104,7 @@ typedef struct {
     uint8_t parameter_types[TA_MAX_PARAMETERS];
     uint8_t local_types[TA_MAX_LOCALS];
     uint32_t parameter_count;
+    uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */
     uint32_t local_count;
     uint32_t source;
     uint32_t body;

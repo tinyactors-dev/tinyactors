@@ -1587,6 +1587,26 @@ static bool ta_array_set_length(ta_tinyscript_invocation *state, ta_array *array
     return ta_push(state, value);
 }
 
+/* A bounded lookahead lets a numeric fold consume dense elements directly.
+ * A hole or a different value type leaves the cursor for the JS callback. */
+static bool ta_array_number_span(ta_tinyscript_invocation *state)
+{
+    ta_binary64 reverse = state->values[--state->value_count];
+    ta_binary64 index = state->values[--state->value_count], list = state->values[--state->value_count];
+    const ta_array *array = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
+    if (!array || ta_tag_kind(index.bits) != TA_NUMBER || ta_tag_kind(reverse.bits) != TA_BOOLEAN)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!array->elements.dense || !(index.number >= 0 && index.number < array->elements.size)) return ta_push(state, 0);
+    uint32_t first = (uint32_t)index.number;
+    if (first != index.number) return ta_push(state, 0);
+    bool backward = ta_unpack_scalar(reverse) != 0;
+    uint32_t limit = backward ? first + 1 : array->elements.size - first;
+    if (limit > 64) limit = 64;
+    uint32_t n = 0;
+    while (n < limit && ta_tag_kind(array->elements.values[backward ? first - n : first + n]) == TA_NUMBER) ++n;
+    return ta_push(state, n);
+}
+
 static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_ARRAY_NEW) {
@@ -2496,6 +2516,11 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
     ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    if (!array && !record && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
+        uint8_t kind = ta_tag_kind(receiver.bits);
+        if (kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_STRING || kind == TA_BIGINT || kind == TA_SYMBOL)
+            return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(TA_VOID)});
+    }
     if (!array && !record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_map_pair pair = {.value = value.bits};
     if (!ta_property_key(state, name, &pair.key)) return false;
@@ -2535,7 +2560,11 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
         double n = pair.key.value;
         if (pair.key.type == TA_NUMBER && n >= array->length && n < UINT32_MAX && (uint32_t)n == n)
             array->length = (uint32_t)n + 1;
-    } else ta_map_get(&array->elements, &pair.key, &value.bits);
+    } else if (!ta_map_get(&array->elements, &pair.key, &value.bits) && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
+        /* Only an absent own property on an array selects its standard
+         * method. An explicit undefined property is still the callee. */
+        value.bits = ta_tag_prefix(0);
+    }
     return ta_push_slot(state, value);
 }
 
@@ -3702,6 +3731,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) return ta_enumerate(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_CELL_NEW && intrinsic <= TA_INTRINSIC_CELL_INIT)
                     return ta_closure_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_ARRAY_NUMBER_SPAN) return ta_array_number_span(invocation);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
                     ta_binary64 value = invocation->values[--invocation->value_count];
                     uint8_t kind = ta_tag_kind(value.bits);
@@ -3722,7 +3752,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_read_field(invocation, &read) ? ta_push_slot(invocation, (ta_binary64){.bits = read.value}) :
                         ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
-                if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN) return ta_property_access(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN || intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) return ta_property_access(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_RELATIONAL) return ta_value_relational(invocation);

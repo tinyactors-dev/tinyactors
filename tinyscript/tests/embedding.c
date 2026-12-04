@@ -486,7 +486,7 @@ int main(void)
     static const uint8_t filename[] = "clock.js";
     static const uint8_t source[] =
         "function start(){ let now = 0; const read = () => now; "
-        "const fetch = () => { now = Date.now(); }; return {read,fetch}; } "
+        "const fetch = () => { [0].forEach(() => { now = Date.now(); }); }; return {read,fetch}; } "
         "export function main() { const clock = start(); clock.fetch(); const now = Number(clock.read()); "
         "console.log(now); console.log(-1n); return now + Math.random(); }";
     static const uint8_t name[] = "main";
@@ -517,7 +517,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 0, &outcome) == TA_TINYSCRIPT_YIELD, "zero fuel pauses")) return 1;
     static const uint8_t clock_request[] = {0x84, 0x01, 0x01, 0x69,
         'c', 'l', 'o', 'c', 'k', '.', 'n', 'o', 'w', 0x80};
-    if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                ta_equal(outcome.message, (ta_bytes){clock_request, sizeof clock_request}), "request clock as CBOR")) return 1;
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "clock.now", (ta_wire_reply){.id = 1}) &&
@@ -528,7 +528,7 @@ int main(void)
                reply(first, (ta_wire_reply){2, {TA_WIRE_NUMBER, 123, {0}}}) == TA_TINYSCRIPT_INVALID &&
                reply(first, (ta_wire_reply){1, {TA_WIRE_NUMBER, 0.25, {0}}}) == TA_TINYSCRIPT_INVALID,
                "refuse malformed, stale, and invalid clock replies")) return 1;
-    if (!check(ta_tinyscript_run(second, 100, &outcome) == TA_TINYSCRIPT_EFFECT &&
+    if (!check(ta_tinyscript_run(second, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "clock.now", (ta_wire_reply){.id = 1}) &&
                reply(second, (ta_wire_reply){1, {TA_WIRE_NUMBER, 1000, {0}}}) == TA_TINYSCRIPT_OK,
                "advance second clock first")) return 1;

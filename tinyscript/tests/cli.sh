@@ -77,7 +77,7 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
@@ -92,6 +92,18 @@ done
 echo 'function f(x) { let x=0; return () => x; } export function main(){ return f(4)(); }' > "$scratch/duplicate-parameter.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'redeclares a parameter' "$scratch/error"
+# Empty receivers still validate the callback. Reduce distinguishes an absent
+# initial accumulator from an explicitly supplied undefined one.
+for js in '[].some(1)' '[,,].reduce((a,b)=>a+b)' '[].reduceRight((a,b)=>a+b)'; do
+    echo "export function main() { $js; return 0; }" > "$scratch/invalid-visitor.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/invalid-visitor.js"
+    if "$binary" run "$scratch/build/invalid-visitor.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/error"
+done
+echo 'function note(){ console.log(17); } function use(v:any){ return v.map(note()); } export function main(){ return use(3); }' > "$scratch/missing-method.ts"
+if "$binary" run "$scratch/missing-method.ts" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test "$(cat "$scratch/output")" = 17
+grep -q trap "$scratch/error"
 # Invalid callees still evaluate their arguments before failing.
 echo 'function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }' > "$scratch/invalid-call.js"
 if "$binary" run "$scratch/invalid-call.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

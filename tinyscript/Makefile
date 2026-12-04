@@ -13,7 +13,7 @@ PARSERS := build/javascript-parser.o build/typescript-parser.o
 
 .PHONY: all clean test spec
 all: build/tinyscript build/libtinyscript.a
-spec: build/reference.md build/instructions.inc
+spec: build/reference.md build/instructions.inc build/array-visitors.inc
 
 build/spec.valid: spec/tinyscript.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq include/tinyscript.h $(wildcard src/*.[ch] tools/*.c) | build
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
@@ -22,6 +22,9 @@ build/spec.valid: spec/tinyscript.xml spec/mdn-surface.xml spec/tinyscript.xsd s
 
 build/instructions.inc: spec/tinyscript.xml spec/instructions.xsl | build/spec.valid
 	$(SXML) transform --force --output=$@ spec/instructions.xsl $<
+
+build/array-visitors.inc: spec/tinyscript.xml spec/array-visitors.xsl | build/spec.valid
+	$(SXML) transform --force --output=$@ spec/array-visitors.xsl $<
 
 build/reference.md: spec/tinyscript.xml spec/reference.xsl | build/spec.valid
 	$(SXML) transform --force --output=$@ spec/reference.xsl $<
@@ -46,7 +49,7 @@ build/%-parser.o: build/%-parser.c
 build/%.o: src/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
-build/compiler.o: build/instructions.inc
+build/compiler.o: build/instructions.inc build/array-visitors.inc
 build/wasm.o build/emit.o build/wire.o build/string.o: build/instructions.inc
 build/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	$(AR) rcs $@ $^
@@ -71,7 +74,7 @@ clean:
 
 QUICKJS := ../tinyactors-core/third_party/quickjs-ng
 QUICKJS_OBJ := $(addprefix build/benchmark/,$(addsuffix .o,quickjs dtoa libregexp libunicode))
-BENCHMARKS := bench/scalar.js bench/calls.js bench/reconnect.js bench/deadline.js bench/collector.js bench/fragments.js bench/deduplicate.js bench/offsets.js bench/recent.js bench/backlog.js bench/policy.js bench/callbacks.js bench/closures.js
+BENCHMARKS := bench/scalar.js bench/calls.js bench/reconnect.js bench/deadline.js bench/collector.js bench/fragments.js bench/deduplicate.js bench/offsets.js bench/recent.js bench/backlog.js bench/policy.js bench/callbacks.js bench/closures.js bench/reduction.js
 
 .PHONY: bench
 bench: build/benchmark/engines

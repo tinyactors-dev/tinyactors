@@ -31,6 +31,10 @@ return
            (some $m in $root/(math-members | number-members)/* satisfies
               not((if ($m/parent::math-members) then 'Math.' else 'Number.') || $m/@name = $paths)))
     then error((), 'A built-in coverage claim lacks a reference entry or evidence')
+  else if (count($root/array-visitors/method) != count(distinct-values($root/array-visitors/method/@name)) or
+           (some $m in $root/array-visitors/method satisfies not('Array.' || $m/@name = $claims/@path) or
+            not($m/@result = ('array','number','boolean','dynamic','void'))))
+    then error((), 'Invalid array traversal or MDN member')
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
