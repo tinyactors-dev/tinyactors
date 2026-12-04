@@ -746,7 +746,7 @@
         <reruns>website</reruns>
       </packet>
 
-      <packet id="f4-corpo" status="todo" component="experiments/corpo-oauth" decisions="1 3 15" after="c7-gates" surfaces="s-charts-corpo" commit="refactor(experiments)">
+      <packet id="f4-corpo" status="done" component="experiments/corpo-oauth" decisions="1 3 15" after="c7-gates" surfaces="s-charts-corpo" commit="refactor(experiments)" landed="909b2253">
         <title>corpo-oauth stays portable</title>
         <now>88 <code>"ecmascript"</code> charts sharing <code>policy.js</code>; creating a native host takes 31 to 33 s, 0.45 s on QuickJS; the image ships precompiled (<code>37c8561c</code>).</now>
         <then>Its charts run on QuickJS (no chart change); its hosts pass <code>datamodels</code> as needed; host creation is timed again.</then>

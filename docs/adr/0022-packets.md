@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 32 done, 0 doing, 8 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 33 done, 0 doing, 7 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -65,7 +65,7 @@ flowchart LR
     f1_elevator["f1-elevator"]:::todo
     f2_napi_examples["f2-napi-examples"]:::todo
     f3_website["f3-website"]:::todo
-    f4_corpo["f4-corpo"]:::todo
+    f4_corpo["f4-corpo"]:::done
     f5_support["f5-support"]:::todo
   end
   subgraph pg["G. Words, numbers, records and the release"]
@@ -216,7 +216,7 @@ Every chart in the repository states which kind it is: portable, running on Quic
 | f1-elevator | ☐ todo | elevator-control moves to "node" with modules (first) | `refactor(napi)` | c8-docs |
 | f2-napi-examples | ☐ todo | The other Node examples, one commit each | `refactor(napi)` | f1-elevator |
 | f3-website | ☐ todo | The website's example charts and demos | `refactor(website)` | f2-napi-examples g5-release |
-| f4-corpo | ☐ todo | corpo-oauth stays portable | `refactor(experiments)` | c7-gates |
+| f4-corpo | ☑ done (909b2253) | corpo-oauth stays portable | `refactor(experiments)` | c7-gates |
 | f5-support | ☐ todo | tinyactors-support's charts and skill | `refactor(support)` | g5-release |
 
 **Gate:** Every example, the website and the support server pass their tests on released packages.
