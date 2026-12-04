@@ -1694,9 +1694,74 @@ static bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
     return true;
 }
 
+typedef enum { TA_DISCARD_UPDATE, TA_PREFIX_UPDATE, TA_POSTFIX_UPDATE } ta_update_result;
+
+static bool ta_update_token(ta_token token)
+{
+    return ta_is(token, "++") || ta_is(token, "--");
+}
+
+static bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding, uint8_t opcode,
+                            ta_update_result result)
+{
+    if (!binding || !binding->writable || (binding->type != TA_NUMBER &&
+        binding->type != TA_DYNAMIC && binding->type != TA_BIGINT))
+        return ta_error(reader, "update needs a writable numeric or dynamically typed local");
+    uint32_t saved = 0;
+    if (result != TA_DISCARD_UPDATE) {
+        saved = ta_scratch_slot(body, binding->type);
+        if (saved == UINT32_MAX) return ta_error(reader, "update exceeds local limit");
+    }
+    reader->position += 2;
+    if (binding->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
+    if (binding->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
+    if (result == TA_POSTFIX_UPDATE) {
+        if (binding->type == TA_DYNAMIC) {
+            /* Preserve ToNumeric(old), including signed zero and BigInt. */
+            ta_integer(&body->writer, 0);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
+        }
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, saved);
+    }
+    if (binding->type == TA_NUMBER) {
+        ta_number_constant(&body->writer, 1);
+        ta_write_byte(&body->writer, opcode);
+    } else {
+        ta_box_value(body, binding->type);
+        ta_write_byte(&body->writer, TA_OP_I32_CONST);
+        ta_write_signed(&body->writer, opcode == TA_OP_F64_ADD ? 1 : -1);
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
+        if (binding->type == TA_BIGINT) ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
+    }
+    if (result == TA_PREFIX_UPDATE && binding->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, saved);
+    if (binding->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
+    else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
+    if (result != TA_DISCARD_UPDATE)
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, result == TA_PREFIX_UPDATE && !binding->cell ? binding->slot : saved);
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (reader->position + 1 < reader->source->count) {
+        ta_token next = reader->source->tokens[reader->position + 1];
+        bool prefix = ta_update_token(token);
+        if (prefix || (token.kind == TA_WORD && ta_update_token(next) && ta_same_line_after(reader))) {
+            ta_binding *binding = ta_local(body, prefix ? next.text : token.text);
+            if (prefix && reader->position + 2 < reader->source->count) {
+                ta_token tail = reader->source->tokens[reader->position + 2];
+                if (ta_is(tail, ".") || ta_is(tail, "[") || ta_is(tail, "("))
+                    return ta_error(reader, "member update is unsupported");
+            }
+            uint8_t opcode = ta_is(prefix ? token : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
+            if (!ta_update_local(reader, body, binding, opcode, prefix ? TA_PREFIX_UPDATE : TA_POSTFIX_UPDATE)) return false;
+            expression->types[expression->depth++] = binding->type;
+            expression->wants_operand = false;
+            return true;
+        }
+    }
     if (body->library && body->reducer && (ta_is(token, "numericReducer") || ta_is(token, "numberSpan"))) {
         bool numeric = ta_is(token, "numericReducer");
         ++reader->position;
@@ -3482,36 +3547,6 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     return ta_end_statement(reader);
 }
 
-static bool ta_increment(ta_reader *reader, ta_body *body, ta_assignment_operation operation)
-{
-    const ta_binding *binding = operation.binding;
-    if (binding == NULL || !binding->writable || (binding->type != TA_NUMBER &&
-        binding->type != TA_DYNAMIC && binding->type != TA_BIGINT))
-        return ta_error(reader, "increment and decrement require a writable numeric local");
-    reader->position += 2;
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
-    if (binding->cell) {
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
-        ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
-    }
-    if (binding->type == TA_NUMBER) {
-        ta_number_constant(&body->writer, 1);
-        ta_write_byte(&body->writer, operation.opcode);
-    } else {
-        ta_box_value(body, binding->type);
-        ta_write_byte(&body->writer, TA_OP_I32_CONST);
-        ta_write_signed(&body->writer, operation.opcode == TA_OP_F64_ADD ? 1 : -1);
-        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
-        if (binding->type == TA_BIGINT) ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
-    }
-    if (binding->cell) {
-        ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
-        return ta_end_statement(reader);
-    }
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
-    return ta_end_statement(reader);
-}
-
 /* The value and kind are on the operand stack, in that order. A handler
  * owns its pair of locals across every yield or effect in its finalizer. */
 static void ta_transfer_completion(ta_body *body)
@@ -3577,15 +3612,18 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if (ta_is(next, "*=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_MUL});
         if (ta_is(next, "%=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_NUMERIC_REMAINDER});
         if (ta_is(next, "/=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_DIV});
-        if (ta_is(next, "++") && ta_same_line_after(reader))
-            return ta_increment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_ADD});
-        if (ta_is(next, "--") && ta_same_line_after(reader))
-            return ta_increment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_SUB});
-    } else if (reader->position + 1 < reader->source->count &&
-               (ta_is(ta_peek(reader), "++") || ta_is(ta_peek(reader), "--"))) {
-        ta_binding *target = ta_local(body, reader->source->tokens[reader->position + 1].text);
-        return ta_increment(reader, body, (ta_assignment_operation){target,
-                            ta_is(ta_peek(reader), "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB});
+    }
+    if (reader->position + 1 < reader->source->count) {
+        ta_token next = reader->source->tokens[reader->position + 1];
+        bool prefix = ta_update_token(head);
+        ta_reader after = *reader;
+        after.position += 2;
+        if ((prefix || (binding && ta_update_token(next) && ta_same_line_after(reader))) &&
+            (ta_is(ta_peek(&after), ";") || ta_is(ta_peek(&after), "}") || !ta_peek(&after).text.length)) {
+            const ta_binding *target = prefix ? ta_local(body, next.text) : binding;
+            uint8_t opcode = ta_is(prefix ? head : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
+            return ta_update_local(reader, body, target, opcode, TA_DISCARD_UPDATE) && ta_end_statement(reader);
+        }
     }
     uint8_t type = ta_compile_expression(reader, body);
     if (type == 0) return false;

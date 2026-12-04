@@ -177,6 +177,9 @@
   ; is never emitted as a node: in the `expr` goal it becomes a `regex` literal,
   ; in the `div` goal it becomes the division operator `/`.
   (token slash "/")
+  ; Adjacent signs form a single update operator even in operand position.
+  (token unary_minus (not "--" "-"))
+  (token unary_plus (not "++" "+"))
   (token regex
     (seq "/"
          (repeat
@@ -828,7 +831,7 @@
   (hidden
     (rule unary_expression
       (choice
-        (seq (field operator: (choice "!" "~" "-" "+" kw_typeof kw_void kw_delete kw_await))
+        (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
              (field argument: unary_expression))
         update_expression))
   )

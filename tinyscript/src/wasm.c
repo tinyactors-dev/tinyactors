@@ -3667,8 +3667,9 @@ static bool ta_value_update(ta_tinyscript_invocation *state)
 {
     int32_t step = (int32_t)ta_pop(state);
     ta_binary64 value = state->values[--state->value_count];
-    if (step != 1 && step != -1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (step < -1 || step > 1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_to_numeric(state, &value)) return false;
+    if (!step) return ta_push_slot(state, value);
     if (ta_tag_kind(value.bits) == TA_NUMBER)
         return ta_push_slot(state, ta_pack_value(TA_NUMBER, value.number + step));
     const ta_bigint *old = ta_bigint_at(state, ta_unpack_scalar(value));
