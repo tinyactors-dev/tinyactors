@@ -968,8 +968,7 @@ static void ta_integer(ta_writer *writer, uint32_t number)
 static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
-    if (body->original_math && intrinsic != TA_INTRINSIC_NUMBER_INT32 && intrinsic != TA_INTRINSIC_NUMBER_REMAINDER &&
-        intrinsic != TA_INTRINSIC_NUMBER_POWER && intrinsic != TA_INTRINSIC_VALUE_NUMBER) body->effectful = true;
+    if (body->original_math && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
         program->intrinsics[program->intrinsic_count++] = (uint8_t)intrinsic;
         program->intrinsic_slots[intrinsic] = (uint8_t)program->intrinsic_count;

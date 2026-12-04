@@ -806,7 +806,8 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     /* i32 lanes are already represented as exact signed doubles. */
     if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64 ||
         opcode == TA_OP_F64_CONVERT_I32_S) return builder->operand_count > 0;
-    bool unary = opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
+    bool integral = opcode >= TA_OP_F64_CEIL && opcode <= TA_OP_F64_NEAREST;
+    bool unary = integral || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
     bool binary = opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
@@ -8108,6 +8109,8 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
             }
             case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
             case TA_OP_I32_EQZ: registers[op.destination].number = left == 0; continue;
+            case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: case TA_OP_F64_NEAREST:
+                registers[op.destination].number = ta_round_integral(op.opcode, left); continue;
             case TA_OP_F64_NEG: registers[op.destination].number = -left; continue;
             case TA_OP_F64_MIN: case TA_OP_F64_MAX:
                 registers[op.destination].number = ta_extremum(op.opcode, left, right);
@@ -8144,6 +8147,8 @@ static uint64_t ta_run_blocks(ta_tinyscript_invocation *state, ta_frame *frame, 
                 switch (op.opcode) {
                     case TA_OP_LOCAL_GET: registers[op.destination] = registers[op.left]; continue;
                     case TA_OP_I32_EQZ: value = left == 0; break;
+                    case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: case TA_OP_F64_NEAREST:
+                        value = ta_round_integral(op.opcode, left); break;
                     case TA_OP_F64_NEG: value = -left; break;
                     case TA_OP_F64_MIN: case TA_OP_F64_MAX: value = ta_extremum(op.opcode, left, right); break;
                     default: value = ta_arithmetic(op.opcode, left, right); break;
