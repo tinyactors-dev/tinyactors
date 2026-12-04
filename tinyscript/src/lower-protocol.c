@@ -881,7 +881,10 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
     }
     if (p->dispatch && p->dynamic_visitors) {
         p->array_visitor = p->function_count + 1;
-        if (!ta_compile_visitor(compilation, p, scanner, source, ta_dynamic_visitors, TA_DYNAMIC, 0)) return false;
+        /* The wider visitor only where the program names one of its members: elsewhere
+         * the program compiles exactly the visitor it did before. */
+        const char *visitor = p->extended_visitors ? ta_wide_visitors : ta_dynamic_visitors;
+        if (!ta_compile_visitor(compilation, p, scanner, source, visitor, TA_DYNAMIC, 0)) return false;
     }
     return true;
 }

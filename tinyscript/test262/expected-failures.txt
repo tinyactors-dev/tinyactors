@@ -296,7 +296,7 @@ built-ins/AggregateError/prototype/message.js
 built-ins/AggregateError/prototype/name.js
 built-ins/AggregateError/prototype/prop-desc.js
 
-# built-ins/Array: 869 failing (compile-error 449, runtime-error 420); most often uncaught exception
+# built-ins/Array: 826 failing (compile-error 449, runtime-error 377); most often uncaught exception
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/Symbol.species/length.js
@@ -308,27 +308,15 @@ built-ins/Array/from/Array.from_arity.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
 built-ins/Array/from/calling-from-valid-1-onlyStrict.js
 built-ins/Array/from/calling-from-valid-2.js
-built-ins/Array/from/elements-added-after.js
 built-ins/Array/from/elements-deleted-after.js
-built-ins/Array/from/elements-updated-after.js
-built-ins/Array/from/get-iter-method-err.js
 built-ins/Array/from/items-is-arraybuffer.js
-built-ins/Array/from/iter-adv-err.js
 built-ins/Array/from/iter-cstm-ctor-err.js
 built-ins/Array/from/iter-cstm-ctor.js
-built-ins/Array/from/iter-get-iter-err.js
-built-ins/Array/from/iter-get-iter-val-err.js
 built-ins/Array/from/iter-map-fn-args.js
-built-ins/Array/from/iter-map-fn-err.js
-built-ins/Array/from/iter-map-fn-return.js
-built-ins/Array/from/iter-map-fn-this-arg.js
-built-ins/Array/from/iter-map-fn-this-strict.js
 built-ins/Array/from/iter-set-elem-prop-err.js
 built-ins/Array/from/iter-set-elem-prop-non-writable.js
-built-ins/Array/from/iter-set-elem-prop.js
 built-ins/Array/from/iter-set-length-err.js
 built-ins/Array/from/iter-set-length.js
-built-ins/Array/from/mapfn-throws-exception.js
 built-ins/Array/from/proto-from-ctor-realm.js
 built-ins/Array/from/source-array-boundary.js
 built-ins/Array/from/source-object-constructor.js
@@ -658,27 +646,13 @@ built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
 built-ins/Array/prototype/flatMap/array-like-objects-nested.js
-built-ins/Array/prototype/flatMap/array-like-objects-poisoned-length.js
 built-ins/Array/prototype/flatMap/array-like-objects-typedarrays.js
-built-ins/Array/prototype/flatMap/array-like-objects.js
-built-ins/Array/prototype/flatMap/bound-function-argument.js
-built-ins/Array/prototype/flatMap/call-with-boolean.js
-built-ins/Array/prototype/flatMap/depth-always-one.js
 built-ins/Array/prototype/flatMap/length.js
-built-ins/Array/prototype/flatMap/mapperfunction-throws.js
 built-ins/Array/prototype/flatMap/name.js
-built-ins/Array/prototype/flatMap/non-callable-argument-throws.js
-built-ins/Array/prototype/flatMap/not-a-constructor.js
 built-ins/Array/prototype/flatMap/prop-desc.js
 built-ins/Array/prototype/flatMap/proxy-access-count.js
 built-ins/Array/prototype/flatMap/target-array-with-non-writable-property.js
-built-ins/Array/prototype/flatMap/this-value-ctor-non-object.js
-built-ins/Array/prototype/flatMap/this-value-ctor-object-species-bad-throws.js
-built-ins/Array/prototype/flatMap/this-value-ctor-object-species-custom-ctor-poisoned-throws.js
 built-ins/Array/prototype/flatMap/this-value-ctor-object-species-custom-ctor.js
-built-ins/Array/prototype/flatMap/this-value-ctor-object-species.js
-built-ins/Array/prototype/flatMap/this-value-null-undefined-throws.js
-built-ins/Array/prototype/flatMap/thisArg-argument.js
 built-ins/Array/prototype/forEach/15.4.4.18-1-11.js
 built-ins/Array/prototype/forEach/15.4.4.18-1-12.js
 built-ins/Array/prototype/forEach/15.4.4.18-1-13.js
@@ -1039,15 +1013,10 @@ built-ins/Array/prototype/some/prop-desc.js
 built-ins/Array/prototype/some/resizable-buffer-grow-mid-iteration.js
 built-ins/Array/prototype/some/resizable-buffer-shrink-mid-iteration.js
 built-ins/Array/prototype/some/resizable-buffer.js
-built-ins/Array/prototype/sort/S15.4.4.11_A1.2_T2.js
-built-ins/Array/prototype/sort/S15.4.4.11_A1.4_T2.js
 built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T3.js
-built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T1.js
-built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T2.js
 built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T3.js
 built-ins/Array/prototype/sort/S15.4.4.11_A3_T1.js
 built-ins/Array/prototype/sort/S15.4.4.11_A3_T2.js
-built-ins/Array/prototype/sort/S15.4.4.11_A5_T1.js
 built-ins/Array/prototype/sort/bug_596_1.js
 built-ins/Array/prototype/sort/call-with-primitive.js
 built-ins/Array/prototype/sort/comparefn-grow.js
@@ -1057,7 +1026,6 @@ built-ins/Array/prototype/sort/comparefn-shrink.js
 built-ins/Array/prototype/sort/delete-holes.js
 built-ins/Array/prototype/sort/length.js
 built-ins/Array/prototype/sort/name.js
-built-ins/Array/prototype/sort/precise-comparefn-throws.js
 built-ins/Array/prototype/sort/precise-getter-appends-elements.js
 built-ins/Array/prototype/sort/precise-getter-decreases-length.js
 built-ins/Array/prototype/sort/precise-getter-deletes-predecessor.js
@@ -1077,10 +1045,7 @@ built-ins/Array/prototype/sort/precise-setter-sets-predecessor.js
 built-ins/Array/prototype/sort/precise-setter-sets-successor.js
 built-ins/Array/prototype/sort/prop-desc.js
 built-ins/Array/prototype/sort/resizable-buffer-default-comparator.js
-built-ins/Array/prototype/sort/stability-11-elements.js
 built-ins/Array/prototype/sort/stability-2048-elements.js
-built-ins/Array/prototype/sort/stability-5-elements.js
-built-ins/Array/prototype/sort/stability-513-elements.js
 built-ins/Array/prototype/splice/S15.4.4.12_A2.1_T5.js
 built-ins/Array/prototype/splice/S15.4.4.12_A2.2_T5.js
 built-ins/Array/prototype/splice/S15.4.4.12_A6.1_T3.js
@@ -1104,14 +1069,9 @@ built-ins/Array/prototype/splice/set_length_no_args.js
 built-ins/Array/prototype/splice/target-array-non-extensible.js
 built-ins/Array/prototype/splice/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/splice/target-array-with-non-writable-property.js
-built-ins/Array/prototype/toLocaleString/S15.4.4.3_A1_T1.js
-built-ins/Array/prototype/toLocaleString/S15.4.4.3_A3_T1.js
 built-ins/Array/prototype/toLocaleString/invoke-element-tolocalestring.js
 built-ins/Array/prototype/toLocaleString/length.js
 built-ins/Array/prototype/toLocaleString/name.js
-built-ins/Array/prototype/toLocaleString/not-a-constructor.js
-built-ins/Array/prototype/toLocaleString/primitive_this_value.js
-built-ins/Array/prototype/toLocaleString/primitive_this_value_getter.js
 built-ins/Array/prototype/toLocaleString/prop-desc.js
 built-ins/Array/prototype/toLocaleString/resizable-buffer.js
 built-ins/Array/prototype/toLocaleString/user-provided-tolocalestring-grow.js
@@ -1123,10 +1083,7 @@ built-ins/Array/prototype/toReversed/length.js
 built-ins/Array/prototype/toReversed/name.js
 built-ins/Array/prototype/toReversed/property-descriptor.js
 built-ins/Array/prototype/toReversed/this-value-boolean.js
-built-ins/Array/prototype/toSorted/comparefn-called-after-get-elements.js
-built-ins/Array/prototype/toSorted/comparefn-controls-sort.js
 built-ins/Array/prototype/toSorted/comparefn-not-a-function.js
-built-ins/Array/prototype/toSorted/comparefn-stop-after-error.js
 built-ins/Array/prototype/toSorted/length-decreased-while-iterating.js
 built-ins/Array/prototype/toSorted/length-increased-while-iterating.js
 built-ins/Array/prototype/toSorted/length-tolength.js
@@ -5170,12 +5127,7 @@ built-ins/Number/prototype/valueOf/name.js
 built-ins/Number/prototype/valueOf/prop-desc.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 1362 failing (compile-error 1128, runtime-error 234); most often propertyHelper.js: first-class access to this global is not implemented
-built-ins/Object/S15.2.1.1_A1_T1.js
-built-ins/Object/S15.2.1.1_A1_T2.js
-built-ins/Object/S15.2.1.1_A1_T3.js
-built-ins/Object/S15.2.1.1_A1_T4.js
-built-ins/Object/S15.2.1.1_A1_T5.js
+# built-ins/Object: 1340 failing (compile-error 1128, runtime-error 212); most often propertyHelper.js: first-class access to this global is not implemented
 built-ins/Object/S15.2.1.1_A3_T3.js
 built-ins/Object/S15.2.2.1_A2_T5.js
 built-ins/Object/S15.2.2.1_A6_T3.js
@@ -6235,10 +6187,8 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-211.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-213.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-214.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-215.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-33.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-4.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-51.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-6.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-7.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-8.js
@@ -6278,16 +6228,9 @@ built-ins/Object/getPrototypeOf/15.2.3.2-2-30.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-9.js
 built-ins/Object/getPrototypeOf/name.js
 built-ins/Object/groupBy/callback-arg.js
-built-ins/Object/groupBy/callback-throws.js
-built-ins/Object/groupBy/emptyList.js
-built-ins/Object/groupBy/evenOdd.js
-built-ins/Object/groupBy/groupLength.js
 built-ins/Object/groupBy/invalid-property-key.js
-built-ins/Object/groupBy/iterator-next-throws.js
 built-ins/Object/groupBy/length.js
 built-ins/Object/groupBy/name.js
-built-ins/Object/groupBy/null-prototype.js
-built-ins/Object/groupBy/string.js
 built-ins/Object/groupBy/toPropertyKey.js
 built-ins/Object/hasOwn/descriptor.js
 built-ins/Object/hasOwn/length.js
@@ -6432,16 +6375,8 @@ built-ins/Object/prototype/propertyIsEnumerable/name.js
 built-ins/Object/prototype/propertyIsEnumerable/symbol_property_toPrimitive.js
 built-ins/Object/prototype/propertyIsEnumerable/symbol_property_toString.js
 built-ins/Object/prototype/propertyIsEnumerable/symbol_property_valueOf.js
-built-ins/Object/prototype/toLocaleString/S15.2.4.3_A1.js
 built-ins/Object/prototype/toLocaleString/S15.2.4.3_A10.js
-built-ins/Object/prototype/toLocaleString/S15.2.4.3_A11.js
-built-ins/Object/prototype/toLocaleString/S15.2.4.3_A6.js
-built-ins/Object/prototype/toLocaleString/S15.2.4.3_A8.js
-built-ins/Object/prototype/toLocaleString/S15.2.4.3_A9.js
 built-ins/Object/prototype/toLocaleString/name.js
-built-ins/Object/prototype/toLocaleString/not-a-constructor.js
-built-ins/Object/prototype/toLocaleString/primitive_this_value.js
-built-ins/Object/prototype/toLocaleString/primitive_this_value_getter.js
 built-ins/Object/prototype/toString/Object.prototype.toString.call-arguments.js
 built-ins/Object/prototype/toString/Object.prototype.toString.call-date.js
 built-ins/Object/prototype/toString/Object.prototype.toString.call-function.js

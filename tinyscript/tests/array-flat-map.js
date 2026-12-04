@@ -1,0 +1,16 @@
+export function main() {
+    const flatMap = Array.prototype.flatMap;
+    if (typeof flatMap !== "function" || flatMap.length !== 1 || flatMap.name !== "flatMap") return 1;
+    const seen = [];
+    const out = [1, , 3].flatMap(function (v, i, list) { seen.push(i, list.length, this.k); return [v, [v * 10]]; }, {k: "t"});
+    if (out.length !== 4 || out[0] !== 1 || out[1][0] !== 10 || out[2] !== 3 || seen.join() !== "0,3,t,2,3,t") return 2;
+    if (["a", "b"].flatMap(s => s + s).join() !== "aa,bb") return 3;
+    const borrowed = flatMap.call({length: 2, 0: 4, 1: [5, 6]}, x => x);
+    if (borrowed.join() !== "4,5,6") return 4;
+    try { [1].flatMap(1); return 5; } catch (e) { if (e.name !== "TypeError") return 6; }
+    const order = [];
+    const thrown = [1, 2, 3];
+    try { thrown.flatMap(v => { order.push(v); if (v === 2) throw new RangeError("stop"); return v; }); return 7; }
+    catch (e) { if (e.name !== "RangeError" || order.join() !== "1,2") return 8; }
+    return 0;
+}
