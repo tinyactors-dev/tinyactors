@@ -2,7 +2,9 @@
 
 **Status:** Sketch (2026-12-04). An outline from a discussion with the
 maintainer, for much later; nothing here is scheduled. No fresh agent
-has tried to refute it yet.
+has tried to refute it yet. A prototype in Bun
+([experiments/types-as-facts](../../experiments/types-as-facts/README.md))
+tests it: section 9.
 **Touches:** tinyscript (on its `tinyscript` branch: the compiler's
 front end gains a pass that writes a program's types as JavaScript and
 runs it; the lowering reads its facts; the profile gains hints),
@@ -241,3 +243,42 @@ plan to implement it.
   compilation grants it.
 - Whether tsgo builds with `-cover` unchanged (unverified), should the
   census of section 7 be wanted.
+
+## 9. What a prototype in Bun showed
+
+[experiments/types-as-facts](../../experiments/types-as-facts/README.md)
+generates P_t from three samples with Bun in tinyscript's place, then runs
+P with every fact asserted (2026-12-04).
+
+**What held:**
+
+- **The type-level half agrees with tsc** on 14 probes: recursion with
+  `infer`, distribution, template literals both ways, and the utility
+  types from a prelude written in TypeScript and compiled by the same
+  generator. A type that never finishes runs out of fuel and is dynamic.
+- **The facts:** 46 of 56 property-read sites are slots, and no fact
+  was violated in 22 scenarios, including a library that changes what it
+  is given.
+- **The controls:** dropping the aliasing rule, or trusting casts, was
+  caught by the same harness.
+
+**What it refines:**
+
+- **Proofs are per flow.** Whether a record is proved, checked or stale
+  belongs to the flow, not to the record. Its fields and its layout
+  weaken globally until a fixpoint.
+- **Most slots in entry functions follow a check** (29 of 46). An entry
+  check, or a check where a value from outside P meets an annotation, is
+  where a fact costs something.
+- **Elements of an annotated array are checked one at a time.**
+- **Copies keyed by allocation site multiply:** 39 against 25 by layout.
+  A compiler needs copies by layout with a summary of each copy's
+  effects, which the prototype does not test.
+- **A read of a dynamic value counts as foreign code**, since it may be a
+  getter.
+- **Built-ins are part of the profile:** their effects on layouts must be
+  modelled, not only their types.
+
+**What it does not show:** speed, which is g-instructions' to measure,
+and step 0 on the real corpus.
+

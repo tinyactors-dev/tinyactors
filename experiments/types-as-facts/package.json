@@ -1,0 +1,8 @@
+{
+  "name": "types-as-facts",
+  "private": true,
+  "type": "module",
+  "description": "A prototype of docs/proposals/tinyscript-types-as-facts.md, run by Bun",
+  "scripts": { "start": "bun run.mjs" },
+  "dependencies": { "typescript": "5.9.3" }
+}
