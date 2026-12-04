@@ -1,0 +1,13 @@
+id: py-host-datamodels
+valid:
+  - |
+    host = tinyactors.Host(compiled, system="shop", datamodels={"ecmascript": {}})
+  - |
+    host = Host(compiled, **options)
+  - |
+    host = Hostess(compiled)
+invalid:
+  - |
+    host = tinyactors.Host(compiled, system="shop")
+  - |
+    restored = Host.restore(blob, [image], system="shop", clock=clock)

@@ -1,0 +1,37 @@
+id: py-host-datamodels
+language: python
+severity: warning
+message: A Host registers only the datamodels its datamodels= names; without it, "ecmascript" alone.
+note: |
+  tinyactors 0.5.0. Before it a host registered "python" and "ecmascript";
+  the fix keeps both. A host whose charts are all portable
+  (datamodel="ecmascript") needs only {"ecmascript": {}}: drop "python"
+  to keep untrusted charts away from the application's interpreter.
+  QuickJS's limits go in "ecmascript"'s options (max_ops, memory_limit,
+  stack_limit, realm). Host.restore takes the datamodels= of the host
+  that took the snapshot, in the same order.
+rule:
+  kind: call
+  all:
+    - has:
+        field: function
+        pattern: $FUNCTION
+        regex: '\A(tinyactors\.)?Host(\.restore)?\z'
+    - has:
+        field: arguments
+        kind: argument_list
+        pattern: $ARGS
+    - not:
+        has:
+          field: arguments
+          has: { kind: keyword_argument, has: { field: name, regex: '\Adatamodels\z' } }
+    - not:
+        has:
+          field: arguments
+          has: { kind: dictionary_splat }
+transform:
+  BODY:
+    substring: { source: $ARGS, startChar: 1, endChar: -1 }
+  INNER:
+    replace: { source: $BODY, replace: ',\s*\z', by: '' }
+fix: '$FUNCTION($INNER, datamodels={"python": {}, "ecmascript": {}})'
