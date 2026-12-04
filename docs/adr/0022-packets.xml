@@ -810,7 +810,7 @@
         <reruns>tinyactors-core (the catalog is copied by napi's build: tinyactors-napi too)</reruns>
       </packet>
 
-      <packet id="g5-release" status="todo" component="tinyactors-core tinyactors-napi tinyactors-cpython" decisions="13 16" after="c8-docs d6-examples-docs e3-scenarios" surfaces="s-records" commit="chore(release)">
+      <packet id="g5-release" status="done" component="tinyactors-core tinyactors-napi tinyactors-cpython" decisions="13 16" after="c8-docs d6-examples-docs e3-scenarios" surfaces="s-records" commit="chore(release)" landed="e4a09d8f">
         <title>The releases, with Upgrading text</title>
         <now>The breaking commits of phases A to D carry, in their bodies, what a caller does.</now>
         <then>Core, <code>@tinyactors/node</code> (with <code>@tinyactors/wasm</code>) and <code>tinyactors</code> are released through the <code>release-changelog</code> skill. Each Upgrading text says: an <code>"ecmascript"</code> chart now runs on QuickJS (limits, sandbox, values converted); to keep V8 or Python, declare <code>"node"</code>/<code>"python"</code>, pass <code>datamodels</code> and move logic into <code>modules</code>; a host that named no datamodel now registers <code>ecmascript</code> alone; <code>--realm auto</code> and <code>REALM_AUTO</code> are <code>shared</code>; old blobs holding a script's variables and old QuickJS snapshot states are refused; version-1 images still run.</then>
