@@ -73,11 +73,23 @@ typedef struct {
 
 typedef struct {
     uint32_t has_result;
-    double number;
+    double number; /* Scalar result or yield. Use read_result for a managed result. */
     ta_tinyscript_bytes message; /* CBOR effect message, borrowed while parked. */
     uint64_t instructions;
     uint64_t request;
 } ta_tinyscript_outcome;
+
+typedef enum {
+    TA_TINYSCRIPT_UNDEFINED_VALUE, TA_TINYSCRIPT_NUMBER_VALUE, TA_TINYSCRIPT_BOOLEAN_VALUE,
+    TA_TINYSCRIPT_NULL_VALUE, TA_TINYSCRIPT_STRING_VALUE,
+    TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE, TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE
+} ta_tinyscript_value_kind;
+
+typedef struct {
+    ta_tinyscript_value_kind kind;
+    double number; /* Number or boolean (0 or 1). */
+    ta_tinyscript_bytes bytes; /* UTF-16LE or minimal big-endian CBOR bignum magnitude. */
+} ta_tinyscript_value;
 
 typedef struct ta_tinyscript_compiler ta_tinyscript_compiler;
 
@@ -95,6 +107,18 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
 ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          const ta_tinyscript_invoke_request *request,
                                          ta_tinyscript_invocation **invocation);
+/* Use request.argument_count and leave request.arguments NULL. Values are
+ * copied before this call returns. Other borrowed request fields retain their
+ * documented lifetimes. */
+ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *module,
+                                                const ta_tinyscript_invoke_request *request,
+                                                const ta_tinyscript_value *arguments,
+                                                ta_tinyscript_invocation **invocation);
+/* Read a DONE result. For byte-valued results, storage.length reports the
+ * required size on LIMIT. Retry with a larger buffer without rerunning. */
+ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
+                                              ta_tinyscript_buffer *storage,
+                                              ta_tinyscript_value *value);
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 typedef enum {

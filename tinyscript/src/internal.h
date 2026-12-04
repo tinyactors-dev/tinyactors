@@ -66,6 +66,7 @@ typedef struct {
     uint32_t end;
     uint8_t result_type;
     bool exported;
+    bool infer_result;
     bool arguments_main;
     bool generator;
     ta_bytes code;

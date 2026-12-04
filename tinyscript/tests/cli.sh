@@ -144,10 +144,38 @@ for expression in '0 ?? 1 || 2' '0 && 1 ?? 2' '0 ?? unknownName'; do
     echo "export function main() { return $expression; }" > "$scratch/invalid.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
+# Forward return types across modules are inferred before lowering callers.
+mkdir -p "$scratch/managed"
+cat > "$scratch/managed/index.js" <<'SOURCE'
+import { label } from "./labels.js";
+export function main() { return label() + "!"; }
+SOURCE
+cat > "$scratch/managed/labels.js" <<'SOURCE'
+export function label() { return choose(1); }
+function choose(value) { const result = value ? "ready" : "waiting"; return result; }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/managed"
+test "$("$binary" run "$scratch/build/index.wasm")" = 'ready!'
+printf '%s\n' 'export function main() { return value(); } function value() { return -18446744073709551617n; }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = '-18446744073709551617'
+printf '%s\n' 'export function main() { return null; }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = 'null'
+printf '%s\n' 'export function main() { return factorial(5); } function factorial(n) { if (n <= 1) { return 1; } return n * factorial(n - 1); }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = '120'
 # Standalone (module (func (export "main") (result i32)
 #   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
 test "$("$binary" run "$scratch/integer.wasm")" = 23
+# Custom sections may follow code. The loader checks a source tag against
+# the declared carrier even when the custom section arrives last.
+cp "$scratch/integer.wasm" "$scratch/wrong-abi.wasm"
+printf '\000\024\016tinyscript.abi\002\000\001\000\174' >> "$scratch/wrong-abi.wasm"
+if "$binary" disassemble "$scratch/wrong-abi.wasm" >/dev/null 2>&1; then exit 1; fi
+cp "$scratch/integer.wasm" "$scratch/late-abi.wasm"
+printf '\000\024\016tinyscript.abi\002\000\001\000\002' >> "$scratch/late-abi.wasm"
+"$binary" disassemble "$scratch/late-abi.wasm" >/dev/null
+# The raw function actually returns 23, which cannot represent null.
+if "$binary" run "$scratch/late-abi.wasm" >/dev/null 2>&1; then exit 1; fi
 # Preserve 10 below the block, and carry 23 while discarding its sibling 7.
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\026\001\024\000\101\012\002\177\101\007\101\027\101\001\015\000\032\032\101\011\013\152\013' > "$scratch/typed-block.wasm"
 test "$("$binary" run "$scratch/typed-block.wasm")" = 33

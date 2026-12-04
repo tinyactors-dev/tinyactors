@@ -133,6 +133,35 @@ static void ta_names(ta_writer *writer, const ta_image *image, ta_buffer *scratc
     if (writer->failed) writer->output->length = start;
 }
 
+static bool ta_has_managed_abi(const ta_function *function)
+{
+    if (ta_wasm_type(function->result_type) != function->result_type) return true;
+    for (uint32_t i = 0; i < function->parameter_count; ++i)
+        if (ta_wasm_type(function->parameter_types[i]) != function->parameter_types[i]) return true;
+    return false;
+}
+
+static void ta_export_abi(ta_writer *body, const ta_image *image)
+{
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < image->count; ++i) {
+        const ta_function *fn = &image->functions[i];
+        if (fn->exported && fn->source == image->entry_source && ta_has_managed_abi(fn)) ++count;
+    }
+    ta_name(body, ta_text("tinyscript.abi"));
+    ta_write_byte(body, count == 0 ? 1 : 2);
+    ta_write_byte(body, image->input_memory ? 1 : 0);
+    if (count == 0) return;
+    ta_write_unsigned(body, count);
+    for (uint32_t i = 0; i < image->count; ++i) {
+        const ta_function *fn = &image->functions[i];
+        if (!fn->exported || fn->source != image->entry_source || !ta_has_managed_abi(fn)) continue;
+        ta_write_unsigned(body, image->import_count + i);
+        ta_write_byte(body, fn->result_type);
+        ta_write(body, (ta_bytes){fn->parameter_types, fn->parameter_count});
+    }
+}
+
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -144,9 +173,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_writer body = {&section, false};
     ta_writer module = {output, false};
     ta_write(&module, (ta_bytes){header, sizeof header});
-    ta_name(&body, ta_text("tinyscript.abi"));
-    ta_write_byte(&body, 1);
-    ta_write_byte(&body, image->input_memory ? 1 : 0);
+    ta_export_abi(&body, image);
     ta_section(&module, 0, &body);
     ta_import_types types = {0};
     ta_types(&body, image, &types);

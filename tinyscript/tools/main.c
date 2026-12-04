@@ -257,6 +257,43 @@ static int output_effect(ta_wire_value value)
         print_text((ta_bytes){output.data, output.length}) && putchar('\n') != EOF;
 }
 
+static int print_result(ta_tinyscript_invocation *invocation)
+{
+    ta_tinyscript_value value;
+    ta_buffer storage = {0};
+    ta_tinyscript_status status = ta_tinyscript_read_result(invocation, &storage, &value);
+    if (status == TA_TINYSCRIPT_LIMIT && storage.length != 0) {
+        storage.capacity = storage.length;
+        storage.data = malloc(storage.capacity);
+        if (storage.data == NULL) return 0;
+        status = ta_tinyscript_read_result(invocation, &storage, &value);
+    }
+    int good = status == TA_TINYSCRIPT_OK;
+    if (good) {
+        switch (value.kind) {
+            case TA_TINYSCRIPT_STRING_VALUE: {
+                size_t units = value.bytes.length / 2;
+                if (units > SIZE_MAX / 3) { good = 0; break; }
+                ta_buffer utf8 = {.capacity = units * 3};
+                utf8.data = malloc(utf8.capacity);
+                good = (utf8.data != NULL || utf8.capacity == 0) && ta_string_utf8(value.bytes, &utf8) &&
+                    print_text((ta_bytes){utf8.data, utf8.length}) && putchar('\n') != EOF;
+                free(utf8.data);
+                break;
+            }
+            case TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE: case TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE:
+                good = output_effect((ta_wire_value){.bytes = value.bytes, .kind =
+                    value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE ? TA_WIRE_BIGINT_NEGATIVE : TA_WIRE_BIGINT_POSITIVE});
+                break;
+            case TA_TINYSCRIPT_NULL_VALUE: good = puts("null") != EOF; break;
+            case TA_TINYSCRIPT_UNDEFINED_VALUE: break;
+            default: good = printf("%.17g\n", value.number) >= 0; break;
+        }
+    }
+    free(storage.data);
+    return good;
+}
+
 static int effect_value(ta_bytes method, double *number)
 {
     if (ta_equal(method, text("clock.now"))) {
@@ -315,7 +352,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         .input = count == 0 ? (ta_bytes){0} : arguments[0],
     };
     ta_tinyscript_invocation *invocation = NULL;
-    ta_tinyscript_status status = ta_tinyscript_invoke(module, &request, &invocation);
+    ta_tinyscript_status status = ta_tinyscript_invoke_values(module, &request, NULL, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
         free(arguments);
@@ -327,7 +364,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
         if (status == TA_TINYSCRIPT_DONE) {
-            if (outcome.has_result) printf("%.17g\n", outcome.number);
+            if (outcome.has_result && !print_result(invocation)) status = TA_TINYSCRIPT_TRAP;
             break;
         }
         if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
