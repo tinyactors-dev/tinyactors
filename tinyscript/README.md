@@ -438,6 +438,41 @@ sxml xquery --context-item=spec/tinyscript.xml --param=action=next spec/plan.xq
 sxml xquery --context-item=spec/tinyscript.xml --param=action=show --param=packet=p1-sessions spec/plan.xq
 ```
 
+Where the work stands (`validate.xq` refuses a table that differs from
+the plan, so update both in one commit):
+
+| Packet | Status | What |
+|---|---|---|
+| p0-land | todo | Tinyscript lands on main under the repository's rules |
+| p0-plan | done (c1f3d9b2) | The plan is part of the checked specification |
+| p0-census | todo | Each feature carries its measured tier and frequency |
+| p0-corpus-upstream | todo | The pinned projects become corpus programs |
+| p0-transcripts | todo | Canned answers in XML, replayed by one driver |
+| p0-corpus-blind | todo | Programs generated blind against vendored libraries |
+| p0-corpus-charts | todo | Chart code as a corpus of its own |
+| p0-test262 | todo | test262 in strict mode, per feature |
+| p0-bench | todo | One instruction gate over every workload |
+| p0-memory | todo | Bytes per session beside QuickJS |
+| p1-sessions | todo | Many sessions in one instance's memory |
+| p1-state | todo | A session is stored as its values |
+| p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
+| p1-split | todo | The compiler and interpreter in reviewable modules |
+| p1-errors | todo | An uncaught exception says what and where |
+| p1-runtime-compiler | todo | The compiler callable inside an invocation |
+| p2-bindings | todo | Destructuring, spread, rest and default values |
+| p2-async | todo | Promises, async functions and the job queue |
+| p2-strings | todo | Strings and templates complete |
+| p2-collections | todo | Array, Object and JSON complete |
+| p2-classes | todo | Classes and errors complete |
+| p2-control | todo | Iteration and exceptions complete |
+| p2-library | todo | Map, Set, Date, Math and Number complete |
+| p2-regexp | todo | Regular expressions complete |
+| p2-web-platform | todo | The pure web-platform APIs as built-ins |
+| p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
+| p2-complete | todo | The complete tier |
+| p3-datamodel | todo | The SCXML adapter becomes a datamodel |
+| p4-release | later | Release artifacts and a release repository |
+
 A packet is done when its checks pass; it then names the commit that
 landed it, and `validate.xq` refuses a done packet without one or one that
 waits for an unfinished packet.
