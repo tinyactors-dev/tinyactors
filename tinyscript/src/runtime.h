@@ -222,6 +222,17 @@ typedef struct {
  * the assignment result survive suspension and collection in live VM lanes. */
 typedef struct { ta_binary64 receiver, target, argument, result; bool setter; } ta_accessor_call;
 
+/* OwnPropertyKeys visits integer indices numerically, the remaining strings
+ * in creation order, then symbols in creation order. The order buffer is the
+ * destination array itself, so there is no second key list to allocate. */
+typedef struct {
+    const ta_ordered_table *table;
+    const ta_record *compact;
+    ta_string_view string;
+    uint32_t slots, named, indices;
+    ta_map_pair fixed[TA_INLINE_FIELDS];
+} ta_own_source;
+
 typedef struct { ta_binary64 receiver, name; } ta_property_query;
 
 
@@ -230,10 +241,13 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
+bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigint *value);
 bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t intrinsic);
 bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double reference, ta_string_view *view);
 bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key);
+uint32_t ta_layout_bucket(uint32_t parent, uint32_t name);
+const ta_key *ta_own_key(const ta_record *record, const ta_key *key);
 bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value);
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_arena *arena, bool define);
 bool ta_chain_lookup(const ta_tinyscript_invocation *state, ta_binary64 object,
@@ -250,8 +264,11 @@ bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element);
 bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_identity_valid(const ta_tinyscript_invocation *state, uint8_t kind, double scalar);
 bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_boolean_result(ta_tinyscript_invocation *state);
+bool ta_tagged_yield(const ta_tinyscript_invocation *state);
+ta_binary64 ta_terminal_value(const ta_tinyscript_invocation *state);
 bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic);
@@ -265,6 +282,8 @@ bool ta_array_prototype(ta_tinyscript_invocation *state);
 bool ta_builtin_override(ta_tinyscript_invocation *state);
 bool ta_vm_property_on(ta_tinyscript_invocation *state, uint32_t intrinsic, const ta_binary64 *actual);
 bool ta_argument_length(ta_tinyscript_invocation *state, bool checked);
+bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_own_source *source);
+ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
 bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source);
 bool ta_object_spread(ta_tinyscript_invocation *state);
 bool ta_concat_item(ta_tinyscript_invocation *state);
@@ -304,9 +323,6 @@ bool ta_define_public_field(ta_tinyscript_invocation *state);
 bool ta_define_class_method(ta_tinyscript_invocation *state);
 bool ta_construct_literal(ta_tinyscript_invocation *state, unsigned count);
 bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
-ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units);
-ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_binary64 value,
-                                           ta_buffer *output, ta_buffer scratch);
 bool ta_parse_json(ta_tinyscript_invocation *state);
 bool ta_stringify_json(ta_tinyscript_invocation *state);
 bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
@@ -326,7 +342,6 @@ bool ta_value_relational(ta_tinyscript_invocation *state);
 bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
 bool ta_value_arithmetic(ta_tinyscript_invocation *state);
 bool ta_value_add(ta_tinyscript_invocation *state);
-bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -346,6 +361,14 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena);
 bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena);
 bool ta_finish_abi(ta_tinyscript_module *module);
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
+
+/* realm.c */
+ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_invocation *state, uint8_t expected,
+                                            const ta_tinyscript_value *value);
+ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units);
+ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_binary64 value,
+                                           ta_buffer *output, ta_buffer scratch);
+bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch, ta_tinyscript_collection *result);
 
 /* Small helpers the run loop and the built-ins inline. */
 
