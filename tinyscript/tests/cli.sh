@@ -118,6 +118,7 @@ test "$("$binary" run tests/array-copy.js)" = 0
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
+test "$("$binary" run tests/function-invocation.js)" = 0
 test "$("$binary" run tests/instanceof.js)" = 0
 test "$("$binary" run tests/mixed-prototypes.js)" = 0
 test "$("$binary" run tests/extensibility.js)" = 0

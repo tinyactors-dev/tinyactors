@@ -6841,6 +6841,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             if (!ta_is(source->tokens[j], ".")) continue;
             ta_token field = source->tokens[j + 1];
+            if (ta_is(field, "apply")) program->arity = TA_SOURCE_PARAMETERS;
             if (!ta_is(source->tokens[j + 2], "(")) continue;
             if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
                 program->arity = TA_SOURCE_PARAMETERS;

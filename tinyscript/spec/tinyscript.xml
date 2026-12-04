@@ -149,7 +149,7 @@
     <feature name="Float16Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float32Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float64Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Function" area="built-in" global-type="function" status="partial">Named module functions have stable identity and can be passed, returned inside the guest, stored in objects or collections and invoked. Arrows, ordinary function expressions and nested declarations share captured bindings. Ordinary functions have own length and name properties and a writable prototype with a constructor back-reference. Each closure has distinct properties. Anonymous functions infer names from bare bindings and object definitions. Computed keys evaluate once and supply the name, including symbol descriptions. Arrow functions and concise methods have no initial prototype. Function.prototype methods and budgeted new Function remain in scope. See tests/function-properties.js.</feature>
+    <feature name="Function" area="built-in" global-type="function" native-length="1" prototype-kind="function" constructible="true" status="partial">Named module functions have stable identity and can be passed, returned inside the guest, stored in objects or collections and invoked. Arrows, ordinary function expressions and nested declarations share captured bindings. Ordinary functions have own length and name properties and a writable prototype with a constructor back-reference. Each closure has distinct properties. Anonymous functions infer names from bare bindings and object definitions. Computed keys evaluate once and supply the name, including symbol descriptions. Arrow functions and concise methods have no initial prototype. Function.prototype methods and budgeted new Function remain in scope. See tests/function-properties.js.</feature>
     <feature name="Generator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="GeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Infinity" area="built-in" global-type="number" status="partial">Global reads produce positive binary64 infinity and respect local bindings. The matching own global property is non-enumerable and read-only. General descriptor APIs remain planned.</feature>
@@ -360,6 +360,9 @@
     <review owner="Symbol"/>
     <review owner="Object"/>
     <review owner="Reflect"/>
+    <member path="Function.call" prototype-length="1" status="implemented" evidence="tests/function-invocation.js">Forwards the receiver and exact argument sequence to the target, including an effectful guest function.</member>
+    <member path="Function.apply" prototype-length="2" status="partial" evidence="tests/function-invocation.js">Forwards array-like indexed arguments and null/undefined as the empty list within the image argument limit.</member>
+    <member path="Function.@@hasInstance" prototype-length="1" status="partial" evidence="tests/function-invocation.js">Checks ordinary callable prototype ancestry. The symbol-keyed inherited method is read-only and permanent.</member>
     <member path="escape" status="partial" evidence="tests/uri.js">Annex B UTF-16 code-unit escapes use two hexadecimal digits for Latin-1 and four after %u for other units. Object arguments use shared ToString.</member>
     <member path="unescape" status="partial" evidence="tests/uri.js">Annex B decoding accepts two-digit and %u four-digit escapes, preserves malformed input, and keeps lone surrogates. Object arguments use shared ToString.</member>
     <member path="encodeURI" status="partial" evidence="tests/uri.js">Encodes a Unicode scalar as UTF-8 percent escapes while preserving URI delimiters. Unpaired surrogates throw URIError. Input conversion uses the shared ToString implementation.</member>
@@ -930,6 +933,11 @@
     <entry id="134" name="SET_OBJECT_PROTO"/>
     <entry id="135" name="GET_REGEXP_SOURCE"/>
     <entry id="136" name="GET_REGEXP_FLAGS"/>
+    <entry id="137" name="GLOBAL_FUNCTION"/>
+    <entry id="138" name="PROTO_FUNCTION_PROTOTYPE"/>
+    <entry id="139" name="PROTO_FUNCTION_CALL"/>
+    <entry id="140" name="PROTO_FUNCTION_APPLY"/>
+    <entry id="141" name="PROTO_FUNCTION_HASINSTANCE"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
