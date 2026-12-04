@@ -6786,7 +6786,7 @@ static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrins
 
 /* SetFunctionName consumes the evaluated property key once. In particular
  * a computed Symbol with no description yields an empty function name. */
-static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 function, ta_binary64 key)
+static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 function, ta_binary64 key, uint32_t accessor)
 {
     if (!ta_function_properties(state, &function)) return false;
     ta_binary64 name = key;
@@ -6804,6 +6804,13 @@ static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 fu
     } else if (ta_tag_kind(key.bits) != TA_STRING) {
         if (!ta_value_string(state, key)) return false;
         name = ta_pack_value(TA_STRING, ta_pop(state));
+    }
+    if (accessor) {
+        uint32_t first = state->value_count;
+        if (!ta_push(state, accessor == TA_METHOD_GET ? TA_FIELD_GET : TA_FIELD_SET) ||
+            !ta_push(state, (double)INT32_MIN + 1 + ' ') || !ta_push(state, ta_unpack_scalar(name)) ||
+            !ta_join_text_parts(state, first)) return false;
+        name = state->values[--state->value_count];
     }
     return ta_hidden_field(state, ta_record_at(state, (uint32_t)function.bits), ta_fixed_key(TA_FIELD_NAME), name);
 }
@@ -6862,22 +6869,33 @@ static bool ta_derived_receiver(ta_tinyscript_invocation *state, bool bind)
 
 static bool ta_define_class_method(ta_tinyscript_invocation *state)
 {
-    bool is_static = ta_pop(state) != 0;
+    uint32_t flags = (uint32_t)ta_pop(state);
+    bool is_static = (flags & TA_METHOD_STATIC) != 0, literal = (flags & TA_METHOD_LITERAL) != 0;
+    uint32_t accessor = flags & (TA_METHOD_GET | TA_METHOD_SET);
     ta_binary64 method = ta_pack_value(TA_FUNCTION, ta_pop(state));
     ta_binary64 name = state->values[--state->value_count];
     double ref = ta_pop(state);
-    ta_binary64 target = ta_pack_value(TA_FUNCTION, ref);
+    ta_binary64 target = ta_pack_value(literal ? TA_RECORD : TA_FUNCTION, ref);
     ta_key key;
     if (!ta_property_key(state, name, &key)) return false;
     if (is_static) {
         if (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("prototype")))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot redefine class prototype");
         if (!ta_function_properties(state, &target)) return false;
-    } else if (!ta_constructor_prototype(state, target, &target)) return false;
+    } else if (!literal && !ta_constructor_prototype(state, target, &target)) return false;
     ta_binary64 home = is_static ? ta_pack_value(TA_FUNCTION, ref) : target;
-    if (!ta_install_home(state, method, home) || !ta_name_new_function(state, method, name) ||
-        !ta_hidden_field(state, ta_record_at(state, ta_unpack_scalar(target)), key, method)) return false;
-    ta_invalidate_fields(state);
+    if (!ta_install_home(state, method, home) || !ta_name_new_function(state, method, name, accessor)) return false;
+    unsigned field = accessor == TA_METHOD_GET ? TA_DESC_GET : accessor == TA_METHOD_SET ? TA_DESC_SET : TA_DESC_VALUE;
+    ta_descriptor_input descriptor = {.fields = (1u << field) | (1u << TA_DESC_CONFIGURABLE) | (1u << TA_DESC_ENUMERABLE)};
+    descriptor.values[field] = method;
+    descriptor.values[TA_DESC_CONFIGURABLE] = ta_pack_value(TA_BOOLEAN, true);
+    descriptor.values[TA_DESC_ENUMERABLE] = ta_pack_value(TA_BOOLEAN, literal);
+    if (!accessor) {
+        descriptor.fields |= 1u << TA_DESC_WRITABLE;
+        descriptor.values[TA_DESC_WRITABLE] = ta_pack_value(TA_BOOLEAN, true);
+    }
+    if (!ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, home, key, descriptor)) return false;
+    --state->value_count; /* DefineProperty returns the home. The enclosing literal retains its constructor or record. */
     return ta_push(state, ref);
 }
 
@@ -6914,10 +6932,16 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
             if (!ta_change_parent(state, ta_record_ref(record), value)) return false;
         } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     } else {
-        if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name)) return false;
+        if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name, 0)) return false;
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
-        if (!ta_put_data_field(state, record, &pair) || !ta_install_home(state, value, ta_record_ref(record))) return false;
+        /* A later data definition replaces a getter-only descriptor with a
+         * writable data property; an ordinary assignment would keep its flags. */
+        uint64_t prior;
+        if (state->has_guest_accessors && ta_record_own(record, &pair.key, &prior) && ta_tag_kind(prior) == TA_ACCESSOR) {
+            if (!ta_record_store(record, &pair, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else if (!ta_put_data_field(state, record, &pair)) return false;
+        if (!ta_install_home(state, value, ta_record_ref(record))) return false;
     }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
