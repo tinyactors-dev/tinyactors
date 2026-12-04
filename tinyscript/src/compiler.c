@@ -1508,9 +1508,24 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
     return ta_error(reader, "unsupported Number member");
 }
 
+static bool ta_emit_string(ta_reader *, ta_body *, ta_token);
+
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
+    if (reader->position + 2 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ".")) {
+        ta_token member = reader->source->tokens[reader->position + 2];
+        for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
+            if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
+            ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};
+            if (!ta_emit_string(reader, body, path)) return false;
+            ta_call_intrinsic(body, TA_INTRINSIC_BUILTIN_FUNCTION);
+            reader->position += 3;
+            expression->types[expression->depth++] = TA_DYNAMIC;
+            expression->wants_operand = false;
+            return true;
+        }
+    }
     if (ta_take(reader, "JSON")) {
         if (!ta_expect(reader, ".")) return false;
         bool stringify = ta_take(reader, "stringify");
