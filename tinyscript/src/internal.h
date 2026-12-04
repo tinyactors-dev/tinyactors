@@ -92,13 +92,17 @@ typedef struct {
     uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
+    uint8_t lexical; /* Kind on the first token of each lexical declarator. */
     uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
     bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
     bool widened; /* Unannotated local requires a tagged representation. */
+    bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */
 } ta_token;
 
 enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
+
+enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD };
 

@@ -36,6 +36,13 @@ struct ta_tinyscript_compiler {
     tinyparse_grammar *typescript;
 };
 
+static bool ta_parent_is(tinyparse_tree_cursor *cursor, const tinyparse_tree *tree, const char *name)
+{
+    if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+    tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
+    return ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text(name));
+}
+
 static bool ta_scan_one(ta_scan_operation operation)
 {
     ta_compilation *compilation = operation.compilation;
@@ -53,6 +60,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
     unsigned template_depth = 0;
     bool function_var = false;
+    uint8_t lexical = TA_LEXICAL_NONE;
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0;
@@ -92,7 +100,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
         }
-        if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")))
+        if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")) ||
+            ta_equal(name, ta_text("lexical_declaration_noterm")))
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
         if (ta_equal(name, ta_text("switch_case")) || ta_equal(name, ta_text("switch_default"))) {
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -112,6 +121,13 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (tinyparse_tree_cursor_goto_parent(owner)) {
                 tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
                 ta_bytes parent_name = {kind.pointer, kind.length};
+                if (declarator && (ta_equal(parent_name, ta_text("lexical_declaration")) ||
+                                   ta_equal(parent_name, ta_text("lexical_declaration_noterm")))) {
+                    /* All declarators inherit the same let/const keyword,
+                     * including those following a nested initializer. */
+                    uint32_t start = tinyparse_tree_cursor_start_byte(owner);
+                    lexical = text.data[start] == 'l' ? TA_LEXICAL_LET : TA_LEXICAL_CONST;
+                }
                 if (declarator ? (ta_equal(parent_name, ta_text("variable_declaration")) ||
                                   ta_equal(parent_name, ta_text("variable_declaration_noterm"))) :
                                  ta_equal(parent_name, ta_text("for_in_of"))) function_var = true;
@@ -143,10 +159,17 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
+                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+            if (bytes.length == 1 && bytes.data[0] == ',') {
+                tinyparse_tree_cursor_storage parent = storage;
+                tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
+                token->for_separator = ta_parent_is(owner, tree, "expression_sequence") &&
+                                       ta_parent_is(owner, tree, "for_classic");
+            }
             statement_end = declarator_end = case_colon = 0;
             try_clauses = 0;
             function_var = false;
+            lexical = TA_LEXICAL_NONE;
             if (template_depth) {
                 unsigned i = template_depth - 1;
                 if (start == templates[i].begin) token->kind = TA_TEMPLATE_BEGIN;
