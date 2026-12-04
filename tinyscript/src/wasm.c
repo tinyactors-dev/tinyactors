@@ -6614,6 +6614,9 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
 static bool ta_constructor_original(ta_tinyscript_invocation *state)
 {
     ta_key name = {.type = TA_STRING, .value = ta_pop(state)};
+    /* Even a read from a fresh array can invoke an inherited getter which
+     * replaces a binding used later in this otherwise scalar kernel. */
+    if (state->has_guest_accessors) return ta_push(state, 0);
     if (!ta_make_key(state, &name)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
         uint32_t id = ta_constructors[slot].id;
@@ -6632,6 +6635,9 @@ static bool ta_constructor_original(ta_tinyscript_invocation *state)
 static bool ta_math_original(ta_tinyscript_invocation *state)
 {
     int32_t name = (int32_t)ta_pop(state);
+    /* Even a read from a fresh array can invoke an inherited getter which
+     * replaces a binding used later in this otherwise scalar kernel. */
+    if (state->has_guest_accessors) return ta_push(state, 0);
     if (!state->global_object) return ta_push(state, 1);
     ta_key math = ta_fixed_key(TA_FIELD_MATH);
     uint64_t value;
