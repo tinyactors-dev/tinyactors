@@ -15,7 +15,7 @@ typedef struct {
     ta_ordered_table elements;
     ta_binary64 prototype; /* Zero uses the realm's intrinsic Array.prototype. */
     uint32_t length;
-    bool nonextensible, length_read_only;
+    bool nonextensible, length_read_only, has_own_accessors;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 
@@ -46,7 +46,7 @@ typedef struct ta_record {
     };
     uint32_t identity;
     uint8_t field_count;
-    bool string_indices, nonextensible;
+    bool string_indices, nonextensible, has_own_accessors;
 } ta_record;
 
 /* Slots beyond the inline prefix share one geometrically grown allocation.

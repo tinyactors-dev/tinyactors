@@ -98,7 +98,7 @@ typedef struct {
     uint32_t table_functions[TA_MAX_FUNCTIONS + TA_FIRST_GUEST_SLOT];
     uint32_t table_count;
     uint32_t arity;
-    uint32_t dispatch, construct, definition_driver;
+    uint32_t dispatch, construct, definition_driver, own_value_driver;
     ta_arena *scratch;
     uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
     const ta_image_layout *layouts, *layout_buckets[64];
@@ -7338,6 +7338,59 @@ static bool ta_build_descriptor_driver(ta_program *program)
     return !w->failed;
 }
 
+/* EnumerableOwnProperties and CopyDataProperties share this loop. The
+ * result and key snapshot are private, but each source descriptor is live. */
+static bool ta_build_own_value_driver(ta_program *program)
+{
+    ta_function *fn = ta_generic_entry(program, 4);
+    if (!fn) return false;
+    program->own_value_driver = program->function_count;
+    fn->parameter_types[1] = TA_BOOLEAN; /* Destination handle. */
+    fn->parameter_types[2] = TA_BOOLEAN; /* Private dense snapshot. */
+    fn->result_type = TA_VOID;
+    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false}};
+    ta_writer *w = &body.writer;
+    size_t start = program->code.length;
+    unsigned i = ta_frame_local(fn, TA_NUMBER), length = ta_frame_local(fn, TA_NUMBER), key = ta_frame_local(fn, TA_DYNAMIC);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
+    ta_call_intrinsic(&body, TA_INTRINSIC_ARRAY_LENGTH);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, length);
+    ta_write_byte(w, TA_OP_BLOCK);
+    ta_write_byte(w, TA_VOID);
+    ta_write_byte(w, TA_OP_LOOP);
+    ta_write_byte(w, TA_VOID);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, i);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, length);
+    ta_write_byte(w, TA_OP_F64_GE);
+    ta_index_instruction(w, TA_OP_BR_IF, 1);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, i);
+    ta_call_intrinsic(&body, TA_INTRINSIC_ARRAY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, key);
+    ta_call_intrinsic(&body, TA_INTRINSIC_OWN_ENUMERABLE);
+    ta_write_byte(w, TA_OP_IF);
+    ta_write_byte(w, TA_VOID);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_READ);
+    ta_call_intrinsic(&body, TA_INTRINSIC_COLLECT_OWN_VALUE);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, i);
+    ta_number_constant(w, 1);
+    ta_write_byte(w, TA_OP_F64_ADD);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, i);
+    ta_index_instruction(w, TA_OP_BR, 0);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    return !w->failed;
+}
+
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -7577,7 +7630,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     }
     if (!ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) ||
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
-        (program->dispatch && !ta_build_descriptor_driver(program)) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
+        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program))) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
@@ -7601,6 +7654,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
         .sources = compilation.sources, .source_count = compilation.source_count,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
+        .own_value_driver = program->own_value_driver ? program->own_value_driver + program->intrinsic_count : 0,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
