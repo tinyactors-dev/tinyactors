@@ -264,13 +264,6 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
-bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
-bool ta_global_object(ta_tinyscript_invocation *state);
-uint64_t ta_var_marker(void);
-bool ta_script_environment(ta_tinyscript_invocation *state);
-bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state);
-bool ta_constructor_original(ta_tinyscript_invocation *state);
-bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -533,6 +526,15 @@ bool ta_regexp_object(ta_tinyscript_invocation *state);
 /* builtin-symbol.c */
 bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
+
+/* builtin-global.c */
+bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
+bool ta_global_object(ta_tinyscript_invocation *state);
+uint64_t ta_var_marker(void);
+bool ta_script_environment(ta_tinyscript_invocation *state);
+bool ta_read_intrinsic_binding(ta_tinyscript_invocation *state);
+bool ta_constructor_original(ta_tinyscript_invocation *state);
+bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
 
