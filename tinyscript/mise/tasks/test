@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Check the specification, build, and run the CLI and embedding tests"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Tinyscript.make('test')

@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Run the W3C SCXML suite through the SCXML adapter"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Tinyscript.make('scxml-test')
