@@ -2,6 +2,7 @@
 #include "bigint.h"
 #include "number.h"
 #include "instructions.inc"
+#include "array-visitors.inc"
 
 typedef struct {
     ta_compilation *compilation;
@@ -118,12 +119,14 @@ typedef struct {
     bool saw_return;
     bool widen_result;
     bool private_disabled, retry_private;
+    bool library;
+    uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
     ta_bytes initializing;
     ta_program *program;
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_REDUCER_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -318,6 +321,7 @@ static bool ta_signature(ta_reader *reader, ta_function *function)
         bool arguments = false;
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
+        if (!ta_is(ta_peek(reader), ":")) function->inferred_parameters |= 1u << index;
         uint8_t type = ta_annotation(reader, TA_NUMBER, index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL);
         if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         if (arguments) {
@@ -484,11 +488,6 @@ static bool ta_bigint_token(ta_token token)
 static bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner)
 {
-    if (scanner == NULL) {
-        size_t available = compilation->arena.capacity - compilation->arena.used;
-        scanner = ta_scanner_open(&compilation->arena, available / 2);
-    }
-    if (scanner == NULL) return false;
     ta_include_module(program, compilation->request->entry_source);
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
@@ -1588,6 +1587,34 @@ static bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (body->library && body->reducer && (ta_is(token, "numericReducer") || ta_is(token, "numberSpan"))) {
+        bool numeric = ta_is(token, "numericReducer");
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = numeric ? TA_REDUCER_CALL : TA_OBJECT_CALL, .base = expression->depth, .opcode = 3,
+            .function = numeric ? body->reducer - 1 : TA_INTRINSIC_ARRAY_NUMBER_SPAN,
+            .value_type = TA_NUMBER, .code_start = body->writer.output->length};
+        return true;
+    }
+    if (body->library && (ta_is(token, "invokeCallback") || ta_is(token, "requireCallable"))) {
+        bool invoke = ta_is(token, "invokeCallback");
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = invoke ? TA_METHOD_CALL : TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = invoke ? (uint8_t)(2 + body->program->arity) : 1,
+            .function = TA_INTRINSIC_FUNCTION_SLOT, .value_type = invoke ? TA_DYNAMIC : TA_BOOLEAN};
+        return true;
+    }
+    if (body->library && ta_is(token, "failEmptyReduce")) {
+        ++reader->position;
+        if (!ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        expression->types[expression->depth++] = TA_VOID;
+        expression->wants_operand = false;
+        return true;
+    }
     if (token.closure) {
         if (!ta_emit_closure(reader, body, token.closure)) return false;
         expression->types[expression->depth++] = TA_FUNCTION;
@@ -2299,6 +2326,49 @@ static bool ta_private_call(ta_body *body, ta_expression *expr, ta_operator call
     return true;
 }
 
+/* The method was resolved before evaluating its arguments. Dispatch an
+ * override with the original receiver and arguments, or enter the linked
+ * library body with an explicit distinction between missing and undefined. */
+static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, bool provided)
+{
+    uint32_t count = 2u + call.opcode;
+    if (!ta_argument_locals(reader, body, count)) return false;
+    const uint8_t *slots = body->argument_slots;
+    for (uint32_t i = count; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(0));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_write_byte(&body->writer, TA_I64);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[3]);
+    ta_integer(&body->writer, provided);
+    uint32_t reducer = 0;
+    const ta_token *tokens = reader->source->tokens;
+    if (ta_array_visitors[call.function].numeric && call.saved_slot + 1 < reader->source->count &&
+        (ta_is(tokens[call.saved_slot + 1], ",") || ta_is(tokens[call.saved_slot + 1], ")")) &&
+        !ta_local(body, tokens[call.saved_slot].text)) {
+        uint32_t id = ta_callable(body->program, reader->source_index, tokens[call.saved_slot].text);
+        if (id != UINT32_MAX) {
+            const ta_function *fn = &body->program->functions[id];
+            bool scalar = fn->parameter_count <= 3 && fn->result_type == TA_NUMBER;
+            for (uint32_t i = 0; scalar && i < fn->parameter_count; ++i) scalar = fn->parameter_types[i] == TA_NUMBER;
+            if (scalar && (ta_leaf_expression(fn) || ta_inline_branch_body(fn, fn->parameter_count))) reducer = id + 1;
+        }
+    }
+    ta_call_definition(body, TA_MAX_FUNCTIONS + 1u + reducer * TA_ARRAY_VISITORS + call.function);
+    ta_box_value(body, ta_array_visitors[call.function].result);
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    for (uint32_t i = 0; i < body->program->arity + 2; ++i)
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[i]);
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_write_byte(&body->writer, TA_OP_END);
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -2321,13 +2391,35 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
+        bool provided = argc >= 2;
         while (argc++ < marker.opcode) ta_box_value(body, TA_VOID);
-        if (marker.kind == TA_METHOD_CALL) ta_call_definition(body, TA_MAX_FUNCTIONS);
+        if (marker.kind == TA_VISITOR_CALL) {
+            if (!ta_call_visitor(reader, body, marker, provided)) return false;
+        } else if (marker.kind == TA_METHOD_CALL) ta_call_definition(body, TA_MAX_FUNCTIONS);
         else ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[expression->depth++] = marker.value_type;
+        --expression->count;
+        expression->wants_operand = false;
+        ++reader->position;
+        return true;
+    }
+    if (marker.kind == TA_REDUCER_CALL) {
+        if (expression->depth != marker.base + 3) return ta_error(reader, "invalid private reducer call");
+        const ta_function *fn = &body->program->functions[marker.function];
+        ta_arguments args = {.count = 3};
+        ta_buffer *code = body->writer.output;
+        if (ta_local_arguments((ta_bytes){code->data + marker.code_start, code->length - marker.code_start}, &args)) {
+            code->length = marker.code_start;
+            for (uint32_t i = 0; i < fn->parameter_count; ++i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, args.slots[i]);
+        } else {
+            for (uint32_t i = 3; i > fn->parameter_count; --i) ta_write_byte(&body->writer, TA_OP_DROP);
+        }
+        ta_call_scalar(body, marker.function, marker.code_start);
+        expression->depth = marker.base;
+        expression->types[expression->depth++] = TA_NUMBER;
         --expression->count;
         expression->wants_operand = false;
         ++reader->position;
@@ -2671,6 +2763,24 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             expression.wants_operand = true;
         } else if (ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
+            if ((receiver == TA_ARRAY || receiver == TA_DYNAMIC) && reader->position + 1 < reader->source->count &&
+                ta_is(reader->source->tokens[reader->position + 1], "(")) {
+                ta_token field = ta_peek(reader);
+                uint32_t method = 0;
+                while (method < TA_ARRAY_VISITORS && !ta_is(field, ta_array_visitors[method].name)) ++method;
+                if (method < TA_ARRAY_VISITORS) {
+                    reader->position += 2;
+                    ta_box_value(body, receiver);
+                    if (!ta_duplicate_receiver(reader, body) || !ta_emit_string(reader, body, field)) return 0;
+                    ta_box_value(body, TA_STRING);
+                    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LOOKUP_METHOD);
+                    uint32_t kept = body->program->arity < 2 ? 2 : body->program->arity;
+                    expression.operators[expression.count++] = (ta_operator){.kind = TA_VISITOR_CALL,
+                        .base = --expression.depth, .saved_slot = reader->position, .opcode = (uint8_t)kept, .function = method, .value_type = TA_DYNAMIC};
+                    expression.wants_operand = true;
+                    continue;
+                }
+            }
             if (receiver == TA_RECORD || receiver == TA_DYNAMIC) {
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
@@ -2786,7 +2896,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;
@@ -2802,7 +2912,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_number_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_MATH_CALL) {
                 if (!ta_math_argument(reader, body, &expression)) return 0;
-            } else if ((marker->kind != TA_FUNCTION_CALL && marker->kind != TA_PRIVATE_CALL) || expression.depth != marker->base + marker->commas + 1) {
+            } else if ((marker->kind != TA_FUNCTION_CALL && marker->kind != TA_PRIVATE_CALL && marker->kind != TA_REDUCER_CALL) || expression.depth != marker->base + marker->commas + 1) {
                 ta_error(reader, "comma is supported only between arguments");
                 return 0;
             }
@@ -3857,7 +3967,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 if (token.kind != TA_WORD || !ta_is(source->tokens[at + 1], "(") ||
                     (at > function->body && ta_is(source->tokens[at - 1], "."))) continue;
                 uint32_t target = ta_callable(program, function->source, token.text);
-                if (target != UINT32_MAX && program->functions[target].infer_result &&
+                if (target != UINT32_MAX && (program->functions[target].infer_result || program->functions[target].inferred_parameters) &&
                     program->functions[target].code.data == NULL && !active[target]) {
                     dependency = target;
                     break;
@@ -3875,12 +3985,28 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 return ta_error(&reader, "generator completion currently requires a scalar result");
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
+            uint8_t previous_assumptions[TA_MAX_FUNCTIONS];
+            ta_copy(previous_assumptions, program->assumed_results, sizeof previous_assumptions);
             while (!ta_compile_body(&reader, &body)) {
                 if (body.retry_private && !private_disabled) private_disabled = true;
                 else if (body.widen_result && function->infer_result) {
                     function->result_type = TA_DYNAMIC;
                     function->infer_result = false;
+                } else if (function->inferred_parameters && !function->generator &&
+                           compilation->status == TA_TINYSCRIPT_UNSUPPORTED) {
+                    /* A JS callback may receive a record or array, even if its
+                     * numeric entry was attempted first. Retry the unannotated
+                     * formals with exact tagged values. An already emitted
+                     * recursive caller has committed to the earlier signature. */
+                    for (ta_call_site *site = start_body.calls; site; site = site->previous)
+                        if (site->function == entry->index) return false;
+                    for (uint32_t j = 0; j < function->parameter_count; ++j)
+                        if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
+                    function->inferred_parameters = 0;
                 } else return false;
+                compilation->status = TA_TINYSCRIPT_OK;
+                *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
+                ta_copy(program->assumed_results, previous_assumptions, sizeof previous_assumptions);
                 ta_restore_emission(&body, &start_body);
                 reader.position = function->body;
                 body = (ta_body){.function = function, .owner = entry->index, .program = program,
@@ -3922,7 +4048,7 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     uint32_t definitions = program->function_count;
     bool needs_dispatch = false;
     for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function == TA_MAX_FUNCTIONS) needs_dispatch = true;
+        if (site->function >= TA_MAX_FUNCTIONS) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
         /* Identity comparisons, collection keys and proven direct calls need
          * a valid identity but never enter a generic body. */
@@ -3997,6 +4123,44 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     return !body.writer.failed;
 }
 
+/* Link one guest implementation for each referenced standard-library method.
+ * The loop and the callback use ordinary WASM frames. A host effect or fuel
+ * boundary can therefore suspend mid-iteration without a C continuation. */
+static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
+                              ta_tinyscript_compiler *scanner, uint32_t source)
+{
+    struct { uint32_t key, index; } entries[TA_MAX_FUNCTIONS];
+    uint32_t count = 0;
+    for (ta_call_site *call = p->calls; call; call = call->previous) {
+        if (call->function <= TA_MAX_FUNCTIONS) continue;
+        uint32_t key = call->function - TA_MAX_FUNCTIONS - 1u;
+        uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
+        uint32_t entry = 0;
+        while (entry < count && entries[entry].key != key) ++entry;
+        if (entry < count) { call->function = entries[entry].index; continue; }
+        if (p->function_count == TA_MAX_FUNCTIONS) return false;
+        entries[count].key = key;
+        entries[count++].index = p->function_count;
+        call->function = p->function_count;
+        ta_function *fn = &p->functions[p->function_count++];
+        const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
+        compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(code)};
+        ta_tokens *tokens = &p->sources[source];
+        *tokens = (ta_tokens){0};
+        if (!ta_scan(scanner, (ta_scan_request){compilation, tokens, source})) return false;
+        ta_reader reader = {compilation, tokens, source, 0};
+        fn->source = source;
+        if (!ta_expect(&reader, "function") || !ta_signature(&reader, fn)) return false;
+        reader.position = fn->body;
+        ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .reducer = reducer,
+            .private_disabled = true, .writer = {&p->code, false}};
+        size_t start = p->code.length;
+        if (!ta_compile_body(&reader, &body) || fn->result_type != ta_array_visitors[method].result) return false;
+        fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+    }
+    return true;
+}
+
 static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
                                               const ta_tinyscript_compile_request *request,
                                               ta_tinyscript_compile_result *result)
@@ -4012,7 +4176,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .arena = {request->workspace.data, request->workspace.capacity, 0},
     };
     uint32_t capacity_sources = request->resolve == NULL ? request->source_count : TA_MAX_FUNCTIONS;
-    size_t source_bytes = (size_t)capacity_sources * sizeof(ta_tinyscript_source);
+    size_t source_bytes = (size_t)(capacity_sources + 1) * sizeof(ta_tinyscript_source);
     compilation.sources = ta_allocate(&compilation.arena, source_bytes, _Alignof(ta_tinyscript_source));
     if (compilation.sources == NULL) return TA_TINYSCRIPT_LIMIT;
     for (uint32_t index = 0; index < request->source_count; ++index) {
@@ -4026,11 +4190,12 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
     program->scratch = &compilation.arena;
-    size_t sources_size = (size_t)capacity_sources * sizeof(ta_tokens);
+    size_t sources_size = (size_t)(capacity_sources + 1) * sizeof(ta_tokens);
     program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
     if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program->sources, sources_size);
-    if (!ta_inventory(&compilation, program, compiler))
+    if (!compiler) compiler = ta_scanner_open(&compilation.arena, (compilation.arena.capacity - compilation.arena.used) / 2);
+    if (!compiler || !ta_inventory(&compilation, program, compiler))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     size_t available = compilation.arena.capacity - compilation.arena.used;
     size_t capacity = available / 4;
@@ -4041,11 +4206,14 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     program->arity = 1; /* Native Object methods read at most one argument. */
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
-    if (program->data.data == NULL || !ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) || !ta_build_dispatch(&compilation, program))
+    if (program->data.data == NULL || !ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) ||
+        !ta_build_dispatch(&compilation, program) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
-        uint32_t target = program->intrinsic_count + (call->function == TA_MAX_FUNCTIONS ? program->dispatch : call->function);
+        uint32_t target = call->function;
+        if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
+        target += program->intrinsic_count;
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);
     }

@@ -14,6 +14,7 @@
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
     <section title="Callable entries">A module function has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the largest declared arity. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical functions allocate fresh identities and share lifted code in the table. When a module uses closures the generic frame also receives the callee. Each environment refers to the same mutable cells as its defining scope. For a factory returning a private scalar arrow, proven direct-only numeric uses can store the captured values in the caller frame. Losing that proof selects the ordinary closure implementation. Construct calls remain pending.</section>
+    <section title="Array callback methods">The compiler generates private traversal bodies from the iteration policy of each method and links them on demand. The callback and traversal both run on resumable WASM frames. A proven scalar reducer can execute in the traversal frame over bounded spans of numbers. A hole or mixed value resumes the ordinary callback at the same index.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
     <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare identical program results and Callgrind invocation counts against both upstream QuickJS and QuickJS-ng. At image preparation, resolve numeric operands and constant slots once, group adjacent assignments and branches into register blocks, and keep decoded WASM for exact fuel boundaries. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
@@ -51,7 +52,7 @@
       <constraint>Cache the iterator next method, preserve its receiver, and implement IteratorClose with the required precedence of pending completions. Object spread uses own-property enumeration.</constraint>
       <witness>Break from a for-of loop whose iterator return method throws. Repeat with a throw from the loop body and observe which exception escapes. Spread an object with an enumerable Symbol key and a getter.</witness>
     </case>
-    <case name="sparse-arrays-and-exotic-properties" state="planned">
+    <case name="sparse-arrays-and-exotic-properties" state="partial">
       <constraint>Represent holes separately from undefined. Handle array-index keys, ordinary string keys, prototypes, property attributes and the side effects of writing length.</constraint>
       <witness>Map over a hole with an inherited indexed getter. Shorten an array past a nonconfigurable index and observe the retained length and the elements already deleted.</witness>
     </case>
@@ -122,7 +123,7 @@
   <features>
     <feature name="AbstractModuleSource" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AggregateError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Array" area="built-in" status="partial">Array literals retain element order, holes, length and invocation-local identity. Numeric reads and writes preserve tagged values. Sparse writes extend length. Numeric keys in the array can distinguish holes from undefined. Built-in Set and Map constructors consume arrays. Numeric length assignment trims stored elements or adds holes. Prototypes, spreads and general iteration remain in scope.</feature>
+    <feature name="Array" area="built-in" status="partial">Array literals retain element order, holes, length and invocation-local identity. Numeric reads and writes preserve tagged values. Sparse writes extend length. Numeric keys in the array can distinguish holes from undefined. Built-in Set and Map constructors consume arrays. Numeric length assignment trims stored elements or adds holes. Eleven callback methods execute their traversal in guest WASM with stable initial length, live value lookup, explicit receivers and short-circuiting. Named method calls honor own overrides. General prototype borrowing, species constructors and spread remain in scope.</feature>
     <feature name="ArrayBuffer" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncDisposableStack" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -399,6 +400,17 @@
     <member path="Array.isArray" status="partial" evidence="tests/array-methods.ts">Reads the runtime array brand for supported values.</member>
     <member path="Array.push" status="partial" evidence="tests/array-methods.ts">Appends all evaluated arguments in order and returns the new length.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-methods.ts">Removes the last index and returns the removed value or undefined.</member>
+    <member path="Array.forEach" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
+    <member path="Array.map" status="partial" evidence="tests/array-visitors.ts">Preserves holes and length while collecting callback results.</member>
+    <member path="Array.filter" status="partial" evidence="tests/array-visitors.ts">Collects the visited values selected by the callback in a dense array.</member>
+    <member path="Array.some" status="partial" evidence="tests/array-visitors.ts">Stops on the first truthy callback result.</member>
+    <member path="Array.every" status="partial" evidence="tests/array-visitors.ts">Stops on the first falsy callback result.</member>
+    <member path="Array.find" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching value.</member>
+    <member path="Array.findIndex" status="partial" evidence="tests/array-visitors.ts">Visits holes as undefined and returns the first matching index.</member>
+    <member path="Array.findLast" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching value.</member>
+    <member path="Array.findLastIndex" status="partial" evidence="tests/array-visitors.ts">Searches in descending order and returns the first matching index.</member>
+    <member path="Array.reduce" status="partial" evidence="tests/array-visitors.ts">Folds present elements from left to right with optional initial accumulator.</member>
+    <member path="Array.reduceRight" status="partial" evidence="tests/array-visitors.ts">Folds present elements from right to left with optional initial accumulator.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
     <member path="Array.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Array.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
@@ -426,6 +438,19 @@
     <member path="Map.clear" status="partial" evidence="tests/maps.ts">Drop all keys while retaining the receiver.</member>
     <member path="Map.size" status="partial" evidence="tests/maps.ts">Count live keys.</member>
   </member-coverage>
+  <array-visitors>
+    <method name="forEach" result="void"><visit>invokeCallback(option, callback, value, index, list);</visit></method>
+    <method name="map" result="array"><initial>const out = Array(length);</initial><visit>out[index] = invokeCallback(option, callback, value, index, list);</visit><finish>return out;</finish></method>
+    <method name="filter" result="array"><initial>const out = [];</initial><visit>if (invokeCallback(option, callback, value, index, list)) out.push(value);</visit><finish>return out;</finish></method>
+    <method name="some" result="boolean"><visit>if (invokeCallback(option, callback, value, index, list)) return true;</visit><finish>return false;</finish></method>
+    <method name="every" result="boolean"><visit>if (!invokeCallback(option, callback, value, index, list)) return false;</visit><finish>return true;</finish></method>
+    <method name="find" result="dynamic" holes="visit"><visit>if (invokeCallback(option, callback, value, index, list)) return value;</visit><finish>return undefined;</finish></method>
+    <method name="findLast" result="dynamic" holes="visit" reverse="true"><visit>if (invokeCallback(option, callback, value, index, list)) return value;</visit><finish>return undefined;</finish></method>
+    <method name="findIndex" result="number" holes="visit"><visit>if (invokeCallback(option, callback, value, index, list)) return index;</visit><finish>return -1;</finish></method>
+    <method name="findLastIndex" result="number" holes="visit" reverse="true"><visit>if (invokeCallback(option, callback, value, index, list)) return index;</visit><finish>return -1;</finish></method>
+    <method name="reduce" result="dynamic"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
+    <method name="reduceRight" result="dynamic" reverse="true"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
+  </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
     <constant name="MAX_SAFE_INTEGER" bits="433fffffffffffff"/>
@@ -515,7 +540,9 @@
     <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/collection.c src/number.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
     <module path="src/source.c" layer="compiler" needs="src/internal.h src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection, and original source locations.</module>
-    <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h src/number.h src/number.c build/instructions.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
+    <module path="spec/array-visitors.xsl" layer="tool" needs="spec/tinyscript.xml" uses="sxml">Generate ordinary TypeScript traversal bodies from each array method's iteration policy.</module>
+    <module path="build/array-visitors.inc" layer="compiler" needs="spec/array-visitors.xsl spec/tinyscript.xml">Embedded private standard-library sources and their result representations.</module>
+    <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h src/number.h src/number.c build/instructions.inc build/array-visitors.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
     <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler" needs="src/internal.h build/instructions.inc src/common.c">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
@@ -642,6 +669,7 @@
     <signature name="numeric-operation" arguments="i64 i64 i32" result="i64" extension="value"/>
     <signature name="tagged-step" arguments="i64 i32" result="i64" extension="value"/>
     <signature name="ordered-comparison" arguments="i64 i64 i32" result="i32" extension="value"/>
+    <signature name="numeric-span" arguments="i64 i64 i64" result="f64" extension="array"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -761,6 +789,8 @@
     <intrinsic id="114" name="cell_init" type="table-consume" extension="closure"/>
     <intrinsic id="115" name="value_update" type="tagged-step" extension="value"/>
     <intrinsic id="116" name="value_relational" type="ordered-comparison" extension="value"/>
+    <intrinsic id="117" name="array_lookup_method" type="value-pair" extension="array"/>
+    <intrinsic id="118" name="array_number_span" type="numeric-span" extension="array"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
