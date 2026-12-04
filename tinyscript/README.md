@@ -129,7 +129,7 @@ representations, assignment, lexical shadowing, and decimal literals. The
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
 planned. Generator objects and iteration protocols, general objects and
-collections, general regex APIs, and an SCXML datamodel adapter are planned.
+collection iteration, general regex APIs, and an SCXML datamodel adapter are planned.
 The standard runtime scope includes BigInt and the ECMAScript built-in
 classes. The current executable profile implements only the entries marked
 implemented or partially implemented in the specification.
@@ -215,5 +215,5 @@ with `unknown`, `any`, or a union of supported primitive types, can carry its
 actual type through calls and suspension. For example, `return ready ? 200 :
 "pending"` returns a Number on one path and a string on the other. The C
 embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
-pass and receive the concrete kinds. Sets retain their identity inside an
+pass and receive the concrete kinds. Maps and Sets retain their identity inside an
 invocation. The current public API exchanges primitives.

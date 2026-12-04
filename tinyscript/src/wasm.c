@@ -99,14 +99,14 @@ typedef struct {
     size_t length;
 } ta_string_prefix;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_SET } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
     union {
         const ta_bigint *bigint;
         ta_string_prefix string;
-        ta_ordered_set *set;
+        ta_ordered_table *table;
     } value;
 } ta_object;
 
@@ -1250,11 +1250,11 @@ static bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsi
     return ta_managed_store(state, integer);
 }
 
-static ta_ordered_set *ta_set_at(const ta_tinyscript_invocation *state, double ref)
+static ta_ordered_table *ta_table_at(const ta_tinyscript_invocation *state, double ref, uint8_t type)
 {
     if (!(ref >= 1 && ref <= state->object_count)) return NULL;
     const ta_object *object = &state->objects[(uint32_t)ref - 1];
-    return object->kind == TA_OBJECT_SET ? object->value.set : NULL;
+    return object->kind == TA_OBJECT_TABLE && object->value.table->mapped == (type == TA_MAP) ? object->value.table : NULL;
 }
 
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
@@ -1292,8 +1292,8 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             key->tail = (ta_bytes){(const uint8_t *)integer->limbs, (size_t)integer->count * sizeof(uint32_t)};
             return true;
         }
-        case TA_SET:
-            if (ta_set_at(state, value) == NULL) return false;
+        case TA_SET: case TA_MAP:
+            if (ta_table_at(state, value, key->type) == NULL) return false;
             key->bits = (uint32_t)value;
             return true;
         default: return false;
@@ -1314,13 +1314,14 @@ static uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
     return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
 }
 
-static bool ta_construct_set(ta_tinyscript_invocation *state, uint32_t intrinsic)
+static bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    ta_ordered_set *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_set));
+    ta_ordered_table *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_table));
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *set = (ta_ordered_set){0};
-    if (intrinsic == TA_INTRINSIC_SET_FROM_SET) {
-        const ta_ordered_set *source = ta_set_at(state, ta_pop(state));
+    bool map = intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP;
+    *set = (ta_ordered_table){.mapped = map, .dense = map};
+    if (intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_MAP_FROM_MAP) {
+        const ta_ordered_table *source = ta_table_at(state, ta_pop(state), map ? TA_MAP : TA_SET);
         if (source == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_set_copy(set, source, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else if (intrinsic == TA_INTRINSIC_SET_FROM_STRING) {
@@ -1334,7 +1335,7 @@ static bool ta_construct_set(ta_tinyscript_invocation *state, uint32_t intrinsic
             if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SET, .value.set = set});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
 }
 
 /* Resolve references in the invocation that owns the tagged word. Forged
@@ -1373,8 +1374,8 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             result = comparing ? ta_equal(x.units, y.units) : x.units.length != 0;
             break;
         }
-        case TA_SET:
-            if (ta_set_at(state, a) == NULL || (comparing && ta_set_at(state, b) == NULL))
+        case TA_SET: case TA_MAP:
+            if (ta_table_at(state, a, type) == NULL || (comparing && ta_table_at(state, b, type) == NULL))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
@@ -1396,7 +1397,7 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
     switch (kind) {
         case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
-        case TA_VOID: case TA_SET: return ta_push(state, ta_binary64_nan());
+        case TA_VOID: case TA_SET: case TA_MAP: return ta_push(state, ta_binary64_nan());
         case TA_BIGINT:
             if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_push(state, scalar)) return false;
@@ -1433,7 +1434,7 @@ static bool ta_value_predicate(ta_tinyscript_invocation *state)
 static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_SET_FROM_STRING)
-        return ta_construct_set(state, intrinsic);
+        return ta_construct_table(state, intrinsic);
     ta_key key;
     if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE) {
         ta_binary64 value = state->values[--state->value_count];
@@ -1446,7 +1447,7 @@ static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrins
         if (type > UINT8_MAX || !ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     double receiver = ta_pop(state);
-    ta_ordered_set *set = ta_set_at(state, receiver);
+    ta_ordered_table *set = ta_table_at(state, receiver, TA_SET);
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     switch (intrinsic) {
         case TA_INTRINSIC_SET_ADD:
@@ -1456,6 +1457,39 @@ static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrins
         case TA_INTRINSIC_SET_DELETE: return ta_push(state, ta_set_delete(set, &key));
         case TA_INTRINSIC_SET_SIZE: return ta_push(state, set->size);
         default: ta_set_clear(set); return true;
+    }
+}
+
+static bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    if (intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP)
+        return ta_construct_table(state, intrinsic);
+    ta_map_pair pair = {0};
+    if (intrinsic == TA_INTRINSIC_MAP_SET) pair.value = state->values[--state->value_count].bits;
+    if (intrinsic >= TA_INTRINSIC_MAP_SET && intrinsic <= TA_INTRINSIC_MAP_DELETE) {
+        ta_binary64 word = state->values[--state->value_count];
+        pair.key = (ta_key){.type = ta_tag_kind(word.bits), .value = ta_unpack_scalar(word)};
+        if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    double handle = ta_pop(state);
+    ta_ordered_table *map = ta_table_at(state, handle, TA_MAP);
+    if (map == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    switch (intrinsic) {
+        case TA_INTRINSIC_MAP_SIZE: return ta_push(state, map->size);
+        case TA_INTRINSIC_MAP_CLEAR: ta_set_clear(map); return true;
+        case TA_INTRINSIC_MAP_SET:
+            if (!ta_map_put(map, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return ta_push(state, handle);
+        case TA_INTRINSIC_MAP_GET: {
+            uint64_t value = ta_tag_prefix(TA_VOID);
+            ta_map_get(map, &pair.key, &value);
+            return ta_push_slot(state, (ta_binary64){.bits = value});
+        }
+        case TA_INTRINSIC_MAP_HAS: return ta_push(state, ta_set_has(map, &pair.key));
+        default: {
+            int removed = ta_map_delete(map, &pair.key, &state->managed);
+            return removed < 0 ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_push(state, removed);
+        }
     }
 }
 
@@ -1485,8 +1519,8 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
         result = ta_unpack_scalar(word);
         if (kind == TA_VOID)
             return result == 0 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
-        if (kind == TA_SET)
-            return ta_set_at(invocation, result) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
+        if (ta_collection_type(kind))
+            return ta_table_at(invocation, result, kind) ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_TRAP;
         if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_BIGINT && kind != TA_NULL && kind != TA_STRING)
             return TA_TINYSCRIPT_TRAP;
     }
@@ -2050,6 +2084,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_VALUE_NUMBER_PREDICATE) return ta_value_predicate(invocation);
                 if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE)
                     return ta_set_instruction(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
+                    return ta_map_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_VALUE_NUMBER) {
                     ta_binary64 *slot = &invocation->values[invocation->value_count - 1];
                     *slot = ta_pack_value(TA_NUMBER, slot->number);

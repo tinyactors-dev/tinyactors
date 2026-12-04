@@ -5,7 +5,7 @@
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
     <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference.</section>
     <section title="Compiler facts">The planned compiler accepts embedder-neutral descriptions of inputs and storage: field names, value representations, mutability, and module visibility. SCXML can supply these for a datamodel, and standalone hosts can supply the same descriptions. TypeScript annotations feed specialization only where the compiler proves the representation or installs a boundary check. An unchecked assertion, an any type, or a declaration file alone supplies no runtime guarantee. The current compiler accepts narrow scalar annotations and does not expose a facts API.</section>
-    <section title="Runtime-typed JavaScript values">A TypeScript any, unknown or heterogeneous union, a heterogeneous JavaScript conditional, and an inferred function with different return types use a tagged i64 word. Numbers retain their binary64 bits except that numerical NaNs are canonicalized at the boxing boundary. Negative quiet-NaN space encodes the type and a signed i32 payload for references, booleans, null and undefined. Known single-type paths continue to use native lanes. Strict equality compares strings and BigInts by value and Sets by identity. The public API copies dynamic primitive results using their concrete public kinds. Generic objects, property dispatch and general operator overloading remain in scope.</section>
+    <section title="Runtime-typed JavaScript values">A TypeScript any, unknown or heterogeneous union, a heterogeneous JavaScript conditional, and an inferred function with different return types use a tagged i64 word. Numbers retain their binary64 bits except that numerical NaNs are canonicalized at the boxing boundary. Negative quiet-NaN space encodes the type and a signed i32 payload for references, booleans, null and undefined. Known single-type paths continue to use native lanes. Strict equality compares strings and BigInts by value and collections by identity. The public API copies dynamic primitive results using their concrete public kinds. Generic objects, property dispatch and general operator overloading remain in scope.</section>
     <section title="Heap and identity">The runtime stores immutable BigInts and dynamically concatenated strings in an invocation-owned arena with typed handles. String literals live in the image. An immutable string prefix can share its backing buffer with a longer string, and a branch from an older prefix gets separate storage. The planned managed heap uses image-relative handles, immutable image objects, and a tracing collector for mutable objects. Root sets include host handles, active frames, and suspended frames. Weak collections require an ephemeron pass to a fixed point before sweeping. WeakRef and FinalizationRegistry require explicit job and collection scheduling so that a recording can reproduce their observations. No collector is implemented in this profile.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
     <section title="WASM image linking">An artifact imports each intrinsic on its first emitted use. Standard numeric operations compile without imports or linear memory. Residual direct function calls are linked after all import slots are known. The tinyscript.abi custom section begins with a version and flags byte. Version 1 ends there and selects the scalar export convention. Version 2 appends a nonempty unsigned LEB128 record count. Each record contains an exported function index as unsigned LEB128, its source result tag and one source tag per WASM parameter. The module signature supplies the arity. The loader validates records after decoding all sections. An implementation supporting only version 1 rejects version 2. Its flags byte is 1 for the input region at address 65536, otherwise 0. Standard WASM hosts may ignore this section. The C loader resolves imports by name and type and also accepts the earlier fixed import tables.</section>
@@ -153,7 +153,7 @@
     <feature name="Intl" area="built-in" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
     <feature name="Iterator" area="built-in" status="planned">Implement the iterator protocol, closing, and standard iterator helpers.</feature>
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
+    <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. General entry iterables, mutation-visible iterators, callbacks and subclass dispatch remain in scope.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
@@ -342,6 +342,7 @@
     <review owner="Number"/>
     <review owner="RegExp"/>
     <review owner="Set"/>
+    <review owner="Map"/>
     <review owner="String"/>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
@@ -358,6 +359,15 @@
     <member path="Set.has" status="partial" evidence="tests/sets.js">Queries SameValueZero membership.</member>
     <member path="Set.size" status="partial" evidence="tests/sets.js">Reads the live entry count.</member>
     <member path="Set.key_equality_for_zeros" status="implemented" evidence="tests/sets.js">Signed zeros occupy the same entry.</member>
+    <member path="Map.Map" status="partial" evidence="tests/maps.ts">Construct an empty Map or copy another built-in Map.</member>
+    <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Copy another built-in Map. General entry iterables await iterator support.</member>
+    <member path="Map.Map.null_allowed" status="partial" evidence="tests/maps.ts">Null initializes an empty Map.</member>
+    <member path="Map.set" status="partial" evidence="tests/maps.ts">Insert or replace a tagged value and return the receiver.</member>
+    <member path="Map.get" status="partial" evidence="tests/maps.ts">Return the stored value or undefined.</member>
+    <member path="Map.has" status="partial" evidence="tests/maps.ts">Distinguish a missing key from a stored undefined.</member>
+    <member path="Map.delete" status="partial" evidence="tests/maps.ts">Remove the matching key and return its previous membership.</member>
+    <member path="Map.clear" status="partial" evidence="tests/maps.ts">Drop all keys while retaining the receiver.</member>
+    <member path="Map.size" status="partial" evidence="tests/maps.ts">Count live keys.</member>
   </member-coverage>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
@@ -452,7 +462,7 @@
     <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler" needs="src/internal.h build/instructions.inc src/common.c">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
-    <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Hash lookup, growth and deletion for Set.</module>
+    <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Ordered Set and Map storage, SameValueZero lookup, dense Map values, promotion to keyed storage, compaction and deletion.</module>
     <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/collection.h src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
@@ -526,6 +536,8 @@
     <signature name="tagged-to-f64" arguments="i64" result="f64" extension="value"/>
     <signature name="value-predicate" arguments="i64 i32" result="i32" extension="value"/>
     <signature name="set-value" arguments="i32 i64" result="i32" extension="set"/>
+    <signature name="map-value-result" arguments="i32 i64" result="i64" extension="map"/>
+    <signature name="map-pair" arguments="i32 i64 i64" result="i32" extension="map"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -576,6 +588,14 @@
     <intrinsic id="45" name="set_add_value" type="set-value" extension="set"/>
     <intrinsic id="46" name="set_has_value" type="set-value" extension="set"/>
     <intrinsic id="47" name="set_delete_value" type="set-value" extension="set"/>
+    <intrinsic id="48" name="map_new" type="void-to-i32" extension="map"/>
+    <intrinsic id="49" name="map_from_map" type="i32-to-i32" extension="map"/>
+    <intrinsic id="50" name="map_size" type="i32-to-i32" extension="map"/>
+    <intrinsic id="51" name="map_set" type="map-pair" extension="map"/>
+    <intrinsic id="52" name="map_get" type="map-value-result" extension="map"/>
+    <intrinsic id="53" name="map_has" type="set-value" extension="map"/>
+    <intrinsic id="54" name="map_delete" type="set-value" extension="map"/>
+    <intrinsic id="55" name="map_clear" type="i32-to-void" extension="map"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
