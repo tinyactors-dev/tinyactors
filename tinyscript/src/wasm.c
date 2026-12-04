@@ -4866,6 +4866,36 @@ static bool ta_get_math_object(ta_tinyscript_invocation *state)
     return ta_push(state, math->identity);
 }
 
+static bool ta_new_with_prototype(ta_tinyscript_invocation *state, ta_binary64 prototype)
+{
+    if (!ta_ensure_root(state)) return false;
+    uint8_t kind = ta_tag_kind(prototype.bits);
+    if (ta_object_type(kind) && kind != TA_RECORD) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    ta_record *parent = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(prototype)) : state->root;
+    if (!parent || !ta_new_record(state, parent, NULL)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee)
+{
+    /* The Array native creates its own exotic receiver. Other native
+     * callables currently registered in this realm have no [[Construct]]. */
+    if (callee.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    if (ta_tag_kind(callee.bits) != TA_FUNCTION)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
+    if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+    if (fn->callable_kind != TA_JS_CONSTRUCTOR)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
+    if (!ta_function_properties(state, &callee)) return false;
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
+    ta_record_lookup(ta_record_at(state, ta_unpack_scalar(callee)), &key, &prototype.bits);
+    return ta_new_with_prototype(state, prototype);
+}
+
 static bool ta_box_object(ta_tinyscript_invocation *state, ta_binary64 value, uint32_t mode)
 {
     if (mode == TA_BOX_NEW_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "BigInt is not a constructor");
@@ -7514,6 +7544,13 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_ARRAY_PROTOTYPE) return ta_array_prototype(invocation);
                 if (intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE || intrinsic == TA_INTRINSIC_BIGINT_PROTOTYPE)
                     return ta_get_primitive_prototype(invocation, intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE ? TA_NUMBER : TA_BIGINT);
+                if (intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER)
+                    return ta_construct_receiver(invocation, invocation->values[--invocation->value_count]);
+                if (intrinsic == TA_INTRINSIC_CONSTRUCT_RESULT) {
+                    ta_binary64 result = invocation->values[--invocation->value_count];
+                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    return ta_push_slot(invocation, ta_object_type(ta_tag_kind(result.bits)) ? result : receiver);
+                }
                 if (intrinsic == TA_INTRINSIC_OBJECT_BOX) {
                     uint32_t mode = (uint32_t)(int32_t)ta_pop(invocation);
                     return ta_box_object(invocation, invocation->values[--invocation->value_count], mode);

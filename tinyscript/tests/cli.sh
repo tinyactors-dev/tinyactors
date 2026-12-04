@@ -76,6 +76,7 @@ test "$("$binary" run tests/numeric-globals.js)" = 0
 test "$("$binary" run tests/numeric-formatting.js)" = 0
 test "$("$binary" run tests/numeric-radix.js)" = 0
 test "$("$binary" run tests/numeric-boxes.js)" = 0
+test "$("$binary" run tests/construct.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/unicode-identifiers.js)" = 27
 test "$("$binary" run tests/debugger.js)" = 0
