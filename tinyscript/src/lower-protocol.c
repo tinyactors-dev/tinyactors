@@ -13,7 +13,7 @@ static void ta_dispatch_one(ta_body *body, ta_protocol_call call)
     ta_box_value(body, call.type);
     for (unsigned i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
     ta_integer(w, 1);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
 }
 
 static void ta_search_method(ta_body *body, uint32_t pattern)
@@ -204,7 +204,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     uint32_t method = ta_frame_local(body->function, TA_DYNAMIC), text = ta_frame_local(body->function, TA_STRING);
     uint32_t descriptor = ta_frame_local(body->function, TA_BOOLEAN);
     if (descriptor == UINT32_MAX) return false;
-    ta_reader reader = {compilation, p->sources, 0, 0};
+    ta_reader reader = {compilation, p->sources[0], 0, 0};
     ta_value_is_native(body, TA_NATIVE_PROTO_STRING_SEARCH);
     ta_empty_block(w, TA_OP_IF);
     ta_nullish_local(body, 0);
@@ -470,7 +470,7 @@ static void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t 
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, method);
     for (unsigned i = 0; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
     ta_integer(&body->writer, 0);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
 }
 
 static void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint8_t kind, int32_t name)
@@ -553,7 +553,7 @@ static void ta_coercion_call(ta_body *body, uint32_t method, uint32_t hint)
         } else ta_box_value(body, TA_VOID);
     }
     ta_integer(w, exotic ? 1u : 0u);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
 }
 
 static bool ta_coercion_result(ta_reader *reader, ta_body *body, uint32_t result, bool exotic)
@@ -604,7 +604,7 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
     if (!fn) return false;
     ta_body body = {.function=fn, .program=program, .writer={&program->code, false}};
     ta_writer *w = &body.writer;
-    ta_reader reader = {compilation, program->sources, 0, 0};
+    ta_reader reader = {compilation, program->sources[0], 0, 0};
     uint32_t method = ta_frame_local(fn, TA_DYNAMIC), result = ta_frame_local(fn, TA_DYNAMIC);
     uint32_t hint = ta_frame_local(fn, TA_STRING), default_name;
     if (!ta_intern_string(&reader, &body, (ta_token){.kind=TA_WORD, .text=ta_text("default")}, &default_name, NULL))
@@ -721,7 +721,7 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     uint32_t definitions = program->function_count;
     bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
     for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function >= TA_MAX_FUNCTIONS) needs_dispatch = true;
+        if (site->function >= TA_CALL_DISPATCH) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
         /* Identity comparisons, collection keys and proven direct calls need
          * a valid identity but never enter a generic body. */
@@ -729,7 +729,7 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
             if (!program->addressed[i]) continue;
             uint32_t slot = TA_FIRST_GUEST_SLOT + i;
             ta_function *fn = &program->functions[i];
-            ta_reader reader = {compilation, &program->sources[fn->source], fn->source, fn->body};
+            ta_reader reader = {compilation, program->sources[fn->source], fn->source, fn->body};
             ta_body body = {.program = program, .function = fn};
             if (!ta_describe_callable(&reader, &body, fn, fn)) return false;
             program->table_functions[slot] = i + 1;
@@ -744,17 +744,18 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
         for (uint32_t i = 0; i < definitions + program->closure_count; ++i) {
             uint32_t slot = TA_FIRST_GUEST_SLOT + i;
             if (!program->addressed[i] || program->table_functions[slot]) continue;
-            ta_lexical *lexical = i < definitions ? NULL : program->closures[i - definitions];
-            const ta_function *source = lexical ? &lexical->source : &program->functions[i];
+            /* The entry first: adding it may move the function table. */
             ta_function *fn = ta_generic_entry(program, program->arity + 4u);
             if (!fn) return false;
+            ta_lexical *lexical = i < definitions ? NULL : program->closures[i - definitions];
+            const ta_function *source = lexical ? &lexical->source : &program->functions[i];
             fn->source = source->source;
             fn->name = source->name;
             fn->end = source->end;
             program->table_functions[slot] = program->function_count;
             if (slot >= program->table_count) program->table_count = slot + 1;
             ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .writer = {&program->code, false}};
-            ta_reader reader = {compilation, &program->sources[source->source], source->source, source->body};
+            ta_reader reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable(&reader, &body, source, fn)) return false;
             size_t start = program->code.length;
             if (!ta_compile_body(&reader, &body)) return false;
@@ -833,10 +834,10 @@ static bool ta_compile_visitor(ta_compilation *compilation, ta_program *p,
                                ta_tinyscript_compiler *scanner, uint32_t source,
                                const char *code, uint8_t result_type, uint32_t reducer)
 {
-    if (p->function_count == TA_MAX_FUNCTIONS) return false;
+    if (!ta_reserve_functions(p, p->function_count + 1)) return false;
     ta_function *fn = &p->functions[p->function_count++];
     compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(code)};
-    ta_tokens *tokens = &p->sources[source];
+    ta_tokens *tokens = p->sources[source];
     *tokens = (ta_tokens){0};
     if (!ta_scan(scanner, (ta_scan_request){compilation, tokens, source})) return false;
     ta_reader reader = {compilation, tokens, source, 0};
@@ -858,11 +859,15 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
         p->species_result = p->function_count;
         if (!ta_compile_visitor(compilation, p, scanner, source, ta_species_result, TA_DYNAMIC, 0)) return false;
     }
-    struct { uint32_t key, index; } entries[TA_MAX_FUNCTIONS];
-    uint32_t count = 0;
+    typedef struct { uint32_t key, index; } ta_visitor_entry;
+    uint32_t sites = 0, count = 0;
+    for (ta_call_site *call = p->calls; call; call = call->previous)
+        if (call->function >= TA_CALL_VISITOR && call->function != UINT32_MAX) ++sites;
+    ta_visitor_entry *entries = sites ? ta_allocate(p->scratch, sites * sizeof *entries, _Alignof(ta_visitor_entry)) : NULL;
+    if (sites && !entries) return false;
     for (ta_call_site *call = p->calls; call; call = call->previous) {
-        if (call->function <= TA_MAX_FUNCTIONS || call->function == UINT32_MAX) continue;
-        uint32_t key = call->function - TA_MAX_FUNCTIONS - 1u;
+        if (call->function < TA_CALL_VISITOR || call->function == UINT32_MAX) continue;
+        uint32_t key = call->function - TA_CALL_VISITOR;
         uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
         uint32_t entry = 0;
         while (entry < count && entries[entry].key != key) ++entry;

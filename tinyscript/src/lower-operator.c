@@ -262,8 +262,8 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
         .input_memory = program->input_memory, .export_memory = program->export_memory,
+        .undo_count = program->undo_count,
     };
-    ta_copy(mark.addressed, program->addressed, sizeof mark.addressed);
     return mark;
 }
 
@@ -325,7 +325,11 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
         program->data.length = mark->data_length;
     }
     program->calls = mark->calls;
-    ta_copy(program->addressed, mark->addressed, sizeof mark->addressed);
+    while (program->undo_count > mark->undo_count) {
+        ta_emission_undo undone = program->undo[--program->undo_count];
+        if (undone.assumed) program->assumed_results[undone.index] = 0;
+        else program->addressed[undone.index] = false;
+    }
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     body->function->local_count = mark->local_count;
@@ -370,7 +374,7 @@ static bool ta_emit_instanceof(ta_reader *reader, ta_body *body)
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
     for (uint32_t i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
     ta_integer(&body->writer, 1);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
     ta_write_byte(&body->writer, TA_OP_END);
     return !body->writer.failed;
@@ -395,7 +399,7 @@ bool ta_super_reflect(ta_reader *r, ta_body *body, bool write, bool keep_referen
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
     for (uint32_t i = count; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
     ta_integer(&body->writer, count);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
     if (write) {
         ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
         ta_write_byte(&body->writer, TA_OP_I32_EQZ);

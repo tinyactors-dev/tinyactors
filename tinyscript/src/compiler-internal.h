@@ -99,6 +99,14 @@ typedef struct {
     ta_dependency *dependency, *last_dependency;
 } ta_module_plan;
 
+/* A call site's target before linking: a function's index, UINT32_MAX for
+ * a construction, or one of these (a visitor adds its key to TA_CALL_VISITOR). */
+enum { TA_CALL_DISPATCH = 0x40000000, TA_CALL_VISITOR = TA_CALL_DISPATCH + 1 };
+
+/* One entry an emission set: a definition made addressed, or a function's
+ * assumed result. */
+typedef struct { uint32_t index; bool assumed; } ta_emission_undo;
+
 typedef struct ta_compiled_pattern {
     struct ta_compiled_pattern *next;
     ta_bytes source; /* UTF-8 bytes for compilation and duplicate detection. */
@@ -113,21 +121,25 @@ typedef struct {
     uint32_t binding_count, flag_count, start_function;
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
     ta_compiled_pattern *patterns;
-    ta_function functions[TA_MAX_FUNCTIONS];
-    uint8_t assumed_results[TA_MAX_FUNCTIONS];
-    ta_import imports[TA_MAX_FUNCTIONS];
-    ta_tokens *sources;
-    uint32_t function_count;
+    /* The tables grow in the compilation's arena (ta_grow_table); each
+     * capacity counts entries. functions, assumed_results and workers are
+     * parallel; addressed and table_functions are sized once the closures
+     * are known. */
+    ta_function *functions;
+    uint8_t *assumed_results;
+    ta_import *imports;
+    ta_tokens **sources; /* Each source's tokens stay where they are as the table grows. */
+    uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
     uint32_t definitions, closure_count, array_visitor, species_result;
     bool dynamic_visitors;
-    ta_lexical *closures[TA_MAX_FUNCTIONS];
-    ta_private_worker *workers[TA_MAX_FUNCTIONS];
+    ta_lexical **closures;
+    ta_private_worker **workers;
     uint32_t import_count;
-    uint32_t modules[TA_MAX_FUNCTIONS];
-    bool wanted[TA_MAX_FUNCTIONS];
+    uint32_t *modules; /* Per source, as are wanted, namespace_module and namespace_target. */
+    bool *wanted;
     /* Namespace modules: generated sources that build a module's namespace
      * object. One-based source indices, each way. */
-    uint32_t namespace_module[TA_MAX_FUNCTIONS], namespace_target[TA_MAX_FUNCTIONS];
+    uint32_t *namespace_module, *namespace_target;
     uint32_t module_count;
     bool input_memory;
     bool export_memory;
@@ -136,8 +148,12 @@ typedef struct {
     uint16_t intrinsic_slots[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint32_t intrinsic_count;
     ta_call_site *calls;
-    bool addressed[TA_MAX_FUNCTIONS];
-    uint32_t table_functions[TA_MAX_FUNCTIONS + TA_FIRST_GUEST_SLOT];
+    bool *addressed; /* Per definition and closure. */
+    uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
+    /* Every addressed and assumed_results entry an emission set, in order,
+     * so ta_restore_emission clears what a discarded emission set. */
+    ta_emission_undo *undo;
+    uint32_t undo_count, undo_capacity;
     uint32_t table_count;
     uint32_t arity;
     uint32_t dispatch, construct, definition_driver, own_value_driver, iterable_driver;
@@ -216,7 +232,7 @@ enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_C
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
 typedef struct {
-    bool addressed[TA_MAX_FUNCTIONS];
+    uint32_t undo_count;
     const ta_image_layout *layouts;
     size_t arena_used;
     size_t code_length;
@@ -309,6 +325,18 @@ bool ta_signature(ta_reader *reader, ta_function *function);
 
 /* imports.c */
 void ta_include_module(ta_program *program, uint32_t source);
+/* Tables that grow in the compilation's arena: a new block from its top,
+ * which a restored emission never takes back (ta_grow_table). The reserve
+ * functions make room for count entries; false when the arena is spent. */
+void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes);
+bool ta_reserve_functions(ta_program *program, uint32_t count);
+bool ta_reserve_imports(ta_program *program, uint32_t count);
+bool ta_reserve_closures(ta_program *program, uint32_t count);
+bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32_t count);
+/* Makes definition addressed, and a function's assumed result, so a
+ * restored emission clears what it set. */
+bool ta_address_definition(ta_program *program, uint32_t definition);
+bool ta_assume_result(ta_program *program, uint32_t function, uint8_t type);
 bool ta_imports(ta_reader *reader, ta_program *program);
 bool ta_exports(ta_reader *reader, ta_program *program, bool *handled);
 bool ta_add_export(ta_reader *reader, ta_program *program, ta_export_entry entry);

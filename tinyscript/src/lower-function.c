@@ -22,7 +22,7 @@ bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
     if (count) ta_copy(fn->captures, captures, count * sizeof captures[0]);
     fn->capture_count = count;
     uint32_t definition = program->definitions + id - 1;
-    program->addressed[definition] = true;
+    if (!ta_address_definition(program, definition)) return ta_error(reader, "closure exceeds compilation workspace");
     ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + definition);
     /* A method using super reserves one private cell for its home object.
      * Its defining literal supplies that cell after the owner exists. */
@@ -48,7 +48,7 @@ bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id)
 static ta_lexical *ta_factory_seeds(const ta_program *p, const ta_function *fn, ta_capture_seed *seeds)
 {
     if (fn->result_type != TA_FUNCTION || !p->closure_count) return NULL;
-    const ta_token *tokens = p->sources[fn->source].tokens;
+    const ta_token *tokens = p->sources[fn->source]->tokens;
     ta_bytes names[TA_MAX_LOCALS];
     ta_capture_seed bindings[TA_MAX_LOCALS];
     uint32_t count = fn->parameter_count;
@@ -109,7 +109,7 @@ void ta_prepare_worker(ta_compilation *compilation, ta_program *p, uint32_t fact
         fn->parameter_types[i] = TA_NUMBER;
         fn->parameters[i] = i < worker.arguments ? source->parameters[i] : site->captures[i - worker.arguments].name;
     }
-    const ta_tokens *tokens = &p->sources[fn->source];
+    const ta_tokens *tokens = p->sources[fn->source];
     /* Each child closure, nonlocal call or this-reference needs its original
      * lexical environment. Keep those on the general implementation. */
     for (uint32_t i = fn->body; i < fn->end; ++i) {
@@ -192,8 +192,6 @@ void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t sta
         .private_disabled = generic->private_disabled, .writer = {&p->code, false}};
     ta_emission_mark mark = ta_mark_emission(&fast);
     bool had_exception = p->exception_tag, first = true;
-    uint8_t assumptions[TA_MAX_FUNCTIONS];
-    ta_copy(assumptions, p->assumed_results, sizeof assumptions);
     for (unsigned i = 0; i < methods + TA_CTOR_COUNT; ++i) {
         const ta_token *name = i < methods ? names[i] : conversions[i - methods];
         if (!name) continue;
@@ -227,14 +225,13 @@ void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t sta
 discard:
     ta_restore_emission(&fast, &mark);
     p->exception_tag = had_exception;
-    ta_copy(p->assumed_results, assumptions, sizeof assumptions);
 }
 
 /* Generic entries share a WASM signature. Arguments live in the WASM frame,
  * so selecting a callback at runtime requires no heap argument array. */
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
 {
-    if (program->function_count == TA_MAX_FUNCTIONS) return NULL;
+    if (!ta_reserve_functions(program, program->function_count + 1)) return NULL;
     ta_function *fn = &program->functions[program->function_count++];
     fn->parameter_count = parameters;
     for (uint32_t i = 0; i + 1 < parameters; ++i) fn->parameter_types[i] = TA_DYNAMIC;
@@ -253,7 +250,7 @@ bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *s
     entry->text_end = source->text_end;
     ta_token name = {.kind = TA_WORD, .text = source->name};
     if (!name.text.length && source->inferred_name && source->inferred_name != UINT32_MAX)
-        name = body->program->sources[source->source].tokens[source->inferred_name - 1];
+        name = body->program->sources[source->source]->tokens[source->inferred_name - 1];
     return ta_intern_string(reader, body, name, &entry->name_offset, NULL);
 }
 

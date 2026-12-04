@@ -459,7 +459,7 @@ static void ta_close_method_dispatch(ta_body *body, uint32_t kept, uint32_t argc
         else ta_box_value(body, TA_VOID);
     }
     ta_integer(&body->writer, argc);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
     ta_write_byte(&body->writer, TA_OP_END);
 }
 
@@ -520,7 +520,7 @@ bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, uint32_
             if (scalar && (ta_leaf_expression(fn) || ta_inline_branch_body(fn, fn->parameter_count))) reducer = id + 1;
         }
     }
-    ta_call_definition(body, TA_MAX_FUNCTIONS + 1u + reducer * TA_ARRAY_VISITORS + call.function);
+    ta_call_definition(body, TA_CALL_VISITOR + reducer * TA_ARRAY_VISITORS + call.function);
     ta_box_value(body, ta_array_visitors[call.function].result);
     ta_close_method_dispatch(body, count, argc);
     return true;
