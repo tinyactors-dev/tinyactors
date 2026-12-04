@@ -134,3 +134,25 @@ The second batch of 128 records added 144 bytes per record to the retained
 heap, compared with 624 bytes per record before sharing layouts. This measures
 guest heap occupancy for this fixture. Process RSS also includes the runtime,
 prepared module and embedder workspaces.
+
+The 18-field connection record in the same fixture also retains a nested owner
+object. At 128 connections the original six-slot implementation (3185a939)
+retained 282,576 B. Shared layouts with an overflow vector retained 60,512 B.
+At 256 connections the figures were 564,176 B and 112,736 B.
+
+## TypeScript layout hints
+
+[entry.ts](types/entry.ts) and [any.ts](types/any.ts) perform 10,000 compound
+assignments on the same three-field record. They differ only in the parameter
+type. At bbc9b820 the generic constraint saved 9,760,000 instructions inside
+`ta_tinyscript_run` (22,928,336 vs 32,688,336). Both programs returned
+10,000. To repeat the measurement from the tinyscript directory:
+
+```sh
+for sample in entry any; do
+    build/tinyscript compile --out /tmp/ts-layout/ "bench/types/$sample.ts"
+    valgrind --tool=callgrind --collect-atstart=no --toggle-collect=ta_tinyscript_run \
+        --callgrind-out-file="/tmp/ts-layout/$sample.cg" build/tinyscript run "/tmp/ts-layout/$sample.wasm"
+done
+grep '^summary:' /tmp/ts-layout/*.cg
+```
