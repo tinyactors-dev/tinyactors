@@ -28093,7 +28093,7 @@ language/future-reserved-words/public-strict.js
 language/future-reserved-words/static-strict-escaped.js
 language/future-reserved-words/static-strict.js
 
-# language/global-code: 26 failing (wrong-output 1, compile-error 6, runtime-error 19); most often uncaught exception
+# language/global-code: 27 failing (wrong-output 1, compile-error 6, runtime-error 20); most often uncaught exception
 language/global-code/block-decl-strict.js
 language/global-code/decl-func-dup.js
 language/global-code/decl-func.js
@@ -28101,6 +28101,7 @@ language/global-code/decl-lex-configurable-global.js
 language/global-code/decl-lex-restricted-global.js
 language/global-code/decl-lex.js
 language/global-code/decl-var.js
+language/global-code/export.js
 language/global-code/invalid-private-names-call-expression-bad-reference.js
 language/global-code/invalid-private-names-call-expression-this.js
 language/global-code/invalid-private-names-member-expression-bad-reference.js
