@@ -250,8 +250,6 @@ extern const uint8_t ta_host_source[];
 
 /* compiler.c */
 bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
-bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
-void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
 /* reader.c */
 ta_token ta_peek(const ta_reader *reader);
@@ -415,5 +413,17 @@ bool ta_var_statement(ta_reader *reader, ta_body *body);
 bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope);
 bool ta_scope_cells(ta_reader *reader, ta_body *body);
 bool ta_declare(ta_reader *reader, ta_body *body, bool writable);
+
+/* lower-statement.c */
+bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
+void ta_transfer_completion(ta_body *body);
+bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type);
+bool ta_simple_statement(ta_reader *reader, ta_body *body);
+void ta_empty_block(ta_writer *writer, uint8_t opcode);
+void ta_open_label(ta_body *body, uint8_t opcode);
+void ta_close_label(ta_body *body);
+void ta_exit_loop(ta_body *body, bool stop);
+void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop);
+bool ta_condition(ta_reader *reader, ta_body *body);
 
 #endif
