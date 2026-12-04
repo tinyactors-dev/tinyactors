@@ -221,10 +221,8 @@ static bool ta_index_parameters(ta_compilation *compilation, ta_tokens *source, 
         if (end - binding >= 3 && ta_equal(binding[1].text, ta_text("extends"))) {
             const ta_token *value = binding + 2;
             if (value->type_fact == TA_TS_OBJECT || value->identifier) {
-                uint32_t bound_end = ta_type_atom_end(source, value);
-                const ta_token *tail = value;
-                while (tail->source_end < bound_end) ++tail;
-                if (bound_end == after || (tail + 1 < end && ta_equal(tail[1].text, ta_text("=")))) name->target = value;
+                const ta_token *tail = ta_after_record_type(source, value);
+                if (tail[-1].source_end == after || (tail < end && ta_equal(tail->text, ta_text("=")))) name->target = value;
             }
         }
         do { ++parameter; } while (parameter < end && parameter->offset < after);
@@ -252,14 +250,18 @@ static bool ta_index_types(ta_compilation *compilation, ta_tokens *source)
         if (target < source->count && ta_equal(decl->text, ta_text("type")) &&
             ta_equal(source->tokens[target].text, ta_text("="))) ++target;
         if (target >= source->count) continue;
-        const ta_token *value = &source->tokens[target];
+        ta_token *value = &source->tokens[target];
+        if (ta_equal(decl->text, ta_text("interface")) && ta_equal(value->text, ta_text("extends"))) {
+            value->type_fact = TA_TS_HERITAGE;
+            value->type_end = decl->type_end;
+            name->target = value;
+            continue;
+        }
         if (value->type_fact != TA_TS_OBJECT && !value->identifier) continue;
-        const ta_token *tail = value;
-        uint32_t bound_end = ta_type_atom_end(source, value);
-        while (tail->source_end < bound_end) ++tail;
-        if (tail->source_end == decl->type_end ||
-            (tail + 1 < source->tokens + source->count && ta_equal(tail[1].text, ta_text(";")) &&
-             tail[1].source_end == decl->type_end)) name->target = value;
+        const ta_token *tail = ta_after_record_type(source, value);
+        if (tail[-1].source_end == decl->type_end ||
+            (tail < source->tokens + source->count && ta_equal(tail->text, ta_text(";")) &&
+             tail->source_end == decl->type_end)) name->target = value;
     }
     return true;
 }

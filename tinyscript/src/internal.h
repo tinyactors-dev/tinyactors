@@ -101,7 +101,7 @@ static inline uint8_t ta_wasm_type(uint8_t type)
 }
 
 /* Source-only TypeScript spans from the generated parse tree. */
-enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS };
+enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS, TA_TS_HERITAGE };
 
 typedef struct {
     ta_bytes text;
@@ -157,7 +157,7 @@ typedef struct {
 typedef struct ta_ts_declaration {
     struct ta_ts_declaration *next;
     ta_bytes name;
-    const ta_token *target; /* Object body or another single named type. */
+    const ta_token *target; /* First token of a record type, intersection or interface heritage. */
     uint32_t scope_begin, scope_end; /* Zero end denotes a source-level name. */
 } ta_ts_declaration;
 
@@ -167,13 +167,28 @@ typedef struct {
     ta_ts_declaration *type_names;
 } ta_tokens;
 
-/* End of one named (possibly parameterized) or inline record type. */
-static inline uint32_t ta_type_atom_end(const ta_tokens *source, const ta_token *value)
+/* Each record operand is one parsed object body or one possibly
+ * parameterized name. Intersections consume only top-level ampersands. */
+static inline const ta_token *ta_after_type_atom(const ta_tokens *source, const ta_token *value)
 {
-    if (value->type_fact == TA_TS_OBJECT) return value->type_end;
-    if (value + 1 < source->tokens + source->count && value[1].type_fact == TA_TS_ARGUMENTS)
-        return value[1].type_end;
-    return value->source_end;
+    const ta_token *limit = source->tokens + source->count;
+    uint32_t end = value->source_end;
+    if (value->type_fact == TA_TS_OBJECT || value->type_fact == TA_LITERAL_LAYOUT || value->type_fact == TA_TS_HERITAGE)
+        end = value->type_end;
+    else if (value + 1 < limit && value[1].type_fact == TA_TS_ARGUMENTS) end = value[1].type_end;
+    const ta_token *next = value + 1;
+    while (next < limit && next->offset < end) ++next;
+    return next;
+}
+
+static inline const ta_token *ta_after_record_type(const ta_tokens *source, const ta_token *value)
+{
+    const ta_token *limit = source->tokens + source->count;
+    for (;;) {
+        const ta_token *next = ta_after_type_atom(source, value);
+        if (next == limit || next->text.length != 1 || next->text.data[0] != '&' || next + 1 == limit) return next;
+        value = next + 1;
+    }
 }
 
 /* Private initial value in the final capture of a method with [[HomeObject]].
