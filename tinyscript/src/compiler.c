@@ -973,7 +973,7 @@ static void ta_call_definition(ta_body *body, uint32_t function)
 }
 
 /* Internal operator marker. WASM has no floating-point remainder instruction. */
-enum { TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
+enum { TA_INSTANCEOF = 0xf9, TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
 
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
@@ -982,7 +982,7 @@ static bool ta_binary(ta_token token, ta_operator *operator)
         {"+", TA_OP_F64_ADD, 9}, {"-", TA_OP_F64_SUB, 9},
         {"<", TA_OP_F64_LT, 7}, {"<=", TA_OP_F64_LE, 7},
         {">", TA_OP_F64_GT, 7}, {">=", TA_OP_F64_GE, 7},
-        {"in", TA_IN_ARRAY, 7}, {"==", TA_ABSTRACT_EQ, 6}, {"!=", TA_ABSTRACT_NE, 6}, {"===", TA_OP_F64_EQ, 6}, {"!==", TA_OP_F64_NE, 6},
+        {"in", TA_IN_ARRAY, 7}, {"instanceof", TA_INSTANCEOF, 7}, {"==", TA_ABSTRACT_EQ, 6}, {"!=", TA_ABSTRACT_NE, 6}, {"===", TA_OP_F64_EQ, 6}, {"!==", TA_OP_F64_NE, 6},
         {"&", TA_OP_I32_AND, 5}, {"^", TA_OP_I32_XOR, 4}, {"|", TA_OP_I32_OR, 3},
         {"<<", TA_OP_I32_SHL, 8}, {">>", TA_OP_I32_SHR_S, 8}, {">>>", TA_OP_I32_SHR_U, 8},
     };
@@ -1261,6 +1261,39 @@ static void ta_emit_type_name(ta_writer *writer, unsigned name)
     ta_write_signed(writer, TA_NAME_REFERENCE + (int32_t)name);
 }
 
+static bool ta_argument_locals(ta_reader *reader, ta_body *body, uint32_t count);
+
+/* The hook is ordinary guest code: reentry, exceptions, and suspension
+ * occur in a real WASM frame. Evaluate both operands and read the hook once. */
+static bool ta_emit_instanceof(ta_reader *reader, ta_body *body)
+{
+    if (!ta_argument_locals(reader, body, 3)) return false;
+    const uint8_t *slots = body->argument_slots;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[0]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_call_intrinsic(body, TA_INTRINSIC_INSTANCE_METHOD);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, slots[2]);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_write_byte(&body->writer, TA_BOOLEAN);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_call_intrinsic(body, TA_INTRINSIC_ORDINARY_INSTANCE);
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
+    for (uint32_t i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+    ta_integer(&body->writer, 1);
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_write_byte(&body->writer, TA_OP_END);
+    return !body->writer.failed;
+}
+
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
@@ -1274,6 +1307,16 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         ta_box_value(body, expression->types[operator.base]);
         ta_call_intrinsic(body, operator.function == TA_INTRINSIC_PROPERTY_WRITE ? TA_INTRINSIC_PROPERTY_WRITE : TA_INTRINSIC_ARRAY_WRITE);
         expression->types[operator.base] = TA_DYNAMIC;
+        return true;
+    }
+    if (operator.kind == TA_BINARY && operator.opcode == TA_INSTANCEOF) {
+        if (expression->depth < 2) return ta_error(reader, "missing instanceof operand");
+        uint8_t right = expression->types[--expression->depth];
+        if (!ta_box_prior_arm(body, operator.code_start, expression->types[expression->depth - 1]))
+            return ta_error(reader, "instanceof exceeds compiler workspace");
+        ta_box_value(body, right);
+        if (!ta_emit_instanceof(reader, body)) return false;
+        expression->types[expression->depth - 1] = TA_BOOLEAN;
         return true;
     }
     if (operator.kind == TA_BINARY && operator.opcode == TA_IN_ARRAY) {
@@ -5985,6 +6028,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
         const ta_tokens *source = &program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
+            if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             if (!ta_is(source->tokens[j], ".")) continue;
             ta_token field = source->tokens[j + 1];
             if (!ta_is(source->tokens[j + 2], "(")) continue;
