@@ -318,7 +318,7 @@ static bool ta_line_break(const ta_reader *reader)
 {
     if (reader->position == 0 || reader->position >= reader->source->count) return false;
     ta_token previous = reader->source->tokens[reader->position - 1];
-    size_t start = previous.offset + previous.text.length;
+    size_t start = previous.source_end;
     size_t end = ta_peek(reader).offset;
     ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
     for (size_t index = start; index < end; ++index) {

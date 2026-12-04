@@ -29,6 +29,11 @@ build/array-visitors.inc: spec/tinyscript.xml spec/array-visitors.xsl | build/sp
 build/reference.md: spec/tinyscript.xml spec/reference.xsl | build/spec.valid
 	$(SXML) transform --force --output=$@ spec/reference.xsl $<
 
+build/unicode.inc: grammar/unicode.xml spec/unicode.xsl | build
+	$(SXML) transform --force --output=$@ spec/unicode.xsl $<
+
+build/source.o build/number.o: build/unicode.inc
+
 build/parse/%.o: ../tinyparse/src/%.c | build/parse
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 

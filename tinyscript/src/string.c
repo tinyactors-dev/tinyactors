@@ -184,7 +184,7 @@ static uint32_t ta_unit_at(ta_bytes units, size_t pos)
     return units.data[pos] | ((uint32_t)units.data[pos + 1] << 8);
 }
 
-static void ta_write_utf8_point(ta_writer *out, uint32_t point)
+void ta_write_utf8_point(ta_writer *out, uint32_t point)
 {
     if (point < 0x80) {
         ta_write_byte(out, (uint8_t)point);
