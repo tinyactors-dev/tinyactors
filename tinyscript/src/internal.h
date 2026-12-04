@@ -93,6 +93,7 @@ typedef struct {
     uint32_t offset;
     uint32_t kind;
     uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
+    uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
     uint32_t statement_end; /* Exclusive end of a parsed statement or switch clause. */
     uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
     uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
@@ -101,6 +102,7 @@ typedef struct {
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */
     uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
     bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
+    bool escaped_identifier;
     bool widened; /* Unannotated local requires a tagged representation. */
     bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */
@@ -224,6 +226,9 @@ typedef struct {
 } ta_regex_table;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);
+bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point);
+bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point);
+void ta_write_utf8_point(ta_writer *out, uint32_t point);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_template_decode(ta_bytes text, ta_buffer *units);
 /* String iteration consumes a valid surrogate pair together. A lone

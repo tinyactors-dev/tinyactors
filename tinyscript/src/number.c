@@ -1,4 +1,6 @@
 #include "number.h"
+#define TA_UNICODE_SPACES
+#include "unicode.inc"
 
 /* Keep the leading 53 bits, the first discarded bit, and whether any later
  * bit was set. This rounds once, even at the boundary with infinity. */
@@ -17,9 +19,8 @@ double ta_round_integer(ta_rounded_integer input)
 
 bool ta_js_space(uint32_t unit)
 {
-    return (unit >= 9 && unit <= 13) || unit == 32 || unit == 0xa0 || unit == 0x1680 ||
-        (unit >= 0x2000 && unit <= 0x200a) || unit == 0x2028 || unit == 0x2029 ||
-        unit == 0x202f || unit == 0x205f || unit == 0x3000 || unit == 0xfeff;
+    return (unit >= 9 && unit <= 13) || unit == 0x2028 || unit == 0x2029 ||
+        unit == 0xfeff || ta_space_separator(unit);
 }
 
 typedef struct {

@@ -306,6 +306,27 @@ result. Clearing a slot sets it to `undefined`; ending a JavaScript job
 releases WeakRef keep-alives independently. All slot indices refer to the
 realm supplied on that call.
 
+## Unicode lexical data
+
+The generated JavaScript and TypeScript parsers share Unicode 17.0 identifier
+and whitespace facts. Tinyscript classifies non-ASCII input once, preserving
+each scalar’s byte width so the parser’s locations index the original source.
+The compiler reads strings, templates and regular expressions from that source.
+Identifier comparison decodes Unicode escapes and preserves the exact spelling,
+including any combining marks.
+
+To regenerate the data, download `DerivedCoreProperties.txt` and
+`UnicodeData.txt` from the [Unicode 17.0 character database](https://www.unicode.org/Public/17.0.0/ucd/).
+From `tinyscript/`, verify both files against the SHA-256 digests in
+[grammar/unicode.xml](grammar/unicode.xml), then run:
+
+```sh
+sxml xquery --param=derived=/path/to/DerivedCoreProperties.txt --param=characters=/path/to/UnicodeData.txt --output=grammar/unicode.xml --force spec/import-unicode.xq
+```
+
+The regular build reads the checked-in XML and generates its C tables locally.
+The [Unicode data license](grammar/UNICODE-LICENSE.txt) accompanies those tables.
+
 ## Query language coverage
 
 The reference catalog records MDN JavaScript feature paths, including constructor

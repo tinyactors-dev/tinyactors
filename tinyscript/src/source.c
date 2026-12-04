@@ -1,9 +1,168 @@
 #include "internal.h"
+#include "number.h"
+#include "unicode.inc"
 #include "tinyparse.h"
 tinyparse_result javascript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result typescript_run(tinyparse_parser *parser);
+
+enum { TA_ID_START = 0x80, TA_ID_CONTINUE = 0x81, TA_OTHER = 0x82, TA_SPACE = 0x83 };
+
+static bool ta_in_unicode_property(const uint32_t *bounds, size_t count, uint32_t point)
+{
+    size_t low = 0;
+    while (low < count) {
+        size_t mid = low + (count - low) / 2;
+        if (bounds[mid] <= point) low = mid + 1;
+        else count = mid;
+    }
+    return low % 2 != 0;
+}
+
+static uint8_t ta_identifier_class(uint32_t point)
+{
+    if (point < 0x80) {
+        if ((point >= 'a' && point <= 'z') || (point >= 'A' && point <= 'Z') ||
+            point == '_' || point == '$') return TA_ID_START;
+        return point >= '0' && point <= '9' ? TA_ID_CONTINUE : TA_OTHER;
+    }
+    if (ta_in_unicode_property(ta_ucd_id_start, sizeof ta_ucd_id_start / sizeof(uint32_t), point))
+        return TA_ID_START;
+    if (ta_in_unicode_property(ta_ucd_id_continue, sizeof ta_ucd_id_continue / sizeof(uint32_t), point))
+        return TA_ID_CONTINUE;
+    return TA_OTHER;
+}
+
+typedef struct {
+    bool escapes;
+    size_t invalid;
+} ta_lexical_view;
+
+/* tinyparse terminals match bytes. Classify each non-ASCII scalar once and
+ * retain its byte width. All CST offsets index the original source, including
+ * literal contents. Line terminators keep their bytes for the grammar's
+ * comment, ASI and regexp rules. Raw ASCII source takes one unchanged push. */
+static tinyparse_result ta_push_source(tinyparse_parser *parser, ta_bytes text, ta_lexical_view *view)
+{
+    uint8_t buffer[512];
+    size_t pos = 0;
+    while (pos < text.length && text.data[pos] < 0x80) {
+        if (text.data[pos] == '\\' && pos + 1 < text.length && text.data[pos + 1] == 'u') view->escapes = true;
+        ++pos;
+    }
+    tinyparse_result status = tinyparse_push(parser, (tinyparse_string){text.data, (uint32_t)pos});
+    while (pos < text.length && status == TINYPARSE_OK) {
+        uint32_t used = 0;
+        while (used <= sizeof buffer - 4 && pos < text.length) {
+            uint8_t byte = text.data[pos];
+            if (byte < 0x80) {
+                if (byte == '\\' && pos + 1 < text.length && text.data[pos + 1] == 'u') view->escapes = true;
+                buffer[used++] = byte;
+                ++pos;
+                continue;
+            }
+            size_t start = pos;
+            uint32_t point;
+            if (!ta_source_point(text, &pos, &point)) {
+                view->invalid = start;
+                return TINYPARSE_SYNTAX_ERROR;
+            }
+            if (point == 0x2028 || point == 0x2029) {
+                while (start < pos) buffer[used++] = text.data[start++];
+            } else {
+                uint8_t marker = ta_js_space(point) ? TA_SPACE : ta_identifier_class(point);
+                for (; start < pos; ++start) buffer[used++] = marker;
+            }
+        }
+        status = tinyparse_push(parser, (tinyparse_string){buffer, used});
+    }
+    return status;
+}
+
+static bool ta_name_terminal(ta_bytes name)
+{
+    return ta_equal(name, ta_text("identifier")) || ta_equal(name, ta_text("identifier_name")) ||
+           ta_equal(name, ta_text("private_property_identifier"));
+}
+
+/* Bound only the reserved-word comparison. An identifier itself can be long. */
+static bool ta_valid_escaped_name(ta_bytes raw, bool binding)
+{
+    static const char *const reserved[] = {
+        "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+        "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
+        "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
+        "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with"
+    };
+    uint8_t spelling[10];
+    size_t count = 0, pos = raw.length && raw.data[0] == '#' ? 1u : 0u;
+    while (pos < raw.length) {
+        uint32_t point;
+        if (!ta_identifier_point(raw, &pos, &point)) return false;
+        uint8_t kind = ta_identifier_class(point);
+        if (kind != TA_ID_START && (count == 0 || kind != TA_ID_CONTINUE)) return false;
+        if (count < sizeof spelling) spelling[count] = point < 0x80 ? (uint8_t)point : 0;
+        ++count;
+    }
+    if (binding && count <= sizeof spelling)
+        for (size_t i = 0; i < sizeof reserved / sizeof reserved[0]; ++i)
+            if (ta_equal((ta_bytes){spelling, count}, ta_text(reserved[i]))) return false;
+    return count != 0;
+}
+
+static bool ta_contains_escape(ta_bytes raw)
+{
+    for (size_t i = 0; i < raw.length; ++i)
+        if (raw.data[i] == '\\') return true;
+    return false;
+}
+
+static uint32_t ta_invalid_escape(const tinyparse_tree *tree, ta_bytes source, bool expression)
+{
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor *cur = (tinyparse_tree_cursor *)&storage;
+    for (;;) {
+        if (!tinyparse_tree_cursor_goto_first_child(cur)) {
+            tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
+            ta_bytes name = {symbol.pointer, symbol.length};
+            if (ta_name_terminal(name)) {
+                uint32_t start = tinyparse_tree_cursor_start_byte(cur) - (expression ? 1u : 0u);
+                uint32_t end = tinyparse_tree_cursor_end_byte(cur) - (expression ? 1u : 0u);
+                if (start > end || end > source.length) return 0;
+                ta_bytes raw = {source.data + start, end - start};
+                if (ta_contains_escape(raw) && !ta_valid_escaped_name(raw, ta_equal(name, ta_text("identifier"))))
+                    return start;
+            }
+            while (!tinyparse_tree_cursor_goto_next_sibling(cur))
+                if (!tinyparse_tree_cursor_goto_parent(cur)) return UINT32_MAX;
+        }
+    }
+}
+
+/* Bindings compare the decoded UTF-8 bytes. Allocate decoded names only after
+ * the contiguous terminal vector is complete. Unescaped names borrow source. */
+static bool ta_decode_names(ta_compilation *compilation, ta_tokens *tokens)
+{
+    for (uint32_t i = 0; i < tokens->count; ++i) {
+        ta_token *token = &tokens->tokens[i];
+        if (!token->escaped_identifier) continue;
+        ta_bytes raw = token->text;
+        uint8_t *bytes = ta_allocate(&compilation->arena, raw.length, 1);
+        if (!bytes) return false;
+        ta_buffer buffer = {bytes, raw.length, 0};
+        ta_writer out = {&buffer, false};
+        for (size_t pos = 0; pos < raw.length;) {
+            uint32_t point;
+            if (!ta_identifier_point(raw, &pos, &point)) return false;
+            ta_write_utf8_point(&out, point);
+        }
+        if (out.failed) return false;
+        token->text = (ta_bytes){bytes, buffer.length};
+    }
+    return true;
+}
 
 static uint32_t ta_token_kind(ta_bytes name, ta_bytes text)
 {
@@ -172,7 +331,9 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_bytes bytes = {text.data + start, end - start};
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
-            *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
+            *token = (ta_token){.text = bytes, .offset = start, .source_end = end,
+                .kind = ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
+                .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (bytes.length == 1 && bytes.data[0] == ',') {
@@ -203,7 +364,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             ++output->count;
         }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {
-            if (depth == 0) return true;
+            if (depth == 0) return ta_decode_names(compilation, output);
             tinyparse_tree_cursor_goto_parent(cursor);
             --depth;
         }
@@ -237,12 +398,25 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     if (*grammar == NULL) status = typescript ? typescript_load(scanner->engine, grammar) : javascript_load(scanner->engine, grammar);
     if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, *grammar, (tinyparse_string){0}, &parser);
     if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"(", 1});
-    if (source->text.length && status == TINYPARSE_OK)
-        status = tinyparse_push(parser, (tinyparse_string){source->text.data, (uint32_t)source->text.length});
+    ta_lexical_view view = {.invalid = SIZE_MAX};
+    if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
+    if (view.invalid != SIZE_MAX) {
+        *diagnostic = (ta_tinyscript_diagnostic){"invalid UTF-8 in source", 0, (uint32_t)view.invalid};
+        tinyparse_parser_free(parser);
+        return TA_TINYSCRIPT_INVALID;
+    }
     if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"\n)", 2});
     if (status == TINYPARSE_OK) status = typescript ? typescript_run(parser) : javascript_run(parser);
     if (status == TINYPARSE_OK && !tinyparse_parser_diagnostic_count(parser) &&
         (!expression || ta_wrapped_expression(tinyparse_parser_tree(parser), (uint32_t)source->text.length + 3))) {
+        if (view.escapes) {
+            uint32_t invalid = ta_invalid_escape(tinyparse_parser_tree(parser), source->text, expression);
+            if (invalid != UINT32_MAX) {
+                *diagnostic = (ta_tinyscript_diagnostic){"invalid escaped identifier", 0, invalid};
+                tinyparse_parser_free(parser);
+                return TA_TINYSCRIPT_INVALID;
+            }
+        }
         *out = parser;
         return TA_TINYSCRIPT_OK;
     }

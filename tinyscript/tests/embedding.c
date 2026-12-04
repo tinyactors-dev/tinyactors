@@ -12,6 +12,45 @@ static int check(int truth, const char *description)
     return truth;
 }
 
+static int lexical_boundaries(ta_tinyscript_compiler *compiler)
+{
+    static const char *const spaces[] = {
+        "\t", "\v", "\f", " ", "\u00a0", "\u1680", "\u2000", "\u200a", "\u202f",
+        "\u205f", "\u3000", "\ufeff", "\r", "\n", "\u2028", "\u2029"
+    };
+    for (size_t i = 0; i < sizeof spaces / sizeof spaces[0]; ++i) {
+        char source[80];
+        snprintf(source, sizeof source, "const%sélève%s=%s3", spaces[i], spaces[i], spaces[i]);
+        ta_tinyscript_source unit = {ta_text("spaces.js"), ta_text(source)};
+        ta_tinyscript_diagnostic d;
+        if (!check(ta_tinyscript_check_syntax(compiler, &unit, TA_TINYSCRIPT_PROGRAM_SYNTAX, &d) ==
+                   TA_TINYSCRIPT_OK, "Unicode trivia at keyword and identifier boundaries")) return 0;
+    }
+    static const char *const valid[] = {
+        "Ω", "𐐀", "e\u0301", "x\u200c\u200d", "\\u{10400}", "x\\u0030", "({\\u0069f:1}).if",
+        "({é:1}).\\u00e9", "typeofΩ", "'\u2028'", "'\u2029'", "'\\\r\n'", "`\u200b`",
+        "/😀/", "/[\\u{1f600}]/u", "123 // comment\r", "123 // comment\u2028",
+        "\U00016ea0" /* Beria Erfe, newly assigned in Unicode 17.0. */
+    };
+    static const char *const invalid[] = {
+        "😀", "x😀", "\u0301", "\u200c", "\\u0030", "x\\u{1f600}", "\\uD800",
+        "\\u{110000}", "\\u0069f", "x.\\u200d", "x\u200b", "x\u2060", "x\xc2\x85", "\u00ad",
+        "'a\rb'", "/a\u2028b/", "/[a\u2029b]/", "/a\\\rb/", "\xf0\x80\x80\x80", "'\xed\xa0\x80'"
+    };
+    for (unsigned group = 0; group < 2; ++group) {
+        const char *const *rows = group ? invalid : valid;
+        size_t count = group ? sizeof invalid / sizeof invalid[0] : sizeof valid / sizeof valid[0];
+        for (size_t i = 0; i < count; ++i) {
+            ta_tinyscript_source unit = {ta_text("identifier.ts"), ta_text(rows[i])};
+            ta_tinyscript_diagnostic d;
+            if (!check(ta_tinyscript_check_syntax(compiler, &unit, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &d) ==
+                       (group ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_OK) && d.offset <= unit.text.length,
+                       rows[i])) return 0;
+        }
+    }
+    return 1;
+}
+
 typedef struct {
     void *compilation;
     void *image;
@@ -107,6 +146,7 @@ static int fuel(regions memory)
     ta_tinyscript_compiler *compiler;
     if (!check(ta_tinyscript_compiler_init((ta_tinyscript_buffer){memory.compiler, COMPILE_BYTES, 0},
                                         &compiler) == TA_TINYSCRIPT_OK, "initialize reusable compiler")) return 0;
+    if (!lexical_boundaries(compiler)) return 0;
     const char *fragments[] = {"123", "({x:1}).x", "x => x", "1, 2", "/ok/.test('ok') // trailing",
                                "", "return", "1; 2", "a) + (b", "a); (b", "1 +"};
     for (unsigned i = 0; i < sizeof fragments / sizeof fragments[0]; ++i) {
