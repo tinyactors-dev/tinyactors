@@ -28,6 +28,9 @@
          the client once the user has (protocolError). -->
     <data id="pendingError" expr="null" />
     <data id="signInAttempted" expr="false" />
+    <!-- The request's and the client's URIs, parsed by the HTTP processor
+         (http.uris): redirect, registered, sector, links. -->
+    <data id="uris" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
   <state id="active" initial="compatibility">
@@ -47,8 +50,23 @@
       <transition event="done.invoke.resolve" cond="_event.data.ok" target="requestObject">
         <assign location="client" expr="_event.data.client" />
       </transition>
-      <transition event="done.invoke.resolve" cond="uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https'" target="invalidClient" />
-      <transition event="done.invoke.resolve" target="invalid" />
+      <transition event="done.invoke.resolve" target="resolveFailed" />
+    </state>
+    <!-- A client that could not be resolved: an https client_id names a client
+         (invalid_client), anything else is no client at all. -->
+    <state id="resolveFailed">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="resolveFailed">
+          <content expr="({uris:{clientId:typeof req.client_id==='string'?req.client_id:''}})" />
+        </send>
+        <send event="operation.expired.resolveFailed" id="operationDeadline.resolveFailed" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.resolveFailed" />
+      </onexit>
+      <transition event="operation.expired.resolveFailed" target="failure" />
+      <transition event="http.uris.ok" cond="_event.data.uris.clientId &amp;&amp; _event.data.uris.clientId.scheme==='https'" target="invalidClient" />
+      <transition event="http.uris.ok" target="invalid" />
     </state>
     <!-- The authorization request (OAuth 2.1 4.1.1, OIDC Core 3.1.2.2), checked
          in order. Until the redirect URI is known to be the client's, an error
@@ -65,14 +83,29 @@
         <!-- OIDC Core 3.1.2.1: redirect_uri is REQUIRED in an OpenID request. -->
         <transition cond="has(req.scope,'openid') &amp;&amp; !req.redirect_uri" target="invalid" />
         <!-- A client with one registered redirect URI may omit it. -->
-        <transition cond="!req.redirect_uri &amp;&amp; client.redirect_uris.length===1" target="redirectRegistered">
+        <transition cond="!req.redirect_uri &amp;&amp; client.redirect_uris.length===1" target="redirectParse">
           <assign location="req.redirect_uri" expr="client.redirect_uris[0]" />
         </transition>
-        <transition target="redirectRegistered" />
+        <transition target="redirectParse" />
+      </state>
+      <state id="redirectParse">
+        <onentry>
+          <send type="urn:corpo:http" event="http.uris" id="redirectParse">
+            <content expr="({uris:clientURIs(client,req.redirect_uri)})" />
+          </send>
+          <send event="operation.expired.redirectParse" id="operationDeadline.redirectParse" delay="10s" />
+        </onentry>
+        <onexit>
+          <cancel sendid="operationDeadline.redirectParse" />
+        </onexit>
+        <transition event="operation.expired.redirectParse" target="failure" />
+        <transition event="http.uris.ok" target="redirectRegistered">
+          <assign location="uris" expr="_event.data.uris" />
+        </transition>
       </state>
       <state id="redirectRegistered">
         <!-- "The redirect URI MUST be an absolute URI ... MUST NOT include a fragment component" -->
-        <transition cond="!redirectValid(req.redirect_uri,client.application_type || 'web',cfg.profile,client.grant_types.indexOf('implicit')&gt;=0)" target="invalid">
+        <transition cond="!redirectValid(uris.redirect,client.application_type || 'web',cfg.profile,client.grant_types.indexOf('implicit')&gt;=0)" target="invalid">
           <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0129">oauth21-17-b0129</h:a></h:p></h:aside>
         </transition>
         <!-- "MUST reject authorization requests that specify a redirect URI that
@@ -86,7 +119,7 @@
         <transition cond="signedRedirectTrusted(cfg,signedRedirectUri,req)" target="validateResponseType">
           <assign location="req.response_type" expr="req.response_type===undefined?undefined:responseType(req.response_type)" />
         </transition>
-        <transition cond="!client.redirect_uris.some(function(registered){return redirectMatches(req.redirect_uri,registered,client.application_type)})" target="invalid">
+        <transition cond="!client.redirect_uris.some(function(registered,i){return redirectMatches(req.redirect_uri,registered,uris.redirect,uris.registered[i],client.application_type)})" target="invalid">
           <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oauth21-17-b0130">oauth21-17-b0130</h:a></h:p></h:aside>
         </transition>
         <transition target="validateResponseType">
@@ -110,7 +143,7 @@
         <!-- OAuth 2.0 Multiple Response Types: no query response mode for a response
              that carries tokens; fragment only where implicit is offered. -->
         <!-- RFC 9700 4.16 (web-message): an in-browser message to an https redirect origin. -->
-        <transition cond="req.response_mode==='web_message' &amp;&amp; offers(cfg,'web-message') &amp;&amp; !webMessageOrigin(req.redirect_uri)" target="protocolError">
+        <transition cond="req.response_mode==='web_message' &amp;&amp; offers(cfg,'web-message') &amp;&amp; !(uris.redirect &amp;&amp; uris.redirect.origin)" target="protocolError">
           <assign location="validation" expr="fail('invalid_request','Web messages go to an https origin only')" />
         </transition>
         <transition cond="req.response_mode &amp;&amp; (cfg.features.implicit?['query','fragment','form_post']:['query','form_post']).concat(offers(cfg,'web-message')?['web_message']:[]).indexOf(req.response_mode)&lt;0 || req.response_type!=='code' &amp;&amp; req.response_mode==='query'" target="protocolError">
@@ -472,7 +505,7 @@
       <transition event="get.ok" cond="pendingError" target="protocolError">
         <assign location="validation" expr="pendingError" />
       </transition>
-      <transition event="get.ok" cond="_event.data.found &amp;&amp; subset(req.scope,_event.data.value.scope) &amp;&amp; consentReuseAllowed(req,client,cfg) &amp;&amp; !has(req.prompt,'consent') &amp;&amp; !has(req.scope,'offline_access')" target="issuance" />
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; subset(req.scope,_event.data.value.scope) &amp;&amp; consentReuseAllowed(req,client,cfg,uris) &amp;&amp; !has(req.prompt,'consent') &amp;&amp; !has(req.scope,'offline_access')" target="issuance" />
       <transition event="get.ok" cond="has(req.prompt,'none')" target="interactionRequired">
         <assign location="validation" expr="({error:'consent_required'})" />
       </transition>
@@ -481,7 +514,7 @@
     <state id="consent">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({view:'consent',flow:req.flow,csrf:csrf,clientName:localizedValue(client,'client_name',req.ui_locales),clientIdentifier:client.client_id,redirectUris:client.redirect_uris,logoUri:consentLink(client,'logo_uri',req.ui_locales),logoImage:offers(cfg,'logo-display') &amp;&amp; typeof client.logo_image==='string'?cfg.issuer+'/logos/'+client.logo_image:'',clientUri:consentLink(client,'client_uri',req.ui_locales),policyUri:consentLink(client,'policy_uri',req.ui_locales),tosUri:consentLink(client,'tos_uri',req.ui_locales),locale:offers(cfg,'localized-metadata')?userInterfaceLocale(req.ui_locales):'en',scope:req.scope,resource:cfg.resource,redirectUri:req.redirect_uri,accessTokenLifetime:req.response_type==='id_token'?0:300,refreshTokenLifetime:req.response_type==='code' &amp;&amp; client.grant_types.indexOf('refresh_token')&gt;=0?2592000:0})}))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(({requestId:req.requestId,status:200,headers:{},body:({view:'consent',flow:req.flow,csrf:csrf,clientName:localizedValue(client,'client_name',req.ui_locales),clientIdentifier:client.client_id,redirectUris:client.redirect_uris,logoUri:consentLink(client,'logo_uri',req.ui_locales,uris.links),logoImage:offers(cfg,'logo-display') &amp;&amp; typeof client.logo_image==='string'?cfg.issuer+'/logos/'+client.logo_image:'',clientUri:consentLink(client,'client_uri',req.ui_locales,uris.links),policyUri:consentLink(client,'policy_uri',req.ui_locales,uris.links),tosUri:consentLink(client,'tos_uri',req.ui_locales,uris.links),locale:offers(cfg,'localized-metadata')?userInterfaceLocale(req.ui_locales):'en',scope:req.scope,resource:cfg.resource,redirectUri:req.redirect_uri,accessTokenLifetime:req.response_type==='id_token'?0:300,refreshTokenLifetime:req.response_type==='code' &amp;&amp; client.grant_types.indexOf('refresh_token')&gt;=0?2592000:0})}))" />
         </send>
       </onentry>
       <transition event="consent.submit" cond="_event.data.browserBinding===req.browserBinding &amp;&amp; _event.data.csrf===csrf &amp;&amp; _event.data.approve===true" target="saveConsent">
@@ -593,7 +626,7 @@
     <final id="authorized">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{code:code}))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{code:code},uris))" />
         </send>
       </onentry>
       <h:aside class="specification-links">
@@ -605,7 +638,7 @@
     <final id="denied">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{error:'access_denied'}))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,{error:'access_denied'},uris))" />
         </send>
       </onentry>
     </final>
@@ -631,14 +664,14 @@
     <final id="errorRedirect">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation,uris))" />
         </send>
       </onentry>
     </final>
     <final id="interactionRequired">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation))" />
+          <content expr="(function(response){response.headers=Object.assign({'Cache-Control':'no-store'},response.headers);return response;})(authorizationResponse(req,cfg,validation,uris))" />
         </send>
       </onentry>
     </final>
@@ -719,8 +752,20 @@
       </h:aside>
     </state>
     <state id="requestError">
-      <transition cond="validCallback(req,client)" target="protocolError" />
-      <transition target="invalid" />
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="requestError">
+          <content expr="({uris:clientURIs(client,req.redirect_uri)})" />
+        </send>
+        <send event="operation.expired.requestError" id="operationDeadline.requestError" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.requestError" />
+      </onexit>
+      <transition event="operation.expired.requestError" target="failure" />
+      <transition event="http.uris.ok" cond="validCallback(req,client,_event.data.uris)" target="protocolError">
+        <assign location="uris" expr="_event.data.uris" />
+      </transition>
+      <transition event="http.uris.ok" target="invalid" />
     </state>
     <!-- What the authorization releases about the End-User is fixed here, after
          consent: the subject the client sees and the Claims for the ID token and
@@ -787,7 +832,7 @@
     <state id="pairwiseSubject">
       <!-- OIDC Core 8.1: the Sector Identifier is the sector_identifier_uri's host,
            or the host of the client's one registered redirect host. -->
-      <transition cond="!sectorIdentifier(client)" target="protocolError">
+      <transition cond="!sectorIdentifier(client,uris)" target="protocolError">
         <assign location="validation" expr="fail('invalid_request','A pairwise client needs one redirect host or a sector_identifier_uri')" />
       </transition>
       <transition target="pairwiseHash" />
@@ -796,7 +841,7 @@
     <state id="pairwiseHash">
       <onentry>
         <send type="urn:corpo:crypto" event="hash" id="hash">
-          <content expr="({value:'pairwise|'+sectorIdentifier(client)+'|'+subject+'|'+pairwiseSalt})" />
+          <content expr="({value:'pairwise|'+sectorIdentifier(client,uris)+'|'+subject+'|'+pairwiseSalt})" />
         </send>
       </onentry>
       <transition event="hash.ok" target="released">
@@ -847,7 +892,7 @@
     <final id="implicitResponse">
       <onentry>
         <send type="urn:corpo:http" event="http.response" id="http.response">
-          <content expr="authorizationResponse(req,cfg,grant)" />
+          <content expr="authorizationResponse(req,cfg,grant,uris)" />
         </send>
       </onentry>
     </final>

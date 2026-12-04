@@ -16,8 +16,18 @@
   <script src="../protocol/policy.js" />
   <state id="mode">
     <transition cond="req &amp;&amp; req.operation==='serve'" target="serve" />
-    <transition cond="offers(cfg,'logo-display') &amp;&amp; typeof url==='string' &amp;&amp; uri(url) &amp;&amp; uri(url).scheme==='https'" target="prefetch" />
+    <transition cond="offers(cfg,'logo-display') &amp;&amp; typeof url==='string'" target="urlParse" />
     <transition target="none" />
+  </state>
+  <!-- Only an https logo_uri is fetched. -->
+  <state id="urlParse">
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="urlParse">
+        <content expr="({uris:{logo:url}})" />
+      </send>
+    </onentry>
+    <transition event="http.uris.ok" cond="_event.data.uris.logo &amp;&amp; _event.data.uris.logo.scheme==='https'" target="prefetch" />
+    <transition event="http.uris.ok" target="none" />
   </state>
   <!-- The file is fetched before any end user sees a page, never by the browser. -->
   <state id="prefetch">

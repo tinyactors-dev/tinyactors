@@ -7,6 +7,8 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" xmlns:h="http://www.w3.org/1999/xhtml" version="1.0" name="register" datamodel="ecmascript" initial="active">
   <datamodel>
     <data id="cfg" expr="null" />
+    <!-- The sector identifier's host, from the HTTP processor's parse (http.uris). -->
+    <data id="sectorHost" expr="''" />
     <data id="req" expr="null" />
     <data id="input" expr="null" />
     <data id="metadata" expr="null" />
@@ -128,11 +130,18 @@
       <transition event="done.invoke.logo" target="sector" />
     </state>
     <state id="sector">
-      <transition cond="metadata.client.sector_identifier_uri!==undefined" target="sectorDocument" />
-      <transition cond="metadata.client.subject_type==='pairwise'" target="instances">
-        <assign location="metadata.client.sector_identifier" expr="uri(metadata.client.redirect_uris[0]).host" />
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="sector">
+          <content expr="({uris:{sector:typeof metadata.client.sector_identifier_uri==='string'?metadata.client.sector_identifier_uri:'',redirect:Array.isArray(metadata.client.redirect_uris) &amp;&amp; typeof metadata.client.redirect_uris[0]==='string'?metadata.client.redirect_uris[0]:''}})" />
+        </send>
+      </onentry>
+      <transition event="http.uris.ok" cond="metadata.client.sector_identifier_uri!==undefined" target="sectorDocument">
+        <assign location="sectorHost" expr="_event.data.uris.sector?_event.data.uris.sector.host:''" />
       </transition>
-      <transition target="instances" />
+      <transition event="http.uris.ok" cond="metadata.client.subject_type==='pairwise'" target="instances">
+        <assign location="metadata.client.sector_identifier" expr="_event.data.uris.redirect?_event.data.uris.redirect.host:''" />
+      </transition>
+      <transition event="http.uris.ok" target="instances" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0124">oidc-registration-b0124</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0052">oidc-registration-b0052</h:a></h:p></h:aside>
     </state>
     <state id="sectorDocument">
@@ -142,7 +151,7 @@
         </send>
       </onentry>
       <transition event="http.documented" cond="_event.data.status===200 &amp;&amp; Array.isArray(_event.data.body) &amp;&amp; _event.data.body.every(function(value){return typeof value==='string'}) &amp;&amp; (metadata.client.redirect_uris || []).every(function(value){return _event.data.body.indexOf(value)&gt;=0})" target="instances">
-        <assign location="metadata.client.sector_identifier" expr="uri(metadata.client.sector_identifier_uri).host" />
+        <assign location="metadata.client.sector_identifier" expr="sectorHost" />
       </transition>
       <transition event="http.documented" target="bad">
         <assign location="metadata" expr="fail('invalid_client_metadata','The sector identifier document does not hold every redirect URI')" />

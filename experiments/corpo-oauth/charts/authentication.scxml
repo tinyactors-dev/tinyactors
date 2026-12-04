@@ -9,6 +9,9 @@
     <data id="callbackInput" expr="null" />
     <data id="bound" expr="false" />
     <data id="outcome" expr="null" />
+    <data id="redirectURI" expr="''" />
+    <!-- identity.issuer, parsed by the HTTP processor (http.uris). -->
+    <data id="issuerURI" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
   <state id="active" initial="choose">
@@ -78,15 +81,32 @@
         <assign location="identity" expr="_event.data" />
         <assign location="bound" expr="true" />
       </transition>
-      <transition event="authentication.started" cond="_event.data.state===state &amp;&amp; uri(_event.data.redirect_uri) &amp;&amp; uri(_event.data.redirect_uri).scheme==='https'" target="callback">
-        <send type="urn:corpo:http" event="http.response" id="redirect">
-          <content expr="({requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:_event.data.redirect_uri},body:{view:'authentication_redirect',state:state}})" />
-        </send>
+      <transition event="authentication.started" cond="_event.data.state===state &amp;&amp; typeof _event.data.redirect_uri==='string'" target="startRedirect">
+        <assign location="redirectURI" expr="_event.data.redirect_uri" />
       </transition>
       <transition event="authentication.started" target="invalid" />
     </state>
+    <!-- The authentication processor's redirect: followed only to an https URL. -->
+    <state id="startRedirect">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="startRedirect">
+          <content expr="({uris:{redirect:redirectURI}})" />
+        </send>
+        <send event="operation.expired.startRedirect" id="operationDeadline.startRedirect" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.startRedirect" />
+      </onexit>
+      <transition event="operation.expired.startRedirect" target="failure" />
+      <transition event="http.uris.ok" cond="_event.data.uris.redirect &amp;&amp; _event.data.uris.redirect.scheme==='https'" target="callback">
+        <send type="urn:corpo:http" event="http.response" id="redirect">
+          <content expr="({requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:redirectURI},body:{view:'authentication_redirect',state:state}})" />
+        </send>
+      </transition>
+      <transition event="http.uris.ok" target="invalid" />
+    </state>
     <state id="startOutcome">
-      <transition cond="identity.ok" target="admissionTime" />
+      <transition cond="identity.ok" target="issuerParse" />
       <transition target="denied" />
     </state>
     <state id="callback">
@@ -105,11 +125,26 @@
           <content expr="({state:state,callback:callbackInput})" />
         </send>
       </onentry>
-      <transition event="authentication.completed" cond="_event.data.ok===true &amp;&amp; (_event.data.state===undefined || _event.data.state===state)" target="admissionTime">
+      <transition event="authentication.completed" cond="_event.data.ok===true &amp;&amp; (_event.data.state===undefined || _event.data.state===state)" target="issuerParse">
         <assign location="identity" expr="_event.data" />
       </transition>
       <transition event="authentication.completed" target="denied">
         <assign location="identity" expr="_event.data" />
+      </transition>
+    </state>
+    <state id="issuerParse">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="issuerParse">
+          <content expr="({uris:{issuer:typeof identity.issuer==='string'?identity.issuer:''}})" />
+        </send>
+        <send event="operation.expired.issuerParse" id="operationDeadline.issuerParse" delay="10s" />
+      </onentry>
+      <onexit>
+        <cancel sendid="operationDeadline.issuerParse" />
+      </onexit>
+      <transition event="operation.expired.issuerParse" target="failure" />
+      <transition event="http.uris.ok" target="admissionTime">
+        <assign location="issuerURI" expr="_event.data.uris.issuer" />
       </transition>
     </state>
     <state id="admissionTime">
@@ -123,7 +158,7 @@
         <cancel sendid="operationDeadline.admissionTime" />
       </onexit>
       <transition event="operation.expired.admissionTime" target="failure" />
-      <transition event="now.ok" cond="!authenticationIdentity( identity,cfg,_event.data.seconds)" target="invalid" />
+      <transition event="now.ok" cond="!authenticationIdentity(identity,cfg,_event.data.seconds,issuerURI)" target="invalid" />
       <transition event="now.ok" cond="authenticationFresh(identity,req,startedAt,_event.data.seconds)" target="validated" />
       <transition event="now.ok" target="freshnessUnavailable" />
     </state>

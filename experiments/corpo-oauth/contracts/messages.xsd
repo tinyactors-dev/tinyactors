@@ -1326,6 +1326,60 @@
     </xs:complexContent>
   </xs:complexType>
 
+  <xs:complexType name="http-http-uris" id="http-http-uris">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:http" event="http.uris"/></xs:appinfo>
+      <xs:documentation>URIs a chart must judge, by name: each a string, a list of them, or a map of them (RFC 3986). The processor parses them; a chart never parses a URI itself.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'uris'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'uris'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:http' and j:string[@key = 'event'] = 'http.uris'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="http-http-uris-ok" id="http-http-uris-ok">
+    <xs:annotation>
+      <xs:appinfo><c:message processor="urn:corpo:http" event="http.uris.ok"/></xs:appinfo>
+      <xs:documentation>Each URI of the request, by the same name and shape, as its components (scheme, authority, host, port, path, query, fragment, queryNames, origin, loopback, withoutPort), or null when it is not an absolute URI.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="j:message">
+        <xs:choice maxOccurs="unbounded">
+          <xs:element name="string" type="j:string"/>
+          <xs:element name="map">
+            <xs:complexType>
+              <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="map">
+                  <xs:alternative test="@key = 'uris'" type="j:any-map"/>
+                  <xs:alternative type="xs:error"/>
+                </xs:element>
+              </xs:choice>
+              <xs:attribute name="key"/>
+              <xs:assert test="*/@key = 'uris'"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+        <xs:assert test="j:string[@key = 'type'] = 'urn:corpo:http' and j:string[@key = 'event'] = 'http.uris.ok'"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
   <xs:complexType name="http-http-document-forget" id="http-http-document-forget">
     <xs:annotation>
       <xs:appinfo><c:message processor="urn:corpo:http" event="http.document.forget"/></xs:appinfo>

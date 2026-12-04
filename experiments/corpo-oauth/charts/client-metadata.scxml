@@ -14,6 +14,9 @@
     <data id="exempt" expr="false" />
     <data id="c" expr="null" />
     <data id="error" expr="null" />
+    <!-- The metadata's URIs, parsed by the HTTP processor (http.uris):
+         registered, sector, requestURIs, links. -->
+    <data id="uris" expr="null" />
     <data id="understood" expr="['redirect_uris','application_type','grant_types','response_types','token_endpoint_auth_method','subject_type','id_token_signed_response_alg','id_token_encrypted_response_alg','id_token_encrypted_response_enc','request_object_signing_alg','request_uris','sector_identifier_uri','userinfo_signed_response_alg','userinfo_encrypted_response_alg','userinfo_encrypted_response_enc','default_max_age','default_acr_values','require_auth_time','scope','client_name','client_uri','logo_uri','tos_uri','policy_uri','contacts','jwks','jwks_uri']" />
     <data id="secretMethods" expr="['client_secret_basic','client_secret_post','client_secret_jwt']" />
   </datamodel>
@@ -54,8 +57,20 @@
     <transition cond="c.require_auth_time!==undefined &amp;&amp; typeof c.require_auth_time!=='boolean'" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid require_auth_time')" />
     </transition>
-    <transition target="redirects" />
+    <transition target="parse" />
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0044">oidc-registration-b0044</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-registration-b0011">oidc-registration-b0011</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The URIs the rules below judge, parsed by the HTTP processor. -->
+  <state id="parse">
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="parse">
+        <content expr="({uris:metadataURIs(c)})" />
+      </send>
+    </onentry>
+    <transition event="http.uris.ok" target="redirects">
+      <assign location="uris" expr="_event.data.uris" />
+    </transition>
   </state>
 
   <!-- RFC 7591 2.1 and OAuth 2.1 2.3: every redirect grant needs registered,
@@ -64,10 +79,10 @@
     <!-- RFC 7591 2: redirect_uris are for redirect-based flows; a client whose
          grants are all non-redirect (client_credentials) registers none. -->
     <transition cond="Array.isArray(c.grant_types) &amp;&amp; c.grant_types.length &amp;&amp; c.grant_types.every(function(grant){return ['authorization_code','implicit'].indexOf(grant)&lt;0}) &amp;&amp; c.redirect_uris===undefined" target="applicationType" />
-    <transition cond="!Array.isArray(c.redirect_uris) || !c.redirect_uris.length || !c.redirect_uris.every(function(value){return redirectValid(value,c.application_type || 'web',cfg.profile,!!c.grant_types &amp;&amp; c.grant_types.indexOf('implicit')&gt;=0)})" target="refused">
+    <transition cond="!Array.isArray(c.redirect_uris) || !c.redirect_uris.length || !uris.registered.every(function(u){return redirectValid(u,c.application_type || 'web',cfg.profile,!!c.grant_types &amp;&amp; c.grant_types.indexOf('implicit')&gt;=0)})" target="refused">
       <assign location="error" expr="fail('invalid_redirect_uri','Invalid redirect URI')" />
     </transition>
-    <transition cond="cfg.mcpRedirectPolicy===true &amp;&amp; !exempt &amp;&amp; !c.redirect_uris.every(mcpRedirectValid)" target="refused">
+    <transition cond="cfg.mcpRedirectPolicy===true &amp;&amp; !exempt &amp;&amp; !uris.registered.every(mcpRedirectValid)" target="refused">
       <assign location="error" expr="fail('invalid_redirect_uri','MCP requires HTTPS or a loopback redirect')" />
     </transition>
     <transition cond="urlClient &amp;&amp; c.token_endpoint_auth_methods_supported!==undefined" target="documentAuthentication" />
@@ -200,18 +215,18 @@
     </transition>
     <!-- OIDC Registration 5: a sector identifier is an https URL; its list is
          checked against the redirect URIs at registration. -->
-    <transition cond="c.sector_identifier_uri!==undefined &amp;&amp; (!uri(c.sector_identifier_uri) || uri(c.sector_identifier_uri).scheme!=='https' || uri(c.sector_identifier_uri).fragment!==undefined)" target="refused">
+    <transition cond="c.sector_identifier_uri!==undefined &amp;&amp; (!uris.sector || uris.sector.scheme!=='https' || uris.sector.fragment!==null)" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','sector_identifier_uri must be an https URL')" />
     </transition>
     <!-- OIDC Core 8.1: pairwise subjects for redirect URIs on several hosts need a
          sector identifier. -->
-    <transition cond="c.subject_type==='pairwise' &amp;&amp; c.sector_identifier_uri===undefined &amp;&amp; Array.isArray(c.redirect_uris) &amp;&amp; c.redirect_uris.map(function(value){var u=uri(value);return u?u.host:'';}).filter(function(host,index,all){return all.indexOf(host)===index;}).length&gt;1" target="refused">
+    <transition cond="c.subject_type==='pairwise' &amp;&amp; c.sector_identifier_uri===undefined &amp;&amp; Array.isArray(c.redirect_uris) &amp;&amp; uris.registered.map(function(u){return u?u.host:'';}).filter(function(host,index,all){return all.indexOf(host)===index;}).length&gt;1" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Pairwise redirect URIs on several hosts need a sector_identifier_uri')" />
     </transition>
     <transition cond="cfg.features.requestObjects &amp;&amp; c.request_object_signing_alg!==undefined &amp;&amp; ['none','RS256'].indexOf(c.request_object_signing_alg)&lt;0" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Unsupported Request Object signature algorithm')" />
     </transition>
-    <transition cond="c.request_uris!==undefined &amp;&amp; c.request_uris.some(function(value){var u=uri(value);return !u || u.scheme!=='https'})" target="refused">
+    <transition cond="c.request_uris!==undefined &amp;&amp; uris.requestURIs.some(function(u){return !u || u.scheme!=='https'})" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid request_uris')" />
     </transition>
     <!-- OIDC Registration 2: subject_type public, RS256 ID tokens and
@@ -270,7 +285,7 @@
     <transition cond="c.client_name.length&gt;200 || Object.keys(c).some(function(name){return localizedMember(name,['client_name']) &amp;&amp; (!c[name] || c[name].length&gt;200)})" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid name')" />
     </transition>
-    <transition cond="['client_uri','logo_uri','tos_uri','policy_uri','jwks_uri','initiate_login_uri'].concat(Object.keys(c).filter(function(name){return localizedMember(name,['client_uri','logo_uri','tos_uri','policy_uri'])})).some(function(name){return c[name]!==undefined &amp;&amp; (!uri(c[name]) || uri(c[name]).scheme!=='https')})" target="refused">
+    <transition cond="['client_uri','logo_uri','tos_uri','policy_uri','jwks_uri','initiate_login_uri'].concat(Object.keys(c).filter(function(name){return localizedMember(name,['client_uri','logo_uri','tos_uri','policy_uri'])})).some(function(name){return c[name]!==undefined &amp;&amp; (!uris.links[name] || uris.links[name].scheme!=='https')})" target="refused">
       <assign location="error" expr="fail('invalid_client_metadata','Invalid metadata URI')" />
     </transition>
     <transition target="valid" />

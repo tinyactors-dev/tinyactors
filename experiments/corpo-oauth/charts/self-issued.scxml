@@ -30,14 +30,19 @@
        client's redirect URI as its client_id; the whole URL at most 2048 ASCII
        characters. Other parameters are ignored. -->
   <state id="validate">
-    <transition cond="selfIssuedRequestProblem(req)==='invalid_client' || typeof req._length==='number' &amp;&amp; req._length&gt;2048" target="refused">
-      <assign location="error" expr="selfIssuedRequestProblem(req)" />
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="validate">
+        <content expr="({uris:{clientId:typeof req.client_id==='string'?req.client_id:''}})" />
+      </send>
+    </onentry>
+    <transition event="http.uris.ok" cond="selfIssuedRequestProblem(req,_event.data.uris.clientId)==='invalid_client' || typeof req._length==='number' &amp;&amp; req._length&gt;2048" target="refused">
+      <assign location="error" expr="selfIssuedRequestProblem(req,_event.data.uris.clientId)" />
     </transition>
-    <transition cond="selfIssuedRequestProblem(req)" target="errorResponse">
-      <assign location="error" expr="selfIssuedRequestProblem(req)" />
+    <transition event="http.uris.ok" cond="selfIssuedRequestProblem(req,_event.data.uris.clientId)" target="errorResponse">
+      <assign location="error" expr="selfIssuedRequestProblem(req,_event.data.uris.clientId)" />
     </transition>
-    <transition cond="typeof req.request==='string'" target="requestObject" />
-    <transition target="hint" />
+    <transition event="http.uris.ok" cond="typeof req.request==='string'" target="requestObject" />
+    <transition event="http.uris.ok" target="hint" />
     <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0592">oidc-core-b0592</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0593">oidc-core-b0593</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0594">oidc-core-b0594</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0600">oidc-core-b0600</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0601">oidc-core-b0601</h:a></h:p></h:aside>
   </state>
   <!-- OIDC Core 7.3: a Request Object by value (6.1), unsigned or signed with a key

@@ -3,47 +3,26 @@ function words(value) { return typeof value === 'string' ? value.split(' ').filt
 function has(scope, value) { return words(scope).indexOf(value) >= 0; }
 function subset(a, b) { return words(a).every(function(s) { return has(b, s); }); }
 function fail(error, description) { return {error:error, error_description:description}; }
-function ipv6(value) {
-  if(!value || value.indexOf('%')>=0)return false;
-  if(value.indexOf('.')>=0){var last=value.lastIndexOf(':');if(last<0)return false;var octets=value.slice(last+1).split('.');if(octets.length!==4 || octets.some(function(o){return !/^(0|[1-9][0-9]{0,2})$/.test(o) || Number(o)>255;}))return false;value=value.slice(0,last)+':0:0';}
-  var split=value.split('::');if(split.length>2)return false;
-  var a=split[0]?split[0].split(':'):[],b=split.length===2 && split[1]?split[1].split(':'):[];
-  if(a.concat(b).some(function(p){return !/^[0-9A-Fa-f]{1,4}$/.test(p);}))return false;
-  return split.length===2?a.length+b.length<8:a.length===8;
-}
-function authorityValid(authority) {
-  var m=/^(\[[^\]]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::([0-9]{1,5}))?$/.exec(authority);
-  if(!m || m[2]!==undefined && Number(m[2])>65535 || /\.\./.test(m[1]))return false;
-  return m[1][0]!=='[' || ipv6(m[1].slice(1,-1));
-}
-function uri(value) {
-  if(typeof value !== 'string' || /[^A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]/.test(value) || /%(?![0-9a-fA-F]{2})/.test(value))return null;
-  var m=/^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(value);
-  if(!m || m[2] && m[2].indexOf('@')>=0 || /[\[\]]/.test(m[3]) || m[4]!==undefined && /[\[\]]/.test(m[4]))return null;
-  var scheme=m[1].toLowerCase(),authority=m[2] || '',host=authority.replace(/:[0-9]+$/,'').toLowerCase();
-  if((scheme==='http'||scheme==='https')&&!authorityValid(authority))return null;
-  return {scheme:scheme,authority:authority,host:host,path:m[3],query:m[4],fragment:m[5]};
-}
-function redirectValid(value, kind, profile, implicit) {
-  var u=uri(value);if(!u || u.fragment!==undefined || /[ *]/.test(u.authority)) return false;
-  if(u.query!==undefined){try{if(u.query.split('&').some(function(p){return ['code','state','iss','error','error_description','error_uri'].indexOf(decodeURIComponent(p.split('=')[0].replace(/\+/g,' ')))>=0;}))return false;}catch(e){return false;}}
+// URIs reach chart code parsed (urn:corpo:http http.uris, protocol/uri.mjs): a
+// record of {scheme, authority, host, port, path, query, fragment, queryNames,
+// origin, loopback, withoutPort}, absent parts null, or null for what is no
+// absolute URI. Chart code never parses a URI itself.
+function redirectValid(u, kind, profile, implicit) {
+  if(!u || u.fragment!==null || /[ *]/.test(u.authority)) return false;
+  if(u.queryNames===null || u.queryNames.some(function(name){return ['code','state','iss','error','error_description','error_uri'].indexOf(name)>=0;}))return false;
   if(profile==='oidc-dynamic' && kind==='web' && implicit && (u.scheme!=='https' || u.host==='localhost'))return false;
   if(profile==='oidc-dynamic' && kind==='native' && u.scheme==='https')return false;
-  if(u.scheme==='https')return authorityValid(u.authority);
-  if(u.scheme==='http') return kind==='native' && (u.host==='localhost' || u.host==='127.0.0.1' || u.host==='[::1]');
+  if(u.scheme==='https')return true;
+  if(u.scheme==='http') return kind==='native' && u.loopback;
   return kind==='native' && u.scheme.indexOf('.')>0 && !u.authority;
 }
-function mcpRedirectValid(value) {
-  var u=uri(value);return !!u && (u.scheme==='https' || u.scheme==='http' && ['localhost','127.0.0.1','[::1]'].indexOf(u.host)>=0);
-}
-function redirectMatches(actual, registered, kind) {
+function mcpRedirectValid(u) {return !!u && (u.scheme==='https' || u.loopback);}
+// a and b are actual and registered parsed. Every original byte counts but the
+// authority's decimal port suffix of a native loopback redirect.
+function redirectMatches(actual, registered, a, b, kind) {
   if(actual===registered) return true;
-  var a=uri(actual), b=uri(registered);
-  if(kind!=='native' || !a || !b || a.scheme!=='http' || b.scheme!=='http' || ['localhost','127.0.0.1','[::1]'].indexOf(a.host)<0 || a.fragment!==undefined || b.fragment!==undefined)return false;
-  // Preserve every original byte except the authority's decimal port suffix.
-  // uri() normalizes scheme/host for validation, never for redirect matching.
-  function withoutPort(value, parsed) {var start=value.indexOf('://')+3;return value.slice(0,start)+parsed.authority.replace(/:[0-9]+$/,'')+value.slice(start+parsed.authority.length);}
-  return withoutPort(actual,a)===withoutPort(registered,b);
+  if(kind!=='native' || !a || !b || !a.loopback || !b.loopback || a.fragment!==null || b.fragment!==null)return false;
+  return a.withoutPort===b.withoutPort;
 }
 function responseType(value){if(typeof value!=='string')return null;var parts=words(value);if(!parts.length || parts.some(function(p,i){return parts.indexOf(p)!==i;}))return null;return parts.sort().join(' ');}
 function safeClient(c) {var out=Object.assign(Object.create(null),c);delete out.client_secret_hash;delete out.registration_access_token_hash;delete out.client_secret_key;delete out.configuration_read;return out;}
@@ -65,20 +44,22 @@ function authorizationLocation(req,cfg,values) {
   // the request URL to a query-mode redirect (fragment-reattachment-guard).
   return req.redirect_uri+(fragment?'#':req.redirect_uri.indexOf('?')<0?'?':'&')+pairs.join('&')+(!fragment && offers(cfg,'fragment-reattachment-guard')?'#_':'');
 }
-function authorizationResponse(req,cfg,values) {
+function authorizationResponse(req,cfg,values,uris) {
   var fields=Object.assign({},values,{iss:cfg.issuer});if(req.state!==undefined)fields.state=req.state;
   // RFC 9700 4.16 (web-message): posted only to the origin of the redirect URI,
   // which was matched exactly against the registered ones; never to "*".
-  if(req.response_mode==='web_message' && offers(cfg,'web-message') && webMessageOrigin(req.redirect_uri))return {requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'web_message',targetOrigin:webMessageOrigin(req.redirect_uri),fields:fields}};
+  var origin=uris && uris.redirect && uris.redirect.origin;
+  if(req.response_mode==='web_message' && offers(cfg,'web-message') && origin)return {requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'web_message',targetOrigin:origin,fields:fields}};
   return req.response_mode==='form_post'?{requestId:req.requestId,status:200,headers:{'Cache-Control':'no-store'},body:{view:'form_post',action:req.redirect_uri,fields:fields}}:{requestId:req.requestId,status:302,headers:{'Cache-Control':'no-store',Location:authorizationLocation(req,cfg,values)},body:''};
 }
 function accessClaimsTime(claims,now) {
   return claims.exp>now && claims.iat<=now+60 && (claims.nbf===undefined || claims.nbf<=now);
 }
 
-function authenticationIdentity(identity,cfg,now) {
-  var issuer=cfg.authenticationIssuer || cfg.issuer,u=identity && uri(identity.issuer);
-  return !!identity && identity.ok===true && identity.issuer===issuer && !!u && u.scheme==='https' && u.query===undefined && u.fragment===undefined && typeof identity.subject==='string' && /^[\x00-\x7f]{1,255}$/.test(identity.subject) && typeof identity.auth_time==='number' && isFinite(identity.auth_time) && identity.auth_time<=now;
+// u: identity.issuer parsed.
+function authenticationIdentity(identity,cfg,now,u) {
+  var issuer=cfg.authenticationIssuer || cfg.issuer;
+  return !!identity && identity.ok===true && identity.issuer===issuer && !!u && u.scheme==='https' && u.query===null && u.fragment===null && typeof identity.subject==='string' && /^[\x00-\x7f]{1,255}$/.test(identity.subject) && typeof identity.auth_time==='number' && isFinite(identity.auth_time) && identity.auth_time<=now;
 }
 function authenticationFresh(identity,req,startedAt,now) {
   if(has(req.prompt,'login') || req.max_age!==undefined && Number(req.max_age)===0)return identity.reauthenticated===true && identity.auth_time>=startedAt;
@@ -87,7 +68,7 @@ function authenticationFresh(identity,req,startedAt,now) {
 function authenticationError(identity) {
   return identity && ['access_denied','login_required','interaction_required','account_selection_required','consent_required','temporarily_unavailable','server_error'].indexOf(identity.error)>=0?identity.error:'access_denied';
 }
-function consentReuseAllowed(req,client,cfg) {
+function consentReuseAllowed(req,client,cfg,uris) {
   if(Array.isArray(cfg.trustedClientIds) && cfg.trustedClientIds.indexOf(client.client_id)>=0)return true;
   // The shipped unverified-client ceiling is read-only MCP plus a subject
   // identifier. HTTPS redirect possession is the recipient binding, not a
@@ -96,7 +77,7 @@ function consentReuseAllowed(req,client,cfg) {
   // claimed https URLs, which the platform delivers only to the app that owns the
   // domain, may be accepted as identified like a web client.
   var nativeIdentified=client.application_type==='native' && offers(cfg,'claimed-https-identity');
-  return !has(req.scope,'offline_access') && subset(req.scope,'openid mcp:read') && (client.application_type!=='native' || nativeIdentified) && client.redirect_uris.every(function(value){var u=uri(value);return !!u && u.scheme==='https';});
+  return !has(req.scope,'offline_access') && subset(req.scope,'openid mcp:read') && (client.application_type!=='native' || nativeIdentified) && uris.registered.every(function(u){return !!u && u.scheme==='https';});
 }
 function browserSessionBound(scope,client) {
   return client.application_type!=='native' && !has(scope,'offline_access');
@@ -144,7 +125,7 @@ function assembleRequest(req,claims,strict) {
  if(strict && typeof claims.dpop_jkt==='string')out.dpop_jkt=claims.dpop_jkt;
  delete out.request;delete out.request_uri;return out;
 }
-function validCallback(req,client) {return typeof req.redirect_uri==='string' && client.redirect_uris.some(function(value){return redirectMatches(req.redirect_uri,value,client.application_type);});}
+function validCallback(req,client,uris) {return typeof req.redirect_uri==='string' && client.redirect_uris.some(function(value,i){return redirectMatches(req.redirect_uri,value,uris.redirect,uris.registered[i],client.application_type);});}
 // Whether the issuer's profile offers an optional feature (authorization-profiles.xml,
 // <p:feature>). Every optional behaviour asks this, so a profile that does not list
 // a feature behaves as if the feature did not exist.
@@ -467,10 +448,27 @@ function oidcRelease(record,req,sub,cfg) {
 // OIDC Core 8.1: the Sector Identifier of a pairwise client, the host of its
 // sector_identifier_uri (https) or of its one registered redirect host; null
 // when there is none to use.
-function sectorIdentifier(client) {
-  if(typeof client.sector_identifier_uri==='string'){var s=uri(client.sector_identifier_uri);return s && s.scheme==='https'?s.host:null;}
-  var hosts=[];(client.redirect_uris || []).forEach(function(value){var u=uri(value);var host=u?(u.host || u.scheme):'';if(hosts.indexOf(host)<0)hosts.push(host);});
+// uris: {sector, registered} parsed (the sector_identifier_uri, the redirect_uris).
+function sectorIdentifier(client,uris) {
+  if(typeof client.sector_identifier_uri==='string'){var s=uris.sector;return s && s.scheme==='https'?s.host:null;}
+  var hosts=[];(uris.registered || []).forEach(function(u){var host=u?(u.host || u.scheme):'';if(hosts.indexOf(host)<0)hosts.push(host);});
   return hosts.length===1 && hosts[0]?hosts[0]:null;
+}
+// The URIs of client metadata, for http.uris: the redirect URIs, the sector
+// identifier, the request URIs and the links (localized ones included).
+function metadataURIs(c) {
+  var links={};['client_uri','logo_uri','tos_uri','policy_uri','jwks_uri','initiate_login_uri'].concat(Object.keys(c).filter(function(name){return localizedMember(name,['client_uri','logo_uri','tos_uri','policy_uri']);})).forEach(function(name){if(typeof c[name]==='string')links[name]=c[name];});
+  var out={registered:Array.isArray(c.redirect_uris)?c.redirect_uris:[],requestURIs:Array.isArray(c.request_uris)?c.request_uris:[],links:links};
+  if(typeof c.sector_identifier_uri==='string')out.sector=c.sector_identifier_uri;
+  return out;
+}
+// The URIs of a client an authorization judges, for http.uris.
+function clientURIs(client,redirect) {
+  var links={};Object.keys(client).forEach(function(k){if(/^(client_uri|policy_uri|tos_uri|logo_uri)(#.*)?$/.test(k) && typeof client[k]==='string')links[k]=client[k];});
+  var out={registered:Array.isArray(client.redirect_uris)?client.redirect_uris:[],links:links};
+  if(typeof redirect==='string')out.redirect=redirect;
+  if(typeof client.sector_identifier_uri==='string')out.sector=client.sector_identifier_uri;
+  return out;
 }
 function pairwiseClient(client,cfg) {return offers(cfg,'pairwise-subjects') && client.subject_type==='pairwise';}
 // Whether an OpenID authorization fixes what it releases (oidcRelease): with an
@@ -542,9 +540,10 @@ function profileFromIdentity(identity) {
 }
 // A link the consent page shows: the client's value for the person's locales
 // (RFC 7591 2.2), and only an https URL.
-function consentLink(client,name,locales) {
+// links: the client's link members (name and name#tag) parsed.
+function consentLink(client,name,locales,links) {
   var value=localizedValue(client,name,locales);
-  return typeof value==='string' && uri(value) && uri(value).scheme==='https'?value:'';
+  return typeof value==='string' && Object.keys(links || {}).some(function(k){return client[k]===value && links[k] && links[k].scheme==='https';})?value:'';
 }
 // The language of the pages shown to the person: the first of ui_locales this
 // issuer offers (OIDC Core 3.1.2.1), English otherwise.
@@ -593,10 +592,11 @@ function idTokenProblem(claims,expect) {
   return '';
 }
 // OIDC Core 4: target_link_uri is followed only to this relying party.
-function targetLinkAllowed(target,origin) {
-  var u=uri(target),o=uri(origin);return !!u && !!o && u.scheme==='https' && u.scheme===o.scheme && u.authority.toLowerCase()===o.authority.toLowerCase() && u.fragment===undefined;
+// u, o: the target and this relying party's origin, parsed.
+function targetLinkAllowed(u,o) {
+  return !!u && !!o && u.scheme==='https' && u.scheme===o.scheme && u.authority.toLowerCase()===o.authority.toLowerCase() && u.fragment===null;
 }
-function httpsIssuer(value) {var u=uri(value);return !!u && u.scheme==='https' && !!u.authority && u.query===undefined && u.fragment===undefined;}
+function httpsIssuer(u) {return !!u && u.scheme==='https' && !!u.authority && u.query===null && u.fragment===null;}
 // OIDC Core 5.6.2: the sources a UserInfo response refers to, each with the Claim
 // Names it holds: [{id, names, JWT} | {id, names, endpoint, access_token}].
 function claimSourceList(info) {
@@ -608,9 +608,10 @@ function claimSourceList(info) {
 function sourceClaimValues(claims,names) {var out={};names.forEach(function(n){if(claims && claims[n]!==undefined)out[n]=claims[n];});return out;}
 function withoutClaimSources(info) {var out=Object.assign({},info);delete out._claim_names;delete out._claim_sources;return out;}
 // OIDC Core 7.3: a Self-Issued OP's request; '' when it is one, else the error.
-function selfIssuedRequestProblem(req) {
+// client: req.client_id parsed.
+function selfIssuedRequestProblem(req,client) {
   if(typeof req._length==='number' && req._length>2048)return 'invalid_request';
-  var client=uri(req.client_id);if(!client || client.scheme!=='https' && !(client.scheme==='http' && client.host==='localhost') || client.fragment!==undefined)return 'invalid_client';
+  if(!client || client.scheme!=='https' && !(client.scheme==='http' && client.host==='localhost') || client.fragment!==null)return 'invalid_client';
   if(req.redirect_uri!==undefined && req.redirect_uri!==req.client_id)return 'invalid_request';
   if(req.response_type!=='id_token')return 'unsupported_response_type';
   if(!has(req.scope,'openid'))return 'invalid_scope';
@@ -647,12 +648,6 @@ function negotiatedDecryption(d,cfg) {
 // RFC 9470: the most seconds since the End-User's authentication a step-up tool
 // of the resource accepts.
 function stepUpMaxAge(cfg){return Number.isSafeInteger(cfg.stepUpMaxAge) && cfg.stepUpMaxAge>=0?cfg.stepUpMaxAge:300;}
-// The origin (RFC 6454) of an https URL, as a browser serializes it for
-// postMessage: scheme, lower-case host and a port other than 443.
-function webMessageOrigin(value) {
-  var u=uri(value);if(!u || u.scheme!=='https' || !u.authority)return null;
-  var port=/:([0-9]+)$/.exec(u.authority);return 'https://'+u.host+(port && port[1]!=='443'?':'+port[1]:'');
-}
 // The first bytes of a base64 string, as numbers (chart code has no atob everywhere).
 function base64Prefix(data,count) {
   var alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',bits=0,value=0,out=[];
@@ -813,11 +808,9 @@ function dpopChallenge(cfg,error) {
 // client attesters (cfg.clientAttesters, [{iss, jwks}]) may require a client
 // whose redirect URIs are loopback (a native app on the device, MCP's
 // localhost redirect risk) to prove an attestation at the token endpoint.
-function loopbackRedirects(client) {
-  return !!client && Array.isArray(client.redirect_uris) && client.redirect_uris.some(function(uri){return /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost)(:[0-9]+)?(\/|$)/i.test(uri);});
-}
 function clientAttesters(cfg) {return offers(cfg,'client-attestation') && Array.isArray(cfg.clientAttesters)?cfg.clientAttesters.filter(function(a){return a && typeof a.iss==='string' && a.jwks && Array.isArray(a.jwks.keys);}):[];}
-function clientAttestationRequired(cfg,client) {return clientAttesters(cfg).length>0 && loopbackRedirects(client);}
+// redirects: the client's redirect_uris parsed.
+function clientAttestationRequired(cfg,redirects) {return clientAttesters(cfg).length>0 && Array.isArray(redirects) && redirects.some(function(u){return !!u && u.loopback;});}
 // The key set of the attester that issued an attestation, by its iss; empty
 // when no single trusted attester has that iss.
 function clientAttesterKeys(cfg,d) {

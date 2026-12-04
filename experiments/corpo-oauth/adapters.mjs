@@ -10,6 +10,7 @@ import { createHash, randomBytes, generateKeyPairSync, createPrivateKey, createP
 import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, lstatSync, constants as fsConstants } from 'node:fs';
 import {expectedReply} from './protocol/jwt-expect.mjs';
 import {jwkThumbprint,publicKeySet,selectKey} from './protocol/jwk.mjs';
+import {parseURIs} from './protocol/uri.mjs';
 
 export const b64 = value => Buffer.from(value).toString('base64url');
 export const hash = value => createHash('sha256').update(value).digest('base64url');
@@ -154,6 +155,7 @@ export class Adapters {
       if(event==='http.response') {if(this.record)this.responses.push(d);this.onResponse(d);return null;}
       if(event==='http.expired') {this.onExpired(d);return null;}
       if(event==='http.request-object')return ['http.request-object.ok',this.documents.get(d.url)||await fetchDocument(d.url,{representation:'request-object',signal})];
+      if(event==='http.uris')return ['http.uris.ok',parseURIs(d.uris)];
       if(event==='http.document.forget'){forgetClientMetadata(d.url,d.clientPolicy);return ['http.document.forget.ok',{}];}
       if(event==='http.document')return ['http.documented',this.documents.get(d.url) || await fetchDocument(d.url,{...(d.clientPolicy?clientMetadataFetchOptions(d.url,d.clientPolicy):{}),...(d.representation?{representation:d.representation}:{}),signal})];
       if(event==='http.fetch') {

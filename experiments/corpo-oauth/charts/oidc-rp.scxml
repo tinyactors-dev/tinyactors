@@ -79,17 +79,22 @@
        knows), may hint at the End-User, and may name where to go after it. Other
        parameters are ignored. -->
   <state id="thirdParty">
-    <transition cond="!httpsIssuer(params.iss) || cfg.knownIssuers.indexOf(params.iss)&lt;0" target="refused">
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="thirdParty">
+        <content expr="({uris:{issuer:typeof params.iss==='string'?params.iss:'',target:typeof params.target_link_uri==='string'?params.target_link_uri:'',origin:typeof cfg.origin==='string'?cfg.origin:''}})" />
+      </send>
+    </onentry>
+    <transition event="http.uris.ok" cond="!httpsIssuer(_event.data.uris.issuer) || cfg.knownIssuers.indexOf(params.iss)&lt;0" target="refused">
       <assign location="failure" expr="'Login can only be initiated for an issuer this site knows, by its https URL'" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0376">oidc-core-b0376</h:a></h:p></h:aside>
     </transition>
     <!-- "RPs MUST verify the value of the target_link_uri to prevent being used as
          an open redirector to external sites." -->
-    <transition cond="params.target_link_uri!==undefined &amp;&amp; !targetLinkAllowed(params.target_link_uri,cfg.origin)" target="refused">
+    <transition event="http.uris.ok" cond="params.target_link_uri!==undefined &amp;&amp; !targetLinkAllowed(_event.data.uris.target,_event.data.uris.origin)" target="refused">
       <assign location="failure" expr="'The target_link_uri is not a page of this site'" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0378">oidc-core-b0378</h:a></h:p></h:aside>
     </transition>
-    <transition target="begin">
+    <transition event="http.uris.ok" target="begin">
       <assign location="loginHint" expr="typeof params.login_hint==='string'?params.login_hint:null" />
       <assign location="target" expr="params.target_link_uri===undefined?null:params.target_link_uri" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#oidc-core-b0377">oidc-core-b0377</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-core-b0381">oidc-core-b0381</h:a></h:p></h:aside>
@@ -435,10 +440,20 @@
         <content expr="({jwt:sourceJWT})" />
       </send>
     </onentry>
-    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; httpsIssuer(_event.data.claims.iss)" target="sourceKeys">
+    <transition event="jwt-decode.ok" cond="_event.data.valid &amp;&amp; typeof _event.data.claims.iss==='string'" target="sourceIssuer">
       <assign location="sourceDecoded" expr="_event.data" />
     </transition>
     <transition event="jwt-decode.ok" target="claimSources" />
+  </state>
+  <!-- The source's issuer is an https URL, where its keys are fetched from. -->
+  <state id="sourceIssuer">
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="sourceIssuer">
+        <content expr="({uris:{issuer:sourceDecoded.claims.iss}})" />
+      </send>
+    </onentry>
+    <transition event="http.uris.ok" cond="httpsIssuer(_event.data.uris.issuer)" target="sourceKeys" />
+    <transition event="http.uris.ok" target="claimSources" />
   </state>
   <state id="sourceKeys">
     <onentry>

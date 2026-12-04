@@ -202,9 +202,20 @@
          attestation is signed by a trusted attester for this client and names the
          instance key; the PoP is signed by that key, for this issuer, used once. -->
     <state id="authenticated">
-      <transition cond="offers(cfg,'client-attestation') &amp;&amp; (req.clientAttestation!==undefined || req.clientAttestationPoP!==undefined || clientAttestationRequired(cfg,client))" target="attestationDecode" />
+      <transition cond="offers(cfg,'client-attestation') &amp;&amp; (req.clientAttestation!==undefined || req.clientAttestationPoP!==undefined)" target="attestationDecode" />
+      <transition cond="clientAttesters(cfg).length&gt;0 &amp;&amp; client &amp;&amp; Array.isArray(client.redirect_uris)" target="attestationRedirects" />
       <transition target="accepted" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#mcp-security-b0019">mcp-security-b0019</h:a></h:p></h:aside>
+    </state>
+    <!-- Whether the client has a loopback redirect URI, parsed by the HTTP processor. -->
+    <state id="attestationRedirects">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="attestationRedirects">
+          <content expr="({uris:{registered:client.redirect_uris}})" />
+        </send>
+      </onentry>
+      <transition event="http.uris.ok" cond="clientAttestationRequired(cfg,_event.data.uris.registered)" target="attestationDecode" />
+      <transition event="http.uris.ok" target="accepted" />
     </state>
     <state id="attestationDecode">
       <onentry>

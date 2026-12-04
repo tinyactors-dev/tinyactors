@@ -15,10 +15,11 @@ import {unsafeFixtureKeys} from '../testing/unsafe-fixture-keys.mjs';
 import {EncryptionKeyring,joseEffect,rsaPrivateJWK,macVerify} from '../protocol/jose-encryption.mjs';
 import {expectedReply} from '../protocol/jwt-expect.mjs';
 import {jwkThumbprint,publicKeySet,selectKey} from '../protocol/jwk.mjs';
+import {parseURIs} from '../protocol/uri.mjs';
 
 export const labEffects=Object.freeze({
   'urn:corpo:authentication':['authentication.start','authentication.complete'],
-  'urn:corpo:http':['http.response','http.expired','http.request-object','http.document','http.document.forget','http.fetch'],
+  'urn:corpo:http':['http.response','http.expired','http.request-object','http.document','http.document.forget','http.fetch','http.uris'],
   'urn:corpo:crypto':['oidc-hash','jwt-decode','request-signature','mac-signature','key-status','key-maintain','random','hash','jwk-thumbprint','select-key','public-key-set','sign','verify','encrypt','decrypt','public-key','mac-sign'],
   'urn:corpo:store':['collect-budget','list','get','insert','put','cas','revoke-client-families'],
   'urn:corpo:clock':['now'],
@@ -83,6 +84,7 @@ export class LabProcessors {
     if(type==='urn:corpo:http'){
       if(event==='http.response'){await this.hooks.onResponse?.(copy(d));return null}
       if(event==='http.expired'){await this.hooks.onExpired?.(copy(d));return null}
+      if(event==='http.uris')return['http.uris.ok',parseURIs(d.uris)];
       if(event==='http.document.forget')return['http.document.forget.ok',{}];
       if(event==='http.document'||event==='http.request-object'){
         const reply=await this.world.fetch(d.url,{method:'GET',from:this.name});

@@ -96,6 +96,13 @@ try{
   assert.equal(a.documents.get('https://fixture.example/doc').body.redirect_uris.length,1);
   await call('http','http.request-object',{url:'https://fixture.example/doc'});
   assert.deepEqual(await call('http','http.document.forget',{url:'https://fixture.example/doc',clientPolicy:{profile:'oauth21',scopes:'mcp:read',mcpRedirectPolicy:false}}),['http.document.forget.ok',{}]);
+  // http.uris (RFC 3986, RFC 6454): components by name, a list element by element, a map member by member; null for what is no absolute URI.
+  {const {uris}=(await call('http','http.uris',{uris:{one:'HTTPS://Example.COM:8443/a?code=1#f',list:['http://127.0.0.1:5000/cb','not a uri'],links:{client_uri:'https://example.com/'}}}))[1];
+  assert.deepEqual([uris.one.scheme,uris.one.host,uris.one.port,uris.one.path,uris.one.fragment,uris.one.origin],['https','example.com','8443','/a','f','https://example.com:8443']);
+  assert.deepEqual(uris.one.queryNames,['code']);
+  assert.deepEqual([uris.list[0].loopback,uris.list[0].withoutPort,uris.list[1]],[true,'http://127.0.0.1/cb',null]);
+  assert.equal(uris.links.client_uri.origin,'https://example.com');
+  assert.equal(uris.links.client_uri.query,null);}
   await assert.rejects(call('http','http.document',{url:'https://unconfigured.example/'}),MissingFixtureError);
   await assert.rejects(call('http','http.fetch',{url:'https://unconfigured.example/',method:'GET',form:{}}),MissingFixtureError);
   const verifier=a.random(),code=a.issueGoogleCode('nonce',{},hash(verifier));

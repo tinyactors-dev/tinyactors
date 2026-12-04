@@ -26,6 +26,9 @@
     <data id="defense" expr="''" />
     <data id="transport" expr="''" />
     <data id="requestObject" expr="''" />
+    <!-- The authorization endpoint's origin (RFC 6454), where a web message
+         response must come from. -->
+    <data id="authorizationOrigin" expr="''" />
   </datamodel>
   <script src="../protocol/policy.js" />
   <script>
@@ -96,14 +99,31 @@
       <assign location="failure" expr="'The metadata names another issuer'" />
       <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a></h:p></h:aside>
     </transition>
-    <transition cond="['authorization_endpoint','token_endpoint'].some(function(name){return typeof metadata[name]!=='string' || !uri(metadata[name]) || uri(metadata[name]).scheme!=='https'}) || metadata.revocation_endpoint!==undefined &amp;&amp; (!uri(metadata.revocation_endpoint) || uri(metadata.revocation_endpoint).scheme!=='https')" target="failed">
+    <transition target="endpoints" />
+    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0144">rfc8414-b0144</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0124">oidc-discovery-b0124</h:a></h:p></h:aside>
+  </state>
+
+  <!-- The endpoints, parsed by the HTTP processor: each one HTTPS. -->
+  <state id="endpoints">
+    <onentry>
+      <send type="urn:corpo:http" event="http.uris" id="endpoints">
+        <content expr="({uris:Object.assign({authorization:typeof metadata.authorization_endpoint==='string'?metadata.authorization_endpoint:'',token:typeof metadata.token_endpoint==='string'?metadata.token_endpoint:''},metadata.revocation_endpoint===undefined?{}:{revocation:typeof metadata.revocation_endpoint==='string'?metadata.revocation_endpoint:''})})" />
+      </send>
+      <send event="deadline" id="endpointsDeadline" delay="10s" />
+    </onentry>
+    <onexit><cancel sendid="endpointsDeadline" /></onexit>
+    <transition event="deadline error.communication" target="failed">
+      <assign location="failure" expr="'The metadata could not be checked'" />
+    </transition>
+    <transition event="http.uris.ok" cond="['authorization','token','revocation'].some(function(name){var u=_event.data.uris[name];return u!==undefined &amp;&amp; (!u || u.scheme!=='https')})" target="failed">
       <assign location="failure" expr="'The metadata names an endpoint that is not HTTPS'" />
     </transition>
-    <transition cond="!Array.isArray(metadata.code_challenge_methods_supported) || metadata.code_challenge_methods_supported.indexOf('S256')&lt;0" target="failed">
+    <transition event="http.uris.ok" cond="!Array.isArray(metadata.code_challenge_methods_supported) || metadata.code_challenge_methods_supported.indexOf('S256')&lt;0" target="failed">
       <assign location="failure" expr="'The authorization server does not offer S256 PKCE'" />
     </transition>
-    <transition target="begin" />
-    <h:aside class="specification-links"><h:p><h:a rel="specification" href="../claims/registry.xml#rfc8414-b0118">rfc8414-b0118</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0123">rfc8414-b0123</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0124">rfc8414-b0124</h:a> <h:a rel="specification" href="../claims/registry.xml#rfc8414-b0144">rfc8414-b0144</h:a> <h:a rel="specification" href="../claims/registry.xml#oidc-discovery-b0124">oidc-discovery-b0124</h:a></h:p></h:aside>
+    <transition event="http.uris.ok" target="begin">
+      <assign location="authorizationOrigin" expr="_event.data.uris.authorization.origin" />
+    </transition>
   </state>
 
   <!-- OAuth 2.1 4.1.1: a fresh code_verifier, its S256 challenge, and a state
@@ -182,7 +202,7 @@
          web_message) is taken only from the authorization server's origin, compared
          exactly; then it is a callback like any other and every check below applies
          to it equally (state, iss, error, code). -->
-    <transition event="message" cond="cfg.responseMode!=='web_message' || _event.data.origin!==webMessageOrigin(metadata.authorization_endpoint) || !_event.data.data || _event.data.data.type!=='authorization_response' || !_event.data.data.response || typeof _event.data.data.response!=='object'" target="awaitingCallback">
+    <transition event="message" cond="cfg.responseMode!=='web_message' || _event.data.origin!==authorizationOrigin || !_event.data.data || _event.data.data.type!=='authorization_response' || !_event.data.data.response || typeof _event.data.data.response!=='object'" target="awaitingCallback">
       <send type="urn:corpo:http" event="http.response" id="untrustedMessage">
         <content expr="({requestId:_event.data.requestId,status:400,headers:{},body:{error:'untrusted_message'}})" />
       </send>

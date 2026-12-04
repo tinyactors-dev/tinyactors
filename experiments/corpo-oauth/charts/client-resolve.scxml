@@ -9,9 +9,11 @@
     <data id="problem" expr="'invalid_client'" />
     <data id="keysDigest" expr="''" />
     <data id="outcome" expr="null" />
+    <!-- req.client_id, parsed by the HTTP processor (http.uris). -->
+    <data id="clientURI" expr="null" />
   </datamodel>
   <script src="../protocol/policy.js" />
-  <state id="active" initial="checkTrustedIdentifier">
+  <state id="active" initial="clientParse">
     <onentry>
       <send event="request.deadline" id="requestDeadline" delay="10s" />
     </onentry>
@@ -19,8 +21,18 @@
       <cancel sendid="requestDeadline" />
     </onexit>
     <transition event="request.deadline" target="failure" />
+    <state id="clientParse">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="clientParse">
+          <content expr="({uris:{clientId:typeof req.client_id==='string'?req.client_id:''}})" />
+        </send>
+      </onentry>
+      <transition event="http.uris.ok" target="checkTrustedIdentifier">
+        <assign location="clientURI" expr="_event.data.uris.clientId" />
+      </transition>
+    </state>
     <state id="checkTrustedIdentifier">
-      <transition cond="(uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https' &amp;&amp; (req.client_id===cfg.issuer || req.client_id===cfg.resource)) || ['https://accounts.google.com','accounts.google.com'].indexOf(req.client_id)&gt;=0" target="invalid" />
+      <transition cond="(clientURI &amp;&amp; clientURI.scheme==='https' &amp;&amp; (req.client_id===cfg.issuer || req.client_id===cfg.resource)) || ['https://accounts.google.com','accounts.google.com'].indexOf(req.client_id)&gt;=0" target="invalid" />
       <transition target="lookup" />
     </state>
     <state id="lookup">
@@ -29,18 +41,37 @@
           <content expr="({namespace:'clients',key:req.client_id || ''})" />
         </send>
       </onentry>
-      <transition event="get.ok" cond="_event.data.found &amp;&amp; (cfg.mcpRedirectPolicy!==true || _event.data.value.redirect_uris===undefined &amp;&amp; Array.isArray(_event.data.value.grant_types) &amp;&amp; _event.data.value.grant_types.indexOf('authorization_code')&lt;0 &amp;&amp; _event.data.value.grant_types.indexOf('implicit')&lt;0 || Array.isArray(_event.data.value.redirect_uris) &amp;&amp; _event.data.value.redirect_uris.length&gt;0 &amp;&amp; _event.data.value.redirect_uris.every(mcpRedirectValid))" target="resolved">
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; (cfg.mcpRedirectPolicy!==true || _event.data.value.redirect_uris===undefined &amp;&amp; Array.isArray(_event.data.value.grant_types) &amp;&amp; _event.data.value.grant_types.indexOf('authorization_code')&lt;0 &amp;&amp; _event.data.value.grant_types.indexOf('implicit')&lt;0)" target="resolved">
         <assign location="client" expr="_event.data.value" />
       </transition>
+      <transition event="get.ok" cond="_event.data.found &amp;&amp; Array.isArray(_event.data.value.redirect_uris) &amp;&amp; _event.data.value.redirect_uris.length&gt;0" target="mcpRedirects">
+        <assign location="client" expr="_event.data.value" />
+      </transition>
+      <transition event="get.ok" target="identifierKind" />
+    </state>
+    <!-- A stored client under the MCP redirect policy: every redirect URI https
+         or loopback, else the identifier is looked at as if none were stored. -->
+    <state id="mcpRedirects">
+      <onentry>
+        <send type="urn:corpo:http" event="http.uris" id="mcpRedirects">
+          <content expr="({uris:{registered:client.redirect_uris}})" />
+        </send>
+      </onentry>
+      <transition event="http.uris.ok" cond="_event.data.uris.registered.every(mcpRedirectValid)" target="resolved" />
+      <transition event="http.uris.ok" target="identifierKind">
+        <assign location="client" expr="null" />
+      </transition>
+    </state>
+    <state id="identifierKind">
       <!-- A client identifier of this issuer's own CIMD Service is read from the
            store it provisions into, not fetched over HTTP. -->
-      <transition event="get.ok" cond="typeof req.client_id==='string' &amp;&amp; req.client_id.indexOf(cfg.issuer+'/cimd/')===0" target="serviceDocument" />
+      <transition cond="typeof req.client_id==='string' &amp;&amp; req.client_id.indexOf(cfg.issuer+'/cimd/')===0" target="serviceDocument" />
       <!-- RFC 7591 2.3: with the feature, a software statement from a trusted
            publisher is accepted directly as a client identifier, without a
            prior registration: a public client whose metadata it asserts. -->
-      <transition event="get.ok" cond="offers(cfg,'software-statements') &amp;&amp; typeof req.client_id==='string' &amp;&amp; /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(req.client_id)" target="statementClient" />
-      <transition event="get.ok" cond="uri(req.client_id) &amp;&amp; uri(req.client_id).scheme==='https' &amp;&amp; uri(req.client_id).path.length&gt;1 &amp;&amp; uri(req.client_id).path.split('/').every(function(segment){return !/^(?:\.|%2e){1,2}$/i.test(segment);}) &amp;&amp; uri(req.client_id).query===undefined &amp;&amp; uri(req.client_id).fragment===undefined" target="document" />
-      <transition event="get.ok" target="invalid" />
+      <transition cond="offers(cfg,'software-statements') &amp;&amp; typeof req.client_id==='string' &amp;&amp; /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(req.client_id)" target="statementClient" />
+      <transition cond="clientURI &amp;&amp; clientURI.scheme==='https' &amp;&amp; clientURI.path.length&gt;1 &amp;&amp; clientURI.path.split('/').every(function(segment){return !/^(?:\.|%2e){1,2}$/i.test(segment);}) &amp;&amp; clientURI.query===null &amp;&amp; clientURI.fragment===null" target="document" />
+      <transition target="invalid" />
     </state>
     <state id="statementClient">
       <invoke id="statementClient" src="software-statement.scxml">
