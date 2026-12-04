@@ -16,12 +16,35 @@ typedef struct {
     uint32_t position;
 } ta_reader;
 
+
+/* What an import or export names, once followed through re-exports: a
+ * module binding, a top-level function, or only a TypeScript type. */
+enum { TA_RESOLVED_NONE, TA_RESOLVED_VALUE, TA_RESOLVED_TYPE, TA_RESOLVED_AMBIGUOUS };
+typedef struct {
+    const ta_module_binding *binding;
+    uint32_t function;
+    uint8_t kind;
+} ta_resolution;
+
 typedef struct {
     uint32_t source;
     uint32_t target;
     ta_bytes original;
     ta_bytes name;
+    ta_resolution resolved; /* Filled once the inventory is complete. */
 } ta_import;
+
+/* An export that is not a declaration's own: export {local as name},
+ * export {original as name} from target, export * from target (an empty
+ * name), and the names of exported TypeScript types. A namespace export
+ * names its target's namespace module, whose binding is "namespace". */
+typedef struct ta_export_entry {
+    struct ta_export_entry *next;
+    uint32_t source;
+    uint32_t target; /* UINT32_MAX for a local export. */
+    ta_bytes name, local;
+    bool type;
+} ta_export_entry;
 
 typedef struct ta_call_site {
     struct ta_call_site *previous;
@@ -85,6 +108,7 @@ typedef struct ta_compiled_pattern {
 
 typedef struct {
     ta_module_binding *bindings, *last_binding;
+    ta_export_entry *exports, *last_export;
     ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
@@ -101,6 +125,9 @@ typedef struct {
     uint32_t import_count;
     uint32_t modules[TA_MAX_FUNCTIONS];
     bool wanted[TA_MAX_FUNCTIONS];
+    /* Namespace modules: generated sources that build a module's namespace
+     * object. One-based source indices, each way. */
+    uint32_t namespace_module[TA_MAX_FUNCTIONS], namespace_target[TA_MAX_FUNCTIONS];
     uint32_t module_count;
     bool input_memory;
     bool export_memory;
@@ -283,6 +310,13 @@ bool ta_signature(ta_reader *reader, ta_function *function);
 /* imports.c */
 void ta_include_module(ta_program *program, uint32_t source);
 bool ta_imports(ta_reader *reader, ta_program *program);
+bool ta_exports(ta_reader *reader, ta_program *program, bool *handled);
+bool ta_add_export(ta_reader *reader, ta_program *program, ta_export_entry entry);
+bool ta_exported_type(ta_reader *reader, ta_program *program);
+ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name);
+ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item);
+bool ta_link_exports(ta_reader *reader, ta_program *program);
+bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module);
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 bool ta_bigint_token(ta_token token);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);

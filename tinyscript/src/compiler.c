@@ -205,7 +205,9 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
     };
-    uint32_t capacity_sources = request->resolve == NULL && request->source_count < TA_MAX_FUNCTIONS ? request->source_count + 1 : TA_MAX_FUNCTIONS;
+    /* Room beside the request's sources for the host module and the
+     * namespace modules, up to the limit. */
+    uint32_t capacity_sources = TA_MAX_FUNCTIONS;
     size_t source_bytes = (size_t)(capacity_sources + 1) * sizeof(ta_tinyscript_source);
     compilation.sources = ta_allocate(&compilation.arena, source_bytes, _Alignof(ta_tinyscript_source));
     if (compilation.sources == NULL) return TA_TINYSCRIPT_LIMIT;
