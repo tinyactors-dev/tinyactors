@@ -458,6 +458,7 @@ the plan, so update both in one commit):
 | p1-heap-api | done (21be0935) | A frozen internal heap and object interface |
 | p1-writable | done (25f92f82) | Mutation of shared objects goes through the writable calls |
 | p1-sessions | todo | Many sessions in one instance's memory |
+| p1-instructions | todo | recent and reduction ahead of QuickJS-ng |
 | p1-state | todo | A session is stored as its values |
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | todo | An uncaught exception says what and where |
