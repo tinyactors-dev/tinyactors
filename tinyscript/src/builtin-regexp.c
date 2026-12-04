@@ -815,7 +815,7 @@ static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_regexp_c
     if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t bits = ((flags & TA_REGEXP_GLOBAL) ? TA_REGEXP_STRING_GLOBAL : 0) |
                     ((flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) ? TA_REGEXP_STRING_UNICODE : 0);
-    *iterator = (ta_iterator){.receiver = ta_unpack_scalar(*ta_peek(state, 1)), .source = TA_REGEXPSTRING, .mode = TA_ITER_VALUES,
+    *iterator = (ta_iterator){.receiver = ta_unpack_scalar(*ta_peek(state, 1)), .source = TA_REGEXPSTRING, .array_like = true, .mode = TA_ITER_VALUES,
                               .current = ta_tag_prefix(TA_VOID), .index = matcher.bits, .table = {.hint = bits}};
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator})) return false;
     ta_binary64 result = ta_pack_value(TA_ITERATOR, ta_pop(state));
@@ -825,10 +825,11 @@ static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_regexp_c
 
 /* %RegExpStringIteratorPrototype%.next (22.2.9.2.1) short of its result object: the match array in
  * *value, or the iterator done. */
-bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator, uint64_t *value)
+bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator)
 {
     if (iterator->table.hint & TA_REGEXP_STRING_LAST) {
         iterator->done = true;
+        iterator->current = ta_tag_prefix(TA_VOID);
         return true;
     }
     ta_binary64 matcher = {.bits = iterator->index};
@@ -840,6 +841,7 @@ bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator,
     if (ta_tag_kind(match.bits) == TA_NULL) {
         ta_drop(state, 1);
         iterator->done = true;
+        iterator->current = ta_tag_prefix(TA_VOID);
         return true;
     }
     ta_string_view text;
@@ -855,7 +857,7 @@ bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator,
             (double)ta_regexp_advance(text.units, (uint32_t)index, (bits & TA_REGEXP_STRING_UNICODE) != 0);
         if (!ta_regexp_set_last_index(state, matcher, ta_pack_value(TA_NUMBER, next))) return false;
     }
-    *value = ta_pop_slot(state).bits;
+    iterator->current = ta_pop_slot(state).bits;
     return true;
 }
 

@@ -77,8 +77,10 @@ typedef struct {
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 
-/* A RegExp String Iterator (source TA_REGEXPSTRING) keeps its string in receiver, its matcher's
- * tagged word in index and its ta_regexp_string bits in table.hint. */
+/* array_like: the iterator reads its receiver through Get, an array-like's, or a RegExp String
+ * Iterator's matcher (source TA_REGEXPSTRING), so the steps of arrays, strings, maps and sets test
+ * nothing for it. That iterator keeps its string in receiver, its matcher's tagged word in index and
+ * its ta_regexp_string bits in table.hint. */
 typedef struct {
     ta_table_cursor table;
     uint64_t current;
@@ -565,7 +567,8 @@ bool ta_regexp_object(ta_tinyscript_executor *state);
 /* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
 typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
-bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator, uint64_t *value);
+/* The next step of a RegExp String Iterator: sets its current and done, as ta_iterator_advance. */
+bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator);
 /* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */
 bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
 
