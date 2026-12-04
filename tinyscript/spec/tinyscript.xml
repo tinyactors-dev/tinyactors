@@ -280,7 +280,7 @@
     <feature name="Logical_OR_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Multiplication" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Multiplication_assignment" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="Nullish_coalescing" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Nullish_coalescing" area="operators" status="partial">Scalar and BigInt expressions preserve their left value, including false, signed zero and NaN. Null and undefined evaluate the fallback. Known present operands remove fallback code and its imports from the image. Dynamic union types await tagged values.</feature>
     <feature name="Nullish_coalescing_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Object_initializer" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Operator_precedence" area="operators" status="partial">Supported unary, binary, logical, conditional and yield expressions preserve their ECMAScript precedence and associativity.</feature>
@@ -312,7 +312,7 @@
     <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="new" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="null" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="null" area="operators" status="partial">Null literals and inferred locals support strict equality, truth tests, unary plus, Math conversion and nullish coalescing.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="typeof" area="operators" status="planned">Outside the first executable profile.</feature>

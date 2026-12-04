@@ -18,12 +18,18 @@ enum {
     TA_BREAK_LOOP,
     TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
+    TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
+
+static inline uint8_t ta_wasm_type(uint8_t type)
+{
+    return type == TA_BIGINT || type == TA_NULL ? TA_BOOLEAN : type;
+}
 
 typedef struct {
     ta_bytes text;

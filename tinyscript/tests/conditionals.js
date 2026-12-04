@@ -28,4 +28,15 @@ export function main() {
     if (void seen(6)) { console.log(99); }
     true ? discard(7) : discard(99);
     console.log(shadow(0, 3, 13));
+    const empty = null;
+    console.log(empty ?? seen(8));
+    console.log(discard(9) ?? seen(10));
+    console.log(0 ?? seen(99));
+    console.log(+(false ?? seen(99)));
+    console.log(NaN ?? seen(99));
+    console.log(0n ?? seen(99));
+    console.log(+(null === null) + +(null !== undefined) + +(!empty));
+    console.log(Math.max(empty, -2));
+    console.log(1 + ((empty ?? 0) || 4));
+    console.log(1 / (-0 ?? 1));
 }

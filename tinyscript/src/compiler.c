@@ -76,7 +76,21 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+
+/* A fallback whose left operand is known to exist is checked by the
+ * compiler, then all contributions from the fallback are discarded. */
+typedef struct {
+    size_t arena_used;
+    size_t code_length;
+    size_t data_length;
+    ta_call_site *calls;
+    uint32_t intrinsic_count;
+    uint32_t local_count;
+    uint32_t logical_slots[2];
+    bool input_memory;
+    bool export_memory;
+} ta_emission_mark;
 
 typedef struct {
     uint8_t kind;
@@ -88,6 +102,7 @@ typedef struct {
     uint32_t commas;
     uint32_t saved_slot;
     size_t code_start;
+    ta_emission_mark *fallback;
 } ta_operator;
 
 typedef struct {
@@ -499,6 +514,10 @@ static bool ta_binary(ta_token token, ta_operator *operator)
         {">", TA_OP_F64_GT, 4}, {">=", TA_OP_F64_GE, 4},
         {"===", TA_OP_F64_EQ, 3}, {"!==", TA_OP_F64_NE, 3},
     };
+    if (ta_is(token, "??")) {
+        *operator = (ta_operator){.kind = TA_NULLISH, .precedence = 1};
+        return true;
+    }
     if (ta_is(token, "&&") || ta_is(token, "||")) {
         bool both = ta_is(token, "&&");
         *operator = (ta_operator){.kind = TA_SHORT_CIRCUIT, .opcode = both ? 0 : 1,
@@ -538,7 +557,7 @@ static uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
 static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
-        case TA_BOOLEAN: return true;
+        case TA_NULL: case TA_BOOLEAN: return true;
         case TA_VOID:
             ta_write_byte(&body->writer, TA_OP_I32_CONST);
             ta_write_signed(&body->writer, 0);
@@ -561,9 +580,9 @@ static void ta_logical_left(ta_body *body, const ta_operator *operator)
 {
     uint8_t type = operator->value_type;
     if (type == TA_VOID) return;
-    if (type == TA_BOOLEAN) {
+    if (type == TA_BOOLEAN || type == TA_NULL) {
         ta_write_byte(&body->writer, TA_OP_I32_CONST);
-        ta_write_signed(&body->writer, operator->opcode == 0 ? 0 : 1);
+        ta_write_signed(&body->writer, type == TA_NULL || operator->opcode == 0 ? 0 : 1);
     } else ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator->saved_slot);
 }
 
@@ -585,7 +604,7 @@ static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *oper
     if (!ta_truth(reader, body, type)) return false;
     ++body->labels;
     ta_write_byte(&body->writer, TA_OP_IF);
-    ta_write_byte(&body->writer, type == TA_BIGINT ? TA_BOOLEAN : type);
+    ta_write_byte(&body->writer, ta_wasm_type(type));
     if (operator->opcode != 0) {
         ta_logical_left(body, operator);
         ta_write_byte(&body->writer, TA_OP_ELSE);
@@ -593,9 +612,58 @@ static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *oper
     return true;
 }
 
+static bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *operator)
+{
+    if (operator->value_type == TA_VOID) return true;
+    if (operator->value_type == TA_NULL) {
+        ta_write_byte(&body->writer, TA_OP_DROP);
+        return true;
+    }
+    ta_program *program = body->program;
+    size_t used = program->scratch->used;
+    ta_emission_mark *mark = ta_allocate(program->scratch, sizeof *mark, _Alignof(ta_emission_mark));
+    if (mark == NULL) return ta_error(reader, "fallback exceeds compilation workspace");
+    *mark = (ta_emission_mark){
+        .arena_used = used, .code_length = program->code.length, .data_length = program->data.length,
+        .calls = program->calls, .intrinsic_count = program->intrinsic_count,
+        .local_count = body->function->local_count,
+        .logical_slots = {body->logical_slots[0], body->logical_slots[1]},
+        .input_memory = program->input_memory, .export_memory = program->export_memory,
+    };
+    operator->fallback = mark;
+    return true;
+}
+
+static void ta_discard_fallback(ta_body *body, const ta_emission_mark *mark)
+{
+    ta_program *program = body->program;
+    while (program->intrinsic_count > mark->intrinsic_count) {
+        uint8_t intrinsic = program->intrinsics[--program->intrinsic_count];
+        program->intrinsic_slots[intrinsic] = 0;
+    }
+    program->code.length = mark->code_length;
+    program->data.length = mark->data_length;
+    program->calls = mark->calls;
+    program->input_memory = mark->input_memory;
+    program->export_memory = mark->export_memory;
+    body->function->local_count = mark->local_count;
+    body->logical_slots[0] = mark->logical_slots[0];
+    body->logical_slots[1] = mark->logical_slots[1];
+    program->scratch->used = mark->arena_used;
+}
+
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
+    if (operator.kind == TA_NULLISH) {
+        if (expression->depth != operator.base + 1) return ta_error(reader, "missing nullish fallback");
+        if (body->writer.failed) return ta_error(reader, "expression exceeds compilation workspace");
+        if (operator.fallback != NULL) {
+            ta_discard_fallback(body, operator.fallback);
+            expression->types[operator.base] = operator.value_type;
+        }
+        return true;
+    }
     if (operator.kind == TA_ALTERNATE) {
         if (expression->depth != operator.base + 1 || expression->types[operator.base] != operator.value_type)
             return ta_error(reader, "conditional branches require the same value representation");
@@ -624,7 +692,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             *top = TA_VOID;
         } else {
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
-            if (*top == TA_BOOLEAN) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
+            if (*top == TA_BOOLEAN || *top == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
             if (*top == TA_VOID) {
                 ta_write_byte(&body->writer, TA_OP_F64_CONST);
                 ta_write_double(&body->writer, ta_binary64_nan());
@@ -642,7 +710,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
     if (operator.kind == TA_BINARY && (operator.opcode == TA_OP_F64_EQ || operator.opcode == TA_OP_F64_NE)) {
         uint8_t left = expression->types[expression->depth - 2];
         uint8_t right = expression->types[expression->depth - 1];
-        if (left != right || left == TA_BOOLEAN || left == TA_VOID) {
+        if (left != right || left == TA_BOOLEAN || left == TA_NULL || left == TA_VOID) {
             bool equal = operator.opcode == TA_OP_F64_EQ;
             if (left != right || left == TA_VOID) {
                 if (right != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -753,7 +821,7 @@ static bool ta_math_argument(ta_reader *reader, ta_writer *writer, ta_expression
     if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas != 0)) {
         if (input != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
     } else {
-        if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+        if (input == TA_BOOLEAN || input == TA_NULL) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
         else if (input == TA_VOID) ta_number_constant(writer, ta_binary64_nan());
         else if (input != TA_NUMBER) return ta_error(reader, "Math operand requires Number conversion");
         if (kind == TA_MATH_UNARY || call->commas != 0) ta_write_byte(writer, opcode);
@@ -878,10 +946,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_write_double(&body->writer, value);
         expression->types[expression->depth++] = TA_NUMBER;
         expression->wants_operand = false;
-    } else if (ta_is(token, "true") || ta_is(token, "false")) {
+    } else if (ta_is(token, "true") || ta_is(token, "false") || ta_is(token, "null")) {
         ta_write_byte(&body->writer, TA_OP_I32_CONST);
         ta_write_signed(&body->writer, ta_is(token, "true"));
-        expression->types[expression->depth++] = TA_BOOLEAN;
+        expression->types[expression->depth++] = ta_is(token, "null") ? TA_NULL : TA_BOOLEAN;
         expression->wants_operand = false;
     } else if (ta_is(token, "yield")) {
         if (!body->function->generator || (expression->count != 0 &&
@@ -994,7 +1062,7 @@ static bool ta_local_arguments(ta_bytes code, ta_arguments *arguments)
 static bool ta_inline_branch_body(const ta_function *function)
 {
     ta_bytes code = function->code;
-    if (function->result_type == TA_VOID || function->result_type == TA_BIGINT ||
+    if (function->result_type == TA_VOID || function->result_type == TA_BIGINT || function->result_type == TA_NULL ||
         code.length < 4 || code.length > 192 ||
         code.data[code.length - 2] != TA_OP_UNREACHABLE || code.data[code.length - 1] != TA_OP_END)
         return false;
@@ -1038,7 +1106,7 @@ static void ta_copy_inline_body(ta_writer *writer, const ta_function *callee, ta
     uint32_t depth = 0;
     if (frame.branch_body) {
         ta_write_byte(writer, TA_OP_BLOCK);
-        ta_write_byte(writer, callee->result_type);
+        ta_write_byte(writer, ta_wasm_type(callee->result_type));
     }
     size_t position = 0;
     size_t end = callee->code.length - (frame.branch_body ? 1u : 3u);
@@ -1173,7 +1241,7 @@ static bool ta_conditional(ta_reader *reader, ta_body *body, ta_expression *expr
         marker->kind = TA_ALTERNATE;
         marker->value_type = expression->types[--expression->depth];
         if (body->writer.failed) return false;
-        body->writer.output->data[marker->code_start] = marker->value_type == TA_BIGINT ? TA_BOOLEAN : marker->value_type;
+        body->writer.output->data[marker->code_start] = ta_wasm_type(marker->value_type);
         ta_write_byte(&body->writer, TA_OP_ELSE);
     }
     expression->wants_operand = true;
@@ -1211,10 +1279,23 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else {
             ta_operator operator;
             if (!ta_binary(token, &operator)) break;
-            while (expression.count != 0 &&
-                   expression.operators[expression.count - 1].kind >= TA_UNARY &&
-                   expression.operators[expression.count - 1].precedence >= operator.precedence)
+            while (expression.count != 0) {
+                const ta_operator *top = &expression.operators[expression.count - 1];
+                if (top->kind < TA_UNARY) break;
+                if ((top->kind == TA_SHORT_CIRCUIT && operator.kind == TA_NULLISH) ||
+                    (top->kind == TA_NULLISH && operator.kind == TA_SHORT_CIRCUIT)) {
+                    ta_error(reader, "parenthesize nullish coalescing with logical operators");
+                    return 0;
+                }
+                if (top->precedence < operator.precedence) break;
                 if (!ta_reduce(reader, body, &expression)) return 0;
+            }
+            if (operator.kind == TA_NULLISH) {
+                if (expression.depth == 0) return 0;
+                operator.base = --expression.depth;
+                operator.value_type = expression.types[operator.base];
+                if (!ta_start_nullish(reader, body, &operator)) return 0;
+            }
             if (operator.kind == TA_SHORT_CIRCUIT) {
                 if (expression.depth == 0) return 0;
                 operator.value_type = expression.types[expression.depth - 1];
@@ -1260,8 +1341,8 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     uint8_t expected = ta_annotation(reader, 0, NULL);
     if (!ta_expect(reader, "=")) return false;
     uint8_t type = ta_compile_expression(reader, body);
-    if (type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT)
-        return ta_error(reader, "local must hold a Number, BigInt, or boolean");
+    if (type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL)
+        return ta_error(reader, "local must hold a Number, BigInt, boolean or null");
     if (expected != 0 && expected != type) return ta_error(reader, "local initializer type mismatch");
     ta_function *function = body->function;
     if (function->local_count >= TA_MAX_LOCALS - function->parameter_count)
