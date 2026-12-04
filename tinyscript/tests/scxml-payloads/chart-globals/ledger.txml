@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- A chart-level script's function, var and let are a session's state
+across hibernation and a snapshot: the function is made again by the
+script's declarations, the var and the let come back with their values,
+and the script's statements do not run again. -->
+<scxml initial="open" conf:datamodel="" version="1.0" name="ledger"
+       xmlns="http://www.w3.org/2005/07/scxml" xmlns:conf="http://www.w3.org/2005/scxml-conformance">
+  <script>
+    function credit(total, amount) { return total + amount; }
+    var entries = 0;
+    let balance = 100;
+    const currency = 'EUR';
+    var loads = (typeof loads === 'number' ? loads : 0) + 1;
+  </script>
+  <state id="open">
+    <transition event="deposit">
+      <script>balance = credit(balance, 25); entries += 1;</script>
+    </transition>
+    <transition event="check" cond="entries === 2 &amp;&amp; balance === 150 &amp;&amp; currency === 'EUR' &amp;&amp; loads === 1 &amp;&amp; credit(1, 2) === 3" conf:targetpass=""/>
+    <transition event="check" conf:targetfail=""/>
+  </state>
+  <conf:pass/>
+  <conf:fail/>
+</scxml>
