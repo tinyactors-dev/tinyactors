@@ -190,6 +190,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
         program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
             .script = true, .name = unit.export_name, .end = at.source->count, .result_type = TA_VOID};
     }
+    if (!ta_template_sites(compilation, program)) return false;
     if (program->evaluate_modules) {
         if (program->function_count == TA_MAX_FUNCTIONS) return false;
         ta_function *start = &program->functions[program->function_count++];
