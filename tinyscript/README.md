@@ -445,16 +445,16 @@ the plan, so update both in one commit):
 |---|---|---|
 | p0-land | done (8ccad33a) | Tinyscript follows the repository's rules on its branch |
 | p0-plan | done (c1f3d9b2) | The plan is part of the checked specification |
-| p0-census | todo | Each feature carries its measured tier and frequency |
+| p0-census | doing | Each feature carries its measured tier and frequency |
 | p0-corpus-upstream | todo | The pinned projects become corpus programs |
-| p0-transcripts | todo | Canned answers in XML, replayed by one driver |
+| p0-transcripts | doing | Canned answers in XML, replayed by one driver |
 | p0-corpus-blind | todo | Programs generated blind against vendored libraries |
 | p0-corpus-charts | todo | Chart code as a corpus of its own |
-| p0-test262 | todo | test262 in strict mode, per feature |
+| p0-test262 | doing | test262 in strict mode, per feature |
 | p0-bench | todo | One instruction gate over every workload |
 | p0-memory | todo | Bytes per session beside QuickJS |
-| p1-sessions-spike | todo | What a session needs, measured before the heap is frozen |
-| p1-split | todo | The compiler and interpreter in reviewable modules |
+| p1-sessions-spike | doing | What a session needs, measured before the heap is frozen |
+| p1-split | doing | The compiler and interpreter in reviewable modules |
 | p1-heap-api | todo | A frozen internal heap and object interface |
 | p1-sessions | todo | Many sessions in one instance's memory |
 | p1-state | todo | A session is stored as its values |

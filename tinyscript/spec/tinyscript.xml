@@ -1626,7 +1626,7 @@
           <check kind="query">spec/plan.xq with action=next lists the packets whose prerequisites are done.</check>
         </done-when>
       </packet>
-      <packet id="p0-census" status="todo" after="p0-land" decisions="d-corpus">
+      <packet id="p0-census" status="doing" after="p0-land" decisions="d-corpus">
         <title>Each feature carries its measured tier and frequency</title>
         <covers case="scxml-datamodel-boundaries"/>
         <now>spec/census.xq exists and produced the findings of the corpus element by hand, over clones outside the repository.</now>
@@ -1655,7 +1655,7 @@
           <check kind="command">QuickJS-ng runs every selected program to a recorded output.</check>
         </done-when>
       </packet>
-      <packet id="p0-transcripts" status="todo" after="p0-land" decisions="d-transcripts">
+      <packet id="p0-transcripts" status="doing" after="p0-land" decisions="d-transcripts">
         <title>Canned answers in XML, replayed by one driver</title>
         <covers case="realm-and-host-policies"/>
         <now>Tests are CLI scripts and a C embedding test; host replies are written in C for each case.</now>
@@ -1697,7 +1697,7 @@
           <check kind="suite">Every chart of the corpus reaches its expected outcome, or is listed with its reason.</check>
         </done-when>
       </packet>
-      <packet id="p0-test262" status="todo" after="p0-census" decisions="d-test262 d-strict">
+      <packet id="p0-test262" status="doing" after="p0-census" decisions="d-test262 d-strict">
         <title>test262 in strict mode, per feature</title>
         <now>No test262 runner exists; conformance is shown by local tests and the W3C suite.</now>
         <then>test262 is pinned at one commit. A runner compiles each test in strict mode (noStrict tests skipped unless a sloppy exception covers them), maps its features tag to specification features, and writes pass rates per feature and per tier against a checked-in list of expected failures, each with its reason.</then>
@@ -1738,7 +1738,7 @@
     </phase>
 
     <phase id="p1" title="Change the shape before adding features">
-      <packet id="p1-sessions-spike" status="todo" after="p0-land" decisions="d-memory">
+      <packet id="p1-sessions-spike" status="doing" after="p0-land" decisions="d-memory">
         <title>What a session needs, measured before the heap is frozen</title>
         <covers case="managed-heap-and-weak-reachability"/>
         <now>A realm opens only with 256 KiB of workspace, and nobody has measured what it holds.</now>
@@ -1752,7 +1752,7 @@
           <check kind="query">The design section holds the measured breakdown and the list of functions, with the refutation's outcome.</check>
         </done-when>
       </packet>
-      <packet id="p1-split" status="todo" after="p0-land" gates="g-instructions">
+      <packet id="p1-split" status="doing" after="p0-land" gates="g-instructions">
         <title>The compiler and interpreter in reviewable modules</title>
         <now>compiler.c holds 434 KB and wasm.c 588 KB.</now>
         <then>Before any feature packet, both are split into the modules the modules element describes (binding, lowering, emission, validation, preparation, interpretation, heap, built-ins), each with its layer and dependencies checked.</then>
