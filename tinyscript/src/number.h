@@ -11,6 +11,11 @@ bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out);
 double ta_parse_integer(ta_bytes text, uint32_t radix);
 /* ECMAScript decimal Number::toString, at most 25 ASCII bytes. */
 size_t ta_number_ascii(double value, uint8_t out[32]);
+typedef enum { TA_NUMBER_FIXED, TA_NUMBER_PRECISION, TA_NUMBER_EXPONENTIAL } ta_number_format;
+enum { TA_FORMAT_BYTES = 128 };
+/* precision is in the method's validated range. -1 selects the omitted
+ * precision/exponential argument. Fixed always receives 0 through 100. */
+size_t ta_format_number(double value, ta_number_format format, int precision, uint8_t out[TA_FORMAT_BYTES]);
 bool ta_js_space(uint32_t unit);
 
 typedef struct {
