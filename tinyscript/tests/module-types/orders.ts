@@ -7,3 +7,5 @@ export function isPaid(status: Status | string): status is Status { return statu
 export function first(lines: readonly Line[]): Line | undefined { return lines[0]; }
 export function weight(bytes: Uint8Array): number { return bytes.length; }
 export const fallback: Purchase["id"] = "none";
+export type * from "./types.ts";
+export type * as Kinds from "./types.ts";
