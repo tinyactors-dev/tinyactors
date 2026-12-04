@@ -151,9 +151,9 @@
     <feature name="Int8Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Intl" area="built-in" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
-    <feature name="Iterator" area="built-in" status="planned">Implement the iterator protocol, closing, and standard iterator helpers.</feature>
+    <feature name="Iterator" area="built-in" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
     <feature name="JSON" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. General entry iterables, mutation-visible iterators, callbacks and subclass dispatch remain in scope.</feature>
+    <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
@@ -164,7 +164,7 @@
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Reflect" area="built-in" status="planned">Expose the standard reflective operations over the same object internal methods used by Proxy.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
-    <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. User-defined iterables, live iterators, set algebra and subclasses remain open.</feature>
+    <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Mixed-type concatenation, boxed strings and other prototype methods are planned.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -230,7 +230,7 @@
     <feature name="for" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="for-await...of" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="for...in" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="for...of" area="statements" status="partial">Loop over live arrays and string code points with a const or let binding. An array iterator reads length on each advance and visits holes as undefined. The built-in cursor lives in the invocation frame. General iterator protocol dispatch and closing remain in scope.</feature>
+    <feature name="for...of" area="statements" status="partial">Loop over arrays, string code points, Maps, Sets and their built-in iterators, including a dynamically typed source. Array length is read on each advance. Statically known arrays and strings use frame-local indices. A break leaves a built-in iterator positioned for its next call. User-defined iteration and closing remain in scope.</feature>
     <feature name="function" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="function*" area="statements" status="partial">An exported numeric generator can suspend, resume and unwind through its handlers using the host API. Guest generator objects remain open.</feature>
     <feature name="if...else" area="statements" status="partial">Braced and single-statement branches use ECMAScript truth conversion on supported values.</feature>
@@ -359,6 +359,15 @@
     <member path="Array.push" status="partial" evidence="tests/array-methods.ts">Appends all evaluated arguments in order and returns the new length.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-methods.ts">Removes the last index and returns the removed value or undefined.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
+    <member path="Array.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Array.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Array.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Set.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Set.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Set.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Map.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Map.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Map.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Set.Set" status="partial" evidence="tests/sets.js">Construct from no argument, null, undefined, another built-in Set, an array, or string code points.</member>
     <member path="Set.add" status="partial" evidence="tests/sets.js">Returns the receiver, with identity and value semantics for executable types.</member>
     <member path="Set.clear" status="partial" evidence="tests/sets.js">Empties the receiver while retaining its identity.</member>
@@ -367,7 +376,7 @@
     <member path="Set.size" status="partial" evidence="tests/sets.js">Reads the live entry count.</member>
     <member path="Set.key_equality_for_zeros" status="implemented" evidence="tests/sets.js">Signed zeros occupy the same entry.</member>
     <member path="Map.Map" status="partial" evidence="tests/maps.ts">Construct an empty Map, copy another built-in Map, or consume an array of entries.</member>
-    <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Consume an array of entries or another built-in Map. General entry iterables await iterator support.</member>
+    <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Consume arrays, Maps, Sets of entries, and explicit built-in iterators. User-defined iterator hooks remain open.</member>
     <member path="Map.Map.null_allowed" status="partial" evidence="tests/maps.ts">Null initializes an empty Map.</member>
     <member path="Map.set" status="partial" evidence="tests/maps.ts">Insert or replace a tagged value and return the receiver.</member>
     <member path="Map.get" status="partial" evidence="tests/maps.ts">Return the stored value or undefined.</member>
@@ -514,7 +523,7 @@
   </host-protocol>
   <type-names>
     <atom name="undefined" kinds="void"/>
-    <atom name="object" kinds="null set map array"/>
+    <atom name="object" kinds="null set map array iterator iter_result"/>
     <atom name="boolean" kinds="boolean"/>
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
@@ -559,6 +568,8 @@
     <signature name="key-in-array" arguments="f64 i32" result="i32" extension="array"/>
     <signature name="value-pair" arguments="i64 i64" result="i64" extension="value"/>
     <signature name="handle-to-value" arguments="i32" result="i64" extension="array"/>
+    <signature name="iterator-factory" arguments="i64 i32" result="i32" extension="iterator"/>
+    <signature name="table-consume" arguments="i32 i64" result="void" extension="iterator"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -634,6 +645,13 @@
     <intrinsic id="70" name="array_single" type="set-value" extension="array"/>
     <intrinsic id="71" name="array_is_array" type="value-to-test" extension="array"/>
     <intrinsic id="72" name="string_iter_element" type="string-index-to-unit" extension="string"/>
+    <intrinsic id="73" name="iter_make" type="iterator-factory" extension="iterator"/>
+    <intrinsic id="74" name="iter_step" type="handle-to-value" extension="iterator"/>
+    <intrinsic id="75" name="iter_next" type="i32-to-i32" extension="iterator"/>
+    <intrinsic id="76" name="iter_result_done" type="i32-to-i32" extension="iterator"/>
+    <intrinsic id="77" name="iter_result_value" type="handle-to-value" extension="iterator"/>
+    <intrinsic id="78" name="map_consume" type="table-consume" extension="iterator"/>
+    <intrinsic id="79" name="set_consume" type="table-consume" extension="iterator"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

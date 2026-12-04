@@ -21,6 +21,8 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_ITERATOR = 8,
+    TA_ITER_RESULT = 9,
     TA_ARRAY = 7, /* Invocation-owned identity. */
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
@@ -40,6 +42,8 @@ enum {
     TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_COUNT
 };
 
+enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL };
+
 unsigned ta_type_name(uint8_t kind);
 ta_bytes ta_type_name_units(unsigned index);
 
@@ -50,7 +54,7 @@ static inline bool ta_collection_type(uint8_t kind)
 
 static inline bool ta_object_type(uint8_t kind)
 {
-    return kind == TA_ARRAY || ta_collection_type(kind);
+    return kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind);
 }
 
 static inline uint8_t ta_wasm_type(uint8_t type)

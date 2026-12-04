@@ -12,15 +12,16 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 65,100,834 | 83,279,226 | 155,584,112 | 21.8% |
-| Numeric loop with a helper | 65,100,852 | 156,179,616 | 236,884,502 | 58.3% |
-| Branching reconnect policy | 206,451,112 | 328,454,104 | 576,553,938 | 37.1% |
-| Clamp a retry deadline with Math.min/max | 28,398,937 | 95,503,909 | 155,639,743 | 70.3% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,481,221 | 20,179,998 | 24,810,932 | 67.9% |
-| Append status lines and branch from a saved header | 1,970,150 | 2,601,207 | 3,445,453 | 24.3% |
-| Deduplicate message IDs within each batch | 32,748,265 | 35,740,038 | 93,969,300 | 8.4% |
-| Track the last offset for each of 64 partitions | 9,092,966 | 13,125,404 | 39,035,131 | 30.7% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,789,842 | 8,699,925 | 15,294,250 | 22.0% |
+| Numeric loop | 65,400,830 | 83,279,226 | 155,584,112 | 21.5% |
+| Numeric loop with a helper | 65,400,848 | 156,179,616 | 236,884,502 | 58.1% |
+| Branching reconnect policy | 206,751,108 | 328,454,104 | 576,553,938 | 37.1% |
+| Clamp a retry deadline with Math.min/max | 28,498,933 | 95,503,909 | 155,639,725 | 70.2% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,451,214 | 20,179,998 | 24,810,948 | 68.0% |
+| Append status lines and branch from a saved header | 1,961,965 | 2,601,207 | 3,445,453 | 24.6% |
+| Deduplicate message IDs within each batch | 32,670,931 | 35,740,038 | 93,969,293 | 8.6% |
+| Track the last offset for each of 64 partitions | 9,130,563 | 13,125,404 | 39,035,131 | 30.4% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,901,944 | 8,699,925 | 15,294,250 | 20.7% |
+| Sum pending counts across live partition records | 5,912,006 | 8,454,660 | 11,364,462 | 30.1% |
 
 ## Reproduce
 
@@ -68,6 +69,11 @@ numeric array access and tagged value operations directly on registers.
 A sparse write or nonnumeric conversion resumes at the original expression
 with its operands intact. A numeric literal on the right of `??` needs no
 conditional block because evaluating it has no side effects.
+
+The live partition dashboard samples all 64 Map values after each of 200
+updates and returns 999,424. Explicit iterator calls produce fresh result
+objects. An internal loop can read the value and exhaustion marker in one
+operation. The original two-call loop used 9,838,226 instructions.
 
 These counts describe warm invocation on these workloads. Startup, general
 JavaScript objects, collection pauses and SCXML workloads remain unmeasured.

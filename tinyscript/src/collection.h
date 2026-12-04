@@ -19,6 +19,8 @@ typedef struct {
 } ta_key_entry;
 
 typedef struct {
+    uint64_t *ordinals; /* Lazily allocated when an iterator observes the table. */
+    uint64_t last_ordinal;
     uint32_t *buckets;
     uint64_t *values; /* Allocated only for Map. Indexed alongside entries. */
     bool mapped;
@@ -31,6 +33,11 @@ typedef struct {
 
 typedef struct { ta_key key; uint64_t value; } ta_map_pair;
 
+typedef struct { uint64_t after; uint32_t hint; } ta_table_cursor;
+
+bool ta_table_observe(ta_ordered_table *table, ta_arena *arena);
+/* One-based slot. Zero means the cursor reached the end. */
+uint32_t ta_table_advance(const ta_ordered_table *table, ta_table_cursor *cursor);
 bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena);
 /* -1 on allocation failure, otherwise the JavaScript deletion result. */
 int ta_map_delete(ta_ordered_table *map, const ta_key *key, ta_arena *arena);
