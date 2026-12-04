@@ -144,6 +144,39 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     [TA_NATIVE_CONSOLE_LOG] = { "log", 6, {'l',0,'o',0,'g',0}, 0, 0, 0, 0 },
 };
 </xsl:text>
+    <!-- The methods of each owner after Object.prototype's, by id, so a member lookup reads only its owner's. -->
+    <xsl:variable name="abi" select="native-abi/entry"/>
+    <xsl:variable name="owned" as="xs:string*">
+      <xsl:for-each select="$callable-methods">
+        <xsl:variable name="suffix" select="upper-case(@name)"/>
+        <xsl:sequence select="'TA_' || upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_')) || ' ' || $abi[@name = $suffix]/@id"/>
+      </xsl:for-each>
+      <xsl:for-each select="$prototype-functions">
+        <xsl:variable name="suffix" select="'PROTO_' || upper-case(translate(@path, '.@', '_'))"/>
+        <xsl:sequence select="'TA_' || (if (starts-with(@path, 'Object.')) then 'RECORD' else upper-case(substring-before(@path, '.'))) || ' ' || $abi[@name = $suffix]/@id"/>
+      </xsl:for-each>
+      <xsl:for-each select="native-methods/iterator">
+        <xsl:variable name="suffix" select="upper-case(@source) || '_ITERATOR_NEXT'"/>
+        <xsl:sequence select="'TA_ITERATOR ' || $abi[@name = $suffix]/@id"/>
+      </xsl:for-each>
+      <xsl:sequence select="'TA_FUNCTION ' || $abi[@name = 'PROTO_FUNCTION_PROTOTYPE']/@id"/>
+    </xsl:variable>
+    <xsl:variable name="owners" select="sort(distinct-values($owned ! substring-before(., ' ')))"/>
+    <xsl:text>static const uint16_t ta_native_by_owner[] = {
+</xsl:text>
+    <xsl:for-each select="$owners">
+      <xsl:variable name="owner" select="."/>
+      <xsl:value-of select="'    ' || string-join(sort($owned[substring-before(., ' ') = $owner] ! xs:integer(substring-after(., ' '))) ! string(.), ', ') || ',&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+static const struct { uint8_t owner; uint16_t first, count; } ta_native_owners[] = {
+</xsl:text>
+    <xsl:for-each select="$owners">
+      <xsl:variable name="owner" select="."/>
+      <xsl:value-of select="'    { ' || $owner || ', ' || count($owned[substring-before(., ' ') lt $owner]) || ', ' || count($owned[substring-before(., ' ') = $owner]) || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+</xsl:text>
     <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="array-visitors/method[not(@lowered = 'true')]">

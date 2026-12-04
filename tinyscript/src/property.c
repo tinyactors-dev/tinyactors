@@ -299,9 +299,15 @@ unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, c
     if (ta_same_property(key, &constructor))
         for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot)
             if (!ta_constructors[slot].error && ta_constructors[slot].kind == kind) return ta_constructors[slot].id;
-    for (unsigned id = TA_NATIVE_ERROR_TOSTRING + 1; id < TA_NATIVE_COUNT; ++id) {
-        if (id != TA_NATIVE_PROTO_STRING_ITERATOR && ta_native_methods[id].owner == kind &&
-            ta_equal(name.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) return id;
+    for (unsigned owner = 0; owner < sizeof ta_native_owners / sizeof ta_native_owners[0]; ++owner) {
+        if (ta_native_owners[owner].owner != kind) continue;
+        const uint16_t *ids = ta_native_by_owner + ta_native_owners[owner].first;
+        for (unsigned at = 0; at < ta_native_owners[owner].count; ++at) {
+            unsigned id = ids[at];
+            if (id > TA_NATIVE_ERROR_TOSTRING && id != TA_NATIVE_PROTO_STRING_ITERATOR &&
+                ta_equal(name.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) return id;
+        }
+        break;
     }
     return TA_NATIVE_INVALID;
 }
