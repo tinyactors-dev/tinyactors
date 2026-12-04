@@ -926,6 +926,25 @@ static bool ta_compile_visitor(ta_compilation *compilation, ta_program *p,
     return true;
 }
 
+/* Whether name starts with member. */
+static bool ta_member_prefix(const char *member, const char *name)
+{
+    unsigned i = 0;
+    while (member[i] && member[i] == name[i]) ++i;
+    return !member[i];
+}
+
+/* Whether the program names a member that reaches a lowered body of the wider visitor: one of the
+ * visitor's names that starts with the body's member (replaceAll reaches @@replace), or the String global. */
+static bool ta_lowered_named(const ta_program *p, const char *member)
+{
+    _Static_assert(TA_WIDE_VISITOR_NAMES <= 64, "one bit per name of the wider visitor");
+    if (p->names_string && ta_member_prefix(member, "String")) return true;
+    for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
+        if ((p->wide_named >> k & 1u) && ta_member_prefix(member, ta_wide_visitor_names[k])) return true;
+    return false;
+}
+
 bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
                               ta_tinyscript_compiler *scanner, uint32_t source)
 {
@@ -961,11 +980,29 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
     for (uint32_t i = 0; p->promise_source && i < p->definitions; ++i) /* The promise driver's module has one function. */
         if (p->functions[i].source + 1 == p->promise_source) p->promise_driver = i + 1;
     if (p->dispatch && p->dynamic_visitors) {
-        p->array_visitor = p->function_count + 1;
         /* The wider visitor only where the program names one of its members: elsewhere
          * the program compiles exactly the visitor it did before. */
         const char *visitor = p->extended_visitors ? ta_wide_visitors : ta_dynamic_visitors;
+        /* A lowered member the wider visitor calls by name follows it, its signature (list, callback, option): any
+         * declared before the call is read. Parsed after the visitor, it reuses the parser memory the visitor freed. */
+        uint32_t next = p->function_count + 1;
+        for (unsigned k = 0; p->extended_visitors && k < TA_LOWERED_COUNT; ++k) {
+            if (!ta_lowered_visitors[k].wide) continue;
+            if (!ta_reserve_functions(p, next + 1)) return false;
+            ta_function *fn = &p->functions[next];
+            *fn = (ta_function){.parameter_count = 3, .result_type = TA_DYNAMIC};
+            fn->parameter_types[0] = fn->parameter_types[1] = fn->parameter_types[2] = TA_DYNAMIC;
+            p->wide_lowered[k] = next++;
+        }
+        p->array_visitor = p->function_count + 1;
         if (!ta_compile_visitor(compilation, p, scanner, source, visitor, TA_DYNAMIC, 0)) return false;
+        if (p->function_count != p->array_visitor) return false;
+        for (unsigned k = 0; p->extended_visitors && k < TA_LOWERED_COUNT; ++k) {
+            if (!ta_lowered_visitors[k].wide) continue;
+            p->functions[p->function_count] = (ta_function){0};
+            const char *body = ta_lowered_named(p, ta_lowered_visitors[k].member) ? ta_lowered_visitors[k].source : ta_lowered_visitors[k].stub;
+            if (!ta_compile_visitor(compilation, p, scanner, source, body, TA_DYNAMIC, 0)) return false;
+        }
     }
     return true;
 }

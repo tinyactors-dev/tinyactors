@@ -4202,7 +4202,7 @@ built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/prototype/valueOf/S15.7.4.4_A2_T03.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 362 failing (unsupported 11, runtime-error 351); most often uncaught exception: TypeError: Invalid property receiver
+# built-ins/Object: 358 failing (unsupported 11, runtime-error 347); most often uncaught exception: TypeError: Invalid property receiver
 built-ins/Object/S15.2.1.1_A3_T3.js
 built-ins/Object/S15.2.2.1_A2_T5.js
 built-ins/Object/S15.2.2.1_A6_T3.js
@@ -4424,8 +4424,6 @@ built-ins/Object/getOwnPropertySymbols/proxy-invariant-not-extensible-absent-str
 built-ins/Object/getOwnPropertySymbols/proxy-invariant-not-extensible-extra-string-key.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-25.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-30.js
-built-ins/Object/groupBy/invalid-property-key.js
-built-ins/Object/groupBy/toPropertyKey.js
 built-ins/Object/hasOwn/symbol_property_toPrimitive.js
 built-ins/Object/hasOwn/symbol_property_toString.js
 built-ins/Object/hasOwn/symbol_property_valueOf.js
@@ -4525,7 +4523,6 @@ built-ins/Object/prototype/toString/symbol-tag-generators-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-map-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js
 built-ins/Object/prototype/toString/symbol-tag-override-instances.js
-built-ins/Object/prototype/toString/symbol-tag-promise-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-set-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-string-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-weakmap-builtin.js
@@ -4553,7 +4550,6 @@ built-ins/Object/seal/seal-generatorfunction.js
 built-ins/Object/seal/seal-int16array.js
 built-ins/Object/seal/seal-int32array.js
 built-ins/Object/seal/seal-int8array.js
-built-ins/Object/seal/seal-promise.js
 built-ins/Object/seal/seal-proxy.js
 built-ins/Object/seal/seal-sharedarraybuffer.js
 built-ins/Object/seal/seal-uint16array.js
@@ -4566,15 +4562,8 @@ built-ins/Object/values/observable-operations.js
 built-ins/Object/values/order-after-define-property.js
 built-ins/Object/values/tamper-with-global-object.js
 
-# built-ins/Promise: 729 failing (unsupported 8, runtime-error 721); most often unsupported runtime operation: Promise
-built-ins/Promise/Symbol.species/length.js
-built-ins/Promise/Symbol.species/prop-desc.js
-built-ins/Promise/Symbol.species/symbol-species.js
+# built-ins/Promise: 112 failing (wrong-output 1, unsupported 8, runtime-error 103); most often uncaught exception: Error: asyncTest called without async flag
 built-ins/Promise/all/ctx-non-ctor.js
-built-ins/Promise/all/length.js
-built-ins/Promise/all/name.js
-built-ins/Promise/all/prop-desc.js
-built-ins/Promise/all/resolve-element-function-length.js
 built-ins/Promise/all/resolve-throws-iterator-return-is-not-callable.js
 built-ins/Promise/all/resolve-throws-iterator-return-null-or-undefined.js
 built-ins/Promise/allKeyed/arg-is-function.js
@@ -4622,14 +4611,8 @@ built-ins/Promise/allKeyed/resolves-empty-object.js
 built-ins/Promise/allKeyed/result-property-descriptors.js
 built-ins/Promise/allKeyed/symbol-keys.js
 built-ins/Promise/allSettled/ctx-non-ctor.js
-built-ins/Promise/allSettled/length.js
-built-ins/Promise/allSettled/name.js
-built-ins/Promise/allSettled/prop-desc.js
-built-ins/Promise/allSettled/reject-element-function-length.js
-built-ins/Promise/allSettled/resolve-element-function-length.js
 built-ins/Promise/allSettled/resolve-throws-iterator-return-is-not-callable.js
 built-ins/Promise/allSettled/resolve-throws-iterator-return-null-or-undefined.js
-built-ins/Promise/allSettled/resolved-then-catch-finally.js
 built-ins/Promise/allSettledKeyed/arg-is-function.js
 built-ins/Promise/allSettledKeyed/arg-not-object-reject-bigint.js
 built-ins/Promise/allSettledKeyed/arg-not-object-reject.js
@@ -4675,60 +4658,23 @@ built-ins/Promise/allSettledKeyed/result-property-descriptors.js
 built-ins/Promise/allSettledKeyed/symbol-keys.js
 built-ins/Promise/any/ctx-non-ctor.js
 built-ins/Promise/any/iter-arg-is-poisoned.js
-built-ins/Promise/any/length.js
-built-ins/Promise/any/name.js
-built-ins/Promise/any/prop-desc.js
-built-ins/Promise/any/reject-element-function-length.js
 built-ins/Promise/any/resolve-throws-iterator-return-is-not-callable.js
 built-ins/Promise/any/resolve-throws-iterator-return-null-or-undefined.js
-built-ins/Promise/executor-function-length.js
-built-ins/Promise/executor-function-name.js
 built-ins/Promise/get-prototype-abrupt.js
-built-ins/Promise/length.js
-built-ins/Promise/name.js
 built-ins/Promise/promise.js
 built-ins/Promise/proto-from-ctor-realm.js
-built-ins/Promise/prototype/Symbol.toStringTag.js
-built-ins/Promise/prototype/catch/length.js
-built-ins/Promise/prototype/catch/name.js
-built-ins/Promise/prototype/catch/prop-desc.js
-built-ins/Promise/prototype/finally/length.js
-built-ins/Promise/prototype/finally/name.js
-built-ins/Promise/prototype/finally/prop-desc.js
 built-ins/Promise/prototype/finally/this-value-proxy.js
-built-ins/Promise/prototype/finally/this-value-then-not-callable.js
-built-ins/Promise/prototype/prop-desc.js
-built-ins/Promise/prototype/then/length.js
-built-ins/Promise/prototype/then/name.js
-built-ins/Promise/prototype/then/prop-desc.js
 built-ins/Promise/race/ctx-non-ctor.js
-built-ins/Promise/race/length.js
-built-ins/Promise/race/name.js
-built-ins/Promise/race/prop-desc.js
 built-ins/Promise/race/resolve-throws-iterator-return-is-not-callable.js
 built-ins/Promise/race/resolve-throws-iterator-return-null-or-undefined.js
-built-ins/Promise/reject-function-length.js
-built-ins/Promise/reject-function-name.js
 built-ins/Promise/reject/ctx-non-ctor.js
-built-ins/Promise/reject/length.js
-built-ins/Promise/reject/name.js
-built-ins/Promise/reject/prop-desc.js
-built-ins/Promise/resolve-function-length.js
-built-ins/Promise/resolve-function-name.js
 built-ins/Promise/resolve/ctx-non-ctor.js
-built-ins/Promise/resolve/length.js
-built-ins/Promise/resolve/name.js
-built-ins/Promise/resolve/prop-desc.js
 built-ins/Promise/try/args.js
 built-ins/Promise/try/ctx-ctor-for-error.js
 built-ins/Promise/try/ctx-non-ctor.js
-built-ins/Promise/try/length.js
-built-ins/Promise/try/name.js
-built-ins/Promise/try/prop-desc.js
 built-ins/Promise/try/return-value.js
 built-ins/Promise/try/throws.js
 built-ins/Promise/withResolvers/ctx-non-ctor.js
-built-ins/Promise/withResolvers/result.js
 
 # built-ins/Proxy: 300 failing (runtime-error 300); most often unsupported runtime operation: Proxy
 built-ins/Proxy/apply/arguments-realm.js
@@ -5058,7 +5004,7 @@ built-ins/Reflect/prop-desc.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 793 failing (unsupported 592, runtime-error 201); most often regExpUtils.js: outside the supported profile: expected a semicolon or line break
+# built-ins/RegExp: 736 failing (unsupported 592, runtime-error 144); most often regExpUtils.js: outside the supported profile: expected a semicolon or line break
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-negative-cases.js
@@ -5108,10 +5054,6 @@ built-ins/RegExp/from-regexp-like-get-flags-err.js
 built-ins/RegExp/from-regexp-like-get-source-err.js
 built-ins/RegExp/match-indices/indices-array-non-unicode-match.js
 built-ins/RegExp/match-indices/indices-array-unicode-match.js
-built-ins/RegExp/named-groups/functional-replace-global.js
-built-ins/RegExp/named-groups/functional-replace-non-global.js
-built-ins/RegExp/named-groups/groups-object-subclass-sans.js
-built-ins/RegExp/named-groups/groups-object-subclass.js
 built-ins/RegExp/prop-desc.js
 built-ins/RegExp/property-escapes/generated/ASCII.js
 built-ins/RegExp/property-escapes/generated/ASCII_Hex_Digit.js
@@ -5569,29 +5511,13 @@ built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Tag_Sequence.js
 built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence-negative-CharacterClass.js
 built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence.js
 built-ins/RegExp/proto-from-ctor-realm.js
-built-ins/RegExp/prototype/Symbol.match/builtin-success-g-set-lastindex-err.js
 built-ins/RegExp/prototype/Symbol.match/builtin-success-g-set-lastindex.js
 built-ins/RegExp/prototype/Symbol.match/builtin-y-coerce-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.match/coerce-arg-err.js
-built-ins/RegExp/prototype/Symbol.match/coerce-arg.js
 built-ins/RegExp/prototype/Symbol.match/coerce-global.js
-built-ins/RegExp/prototype/Symbol.match/exec-err.js
-built-ins/RegExp/prototype/Symbol.match/exec-invocation.js
-built-ins/RegExp/prototype/Symbol.match/exec-return-type-invalid.js
-built-ins/RegExp/prototype/Symbol.match/exec-return-type-valid.js
 built-ins/RegExp/prototype/Symbol.match/flags-tostring-error.js
-built-ins/RegExp/prototype/Symbol.match/g-coerce-result-err.js
-built-ins/RegExp/prototype/Symbol.match/g-get-exec-err.js
-built-ins/RegExp/prototype/Symbol.match/g-get-result-err.js
-built-ins/RegExp/prototype/Symbol.match/g-match-empty-coerce-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.match/g-match-empty-set-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.match/g-match-no-coerce-lastindex.js
-built-ins/RegExp/prototype/Symbol.match/g-match-no-set-lastindex.js
-built-ins/RegExp/prototype/Symbol.match/get-exec-err.js
 built-ins/RegExp/prototype/Symbol.match/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.match/get-global-err.js
 built-ins/RegExp/prototype/Symbol.match/get-unicode-error.js
-built-ins/RegExp/prototype/Symbol.match/this-val-non-regexp.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-called-once.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-this-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/regexpcreate-this-throws.js
@@ -5611,51 +5537,14 @@ built-ins/RegExp/prototype/Symbol.matchAll/this-lastindex-cached.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tolength-lastindex-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tostring-flags-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tostring-flags.js
-built-ins/RegExp/prototype/Symbol.replace/arg-1-coerce-err.js
-built-ins/RegExp/prototype/Symbol.replace/arg-1-coerce.js
-built-ins/RegExp/prototype/Symbol.replace/arg-2-coerce-err.js
-built-ins/RegExp/prototype/Symbol.replace/arg-2-coerce.js
 built-ins/RegExp/prototype/Symbol.replace/coerce-global.js
-built-ins/RegExp/prototype/Symbol.replace/coerce-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.replace/coerce-lastindex.js
 built-ins/RegExp/prototype/Symbol.replace/coerce-unicode.js
-built-ins/RegExp/prototype/Symbol.replace/exec-err.js
-built-ins/RegExp/prototype/Symbol.replace/exec-invocation.js
 built-ins/RegExp/prototype/Symbol.replace/flags-tostring-error.js
-built-ins/RegExp/prototype/Symbol.replace/fn-coerce-replacement-err.js
-built-ins/RegExp/prototype/Symbol.replace/fn-coerce-replacement.js
-built-ins/RegExp/prototype/Symbol.replace/fn-err.js
-built-ins/RegExp/prototype/Symbol.replace/fn-invoke-args-empty-result.js
 built-ins/RegExp/prototype/Symbol.replace/fn-invoke-args.js
-built-ins/RegExp/prototype/Symbol.replace/fn-invoke-this-strict.js
-built-ins/RegExp/prototype/Symbol.replace/g-pos-decrement.js
-built-ins/RegExp/prototype/Symbol.replace/g-pos-increment.js
-built-ins/RegExp/prototype/Symbol.replace/get-exec-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js
-built-ins/RegExp/prototype/Symbol.replace/named-groups-fn.js
 built-ins/RegExp/prototype/Symbol.replace/poisoned-stdlib.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-capture-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-capture.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-prop-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-prop.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-index-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-index-undefined.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-index.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-length-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-length.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-matched-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-matched-global.js
-built-ins/RegExp/prototype/Symbol.replace/result-coerce-matched.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-capture-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-groups-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-groups-prop-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-index-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-length-err.js
-built-ins/RegExp/prototype/Symbol.replace/result-get-matched-err.js
 built-ins/RegExp/prototype/Symbol.search/coerce-string-err.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-index.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-invalid.js
@@ -6224,7 +6113,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 148 failing (unsupported 5, runtime-error 143); most often execution trapped or output failed
+# built-ins/String: 68 failing (unsupported 5, runtime-error 63); most often execution trapped or output failed
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -6239,122 +6128,47 @@ built-ins/String/S8.12.8_A2.js
 built-ins/String/S9.1_A1_T2.js
 built-ins/String/S9.8_A1_T1.js
 built-ins/String/S9.8_A5_T1.js
-built-ins/String/fromCharCode/S9.7_A3.1_T4.js
-built-ins/String/fromCharCode/touint16-tonumber-throws-valueof.js
-built-ins/String/fromCodePoint/argument-not-coercible.js
-built-ins/String/fromCodePoint/to-number-conversions.js
 built-ins/String/prop-desc.js
 built-ins/String/proto-from-ctor-realm.js
 built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js
 built-ins/String/prototype/charAt/S15.5.4.4_A1.1.js
 built-ins/String/prototype/charCodeAt/S15.5.4.5_A1.1.js
-built-ins/String/prototype/concat/S15.5.4.6_A1_T10.js
 built-ins/String/prototype/concat/S15.5.4.6_A2.js
-built-ins/String/prototype/concat/S15.5.4.6_A4_T1.js
-built-ins/String/prototype/concat/S15.5.4.6_A4_T2.js
-built-ins/String/prototype/indexOf/S15.5.4.7_A1_T8.js
 built-ins/String/prototype/indexOf/S15.5.4.7_A1_T9.js
 built-ins/String/prototype/indexOf/S15.5.4.7_A3_T2.js
-built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T8.js
 built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T9.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T10.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T11.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T12.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T13.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T3.js
-built-ins/String/prototype/match/S15.5.4.10_A1_T8.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T9.js
-built-ins/String/prototype/match/cstm-matcher-get-err.js
-built-ins/String/prototype/match/cstm-matcher-invocation.js
 built-ins/String/prototype/match/cstm-matcher-is-null.js
 built-ins/String/prototype/match/invoke-builtin-match.js
-built-ins/String/prototype/matchAll/flags-undefined-throws.js
-built-ins/String/prototype/matchAll/regexp-get-matchAll-throws.js
 built-ins/String/prototype/matchAll/regexp-is-null.js
 built-ins/String/prototype/matchAll/regexp-is-undefined-or-null-invokes-matchAll.js
 built-ins/String/prototype/matchAll/regexp-is-undefined.js
-built-ins/String/prototype/matchAll/regexp-matchAll-invocation.js
-built-ins/String/prototype/matchAll/regexp-matchAll-is-undefined-or-null.js
-built-ins/String/prototype/matchAll/regexp-matchAll-throws.js
-built-ins/String/prototype/matchAll/regexp-prototype-get-matchAll-throws.js
-built-ins/String/prototype/matchAll/regexp-prototype-has-no-matchAll.js
-built-ins/String/prototype/matchAll/regexp-prototype-matchAll-invocation.js
-built-ins/String/prototype/matchAll/regexp-prototype-matchAll-throws.js
-built-ins/String/prototype/matchAll/toString-this-val.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T10.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T11.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T12.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T13.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T15.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T16.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T4.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T5.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T6.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T8.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T9.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T1.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T2.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T3.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T4.js
-built-ins/String/prototype/replace/cstm-replace-get-err.js
-built-ins/String/prototype/replace/cstm-replace-invocation.js
-built-ins/String/prototype/replace/cstm-replace-is-null.js
-built-ins/String/prototype/replace/regexp-prototype-replace-v-u-flag.js
-built-ins/String/prototype/replace/replaceValue-evaluation-order-regexp-object.js
-built-ins/String/prototype/replace/replaceValue-evaluation-order.js
-built-ins/String/prototype/replaceAll/replaceValue-call-abrupt.js
-built-ins/String/prototype/replaceAll/replaceValue-call-each-match-position.js
 built-ins/String/prototype/replaceAll/replaceValue-call-matching-empty.js
-built-ins/String/prototype/replaceAll/replaceValue-call-skip-no-match.js
-built-ins/String/prototype/replaceAll/replaceValue-call-tostring-abrupt.js
-built-ins/String/prototype/replaceAll/replaceValue-fn-skip-toString.js
-built-ins/String/prototype/replaceAll/replaceValue-tostring-abrupt.js
-built-ins/String/prototype/replaceAll/replaceValue-value-tostring.js
-built-ins/String/prototype/replaceAll/searchValue-flags-null-undefined-throws.js
-built-ins/String/prototype/replaceAll/searchValue-flags-toString-abrupt.js
-built-ins/String/prototype/replaceAll/searchValue-get-flags-abrupt.js
-built-ins/String/prototype/replaceAll/searchValue-isRegExp-abrupt.js
 built-ins/String/prototype/replaceAll/searchValue-replacer-RegExp-call-fn.js
 built-ins/String/prototype/replaceAll/searchValue-replacer-RegExp-call.js
-built-ins/String/prototype/replaceAll/searchValue-replacer-before-tostring.js
-built-ins/String/prototype/replaceAll/searchValue-replacer-call-abrupt.js
-built-ins/String/prototype/replaceAll/searchValue-replacer-call.js
-built-ins/String/prototype/replaceAll/searchValue-replacer-is-null.js
-built-ins/String/prototype/replaceAll/searchValue-replacer-method-abrupt.js
-built-ins/String/prototype/replaceAll/searchValue-tostring-abrupt.js
-built-ins/String/prototype/replaceAll/this-tostring-abrupt.js
-built-ins/String/prototype/replaceAll/this-tostring.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T8.js
 built-ins/String/prototype/search/S15.5.4.12_A1_T9.js
 built-ins/String/prototype/search/cstm-search-on-bigint-primitive.js
 built-ins/String/prototype/search/cstm-search-on-boolean-primitive.js
 built-ins/String/prototype/search/cstm-search-on-number-primitive.js
 built-ins/String/prototype/search/cstm-search-on-string-primitive.js
 built-ins/String/prototype/slice/S15.5.4.13_A1_T5.js
-built-ins/String/prototype/slice/S15.5.4.13_A1_T8.js
 built-ins/String/prototype/slice/S15.5.4.13_A1_T9.js
-built-ins/String/prototype/split/argument-is-void-0-and-instance-is-string-object-object-have-overrided-to-string-function.js
 built-ins/String/prototype/split/checking-by-using-eval.js
-built-ins/String/prototype/split/cstm-split-get-err.js
-built-ins/String/prototype/split/cstm-split-invocation.js
-built-ins/String/prototype/split/cstm-split-is-null.js
-built-ins/String/prototype/split/instance-is-function.js
-built-ins/String/prototype/split/limit-touint32-error.js
-built-ins/String/prototype/split/separator-override-tostring-limit-override-valueof-throws.js
-built-ins/String/prototype/split/separator-override-tostring-limit-override-valueof-tostring-throws.js
-built-ins/String/prototype/split/separator-override-tostring-limit-override-valueof-tostring.js
-built-ins/String/prototype/split/separator-override-tostring-limit-override-valueof.js
-built-ins/String/prototype/split/separator-override-tostring-throws-limit-override-valueof-throws.js
 built-ins/String/prototype/split/separator-override-valueof.js
 built-ins/String/prototype/split/separator-regexp-limit-string-via-eval.js
-built-ins/String/prototype/split/separator-tostring-error.js
-built-ins/String/prototype/split/separator-undef-limit-custom.js
-built-ins/String/prototype/split/this-value-tostring-error.js
-built-ins/String/prototype/split/transferred-to-custom.js
-built-ins/String/prototype/split/transferred-to-number-separator-override-tostring-returns-regexp.js
-built-ins/String/prototype/split/valueOf-is-called-for-limit-argument.js
 built-ins/String/prototype/substring/S15.5.4.15_A1_T5.js
-built-ins/String/prototype/substring/S15.5.4.15_A1_T8.js
 built-ins/String/prototype/substring/S15.5.4.15_A1_T9.js
 built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T3.js
 built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T9.js
@@ -6368,11 +6182,6 @@ built-ins/String/prototype/toString/non-generic-realm.js
 built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T3.js
 built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T9.js
 built-ins/String/prototype/valueOf/non-generic-realm.js
-built-ins/String/raw/returns-abrupt-from-next-key-toString.js
-built-ins/String/raw/returns-abrupt-from-next-key.js
-built-ins/String/raw/returns-abrupt-from-substitution.js
-built-ins/String/raw/template-length-throws.js
-built-ins/String/raw/template-raw-throws.js
 
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js
@@ -14827,12 +14636,10 @@ intl402/Segmenter/prototype/segment/segment-word-iterable.js
 intl402/Segmenter/prototype/toStringTag/toString.js
 intl402/Segmenter/prototype/toStringTag/toStringTag.js
 
-# intl402/String: 14 failing (unsupported 1, runtime-error 13); most often unsupported runtime operation: Intl
+# intl402/String: 12 failing (unsupported 1, runtime-error 11); most often unsupported runtime operation: Intl
 intl402/String/prototype/localeCompare/default-options-object-prototype.js
 intl402/String/prototype/localeCompare/returns-same-results-as-Collator.js
 intl402/String/prototype/localeCompare/taint-Intl-Collator.js
-intl402/String/prototype/localeCompare/that-arg-coerced-to-string.js
-intl402/String/prototype/localeCompare/this-value-coerced-to-string.js
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js
 intl402/String/prototype/toLocaleLowerCase/special_casing_Azeri.js
 intl402/String/prototype/toLocaleLowerCase/special_casing_Lithuanian.js
@@ -17259,7 +17066,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 5407 failing (compile-error 187, unsupported 4781, runtime-error 439); most often test: outside the supported profile: async callback requires asynchronous execution
+# language/expressions: 5406 failing (compile-error 187, unsupported 4781, runtime-error 438); most often test: outside the supported profile: async callback requires asynchronous execution
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T2.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
@@ -20950,7 +20757,6 @@ language/expressions/class/subclass-builtins/subclass-Int16Array.js
 language/expressions/class/subclass-builtins/subclass-Int32Array.js
 language/expressions/class/subclass-builtins/subclass-Int8Array.js
 language/expressions/class/subclass-builtins/subclass-Map.js
-language/expressions/class/subclass-builtins/subclass-Promise.js
 language/expressions/class/subclass-builtins/subclass-Set.js
 language/expressions/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/expressions/class/subclass-builtins/subclass-Uint16Array.js
@@ -22668,11 +22474,7 @@ language/expressions/yield/in-iteration-stmt.js
 language/expressions/yield/rhs-template-middle.js
 language/expressions/yield/star-in-iteration-stmt.js
 
-# language/function-code: 18 failing (runtime-error 18); most often unsupported runtime operation
-language/function-code/10.4.3-1-100-s.js
-language/function-code/10.4.3-1-100gs.js
-language/function-code/10.4.3-1-102-s.js
-language/function-code/10.4.3-1-102gs.js
+# language/function-code: 14 failing (runtime-error 14); most often unsupported runtime operation
 language/function-code/10.4.3-1-13-s.js
 language/function-code/10.4.3-1-13gs.js
 language/function-code/10.4.3-1-15-s.js
@@ -23553,7 +23355,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 5006 failing (compile-error 30, unsupported 4509, runtime-error 467); most often test: outside the supported profile: async callback requires asynchronous execution
+# language/statements: 5003 failing (compile-error 30, unsupported 4509, runtime-error 464); most often test: outside the supported profile: async callback requires asynchronous execution
 language/statements/async-function/array-destructuring-param-strict-body.js
 language/statements/async-function/await-as-binding-identifier-escaped.js
 language/statements/async-function/await-as-binding-identifier.js
@@ -26591,7 +26393,6 @@ language/statements/class/subclass-builtins/subclass-Int16Array.js
 language/statements/class/subclass-builtins/subclass-Int32Array.js
 language/statements/class/subclass-builtins/subclass-Int8Array.js
 language/statements/class/subclass-builtins/subclass-Map.js
-language/statements/class/subclass-builtins/subclass-Promise.js
 language/statements/class/subclass-builtins/subclass-Set.js
 language/statements/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/statements/class/subclass-builtins/subclass-Uint16Array.js
@@ -26618,8 +26419,6 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-sub
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Map/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Map/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/Promise/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/Promise/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js
 language/statements/class/subclass/builtin-objects/Set/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Set/super-must-be-called.js

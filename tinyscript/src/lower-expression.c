@@ -471,6 +471,22 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = body->program->species_result, .code_start = body->writer.output->length};
         return true;
     }
+    if (body->library && ta_is(token, "regexpExec")) { /* %RegExp.prototype.exec%, which no program can replace. */
+        ++reader->position;
+        ta_write_byte(&body->writer, TA_OP_I64_CONST);
+        ta_write_signed64(&body->writer, ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC);
+        expression->types[expression->depth++] = TA_DYNAMIC;
+        expression->wants_operand = false;
+        return true;
+    }
+    for (unsigned k = 0; body->library && token.identifier && k < TA_LOWERED_COUNT; ++k) {
+        if (!ta_lowered_visitors[k].wide || !ta_is(token, ta_lowered_visitors[k].name)) continue;
+        ++reader->position; /* A lowered member the wider visitor links (array-visitors.xsl). */
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_FUNCTION_CALL, .base = expression->depth,
+            .function = body->program->wide_lowered[k], .code_start = body->writer.output->length};
+        return true;
+    }
     if (body->library && ta_is(token, "defaultSpecies")) {
         ++reader->position;
         if (!ta_expect(reader, "(")) return false;
@@ -703,6 +719,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_read_builtin(reader, body, expression);
     } else if (token.kind == TA_WORD && token.text.length != 0) {
         ta_binding *local = ta_local(body, token.text);
+        /* String(value) reaches its guest conversion only where the program names String (lower-protocol.c). */
+        if (!local && token.text.length == 6 && ta_is(token, "String")) body->program->names_string = true;
         if (local != NULL) {
             if (local->worker) {
                 if (ta_pending_construct(expression) || reader->position + 1 >= reader->source->count ||
@@ -1374,7 +1392,10 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             ta_token named = ta_peek(reader); /* A member of the wider visitor links it (lower-protocol.c). */
             if (!body->library && named.text.length < 32 && (TA_WIDE_VISITOR_LENGTHS >> named.text.length & 1u))
                 for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
-                    if (ta_is(named, ta_wide_visitor_names[k])) body->program->extended_visitors = true;
+                    if (ta_is(named, ta_wide_visitor_names[k])) {
+                        body->program->extended_visitors = true;
+                        body->program->wide_named |= UINT64_C(1) << k;
+                    }
             ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
             if (deletion) {
                 ta_box_value(body, receiver);

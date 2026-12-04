@@ -351,8 +351,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
         const ta_prepared_function *wide = state->module->array_visitor ?
             &state->module->functions[state->module->array_visitor - 1] : NULL;
-        ta_visitor_call call = {.id = id, .frame = frame, .count = count};
         if (wide && wide->type->count == TA_WIDE_VISITOR_PARAMETERS) {
+            ta_visitor_call call = {.id = id, .frame = frame, .count = count};
             if (!ta_visitor_route(state, &call)) return false;
             if (call.route) {
                 state->hot.value_count = base;

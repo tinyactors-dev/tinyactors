@@ -427,9 +427,9 @@
     <member path="RegExp.source" getter-name="get source" status="partial" evidence="tests/regexp-search.js">RegExp instances inherit a source getter that reads the pattern as EscapeRegExpPattern spells it, from their image or from the program made at run time. The prototype returns (?:).</member>
     <member path="RegExp.flags" getter-name="get flags" status="partial" evidence="tests/regexp-exec.js">The inherited getter spells every flag of the RegExp, in the order RegExp.prototype.flags gives (dgimsuvy). Reading the flags through the generic accessors of another object remains pending.</member>
     <member path="RegExp.@@search" prototype-length="1" status="partial" evidence="tests/regexp-string.js">A compiled regexp scans UTF-16 backwards to find the leftmost accepted start. Called as a method or through String.prototype.search, the built-in exec runs on the backtracking engine, with lastIndex set to 0 and restored when it changed; a guest exec reports UNSUPPORTED.</member>
-    <member path="RegExp.@@match" prototype-length="1" status="partial" evidence="tests/regexp-string.js">Without g, RegExpExec; with g, every match's text from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine; a guest exec reports UNSUPPORTED.</member>
+    <member path="RegExp.@@match" prototype-length="1" status="partial" evidence="tests/regexp-guest.js">Without g, RegExpExec; with g, every match's text from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine. When RegExpExec would call guest code (an exec of the program's or a getter of exec) or the argument is an object or a Symbol, the same steps run in guest code, linked into a program that names match; each RegExpExec Gets exec again.</member>
     <member path="RegExp.@@matchAll" prototype-length="1" status="partial" evidence="tests/regexp-string.js">Returns a RegExp String Iterator over a matcher of the receiver's source and flags, read through Get, its lastIndex the receiver's; the matcher shares the receiver's program when the flags are its own and gets one compiled at run time when they differ. Each next is RegExpExec on the backtracking engine, an empty match advancing lastIndex by a code point under u or v, and without g one match. The species is %RegExp% or a constructor whose Symbol.species is undefined or null; another species, a getter or a guest exec reports UNSUPPORTED.</member>
-    <member path="RegExp.@@replace" prototype-length="2" status="partial" evidence="tests/regexp-string.js">With a string replacement, GetSubstitution expands $$, $&amp;, $`, $', $n, $nn and $&lt;name&gt; for each match; without g one RegExpExec, with g every match from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine; a function replacement or a guest exec reports UNSUPPORTED.</member>
+    <member path="RegExp.@@replace" prototype-length="2" status="partial" evidence="tests/regexp-guest.js">With a string replacement, GetSubstitution expands $$, $&amp;, $`, $', $n, $nn and $&lt;name&gt; for each match; without g one RegExpExec, with g every match from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine. A function replacement, an exec of the program's or a getter of exec, or an object or Symbol argument runs the same steps in guest code, linked into a program that names replace; the function is called with the match, its captures, the position, the string and, when the result has them, its groups.</member>
     <member path="RegExp.@@split" prototype-length="2" status="partial" evidence="tests/regexp-string.js">Splits at each sticky match of the receiver's program from each position, with the captures between the pieces, up to ToUint32(limit) pieces; an empty match at the last split point advances by a code point under u or v. Flags that compile differently from the receiver's (apart from g, d and y) get a program compiled at run time. The species is %RegExp% or a constructor whose Symbol.species is undefined or null; another species or a getter reports UNSUPPORTED.</member>
     <member path="String.search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">Ordinary method lookup and the Symbol.search protocol dispatch guest methods. String patterns known during compilation use the same WASM matcher as regexp literals. Called as a built-in, a string pattern becomes RegExpCreate(pattern, undefined), compiled at run time; in compiled calls a pattern arriving at execution is compiled at run time the same way, through the session's pattern cache.</member>
     <member path="RegExp.test" prototype-length="1" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns. Called as a method, the built-in exec runs on the backtracking engine, lastIndex read and written as exec does; a guest exec reports UNSUPPORTED.</member>
@@ -512,10 +512,10 @@
     <member path="Symbol.unscopables" status="implemented" evidence="tests/symbol-boxes.js">An immutable, nonenumerable own property holds this well-known identity.</member>
     <member path="Symbol.dispose" status="implemented" evidence="tests/symbol-boxes.js">An immutable, nonenumerable own property holds this well-known identity.</member>
     <member path="Symbol.asyncDispose" status="implemented" evidence="tests/symbol-boxes.js">An immutable, nonenumerable own property holds this well-known identity.</member>
-    <member path="String.String" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding and aliases support ordinary calls, new and Reflect.construct with alternate prototypes. Construction creates a branded wrapper with immutable UTF-16 indices and a hidden length. String(Symbol()) returns descriptive text and new String(Symbol()) throws. General guest-defined ToPrimitive hooks are tracked separately.</member>
-    <member path="String.fromCharCode" status="implemented" static-length="1" evidence="tests/string-builders.js">Converts each argument to a 16-bit code unit in order. Preserves isolated surrogates and returns an empty string with no arguments.</member>
-    <member path="String.fromCodePoint" status="implemented" static-length="1" evidence="tests/string-builders.js">Accepts integral code points from zero through U+10FFFF, including isolated surrogates. Encodes supplementary points as surrogate pairs and throws RangeError for invalid numbers.</member>
-    <member path="String.concat" status="implemented" prototype-length="1" evidence="tests/string-builders.js">Converts the receiver and each supplied argument to strings in order, preserving UTF-16 code units. A nullish receiver or a Symbol throws TypeError.</member>
+    <member path="String.String" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding and aliases support ordinary calls, new and Reflect.construct with alternate prototypes. Construction creates a branded wrapper with immutable UTF-16 indices and a hidden length. String(Symbol()) returns descriptive text and new String(Symbol()) throws. General guest-defined ToPrimitive hooks are tracked separately. Called, it converts an object argument in guest code (ToString calls the object's own methods), in a program that names String; a Symbol gives its descriptive string.</member>
+    <member path="String.fromCharCode" status="implemented" static-length="1" evidence="tests/string-builders.js">Converts each argument to a 16-bit code unit in order. Preserves isolated surrogates and returns an empty string with no arguments. An object argument is converted in guest code by its own methods, in argument order, in a program that names the member; primitive arguments stay with the native kernel.</member>
+    <member path="String.fromCodePoint" status="implemented" static-length="1" evidence="tests/string-builders.js">Accepts integral code points from zero through U+10FFFF, including isolated surrogates. Encodes supplementary points as surrogate pairs and throws RangeError for invalid numbers. An object argument is converted in guest code by its own methods, in argument order, in a program that names the member; primitive arguments stay with the native kernel.</member>
+    <member path="String.concat" status="implemented" prototype-length="1" evidence="tests/string-builders.js">Converts the receiver and each supplied argument to strings in order, preserving UTF-16 code units. A nullish receiver or a Symbol throws TypeError. An object argument is converted in guest code by its own methods, in argument order, in a program that names the member; primitive arguments stay with the native kernel.</member>
     <member path="String.at" status="partial" evidence="tests/string-methods.ts">Relative UTF-16 code-unit index including negative positions.</member>
     <member path="String.codePointAt" status="partial" evidence="tests/string-methods.ts">Decode the code point beginning at a UTF-16 index.</member>
     <member path="String.slice" status="partial" evidence="tests/string-methods.ts">Select a UTF-16 range with negative positions relative to the end.</member>
@@ -546,7 +546,7 @@
     <member path="String.toLocaleUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toUpperCase in the root locale: with no Intl, its arguments are ignored.</member>
     <member path="String.localeCompare" prototype-length="1" status="implemented" evidence="tests/string-normalize.js">With no Intl, compares the code points of both strings' canonical decompositions (NFD), so canonically equivalent strings compare equal; its locales and options are ignored.</member>
     <member path="String.normalize" prototype-length="0" status="implemented" evidence="tests/string-normalize.js">NFC, NFD, NFKC and NFKD from Unicode 17.0's decompositions, combining classes and composition exclusions, Hangul by arithmetic; another form is a RangeError.</member>
-    <member path="String.raw" static-length="1" status="implemented" evidence="tests/string-patterns.js">Interleaves ToString of raw[i] with the substitutions, up to ToLength(raw.length) raw strings; data properties only.</member>
+    <member path="String.raw" static-length="1" status="implemented" evidence="tests/string-builders.js">Interleaves ToString of raw[i] with the substitutions, up to ToLength(raw.length) raw strings; data properties only. An object argument is converted in guest code by its own methods, in argument order, in a program that names the member; primitive arguments stay with the native kernel.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
@@ -950,93 +950,240 @@ while (true) {
   if (group === undefined) { group = []; result.set(key, group); }
   defineResult(group, group.length, item); at++;
 }</body></method>
-    <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.charCodeAt called on null or undefined");
-list = `${list}`;
-return list.charCodeAt(+callback);</body></method>
-    <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.charAt called on null or undefined");
-list = `${list}`;
-return list.charAt(+callback);</body></method>
-    <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.at called on null or undefined");
-list = `${list}`;
-return list.at(+callback);</body></method>
-    <method name="stringCodePointAt" path="String.codePointAt" native="STRING_CODE_POINT_AT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.codePointAt called on null or undefined");
-list = `${list}`;
-return list.codePointAt(+callback);</body></method>
-    <method name="stringSlice" path="String.slice" native="STRING_SLICE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.slice called on null or undefined");
-list = `${list}`;
-return list.slice(+callback, option === undefined ? undefined : +option);</body></method>
-    <method name="stringSubstring" path="String.substring" native="STRING_SUBSTRING" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.substring called on null or undefined");
-list = `${list}`;
-return list.substring(+callback, option === undefined ? undefined : +option);</body></method>
-    <method name="stringIndexOf" path="String.indexOf" native="STRING_INDEX_OF" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.indexOf called on null or undefined");
-list = `${list}`;
-return list.indexOf(`${callback}`, +option);</body></method>
-    <method name="stringLastIndexOf" path="String.lastIndexOf" native="STRING_LAST_INDEX_OF" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.lastIndexOf called on null or undefined");
-list = `${list}`;
-return list.lastIndexOf(`${callback}`, +option);</body></method>
-    <method name="stringIncludes" path="String.includes" native="STRING_INCLUDES" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.includes called on null or undefined");
-list = `${list}`;
+    <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>return `${list}`.charCodeAt(+callback);</body></method>
+    <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>return `${list}`.charAt(+callback);</body></method>
+    <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>return `${list}`.at(+callback);</body></method>
+    <method name="stringCodePointAt" path="String.codePointAt" native="STRING_CODE_POINT_AT" result="dynamic" direct="false"><body>return `${list}`.codePointAt(+callback);</body></method>
+    <method name="stringSlice" path="String.slice" native="STRING_SLICE" result="dynamic" direct="false"><body>return `${list}`.slice(+callback, option === undefined ? undefined : +option);</body></method>
+    <method name="stringSubstring" path="String.substring" native="STRING_SUBSTRING" result="dynamic" direct="false"><body>return `${list}`.substring(+callback, option === undefined ? undefined : +option);</body></method>
+    <method name="stringIndexOf" path="String.indexOf" native="STRING_INDEX_OF" result="dynamic" direct="false"><body>return `${list}`.indexOf(`${callback}`, +option);</body></method>
+    <method name="stringLastIndexOf" path="String.lastIndexOf" native="STRING_LAST_INDEX_OF" result="dynamic" direct="false"><body>return `${list}`.lastIndexOf(`${callback}`, +option);</body></method>
+    <method name="stringIncludes" path="String.includes" native="STRING_INCLUDES" result="dynamic" direct="false"><body>list = `${list}`;
 if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
   const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.includes: the search string must not be a regular expression");
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
 }
 return list.includes(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringStartsWith" path="String.startsWith" native="STRING_STARTS_WITH" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.startsWith called on null or undefined");
-list = `${list}`;
+    <method name="stringStartsWith" path="String.startsWith" native="STRING_STARTS_WITH" result="dynamic" direct="false"><body>list = `${list}`;
 if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
   const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.startsWith: the search string must not be a regular expression");
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
 }
 return list.startsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringEndsWith" path="String.endsWith" native="STRING_ENDS_WITH" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.endsWith called on null or undefined");
-list = `${list}`;
+    <method name="stringEndsWith" path="String.endsWith" native="STRING_ENDS_WITH" result="dynamic" direct="false"><body>list = `${list}`;
 if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
   const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("String.prototype.endsWith: the search string must not be a regular expression");
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
 }
 return list.endsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringTrim" path="String.trim" native="STRING_TRIM" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trim called on null or undefined");
+    <method name="stringTrim" path="String.trim" native="STRING_TRIM" result="dynamic" direct="false"><body>return `${list}`.trim();</body></method>
+    <method name="stringTrimStart" path="String.trimStart" native="STRING_TRIM_START" result="dynamic" direct="false"><body>return `${list}`.trimStart();</body></method>
+    <method name="stringTrimEnd" path="String.trimEnd" native="STRING_TRIM_END" result="dynamic" direct="false"><body>return `${list}`.trimEnd();</body></method>
+    <method name="stringIsWellFormed" path="String.isWellFormed" native="STRING_IS_WELL_FORMED" result="dynamic" direct="false"><body>return `${list}`.isWellFormed();</body></method>
+    <method name="stringToWellFormed" path="String.toWellFormed" native="STRING_TO_WELL_FORMED" result="dynamic" direct="false"><body>return `${list}`.toWellFormed();</body></method>
+    <method name="stringRepeat" path="String.repeat" native="STRING_REPEAT" result="dynamic" direct="false"><body>return `${list}`.repeat(+callback);</body></method>
+    <method name="stringPadStart" path="String.padStart" native="STRING_PAD_START" result="dynamic" direct="false"><body>return `${list}`.padStart(+callback, option === undefined ? undefined : `${option}`);</body></method>
+    <method name="stringPadEnd" path="String.padEnd" native="STRING_PAD_END" result="dynamic" direct="false"><body>return `${list}`.padEnd(+callback, option === undefined ? undefined : `${option}`);</body></method>
+    <method name="stringToLowerCase" path="String.toLowerCase" native="PROTO_STRING_TOLOWERCASE" result="dynamic" direct="false"><body>return `${list}`.toLowerCase();</body></method>
+    <method name="stringToUpperCase" path="String.toUpperCase" native="PROTO_STRING_TOUPPERCASE" result="dynamic" direct="false"><body>return `${list}`.toUpperCase();</body></method>
+    <method name="stringToLocaleLowerCase" path="String.toLocaleLowerCase" native="PROTO_STRING_TOLOCALELOWERCASE" result="dynamic" direct="false"><body>return `${list}`.toLocaleLowerCase();</body></method>
+    <method name="stringToLocaleUpperCase" path="String.toLocaleUpperCase" native="PROTO_STRING_TOLOCALEUPPERCASE" result="dynamic" direct="false"><body>return `${list}`.toLocaleUpperCase();</body></method>
+    <method name="stringLocaleCompare" path="String.localeCompare" native="PROTO_STRING_LOCALECOMPARE" result="dynamic" direct="false"><body>return `${list}`.localeCompare(`${callback}`);</body></method>
+    <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"><body>return `${list}`.normalize(callback === undefined ? undefined : `${callback}`);</body></method>
+    <method name="stringConcat" path="String.concat" native="PROTO_STRING_CONCAT" result="dynamic" direct="false"><body>let out = `${list}`;
+for (let i = 0; i &lt; callback.length; i++) out += `${callback[i]}`;
+return out;</body></method>
+    <method name="stringReplace" path="String.replace" native="PROTO_STRING_REPLACE" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.replace];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
+}
 list = `${list}`;
-return list.trim();</body></method>
-    <method name="stringTrimStart" path="String.trimStart" native="STRING_TRIM_START" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trimStart called on null or undefined");
+callback = `${callback}`;
+if (typeof option !== "function") return list.replace(callback, `${option}`);
+const found = list.indexOf(callback);
+if (found &lt; 0) return list;
+return list.slice(0, found) + `${invokeCallback(undefined, option, callback, found, list)}` + list.slice(found + callback.length);</body></method>
+    <method name="stringReplaceAll" path="String.replaceAll" native="PROTO_STRING_REPLACEALL" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
+  const matcher = callback[Symbol.match];
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) {
+    const flags = callback.flags;
+    if (flags === null || flags === undefined || !`${flags}`.includes("g")) throw new TypeError("A global RegExp is required");
+  }
+}
+if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.replace];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
+}
 list = `${list}`;
-return list.trimStart();</body></method>
-    <method name="stringTrimEnd" path="String.trimEnd" native="STRING_TRIM_END" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.trimEnd called on null or undefined");
+callback = `${callback}`;
+if (typeof option !== "function") return list.replaceAll(callback, `${option}`);
+const width = callback.length;
+let replaced = "";
+let end = 0;
+let found = list.indexOf(callback);
+while (found &gt;= 0) {
+  replaced += list.slice(end, found) + `${invokeCallback(undefined, option, callback, found, list)}`;
+  end = found + width;
+  found = list.indexOf(callback, found + (width &gt; 0 ? width : 1));
+}
+return replaced + list.slice(end);</body></method>
+    <method name="stringMatch" path="String.match" native="PROTO_STRING_MATCH" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.match];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
+}
 list = `${list}`;
-return list.trimEnd();</body></method>
-    <method name="stringIsWellFormed" path="String.isWellFormed" native="STRING_IS_WELL_FORMED" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.isWellFormed called on null or undefined");
+return new RegExp(callback)[Symbol.match](list);</body></method>
+    <method name="stringMatchAll" path="String.matchAll" native="PROTO_STRING_MATCHALL" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
+  const matcher = callback[Symbol.match];
+  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) {
+    const flags = callback.flags;
+    if (flags === null || flags === undefined || !`${flags}`.includes("g")) throw new TypeError("A global RegExp is required");
+  }
+}
+if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.matchAll];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
+}
 list = `${list}`;
-return list.isWellFormed();</body></method>
-    <method name="stringToWellFormed" path="String.toWellFormed" native="STRING_TO_WELL_FORMED" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toWellFormed called on null or undefined");
+return new RegExp(callback, "g")[Symbol.matchAll](list);</body></method>
+    <method name="stringSearch" path="String.search" native="PROTO_STRING_SEARCH" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.search];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
+}
 list = `${list}`;
-return list.toWellFormed();</body></method>
-    <method name="stringRepeat" path="String.repeat" native="STRING_REPEAT" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.repeat called on null or undefined");
+return new RegExp(callback)[Symbol.search](list);</body></method>
+    <method name="stringSplit" path="String.split" native="PROTO_STRING_SPLIT" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
+  const method = callback[Symbol.split];
+  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
+}
 list = `${list}`;
-return list.repeat(+callback);</body></method>
-    <method name="stringPadStart" path="String.padStart" native="STRING_PAD_START" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.padStart called on null or undefined");
-list = `${list}`;
-return list.padStart(+callback, option === undefined ? undefined : `${option}`);</body></method>
-    <method name="stringPadEnd" path="String.padEnd" native="STRING_PAD_END" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.padEnd called on null or undefined");
-list = `${list}`;
-return list.padEnd(+callback, option === undefined ? undefined : `${option}`);</body></method>
-    <method name="stringToLowerCase" path="String.toLowerCase" native="PROTO_STRING_TOLOWERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLowerCase called on null or undefined");
-list = `${list}`;
-return list.toLowerCase();</body></method>
-    <method name="stringToUpperCase" path="String.toUpperCase" native="PROTO_STRING_TOUPPERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toUpperCase called on null or undefined");
-list = `${list}`;
-return list.toUpperCase();</body></method>
-    <method name="stringToLocaleLowerCase" path="String.toLocaleLowerCase" native="PROTO_STRING_TOLOCALELOWERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLocaleLowerCase called on null or undefined");
-list = `${list}`;
-return list.toLocaleLowerCase();</body></method>
-    <method name="stringToLocaleUpperCase" path="String.toLocaleUpperCase" native="PROTO_STRING_TOLOCALEUPPERCASE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.toLocaleUpperCase called on null or undefined");
-list = `${list}`;
-return list.toLocaleUpperCase();</body></method>
-    <method name="stringLocaleCompare" path="String.localeCompare" native="PROTO_STRING_LOCALECOMPARE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.localeCompare called on null or undefined");
-list = `${list}`;
-return list.localeCompare(`${callback}`);</body></method>
-    <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"><body>if (list === null || list === undefined) throw new TypeError("String.prototype.normalize called on null or undefined");
-list = `${list}`;
-return list.normalize(callback === undefined ? undefined : `${callback}`);</body></method>
+option = option === undefined ? undefined : +option;
+callback = callback === undefined ? undefined : `${callback}`;
+return list.split(callback, option);</body></method>
+    <method name="stringValue" path="String.String" native="GLOBAL_STRING" result="dynamic" direct="false"><body>return `${list}`;</body></method>
+    <method name="stringFromCharCode" path="String.fromCharCode" native="STATIC_STRING_FROMCHARCODE" result="dynamic" direct="false"><body>let out = "";
+for (let i = 0; i &lt; list.length; i++) out += String.fromCharCode(+list[i]);
+return out;</body></method>
+    <method name="stringFromCodePoint" path="String.fromCodePoint" native="STATIC_STRING_FROMCODEPOINT" result="dynamic" direct="false"><body>let out = "";
+for (let i = 0; i &lt; list.length; i++) out += String.fromCodePoint(+list[i]);
+return out;</body></method>
+    <method name="stringRaw" path="String.raw" native="STATIC_STRING_RAW" result="dynamic" direct="false"><body>const raw = list.raw;
+if (raw === null || raw === undefined) throw new TypeError("String.raw: the template has no raw strings");
+const n = +raw.length;
+const count = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
+let out = "";
+for (let i = 0; i &lt; count; i++) {
+  out += `${raw[i]}`;
+  if (i + 1 &lt; count &amp;&amp; i &lt; callback.length) out += `${callback[i]}`;
+}
+return out;</body></method>
+    <method name="regexpMatch" path="RegExp.@@match" native="PROTO_REGEXP_MATCH" result="dynamic" direct="false"><body>return regexpMatchGeneric(list, callback, option);</body></method>
+    <method name="regexpReplace" path="RegExp.@@replace" native="PROTO_REGEXP_REPLACE" result="dynamic" direct="false"><body>return regexpReplaceGeneric(list, callback, option);</body></method>
+    <method name="regexpMatchGeneric" path="RegExp.@@match" lowered="true" result="dynamic" direct="false"><body>if (list === null || (typeof list !== "object" &amp;&amp; typeof list !== "function")) throw new TypeError("RegExp method requires an object");
+const text = `${callback}`;
+const flags = `${list.flags}`;
+const global = flags.indexOf("g") &gt;= 0;
+const unicode = global &amp;&amp; (flags.indexOf("u") &gt;= 0 || flags.indexOf("v") &gt;= 0);
+if (global) list.lastIndex = 0;
+const found:any = [];
+let count = 0;
+while (true) {
+  const exec = list.exec;
+  const result = invokeCallback(list, typeof exec === "function" ? exec : regexpExec, text);
+  if (result !== null &amp;&amp; typeof result !== "object" &amp;&amp; typeof result !== "function") throw new TypeError("RegExp exec must return an object or null");
+  if (!global) return result;
+  if (result === null) return count === 0 ? null : found;
+  const matched = `${result[0]}`;
+  defineResult(found, count++, matched);
+  if (matched === "") {
+    const at = +list.lastIndex;
+    const index = at &gt; 0 ? (at &gt;= 9007199254740991 ? 9007199254740991 : at - at % 1) : 0;
+    list.lastIndex = !unicode || index + 1 &gt;= text.length ? index + 1 : index + (text.codePointAt(index) &gt; 65535 ? 2 : 1);
+  }
+}</body></method>
+    <method name="regexpReplaceGeneric" path="RegExp.@@replace" lowered="true" result="dynamic" direct="false"><body>if (list === null || (typeof list !== "object" &amp;&amp; typeof list !== "function")) throw new TypeError("RegExp method requires an object");
+const text = `${callback}`;
+const size = text.length;
+const functional = typeof option === "function";
+if (!functional) option = `${option}`;
+const flags = `${list.flags}`;
+const global = flags.indexOf("g") &gt;= 0;
+const unicode = global &amp;&amp; (flags.indexOf("u") &gt;= 0 || flags.indexOf("v") &gt;= 0);
+if (global) list.lastIndex = 0;
+const results:any = [];
+let count = 0;
+while (true) {
+  const exec = list.exec;
+  const result = invokeCallback(list, typeof exec === "function" ? exec : regexpExec, text);
+  if (result !== null &amp;&amp; typeof result !== "object" &amp;&amp; typeof result !== "function") throw new TypeError("RegExp exec must return an object or null");
+  if (result === null) break;
+  defineResult(results, count++, result);
+  if (!global) break;
+  const matched = `${result[0]}`;
+  if (matched === "") {
+    const at = +list.lastIndex;
+    const index = at &gt; 0 ? (at &gt;= 9007199254740991 ? 9007199254740991 : at - at % 1) : 0;
+    list.lastIndex = !unicode || index + 1 &gt;= text.length ? index + 1 : index + (text.codePointAt(index) &gt; 65535 ? 2 : 1);
+  }
+}
+let out = "";
+let next = 0;
+for (let k = 0; k &lt; count; k++) {
+  const result = results[k];
+  const n = +result.length;
+  const captureCount = n &gt; 1 ? (n &gt;= 9007199254740991 ? 9007199254740990 : n - n % 1 - 1) : 0;
+  const matched = `${result[0]}`;
+  const at = +result.index;
+  const position = at &gt; 0 ? (at &gt;= size ? size : at - at % 1) : 0;
+  const args:any = [matched];
+  for (let c = 1; c &lt;= captureCount; c++) {
+    const capture = result[c];
+    defineResult(args, c, capture === undefined ? undefined : `${capture}`);
+  }
+  const groups = result.groups;
+  let replacement = "";
+  if (functional) {
+    defineResult(args, captureCount + 1, position);
+    defineResult(args, captureCount + 2, text);
+    if (groups !== undefined) defineResult(args, captureCount + 3, groups);
+    replacement = `${option(...args)}`;
+  } else {
+    if (groups === null) throw new TypeError("Cannot convert null to object");
+    const template = `${option}`;
+    const tail = position + matched.length;
+    let i = 0;
+    while (i &lt; template.length) {
+      const ch = template[i];
+      const following = i + 1 &lt; template.length ? template[i + 1] : "";
+      if (ch !== "$" || following === "") { replacement += ch; i++; }
+      else if (following === "$") { replacement += "$"; i += 2; }
+      else if (following === "&amp;") { replacement += matched; i += 2; }
+      else if (following === "`") { replacement += text.slice(0, position); i += 2; }
+      else if (following === "'") { if (tail &lt; size) replacement += text.slice(tail); i += 2; }
+      else if (following &gt;= "0" &amp;&amp; following &lt;= "9") {
+        let index = +following;
+        let digits = 1;
+        const third = i + 2 &lt; template.length ? template[i + 2] : "";
+        if (third &gt;= "0" &amp;&amp; third &lt;= "9" &amp;&amp; index * 10 + +third &gt;= 1 &amp;&amp; index * 10 + +third &lt;= captureCount) { index = index * 10 + +third; digits = 2; }
+        if (index &gt;= 1 &amp;&amp; index &lt;= captureCount) { const capture = args[index]; if (capture !== undefined) replacement += capture; i += 1 + digits; }
+        else { replacement += "$"; i++; }
+      }
+      else if (following === "&lt;" &amp;&amp; groups !== undefined &amp;&amp; template.indexOf("&gt;", i) &gt;= 0) {
+        const close = template.indexOf("&gt;", i);
+        const value = groups[template.slice(i + 2, close)];
+        if (value !== undefined) replacement += `${value}`;
+        i = close + 1;
+      }
+      else if (following === "&lt;") { replacement += "$&lt;"; i += 2; }
+      else { replacement += "$"; i++; }
+    }
+  }
+  if (position &gt;= next) {
+    out = out + text.slice(next, position) + replacement;
+    next = position + matched.length;
+  }
+}
+return next &gt;= size ? out : out + text.slice(next);</body></method>
     <method name="promiseJob" path="Promise.then" lowered="true" result="dynamic" direct="false"><body>const intrinsic = promiseOperation(5, undefined, undefined);
 const append = (list, value) =&gt; {
   Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
