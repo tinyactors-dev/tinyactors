@@ -103,6 +103,17 @@ bool ta_module_namespace_access(ta_tinyscript_executor *state, uint32_t intrinsi
     return ta_push_slot(state, value);
 }
 
+/* [[Get]] of a converted key: an export's value, read live (an uninitialized one throws), the
+ * @@toStringTag's "Module", or undefined. */
+bool ta_module_namespace_get(ta_tinyscript_executor *state, ta_namespace_query query)
+{
+    const ta_namespace_entry *entry = ta_module_namespace_find(state, query.receiver, query.key);
+    ta_binary64 value = !entry && ta_module_namespace_tag(query.key) ? ta_pack_value(TA_STRING, TA_FIELD_MODULE) :
+        ta_pack_value(TA_VOID, 0);
+    if (entry && !ta_module_namespace_value(state, entry, &value)) return false;
+    return ta_push_slot(state, value);
+}
+
 ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_namespace_query query,
                                                  ta_property_flags *flags)
 {

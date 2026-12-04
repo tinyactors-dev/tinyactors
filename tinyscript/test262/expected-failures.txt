@@ -22840,7 +22840,7 @@ language/literals/string/unicode-escape-nls-err-single.js
 language/literals/string/unicode-escape-no-hex-err-double.js
 language/literals/string/unicode-escape-no-hex-err-single.js
 
-# language/module-code: 451 failing (compile-error 5, unsupported 406, runtime-error 40); most often test: outside the supported profile: unsupported expression
+# language/module-code: 449 failing (compile-error 5, unsupported 406, runtime-error 38); most often test: outside the supported profile: unsupported expression
 language/module-code/ambiguous-export-bindings/error-export-from-named-as.js
 language/module-code/ambiguous-export-bindings/error-export-from-named.js
 language/module-code/ambiguous-export-bindings/error-import-named-as.js
@@ -22925,8 +22925,6 @@ language/module-code/invalid-private-names-call-expression-bad-reference.js
 language/module-code/invalid-private-names-call-expression-this.js
 language/module-code/invalid-private-names-member-expression-bad-reference.js
 language/module-code/invalid-private-names-member-expression-this.js
-language/module-code/namespace/internals/define-own-property.js
-language/module-code/namespace/internals/super-access-to-tdz-binding.js
 language/module-code/parse-err-decl-pos-export-arrow-function.js
 language/module-code/parse-err-decl-pos-export-block-stmt-list.js
 language/module-code/parse-err-decl-pos-export-block-stmt.js

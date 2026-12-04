@@ -283,7 +283,16 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_binary64 target
             if (!ta_array_put(state, array, property)) return false;
             if (extend) array->length = (uint32_t)property->key.value + 1;
         }
-    } else if (kind == TA_NAMESPACE) return ta_unsupported(state, "Reflect.set with a module namespace object as the receiver");
+    } else if (kind == TA_NAMESPACE) {
+        /* The receiver's [[DefineOwnProperty]](P, {[[Value]]: V}) (ECMA-262 10.4.6.6): it holds only
+         * when V is the export's value, read live; a key it lacks it does not define. */
+        if (!found) return true;
+        if (!ta_module_namespace_get(state, (ta_namespace_query){owner, &property->key})) return false;
+        ta_binary64 current = ta_pop_slot(state);
+        if (!ta_same_value(state, current, (ta_binary64){.bits = property->value})) return false;
+        *result = ta_pack_value(TA_BOOLEAN, (uint32_t)ta_pop_slot(state).bits);
+        return true;
+    }
     else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_invalidate_fields(state);
     *result = ta_pack_value(TA_BOOLEAN, 1);
@@ -387,6 +396,28 @@ static bool ta_descriptor_for(ta_tinyscript_executor *state, ta_binary64 receive
         ta_push_slot(state, ta_record_ref(record));
 }
 
+/* Object.getOwnPropertyDescriptors of a module namespace: its [[OwnPropertyKeys]] (the exports in
+ * code-unit order, then @@toStringTag), each export read live. */
+static bool ta_namespace_descriptors(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    if (!ta_module_namespace_keys(state, receiver, TA_INTRINSIC_REFLECT_KEYS)) return false;
+    double names = ta_pop(state);
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_record *record = ta_new_record_at(state, ta_pop(state));
+    for (uint32_t i = 0;; ++i) {
+        const ta_array *list = ta_array_at(state, names);
+        if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (i >= list->length) break;
+        ta_key key;
+        if (!ta_property_key(state, (ta_binary64){.bits = list->elements.values[i]}, &key) ||
+            !ta_descriptor_for(state, receiver, &key)) return false;
+        ta_map_pair field = {.key = key, .value = ta_pop_slot(state).bits};
+        field.key.hidden = field.key.read_only = field.key.permanent = field.key.host_owned = false;
+        if (!ta_record_put(record, &field, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return ta_push_slot(state, ta_record_ref(record));
+}
+
 bool ta_descriptors(ta_tinyscript_executor *state, unsigned method, ta_property_query query)
 {
     uint8_t kind = ta_tag_kind(query.receiver.bits);
@@ -398,10 +429,10 @@ bool ta_descriptors(ta_tinyscript_executor *state, unsigned method, ta_property_
         ta_key key;
         return ta_property_key(state, query.name, &key) && ta_descriptor_for(state, query.receiver, &key);
     }
+    if (kind == TA_NAMESPACE) return ta_namespace_descriptors(state, query.receiver);
     ta_own_source source = {0};
     ta_property_order order;
-    if (!ta_own_source_for(state, query.receiver, &source))
-        return kind == TA_NAMESPACE ? ta_unsupported(state, "Object.getOwnPropertyDescriptors of a module namespace object") : false;
+    if (!ta_own_source_for(state, query.receiver, &source)) return false;
     if (!ta_order_properties(state, &source, TA_INTRINSIC_REFLECT_KEYS, &order) ||
         !ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
@@ -462,16 +493,40 @@ static bool ta_definition_result(ta_tinyscript_executor *state, unsigned method,
     return accepted ? ta_push_slot(state, target) : ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot redefine property");
 }
 
+/* [[DefineOwnProperty]] of a module namespace (ECMA-262 10.4.6.6): an export (read first, so an
+ * uninitialized one throws) is writable, enumerable and permanent, @@toStringTag is "Module",
+ * read-only, hidden and permanent; a definition holds when it changes neither. Nothing else is
+ * defined: the object is not extensible. */
+typedef struct { ta_binary64 object; const ta_key *key; const ta_descriptor_input *input; } ta_namespace_definition;
+
+static bool ta_define_namespace_property(ta_tinyscript_executor *state, unsigned method, ta_namespace_definition definition)
+{
+    const ta_descriptor_input *input = definition.input;
+    ta_property_flags flags = {0};
+    ta_own_attributes attributes = ta_module_namespace_attributes(state, (ta_namespace_query){definition.object, definition.key}, &flags);
+    if (attributes == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (attributes == TA_PROPERTY_ABSENT) return ta_definition_result(state, method, definition.object, false);
+    if (!ta_module_namespace_get(state, (ta_namespace_query){definition.object, definition.key})) return false;
+    ta_binary64 current = ta_pop_slot(state);
+    bool open = attributes == TA_PROPERTY_ENUMERABLE; /* An export: writable and enumerable. */
+    bool accepted = !ta_desc_bool(input, TA_DESC_CONFIGURABLE, false) &&
+        ta_desc_bool(input, TA_DESC_ENUMERABLE, open) == open && ta_desc_bool(input, TA_DESC_WRITABLE, open) == open &&
+        !ta_desc_has(input, TA_DESC_GET) && !ta_desc_has(input, TA_DESC_SET);
+    if (accepted && ta_desc_has(input, TA_DESC_VALUE)) {
+        if (!ta_same_value(state, current, input->values[TA_DESC_VALUE])) return false;
+        accepted = (uint32_t)ta_pop_slot(state).bits;
+    }
+    return ta_definition_result(state, method, definition.object, accepted);
+}
+
 bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_binary64 target,
                                 ta_key key, ta_descriptor_input input)
 {
     ta_binary64 undef = ta_pack_value(TA_VOID, 0), object = target;
     if (!ta_function_properties(state, &object)) return false;
     uint8_t kind = ta_tag_kind(object.bits);
-    if (kind != TA_RECORD && kind != TA_ARRAY) {
-        if (kind == TA_NAMESPACE) return ta_unsupported(state, "defining a property of a module namespace object");
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    }
+    if (kind == TA_NAMESPACE) return ta_define_namespace_property(state, method, (ta_namespace_definition){object, &key, &input});
+    if (kind != TA_RECORD && kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     bool length = kind == TA_ARRAY && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
     if (length && ta_desc_has(&input, TA_DESC_VALUE)) {
         if (!ta_push_slot(state, input.values[TA_DESC_VALUE]) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;

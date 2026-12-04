@@ -1,5 +1,5 @@
 // Module namespace objects (d-namespace-object): [[Get]], [[HasProperty]], [[Set]],
-// [[OwnPropertyKeys]] and [[GetOwnPropertyDescriptor]], live and in TDZ.
+// [[OwnPropertyKeys]], [[GetOwnPropertyDescriptor]] and [[DefineOwnProperty]], live and in TDZ.
 import * as orders from "./orders.js";
 import * as again from "./orders.js";
 import { audit, limit } from "./refunds.js";
@@ -32,7 +32,20 @@ export function main() {
     for (const key in orders) enumerated += key + " ";
     if (enumerated !== "count currency default place placed ") return 22;
     if (new Map([[orders, "book"]]).get(again) !== "book") return 23;
-    if (limit !== 500 || audit() !== "ReferenceError ReferenceError audit,limit true ReferenceError ReferenceError ReferenceError") return 24;
+    if (limit !== 500 || audit() !== "ReferenceError ReferenceError audit,limit true ReferenceError ReferenceError ReferenceError ReferenceError ReferenceError ReferenceError") return 24;
+    // CopyDataProperties, JSON.stringify and getOwnPropertyDescriptors read the exports live.
+    const copy = { ...orders };
+    if (Object.keys(copy).join() !== "count,currency,default,place,placed" || copy.placed !== 1 || typeof copy.place !== "function") return 26;
+    if (JSON.stringify(orders) !== '{"count":1,"currency":"EUR","default":"order-book","placed":1}') return 27;
+    const all = Object.getOwnPropertyDescriptors(orders);
+    if (all.placed.value !== 1 || !all.placed.writable || all.placed.configurable || all[Symbol.toStringTag].value !== "Module") return 28;
+    // [[DefineOwnProperty]] holds when it changes nothing; a receiver's [[Set]] defines nothing new.
+    if (!Reflect.defineProperty(orders, "placed", {value: 1, writable: true}) || Reflect.defineProperty(orders, "placed", {value: 2})) return 29;
+    if (Reflect.defineProperty(orders, "missing", {}) || Reflect.defineProperty(orders, Symbol.iterator, {}) ||
+        !Reflect.defineProperty(orders, Symbol.toStringTag, {value: "Module"})) return 30;
+    if (Object.defineProperty(orders, "count", {enumerable: true}) !== orders) return 31;
+    try { Object.defineProperty(orders, "count", {configurable: true}); return 32; } catch (error) { if (!(error instanceof TypeError)) return 32; }
+    if (!Reflect.set({}, "placed", 1, orders) || Reflect.set({}, "placed", 2, orders) || Reflect.set({}, "missing", 1, orders)) return 33;
     // The generated namespace module's intrinsic is no name in a user's source.
     try { __namespace__(); return 25; } catch (error) { if (!(error instanceof ReferenceError)) return 25; }
     return 0;
