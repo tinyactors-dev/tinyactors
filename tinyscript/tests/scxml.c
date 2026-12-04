@@ -2,6 +2,8 @@
  * expression and assignment runs in one Tinyscript realm per SCXML session. */
 #include "tinyscript.h"
 #include <tinyactors/system.h>
+#include <tinyactors/basic_http.h>
+#include <tinyactors/cbor.h>
 #include <stdbool.h>
 #include "compile_util.h"
 
@@ -714,6 +716,111 @@ static const ta_datamodel_vtable vtable = {.size = sizeof vtable,
                                            .retain = retain,
                                            .release = release};
 
+/* A runtime srcexpr selects a linked chart by its document name. A static
+ * src can also ask the resolver for JS, XML or plain-text dependencies. */
+static ta_compile_result *compile_fixture(const char *entry, const char *body, const test_file *files) {
+    size_t count = 1;
+    for (const test_file *f = files; f && f->name; ++f) ++count;
+    ta_source *charts = calloc(count, sizeof *charts);
+    if (!charts) return NULL;
+    const char *name = strrchr(entry, '/');
+    charts[0] = (ta_source){ta_string(name ? name + 1 : entry), ta_string(body)};
+    uint32_t used = 1;
+    for (const test_file *f = files; f && f->name; ++f) {
+        size_t length = strlen(f->name);
+        if (!strncmp(f->name, "file:", 5) || length < 6 || strcmp(f->name + length - 6, ".scxml")) continue;
+        charts[used++] = (ta_source){ta_string(f->name), ta_string(f->text)};
+    }
+    ta_compile_options options = {.size = sizeof options, .resolve = test_resolve, .resolve_context = (void *)files};
+    ta_compile_result *result = NULL;
+    ta_status status = ta_compile_charts(&options, (ta_source_list){charts, used}, &result);
+    free(charts);
+    if (status != TA_OK) {
+        if (result) print_diagnostics(result);
+        ta_compile_free(result);
+        return NULL;
+    }
+    return result;
+}
+
+#define HTTP_LOCATION "http://localhost:8080/scxml"
+
+/* Exercise the BasicHTTP wire format on loopback. Outgoing form fields and
+ * the incoming event are separated by an actual encode/parse round trip. */
+static bool http_form(const message_data *data, ta_http_post *post, ta_http_field *fields, ta_buffer room) {
+    if (!data) return true;
+    ta_cbor_reader reader;
+    ta_cbor_item item;
+    ta_cbor_reader_init(&reader, (ta_bytes){data->bytes, data->size});
+    if (ta_cbor_read(&reader, &item) != 1) return false;
+    if (item.kind == TA_CBOR_TEXT) {
+        post->body = (ta_string_view){item.bytes.pointer, item.count};
+        return ta_cbor_read(&reader, &item) == 0;
+    }
+    if (item.kind != TA_CBOR_MAP || item.count > 32) return false;
+    post->fields = fields;
+    post->field_count = item.count;
+    for (uint32_t i = 0; i < post->field_count; ++i) {
+        if (ta_cbor_read(&reader, &item) != 1 || item.kind != TA_CBOR_TEXT) return false;
+        fields[i].name = (ta_string_view){item.bytes.pointer, item.count};
+        size_t start = reader.at;
+        if (ta_cbor_read(&reader, &item) != 1) return false;
+        if (item.kind == TA_CBOR_TEXT) {
+            fields[i].value = (ta_string_view){item.bytes.pointer, item.count};
+            continue;
+        }
+        while (reader.depth > 1)
+            if (ta_cbor_read(&reader, &item) != 1) return false;
+        ta_buffer out = {(char *)room.pointer + room.length, room.capacity - room.length, 0};
+        if (ta_cbor_diagnostic((ta_bytes){data->bytes + start, reader.at - start}, &out) != TA_OK) return false;
+        fields[i].value = (ta_string_view){out.pointer, (uint32_t)out.length};
+        room.length += out.length;
+    }
+    return ta_cbor_read(&reader, &item) == 0;
+}
+
+static bool http_loopback(ta_system *system, const ta_effect *effect, observation *stats) {
+    ta_event_in event = {.size = sizeof event, .target = effect->actor};
+    if (!same(effect->target, HTTP_LOCATION)) {
+        event.flags = TA_EVENT_IN_ERROR_COMMUNICATION;
+        event.sendid = effect->sendid;
+        return ta_system_send(system, &event) == TA_OK;
+    }
+    char values[TA_SYSTEM_MAX_STRING], wire[TA_SYSTEM_MAX_STRING], decoded[TA_SYSTEM_MAX_STRING];
+    ta_http_field fields[32];
+    ta_http_post post = {.url = effect->target, .event = effect->event};
+    ta_buffer bytes = {wire, sizeof wire, 0}, scratch = {decoded, sizeof decoded, 0};
+    ta_http_request incoming;
+    if (!http_form((const message_data *)(uintptr_t)effect->payload, &post, fields,
+                   (ta_buffer){values, sizeof values, 0}) ||
+        ta_http_encode_post(&post, &bytes) != TA_OK ||
+        ta_http_parse_request((ta_bytes){wire, bytes.length}, &scratch, &incoming) != TA_OK) return false;
+
+    size_t capacity = bytes.length * 2 + 64;
+    message_data *payload = malloc(sizeof *payload + capacity);
+    if (!payload) return false;
+    ta_cbor_writer writer;
+    ta_cbor_writer_init(&writer, (ta_buffer){payload->bytes, capacity, 0}, NULL);
+    ta_cbor_write_map(&writer, incoming.field_count);
+    for (uint32_t i = 0; i < incoming.field_count; ++i) {
+        ta_cbor_write_text(&writer, incoming.fields[i].name);
+        ta_cbor_write_text(&writer, incoming.fields[i].value);
+    }
+    ta_bytes data;
+    if (ta_cbor_writer_bytes(&writer, &data) != TA_OK) { free(payload); return false; }
+    payload->size = data.length;
+    payload->refs = 1;
+    ++stats->live_payloads;
+    event.name = incoming.event;
+    event.origin = ta_string(HTTP_LOCATION);
+    event.origintype = ta_string(TA_BASIC_HTTP_TYPE);
+    event.raw = (ta_string_view){wire, (uint32_t)bytes.length};
+    event.data = (uintptr_t)payload;
+    if (ta_system_send(system, &event) == TA_OK) return true;
+    release(stats, event.data);
+    return false;
+}
+
 static int inspect(const char *path, const test_file *files) {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -723,16 +830,18 @@ static int inspect(const char *path, const test_file *files) {
     char *source = read_stream(f);
     fclose(f);
     if (!source) return 0;
-    size_t bytes = 0;
-    void *image_bytes = compile_chart(path, source, files, &bytes, 0);
+    ta_compile_result *compiled = compile_fixture(path, source, files);
     free(source);
     ta_image image;
     ta_system *system = NULL;
     void *memory = NULL;
     observation stats = {0};
     int passed = 0;
-    if (!image_bytes || ta_image_open((ta_bytes){image_bytes, bytes}, &image) != TA_OK) goto done;
-    ta_system_config config = {.size = sizeof config, .ticks_per_second = 1000};
+    if (!compiled) goto done;
+    ta_string_view bytes = ta_compile_image(compiled);
+    if (ta_image_open((ta_bytes){bytes.pointer, bytes.length}, &image) != TA_OK) goto done;
+    ta_io_processor_entry http = {ta_string(TA_BASIC_HTTP_TYPE), ta_string(HTTP_LOCATION)};
+    ta_system_config config = {.size = sizeof config, .ticks_per_second = 1000, .io_processor_count = 1, .io_processors = &http};
     ta_datamodel_binding binding = {&vtable, &stats};
     size_t need;
     if (ta_system_layout(&image, &config, &need) != TA_OK || !(memory = malloc(need))) goto done;
@@ -745,7 +854,12 @@ static int inspect(const char *path, const test_file *files) {
         ta_run result = ta_system_run(system, 100000);
         const ta_effect *effects;
         uint32_t n = ta_system_effects(system, &effects);
+        bool delivered = false;
         for (uint32_t i = 0; i < n; ++i) {
+            if (effects[i].kind == TA_EFFECT_SEND && effects[i].io_processor == 1) {
+                if (!http_loopback(system, &effects[i], &stats)) ++stats.errors;
+                delivered = true;
+            }
             if (effects[i].actor != root) continue;
             if (effects[i].kind == TA_EFFECT_DONE) ++finished;
             if (effects[i].kind != TA_EFFECT_LOG || !same(effects[i].auxiliary, "Outcome"))
@@ -757,6 +871,7 @@ static int inspect(const char *path, const test_file *files) {
         }
         ta_system_effects_ack(system, n);
         if (result.status == TA_RUN_IDLE) {
+            if (delivered) continue;
             if (!finished && result.next_deadline != UINT64_MAX) {
                 ta_system_advance_time(system, (ta_system_time){.monotonic = result.next_deadline});
                 continue;
@@ -773,7 +888,7 @@ done:
         passed = 0;
     }
     free(memory);
-    free(image_bytes);
+    ta_compile_free(compiled);
     printf("%s %s (%u Tinyscript evaluations, %u guest exceptions, %u adapter errors)\n", passed ? "PASS" : "FAIL", path,
            stats.evaluations, stats.exceptions, stats.errors);
     return passed;
