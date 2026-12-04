@@ -127,7 +127,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -157,7 +157,7 @@ typedef struct {
     ta_targets targets;
     size_t code_start;
     size_t branch_end;
-    ta_emission_mark *fallback;
+    union { ta_emission_mark *fallback; ta_regex_table *matcher; };
     bool has_object; /* Object literal under construction on the operand stack. */
 } ta_operator;
 
@@ -1370,34 +1370,69 @@ static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *ex
 static void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
 
-static void ta_emit_matcher(ta_body *body, ta_regex_table table)
+static bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli)
 {
     ta_function *function = body->function;
     uint32_t position = function->parameter_count + function->local_count;
-    uint32_t state = position + 1;
-    function->local_types[function->local_count++] = TA_BOOLEAN;
-    function->local_types[function->local_count++] = TA_BOOLEAN;
+    uint32_t state = position + 1, length = position + 2, string = position + 3;
+    uint32_t unit = position + 4;
+    unsigned slots = cli ? 3u : 5u;
+    if (position > TA_MAX_LOCALS - slots) return ta_error(reader, "regexp exceeds local workspace");
+    for (unsigned i = 0; i < slots; ++i) function->local_types[function->local_count++] = TA_BOOLEAN;
     ta_writer *writer = &body->writer;
+    if (cli) {
+        ta_integer(writer, TA_INPUT_ADDRESS);
+        ta_load(writer, TA_OP_I32_LOAD);
+    } else {
+        ta_index_instruction(writer, TA_OP_LOCAL_TEE, string);
+        ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
+    }
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, length);
     ta_integer(writer, 0);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, position);
     ta_integer(writer, 0);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
     ta_empty_block(writer, TA_OP_BLOCK);
     ta_empty_block(writer, TA_OP_LOOP);
+    if (!table->end_only) {
+        ta_integer(writer, table->accepting);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
+        ta_write_byte(writer, TA_OP_I32_ADD);
+        ta_load(writer, TA_OP_I32_LOAD8_U);
+        ta_index_instruction(writer, TA_OP_BR_IF, 1);
+    }
     ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
-    ta_integer(writer, TA_INPUT_ADDRESS);
-    ta_load(writer, TA_OP_I32_LOAD);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, length);
     ta_write_byte(writer, TA_OP_I32_GE_U);
     ta_index_instruction(writer, TA_OP_BR_IF, 1);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
-    ta_integer(writer, 256);
+    ta_integer(writer, table->width);
     ta_write_byte(writer, TA_OP_I32_MUL);
-    ta_integer(writer, TA_INPUT_ADDRESS + 4);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+    if (cli) {
+        ta_integer(writer, TA_INPUT_ADDRESS + 4);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_write_byte(writer, TA_OP_I32_ADD);
+        ta_load(writer, TA_OP_I32_LOAD8_U);
+    } else {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, string);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, position);
+        ta_call_intrinsic(body, TA_INTRINSIC_STRING_CODE_UNIT);
+        /* Values above byte range share character class zero. */
+        ta_index_instruction(writer, TA_OP_LOCAL_TEE, unit);
+        ta_integer(writer, 256);
+        ta_write_byte(writer, TA_OP_I32_LT_U);
+        ta_write_byte(writer, TA_OP_IF);
+        ta_write_byte(writer, TA_BOOLEAN);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, unit);
+        ta_write_byte(writer, TA_OP_ELSE);
+        ta_integer(writer, 128);
+        ta_write_byte(writer, TA_OP_END);
+    }
+    ta_integer(writer, table->classes);
     ta_write_byte(writer, TA_OP_I32_ADD);
     ta_load(writer, TA_OP_I32_LOAD8_U);
     ta_write_byte(writer, TA_OP_I32_ADD);
-    ta_integer(writer, table.transitions);
+    ta_integer(writer, table->transitions);
     ta_write_byte(writer, TA_OP_I32_ADD);
     ta_load(writer, TA_OP_I32_LOAD8_U);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state);
@@ -1408,35 +1443,42 @@ static void ta_emit_matcher(ta_body *body, ta_regex_table table)
     ta_index_instruction(writer, TA_OP_BR, 0);
     ta_write_byte(writer, TA_OP_END);
     ta_write_byte(writer, TA_OP_END);
-    ta_integer(writer, table.accepting);
+    ta_integer(writer, table->accepting);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state);
     ta_write_byte(writer, TA_OP_I32_ADD);
     ta_load(writer, TA_OP_I32_LOAD8_U);
+    return !writer->failed;
 }
 
 static bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
-    if (!body->function->arguments_main || expression->depth != 0 ||
-        body->function->parameter_count + body->function->local_count > TA_MAX_LOCALS - 2)
-        return ta_error(reader, "regex matching needs an available args[0] input and scalar workspace");
     ta_bytes literal = ta_peek(reader).text;
-    if (literal.length < 2 || literal.data[literal.length - 1] != '/')
-        return ta_error(reader, "regular expression flags are outside the current profile");
-    ta_bytes pattern = {literal.data + 1, literal.length - 2};
+    bool fold = literal.length >= 3 && literal.data[literal.length - 1] == 'i';
+    size_t suffix = fold ? 2u : 1u;
+    if (literal.length <= suffix || literal.data[literal.length - suffix] != '/')
+        return ta_error(reader, "unsupported regexp flags");
+    ta_bytes pattern = {literal.data + 1, literal.length - 1 - suffix};
     ++reader->position;
-    if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(") ||
-        !ta_equal(ta_peek(reader).text, body->function->parameters[0]))
-        return ta_error(reader, "only an unflagged literal .test(args[0]) is implemented");
-    ++reader->position;
-    if (!ta_expect(reader, "[") || !ta_expect(reader, "0") || !ta_expect(reader, "]") ||
-        !ta_expect(reader, ")")) return false;
+    if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(")) return false;
     ta_regex_table table;
-    if (!ta_compile_regex(pattern, &body->program->data, &table))
-        return ta_error(reader, "pattern is outside the anchored ASCII automata subset or exceeds its limits");
-    body->program->input_memory = true;
-    ta_emit_matcher(body, table);
-    expression->types[expression->depth++] = TA_BOOLEAN;
-    expression->wants_operand = false;
+    if (!ta_compile_regex(pattern, fold, &body->program->data, &table)) return ta_error(reader, "unsupported regexp pattern or automaton limit");
+    body->program->export_memory = true;
+    ta_reader look = *reader;
+    if (body->function->arguments_main && ta_equal(ta_peek(&look).text, body->function->parameters[0])) {
+        ++look.position;
+        if (ta_take(&look, "[") && ta_take(&look, "0") && ta_take(&look, "]") && ta_take(&look, ")")) {
+            *reader = look;
+            body->program->input_memory = true;
+            if (!ta_emit_matcher(reader, body, &table, true)) return false;
+            expression->types[expression->depth++] = TA_BOOLEAN;
+            expression->wants_operand = false;
+            return true;
+        }
+    }
+    ta_regex_table *saved = ta_allocate(body->program->scratch, sizeof *saved, _Alignof(ta_regex_table));
+    if (!saved) return ta_error(reader, "regexp exceeds compiler workspace");
+    *saved = table;
+    expression->operators[expression->count++] = (ta_operator){.kind = TA_REGEX_CALL, .base = expression->depth, .matcher = saved};
     return true;
 }
 
@@ -2487,7 +2529,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
         !ta_math_argument(reader, body, expression)) return false;
-    if (marker.kind == TA_CONVERSION_CALL && !expression->wants_operand) {
+    if ((marker.kind == TA_CONVERSION_CALL || marker.kind == TA_REGEX_CALL) && !expression->wants_operand) {
         if (!ta_conversion_argument(reader, &body->writer, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
@@ -2586,6 +2628,13 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
+    } else if (marker.kind == TA_REGEX_CALL) {
+        if (marker.value_type != TA_STRING) {
+            ta_box_value(body, marker.value_type ? marker.value_type : TA_VOID);
+            ta_call_intrinsic(body, TA_INTRINSIC_STRING_COERCE);
+        }
+        if (!ta_emit_matcher(reader, body, marker.matcher, false)) return false;
+        expression->types[expression->depth++] = TA_BOOLEAN;
     } else if (marker.kind == TA_CONVERSION_CALL) {
         if (!ta_convert_value(reader, body, &marker)) return false;
         expression->types[expression->depth++] = marker.function == TA_SYMBOL && marker.opcode == TA_INTRINSIC_SYMBOL_KEY_FOR ? TA_DYNAMIC : (uint8_t)marker.function;
@@ -3035,7 +3084,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_collection_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, body, &expression)) return 0;
-            } else if (marker->kind == TA_CONVERSION_CALL) {
+            } else if (marker->kind == TA_CONVERSION_CALL || marker->kind == TA_REGEX_CALL) {
                 if (!ta_conversion_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_NUMBER_CALL) {
                 if (!ta_number_argument(reader, body, &expression)) return 0;

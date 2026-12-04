@@ -181,10 +181,13 @@ ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size);
 bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
-typedef struct { uint32_t transitions; uint32_t accepting; } ta_regex_table;
+typedef struct {
+    uint32_t classes, transitions, accepting, width;
+    bool end_only;
+} ta_regex_table;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
-bool ta_compile_regex(ta_bytes pattern, ta_buffer *data, ta_regex_table *table);
+bool ta_compile_regex(ta_bytes pattern, bool ignore_case, ta_buffer *data, ta_regex_table *table);
 
 #endif

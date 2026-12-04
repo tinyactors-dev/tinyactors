@@ -166,7 +166,7 @@
     <feature name="RangeError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Reflect" area="built-in" status="partial">Reflect.apply forwards a receiver and array-like arguments to an ordinary function. Reflect.ownKeys enumerates supported objects in ECMAScript property order. Additional internal methods and Proxy remain in scope.</feature>
-    <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
+    <feature name="RegExp" area="built-in" status="partial">Literal test calls lower to compact WASM automata for UTF-16 input and JavaScript coercion, with search, anchors, ASCII atoms, alternation and ASCII case folding. General RegExp objects, captures, backreferences, Unicode and stateful flags remain to implement.</feature>
     <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. Keys, values and entries are live through compaction. User-defined iterables, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Callable String converts all currently executable primitive types and built-in collections. Decimal Number conversion produces the shortest round-tripping decimal under ECMAScript formatting rules. Arrays join nested members in order and skip ancestor cycles. Boxed strings, user-defined primitive conversion and other prototype methods remain in scope.</feature>
@@ -359,7 +359,7 @@
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
-    <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
+    <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.hasOwnProperty" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
@@ -559,7 +559,7 @@
     <module path="spec/array-visitors.xsl" layer="tool" needs="spec/tinyscript.xml" uses="sxml">Generate ordinary TypeScript traversal bodies from each array method's iteration policy.</module>
     <module path="build/array-visitors.inc" layer="compiler" needs="spec/array-visitors.xsl spec/tinyscript.xml">Embedded private standard-library sources and their result representations.</module>
     <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h src/number.h src/number.c build/instructions.inc build/array-visitors.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
-    <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Compile anchored ASCII regular expressions to DFA tables.</module>
+    <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Partition the input alphabet and compile ASCII regular-expression searches to compact DFA tables.</module>
     <module path="src/emit.c" layer="compiler" needs="src/internal.h build/instructions.inc src/common.c">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
     <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Ordered Set and Map storage, SameValueZero lookup, dense Map values, promotion to keyed storage, compaction and deletion.</module>
@@ -827,6 +827,8 @@
     <intrinsic id="132" name="weak_set_consume" type="table-consume" extension="object"/>
     <intrinsic id="133" name="weak_ref_new" type="value-to-test" extension="object"/>
     <intrinsic id="134" name="weak_ref_deref" type="handle-to-value" extension="object"/>
+    <intrinsic id="135" name="string_code_unit" type="pair-to-i32" extension="string"/>
+    <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
@@ -853,8 +855,11 @@
     <instruction code="70" name="i32.eq" operand="none"/>
     <instruction code="71" name="i32.ne" operand="none"/>
     <instruction code="72" name="i32.lt_s" operand="none"/>
+    <instruction code="73" name="i32.lt_u" operand="none"/>
     <instruction code="74" name="i32.gt_s" operand="none"/>
+    <instruction code="75" name="i32.gt_u" operand="none"/>
     <instruction code="76" name="i32.le_s" operand="none"/>
+    <instruction code="77" name="i32.le_u" operand="none"/>
     <instruction code="78" name="i32.ge_s" operand="none"/>
     <instruction code="79" name="i32.ge_u" operand="none"/>
     <instruction code="80" name="i64.eqz" operand="none"/>
