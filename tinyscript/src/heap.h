@@ -30,12 +30,12 @@ typedef struct {
 
 typedef struct { uint64_t value; bool done; } ta_iteration_result;
 
-enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_FIELDS = 6 };
+enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = 32, TA_LAYOUT_BUCKETS = 32 };
 
 /* Shared layouts contain only immutable image-backed string keys. The
  * object's own values and its prototype remain independent of the layout. */
 typedef struct {
-    uint32_t identity, parent, count;
+    uint32_t identity, parent, count, bucket_next;
     ta_key keys[];
 } ta_record_shape;
 
@@ -43,13 +43,33 @@ typedef struct ta_record {
     ta_binary64 prototype;
     union {
         ta_map_pair fields[TA_INLINE_FIELDS];
-        struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_FIELDS]; } compact;
+        struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_INLINE]; uint64_t *overflow; } compact;
         ta_ordered_table properties;
     };
     uint32_t identity;
     uint8_t field_count;
     bool string_indices, nonextensible;
 } ta_record;
+
+/* Slots beyond the inline prefix share one geometrically grown allocation.
+ * The layout determines the capacity so an instance needs no length header. */
+static inline uint32_t ta_overflow_capacity(uint32_t count)
+{
+    if (count <= TA_SHAPE_INLINE) return 0;
+    uint32_t capacity = 8;
+    while (capacity < count - TA_SHAPE_INLINE) capacity *= 2;
+    return capacity;
+}
+
+static inline uint64_t ta_field_value(const ta_record *r, uint32_t index)
+{
+    return index < TA_SHAPE_INLINE ? r->compact.values[index] : r->compact.overflow[index - TA_SHAPE_INLINE];
+}
+
+static inline uint64_t *ta_field_address(ta_record *r, uint32_t index)
+{
+    return index < TA_SHAPE_INLINE ? &r->compact.values[index] : &r->compact.overflow[index - TA_SHAPE_INLINE];
+}
 
 /* Only wrapper objects pay for an internal primitive slot. The ordinary
  * prefix supports the same property and prototype operations as records. */
