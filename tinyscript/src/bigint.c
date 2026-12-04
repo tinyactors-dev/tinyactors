@@ -1,4 +1,5 @@
 #include "bigint.h"
+#include "number.h"
 
 static ta_bigint *ta_bigint_allocate(ta_arena *arena, uint32_t capacity)
 {
@@ -269,57 +270,6 @@ static uint32_t ta_bigint_word_at_bit(const ta_bigint *value, uint32_t bit)
     return (uint32_t)(pair >> (bit % 32));
 }
 
-typedef struct {
-    uint32_t width;
-    uint64_t significand;
-    bool guard;
-    bool sticky;
-    bool negative;
-} ta_rounded_integer;
-
-/* Keep the leading 53 bits, the first discarded bit, and whether any later
- * bit was set. This rounds once, even at the boundary with infinity. */
-static double ta_round_integer(ta_rounded_integer input)
-{
-    uint32_t width = input.width;
-    uint64_t significand = input.significand;
-    bool negative = input.negative;
-    if (width <= 53) return negative ? -(double)significand : (double)significand;
-    if (width > 1024) return negative ? -ta_binary64_infinity() : ta_binary64_infinity();
-    if (input.guard && (input.sticky || (significand & 1) != 0)) ++significand;
-    if (significand == (UINT64_C(1) << 53)) { significand >>= 1; ++width; }
-    uint64_t bits = ((uint64_t)(width + 1022) << 52) | (significand & UINT64_C(0xfffffffffffff));
-    return (ta_binary64){.bits = bits | ((uint64_t)negative << 63)}.number;
-}
-
-bool ta_radix_number(ta_bytes digits, uint32_t radix, double *out)
-{
-    uint32_t shift = radix == 16 ? 4u : radix == 8 ? 3u : 1u;
-    uint64_t leading = 0;
-    uint32_t width = 0;
-    bool previous = false, guard = false, sticky = false;
-    for (size_t i = 0; i < digits.length; ++i) {
-        if (digits.data[i] == '_') {
-            if (!previous) return false;
-            previous = false;
-            continue;
-        }
-        uint32_t digit = ta_digit(digits.data[i]);
-        if (digit >= radix) return false;
-        previous = true;
-        if (width > 1024) continue;
-        for (uint32_t j = shift; j != 0;) {
-            uint32_t bit = (digit >> --j) & 1;
-            if (width == 0 && bit == 0) continue;
-            if (++width <= 53) leading = (leading << 1) | bit;
-            else if (width == 54) guard = bit != 0;
-            else sticky = sticky || bit != 0;
-        }
-    }
-    *out = ta_round_integer((ta_rounded_integer){width, leading, guard, sticky, false});
-    return previous;
-}
-
 double ta_bigint_to_number(const ta_bigint *value)
 {
     if (value->count == 0) return 0;
@@ -346,12 +296,6 @@ static uint32_t ta_utf16_unit(ta_bytes text, size_t index)
     return text.data[index * 2] | ((uint32_t)text.data[index * 2 + 1] << 8);
 }
 
-static bool ta_js_space(uint32_t unit)
-{
-    return (unit >= 9 && unit <= 13) || unit == 32 || unit == 0xa0 || unit == 0x1680 ||
-        (unit >= 0x2000 && unit <= 0x200a) || unit == 0x2028 || unit == 0x2029 ||
-        unit == 0x202f || unit == 0x205f || unit == 0x3000 || unit == 0xfeff;
-}
 
 ta_tinyscript_status ta_bigint_from_string(ta_arena *arena, ta_bytes utf16, ta_bigint **out)
 {

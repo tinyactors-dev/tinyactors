@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "bigint.h"
+#include "number.h"
 #include "instructions.inc"
 
 typedef struct {
@@ -463,38 +464,6 @@ static ta_binding *ta_local(ta_body *body, ta_bytes name)
     return NULL;
 }
 
-static bool ta_number(ta_token token, double *value)
-{
-    if (token.text.length > 2 && token.text.data[0] == '0') {
-        uint8_t prefix = token.text.data[1];
-        uint32_t radix = prefix == 'x' || prefix == 'X' ? 16u :
-                         prefix == 'o' || prefix == 'O' ? 8u :
-                         prefix == 'b' || prefix == 'B' ? 2u : 0u;
-        if (radix != 0)
-            return ta_radix_number((ta_bytes){token.text.data + 2, token.text.length - 2}, radix, value);
-    }
-    uint64_t mantissa = 0;
-    uint64_t divisor = 1;
-    bool fraction = false;
-    for (size_t index = 0; index < token.text.length; ++index) {
-        uint8_t digit = token.text.data[index];
-        if (digit == '.') {
-            if (fraction) return false;
-            fraction = true;
-            continue;
-        }
-        if (digit < '0' || digit > '9') return false;
-        if (mantissa > UINT64_C(900719925474099) || (fraction && divisor == UINT64_C(1000000000000000)))
-            return false;
-        mantissa = mantissa * 10 + (uint64_t)(digit - '0');
-        if (fraction) divisor *= 10;
-    }
-    if (mantissa > UINT64_C(9007199254740992) ||
-        (!fraction && token.text.length > 1 && token.text.data[0] == '0')) return false;
-    *value = (double)mantissa / (double)divisor;
-    return true;
-}
-
 static void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index)
 {
     ta_write_byte(writer, opcode);
@@ -729,7 +698,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
             *top = TA_VOID;
         } else {
-            if (*top == TA_STRING) return ta_error(reader, "string ToNumber is not implemented");
+            if (*top == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
             if (*top == TA_BOOLEAN || *top == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
             if (*top == TA_VOID || *top == TA_SET) {
@@ -861,6 +830,21 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
         if (!ta_expect(reader, "(")) return false;
         uint8_t target = ta_is(builtin, "Number") ? TA_NUMBER : ta_is(builtin, "Boolean") ? TA_BOOLEAN : TA_BIGINT;
+        ta_token literal = ta_peek(reader);
+        if (target == TA_NUMBER && literal.kind == TA_LITERAL_STRING &&
+            reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ")")) {
+            ta_buffer data = body->program->data;
+            size_t start = data.length;
+            if (!ta_string_decode(literal.text, &data)) return ta_error(reader, "invalid string or literal workspace exhausted");
+            ta_bytes units = {data.data + start, data.length - start};
+            double value;
+            if (!ta_parse_number(units, TA_NUMBER_STRING, &value)) value = ta_binary64_nan();
+            ta_number_constant(&body->writer, value);
+            reader->position += 2;
+            expression->types[expression->depth++] = TA_NUMBER;
+            expression->wants_operand = false;
+            return true;
+        }
         expression->operators[expression->count++] = (ta_operator){
             .kind = TA_CONVERSION_CALL, .base = expression->depth, .function = target};
         return true;
@@ -897,8 +881,9 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
 
 /* Once an argument expression finishes, its value is on top of the WASM
  * stack. Fold it immediately so variadic min/max need one accumulator. */
-static bool ta_math_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
+static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
+    ta_writer *writer = &body->writer;
     ta_operator *call = &expression->operators[expression->count - 1];
     if (expression->depth != call->base + 1) return ta_error(reader, "expected a Math argument");
     uint8_t input = expression->types[--expression->depth];
@@ -909,6 +894,7 @@ static bool ta_math_argument(ta_reader *reader, ta_writer *writer, ta_expression
     } else {
         if (input == TA_BOOLEAN || input == TA_NULL) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
         else if (input == TA_VOID) ta_number_constant(writer, ta_binary64_nan());
+        else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
         else if (input != TA_NUMBER) return ta_error(reader, "Math operand requires Number conversion");
         if (kind == TA_MATH_UNARY || call->commas != 0) ta_write_byte(writer, opcode);
     }
@@ -1057,7 +1043,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->wants_operand = false;
     } else if (token.kind == TA_LITERAL_NUMBER) {
         double value;
-        if (!ta_number(token, &value)) return ta_error(reader, "number literal is outside the exact decimal input range");
+        if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return ta_error(reader, "invalid numeric literal");
         ta_write_byte(&body->writer, TA_OP_F64_CONST);
         ta_write_double(&body->writer, value);
         expression->types[expression->depth++] = TA_NUMBER;
@@ -1286,8 +1272,9 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
     ta_copy_inline_body(&body->writer, callee, (ta_inline_frame){&arguments, first_local, !leaf});
 }
 
-static bool ta_string_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
+static bool ta_string_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
+    ta_writer *writer = &body->writer;
     const ta_operator *call = &expression->operators[expression->count - 1];
     if (expression->depth != call->base + 1) return ta_error(reader, "expected string method argument");
     uint8_t input = expression->types[--expression->depth];
@@ -1296,6 +1283,7 @@ static bool ta_string_argument(ta_reader *reader, ta_writer *writer, ta_expressi
     } else if (input == TA_BOOLEAN || input == TA_NULL) {
         ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
     } else if (input == TA_VOID) ta_number_constant(writer, 0);
+    else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
     else if (input != TA_NUMBER) return ta_error(reader, "unsupported string index conversion");
     return true;
 }
@@ -1403,6 +1391,7 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
         ta_write_byte(writer, TA_OP_I32_EQZ);
     } else if (call->function == TA_NUMBER) {
         if (input == TA_BIGINT) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_TO_NUMBER);
+        else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
         else if (input == TA_NULL || input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
         else if (input == 0 || input == TA_VOID) ta_number_constant(writer, input == 0 ? 0 : ta_binary64_nan());
         else if (input != TA_NUMBER) return ta_error(reader, "unsupported Number conversion");
@@ -1427,7 +1416,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     ta_operator marker = expression->operators[expression->count - 1];
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
-        !ta_math_argument(reader, &body->writer, expression)) return false;
+        !ta_math_argument(reader, body, expression)) return false;
     if (marker.kind == TA_CONVERSION_CALL && !expression->wants_operand) {
         if (!ta_conversion_argument(reader, &body->writer, expression)) return false;
         marker = expression->operators[expression->count - 1];
@@ -1435,7 +1424,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (marker.kind == TA_NUMBER_CALL && !expression->wants_operand &&
         !ta_number_argument(reader, body, expression)) return false;
     if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
-        !ta_string_argument(reader, &body->writer, expression)) return false;
+        !ta_string_argument(reader, body, expression)) return false;
     if ((marker.kind == TA_SET_CALL || marker.kind == TA_SET_CONSTRUCTOR) && !expression->wants_operand) {
         if (!ta_set_argument(reader, &body->writer, expression)) return false;
         marker = expression->operators[expression->count - 1];
@@ -1581,13 +1570,13 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (marker->kind == TA_SET_CALL || marker->kind == TA_SET_CONSTRUCTOR) {
                 if (!ta_set_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
-                if (!ta_string_argument(reader, &body->writer, &expression)) return 0;
+                if (!ta_string_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_CONVERSION_CALL) {
                 if (!ta_conversion_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_NUMBER_CALL) {
                 if (!ta_number_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_MATH_CALL) {
-                if (!ta_math_argument(reader, &body->writer, &expression)) return 0;
+                if (!ta_math_argument(reader, body, &expression)) return 0;
             } else if (marker->kind != TA_FUNCTION_CALL || expression.depth != marker->base + marker->commas + 1) {
                 ta_error(reader, "comma is supported only between arguments");
                 return 0;

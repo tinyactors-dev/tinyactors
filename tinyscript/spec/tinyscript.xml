@@ -155,7 +155,7 @@
     <feature name="Map" area="built-in" status="planned">Ordered SameValueZero map with mutation-visible iterators.</feature>
     <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
-    <feature name="Number" area="built-in" status="partial">Decimal literals in the documented input range, binary/octal/hexadecimal integer literals rounded to binary64, and IEEE-754 arithmetic. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null and undefined. Decimal string conversion, boxed Number objects, parsing methods and prototype methods remain open.</feature>
+    <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
     <feature name="Object" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Promise" area="built-in" status="planned">Deferred until a deterministic host scheduling contract is available.</feature>
     <feature name="Proxy" area="built-in" status="planned">Implement internal method interception and enforce the target invariants required by ECMAScript.</feature>
@@ -343,7 +343,7 @@
     <review owner="Set"/>
     <review owner="String"/>
     <member path="BigInt.BigInt" status="partial" evidence="tests/conversions.js">Callable conversion from integral Numbers, integer strings, booleans and BigInts. Invalid inputs trap.</member>
-    <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes correctly rounded binary64 results from BigInt.</member>
+    <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
     <member path="RegExp.test" status="partial" evidence="examples/order-id/index.ts">An anchored literal can test the first CLI argument through a compiled automaton.</member>
@@ -444,17 +444,19 @@
     <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
     <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
-    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/collection.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
+    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/collection.c src/number.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
     <module path="src/source.c" layer="compiler" needs="src/internal.h src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection, and original source locations.</module>
-    <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h build/instructions.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
+    <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h src/number.h src/number.c build/instructions.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
     <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler" needs="src/internal.h build/instructions.inc src/common.c">Standard binary sections, LEB128 and optional debug names.</module>
     <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
     <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Hash lookup, growth and deletion for Set.</module>
-    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/collection.h src/collection.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/collection.h src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
-    <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
+    <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
+    <module path="src/number.c" layer="runtime" needs="src/number.h">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
+    <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
     <module path="src/wire.c" layer="runtime" needs="src/wire.h build/instructions.inc src/common.c">Bounded CBOR encoding and decoding for the host message protocol.</module>
     <module path="src/wire.h" layer="runtime" needs="src/internal.h">Internal typed records for the host message codec.</module>
@@ -551,6 +553,7 @@
     <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
     <intrinsic id="32" name="bigint_from_string" type="i32-to-i32" extension="conversion"/>
     <intrinsic id="33" name="bigint_to_number" type="handle-to-number" extension="conversion"/>
+    <intrinsic id="34" name="string_to_number" type="handle-to-number" extension="conversion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

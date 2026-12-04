@@ -49,6 +49,12 @@ for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_
     test "$(cat "$scratch/output")" = 17
     grep -q 'execution trapped' "$scratch/error"
 done
+test "$("$binary" run tests/decimal.ts)" = 0
+echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-number.js"
+"$binary" compile --out "$scratch/build/" "$scratch/constant-number.js"
+"$binary" disassemble "$scratch/build/constant-number.wasm" > "$scratch/constant-number.txt"
+test "$(grep '^func ' "$scratch/constant-number.txt")" = 'func 0 main'
+test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
 test "$("$binary" run tests/numbers.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/sets.js)" = 0

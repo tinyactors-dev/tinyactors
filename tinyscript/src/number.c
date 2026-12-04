@@ -1,0 +1,279 @@
+#include "number.h"
+
+/* Keep the leading 53 bits, the first discarded bit, and whether any later
+ * bit was set. This rounds once, even at the boundary with infinity. */
+double ta_round_integer(ta_rounded_integer input)
+{
+    uint32_t width = input.width;
+    uint64_t significand = input.significand;
+    bool negative = input.negative;
+    if (width <= 53) return negative ? -(double)significand : (double)significand;
+    if (width > 1024) return negative ? -ta_binary64_infinity() : ta_binary64_infinity();
+    if (input.guard && (input.sticky || (significand & 1) != 0)) ++significand;
+    if (significand == (UINT64_C(1) << 53)) { significand >>= 1; ++width; }
+    uint64_t bits = ((uint64_t)(width + 1022) << 52) | (significand & UINT64_C(0xfffffffffffff));
+    return (ta_binary64){.bits = bits | ((uint64_t)negative << 63)}.number;
+}
+
+bool ta_js_space(uint32_t unit)
+{
+    return (unit >= 9 && unit <= 13) || unit == 32 || unit == 0xa0 || unit == 0x1680 ||
+        (unit >= 0x2000 && unit <= 0x200a) || unit == 0x2028 || unit == 0x2029 ||
+        unit == 0x202f || unit == 0x205f || unit == 0x3000 || unit == 0xfeff;
+}
+
+typedef struct {
+    ta_bytes bytes;
+    size_t cursor;
+    size_t end;
+    ta_number_syntax syntax;
+} ta_number_reader;
+
+static uint32_t ta_unit_at(const ta_number_reader *r, size_t index)
+{
+    if (r->syntax == TA_NUMBER_SOURCE) return r->bytes.data[index];
+    return r->bytes.data[index * 2] | ((uint32_t)r->bytes.data[index * 2 + 1] << 8);
+}
+
+static uint32_t ta_next_unit(const ta_number_reader *r)
+{
+    return r->cursor == r->end ? UINT32_MAX : ta_unit_at(r, r->cursor);
+}
+
+static uint32_t ta_digit_value(uint32_t ch)
+{
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    return UINT32_MAX;
+}
+
+static bool ta_radix_number(ta_number_reader r, uint32_t radix, double *out)
+{
+    uint32_t shift = radix == 16 ? 4u : radix == 8 ? 3u : 1u;
+    ta_rounded_integer value = {0};
+    bool digit_seen = false;
+    while (r.cursor < r.end) {
+        uint32_t ch = ta_unit_at(&r, r.cursor++);
+        if (ch == '_' && r.syntax == TA_NUMBER_SOURCE && digit_seen) {
+            digit_seen = false;
+            continue;
+        }
+        uint32_t digit = ta_digit_value(ch);
+        if (digit >= radix) return false;
+        digit_seen = true;
+        if (value.width > 1024) continue;
+        for (uint32_t j = shift; j != 0;) {
+            uint32_t bit = (digit >> --j) & 1;
+            if (value.width == 0 && bit == 0) continue;
+            if (++value.width <= 53) value.significand = (value.significand << 1) | bit;
+            else if (value.width == 54) value.guard = bit != 0;
+            else value.sticky = value.sticky || bit != 0;
+        }
+    }
+    *out = ta_round_integer(value);
+    return digit_seen;
+}
+
+/* Every binary64 rounding midpoint is an odd integer of at most 54 bits
+ * times a power of two >= -1075. Its terminating decimal has fewer than
+ * 800 significant digits. After retaining 800 digits, only an exact tie
+ * can be affected by a nonzero omitted tail. */
+enum { TA_DECIMAL_DIGITS = 800, TA_DECIMAL_WORDS = 96 };
+typedef struct { uint32_t limb[TA_DECIMAL_WORDS]; uint32_t count; } ta_natural;
+typedef struct {
+    ta_natural coefficient;
+    uint32_t digits;
+    bool sticky;
+    int64_t order;
+} ta_decimal;
+
+static void ta_natural_scale(ta_natural *n, uint32_t factor, uint32_t extra)
+{
+    uint64_t carry = extra;
+    for (uint32_t i = 0; i < n->count; ++i) {
+        carry += (uint64_t)n->limb[i] * factor;
+        n->limb[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    if (carry != 0) n->limb[n->count++] = (uint32_t)carry;
+}
+
+static uint32_t ta_natural_width(const ta_natural *n)
+{
+    if (n->count == 0) return 0;
+    uint32_t width = (n->count - 1) * 32;
+    for (uint32_t last = n->limb[n->count - 1]; last != 0; last >>= 1) ++width;
+    return width;
+}
+
+static void ta_natural_shift(ta_natural *n, uint32_t bits)
+{
+    if (bits == 0 || n->count == 0) return;
+    uint32_t words = bits / 32;
+    for (uint32_t i = n->count; i != 0; --i) n->limb[i + words - 1] = n->limb[i - 1];
+    for (uint32_t i = 0; i < words; ++i) n->limb[i] = 0;
+    n->count += words;
+    if (bits % 32 != 0) ta_natural_scale(n, UINT32_C(1) << (bits % 32), 0);
+}
+
+static int ta_natural_compare(const ta_natural *a, const ta_natural *b)
+{
+    if (a->count != b->count) return a->count < b->count ? -1 : 1;
+    for (uint32_t i = a->count; i != 0; --i)
+        if (a->limb[i - 1] != b->limb[i - 1]) return a->limb[i - 1] < b->limb[i - 1] ? -1 : 1;
+    return 0;
+}
+
+static void ta_natural_subtract(ta_natural *a, const ta_natural *b)
+{
+    uint64_t borrow = 0;
+    for (uint32_t i = 0; i < a->count; ++i) {
+        uint64_t sub = borrow + (i < b->count ? (uint64_t)b->limb[i] : 0);
+        uint32_t original = a->limb[i];
+        a->limb[i] = (uint32_t)((uint64_t)original - sub);
+        borrow = original < sub;
+    }
+    while (a->count != 0 && a->limb[a->count - 1] == 0) --a->count;
+}
+
+/* Normalize numerator/denominator to [1,2), then extract precisely the
+ * significant bits needed at this exponent. Storage is bounded by the
+ * 800-digit coefficient (<2660 bits), 5^1123 (<2610 bits), and two
+ * extra normalization/remainder bits. */
+static double ta_decimal_binary(ta_decimal *decimal)
+{
+    if (decimal->digits == 0 || decimal->order < -324) return 0;
+    if (decimal->order > 308) return ta_binary64_infinity();
+    int32_t power = (int32_t)decimal->order + 1 - (int32_t)decimal->digits;
+    ta_natural *n = &decimal->coefficient;
+    if (n->count <= 2 && power >= -22 && power <= 22) {
+        uint64_t integer = n->limb[0];
+        if (n->count == 2) integer |= (uint64_t)n->limb[1] << 32;
+        if (integer <= (UINT64_C(1) << 53)) {
+            double scale = 1;
+            for (int32_t i = 0; i < (power < 0 ? -power : power); ++i) scale *= 10;
+            return power < 0 ? (double)integer / scale : (double)integer * scale;
+        }
+    }
+    ta_natural denominator = {.limb = {1}, .count = 1};
+    ta_natural *scaled = power < 0 ? &denominator : n;
+    uint32_t fives = (uint32_t)(power < 0 ? -power : power);
+    while (fives >= 13) { ta_natural_scale(scaled, 1220703125, 0); fives -= 13; }
+    while (fives-- != 0) ta_natural_scale(scaled, 5, 0);
+    int32_t difference = (int32_t)ta_natural_width(n) - (int32_t)ta_natural_width(&denominator);
+    if (difference < 0) ta_natural_shift(n, (uint32_t)-difference);
+    else ta_natural_shift(&denominator, (uint32_t)difference);
+    int32_t exponent = difference + power;
+    if (ta_natural_compare(n, &denominator) < 0) { ta_natural_shift(n, 1); --exponent; }
+    if (exponent > 1023) return ta_binary64_infinity();
+    if (exponent < -1075) return 0;
+    uint64_t mantissa = 0;
+    int32_t bits = exponent < -1022 ? exponent + 1075 : 53;
+    for (int32_t i = 0; i < bits; ++i) {
+        mantissa <<= 1;
+        if (ta_natural_compare(n, &denominator) >= 0) {
+            ta_natural_subtract(n, &denominator);
+            ++mantissa;
+        }
+        ta_natural_shift(n, 1);
+    }
+    int cmp = ta_natural_compare(n, &denominator);
+    if (cmp > 0 || (cmp == 0 && (decimal->sticky || (mantissa & 1) != 0))) ++mantissa;
+    uint64_t bias = exponent < -1022 ? 0 : (uint64_t)(exponent + 1022) << 52;
+    return (ta_binary64){.bits = bias + mantissa}.number;
+}
+
+static bool ta_decimal_digits(ta_number_reader *r, ta_decimal *decimal, bool fraction)
+{
+    while (r->cursor < r->end) {
+        uint32_t ch = ta_next_unit(r);
+        if (ch < '0' || ch > '9') break;
+        ++r->cursor;
+        uint32_t digit = ch - '0';
+        if (digit != 0 || decimal->digits != 0) {
+            if (!fraction) ++decimal->order;
+            if (decimal->digits < TA_DECIMAL_DIGITS) {
+                ta_natural_scale(&decimal->coefficient, 10, digit);
+                ++decimal->digits;
+            } else if (digit != 0) decimal->sticky = true;
+        } else if (fraction) --decimal->order;
+        if (r->syntax == TA_NUMBER_SOURCE && ta_next_unit(r) == '_') {
+            ++r->cursor;
+            if (ta_digit_value(ta_next_unit(r)) >= 10) return false;
+        }
+    }
+    return true;
+}
+
+static bool ta_decimal_exponent(ta_number_reader *r, ta_decimal *decimal)
+{
+    ++r->cursor;
+    uint32_t ch = ta_next_unit(r);
+    bool negative = ch == '-';
+    if (negative || ch == '+') ++r->cursor;
+    if (ta_digit_value(ta_next_unit(r)) >= 10) return false;
+    int64_t exponent = 0;
+    while (r->cursor < r->end) {
+        uint32_t digit = ta_digit_value(ta_unit_at(r, r->cursor++));
+        if (digit >= 10) return false;
+        /* The exponent bound exceeds every possible source or image size. */
+        if (exponent < INT64_C(1000000000000)) exponent = exponent * 10 + digit;
+        if (r->syntax == TA_NUMBER_SOURCE && ta_next_unit(r) == '_') {
+            ++r->cursor;
+            if (ta_digit_value(ta_next_unit(r)) >= 10) return false;
+        }
+    }
+    decimal->order += negative ? -exponent : exponent;
+    return true;
+}
+
+bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out)
+{
+    ta_number_reader r = {.bytes = text, .end = syntax == TA_NUMBER_SOURCE ? text.length : text.length / 2,
+                          .syntax = syntax};
+    if (syntax == TA_NUMBER_STRING) {
+        while (r.cursor < r.end && ta_js_space(ta_unit_at(&r, r.cursor))) ++r.cursor;
+        while (r.end > r.cursor && ta_js_space(ta_unit_at(&r, r.end - 1))) --r.end;
+        if (r.end == r.cursor) { *out = 0; return true; }
+    }
+    uint32_t first = ta_next_unit(&r);
+    if (first == '0' && r.end - r.cursor > 1) {
+        uint32_t prefix = ta_unit_at(&r, r.cursor + 1);
+        uint32_t radix = prefix == 'x' || prefix == 'X' ? 16u :
+                         prefix == 'b' || prefix == 'B' ? 2u :
+                         prefix == 'o' || prefix == 'O' ? 8u : 0u;
+        if (radix != 0) {
+            r.cursor += 2;
+            return ta_radix_number(r, radix, out);
+        }
+        if (syntax == TA_NUMBER_SOURCE && (ta_digit_value(prefix) < 10 || prefix == '_')) return false;
+    }
+    bool negative = false;
+    if (syntax == TA_NUMBER_STRING) {
+        negative = first == '-';
+        if (negative || first == '+') ++r.cursor;
+        if (r.end - r.cursor == 8 && ta_next_unit(&r) == 'I') {
+            const char infinity[] = "Infinity";
+            for (size_t i = 0; i < 8; ++i)
+                if (ta_unit_at(&r, r.cursor + i) != (uint32_t)infinity[i]) return false;
+            *out = negative ? -ta_binary64_infinity() : ta_binary64_infinity();
+            return true;
+        }
+    }
+    ta_decimal decimal = {.order = -1};
+    size_t start = r.cursor;
+    if (!ta_decimal_digits(&r, &decimal, false)) return false;
+    bool integer = r.cursor > start;
+    if (ta_next_unit(&r) == '.') {
+        start = ++r.cursor;
+        if (!ta_decimal_digits(&r, &decimal, true)) return false;
+        if (!integer && r.cursor == start) return false;
+    } else if (!integer) return false;
+    if (ta_next_unit(&r) == 'e' || ta_next_unit(&r) == 'E')
+        if (!ta_decimal_exponent(&r, &decimal)) return false;
+    if (r.cursor != r.end) return false;
+    double result = ta_decimal_binary(&decimal);
+    *out = negative ? -result : result;
+    return true;
+}
