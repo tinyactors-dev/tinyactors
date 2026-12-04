@@ -263,12 +263,6 @@ uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
 bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out);
-bool ta_string_iter_element(ta_tinyscript_invocation *state);
-bool ta_iterator_make(ta_tinyscript_invocation *state);
-bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t value);
-unsigned ta_iterator_next_id(const ta_iterator *it);
-bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
-bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
@@ -281,8 +275,6 @@ bool ta_integrity_level(ta_tinyscript_invocation *state, ta_binary64 argument, u
 bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args);
 bool ta_legacy_set_parent(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 parent);
 bool ta_reflect_property(ta_tinyscript_invocation *state, uint32_t method, ta_native_arguments args, ta_accessor_call *call);
-unsigned ta_iterator_family(const ta_iterator *it);
-bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
 bool ta_descriptors(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
 bool ta_apply_descriptor(ta_tinyscript_invocation *state, unsigned method, ta_binary64 target,
                                 ta_key key, ta_descriptor_input input);
@@ -519,6 +511,16 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
 bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second);
+
+/* builtin-iterator.c */
+bool ta_string_iter_element(ta_tinyscript_invocation *state);
+bool ta_iterator_make(ta_tinyscript_invocation *state);
+bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t value);
+unsigned ta_iterator_next_id(const ta_iterator *it);
+bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
+bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
+unsigned ta_iterator_family(const ta_iterator *it);
+bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
 
 /* Small helpers the run loop and the built-ins inline. */
 
