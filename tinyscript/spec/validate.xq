@@ -37,6 +37,10 @@ return
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')
+  else if (some $i in 1 to count($root/well-known-symbols/symbol) satisfies
+           xs:integer($root/well-known-symbols/symbol[$i]/@id) != $i or
+           not('Symbol.' || $root/well-known-symbols/symbol[$i]/@name = $paths))
+    then error((), 'Invalid well-known symbol ID or MDN member')
   else if (count($root/math-members/*) != count(distinct-values($root/math-members/*/@name)) or
            exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))

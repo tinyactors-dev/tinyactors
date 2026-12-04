@@ -37,6 +37,14 @@
       <xsl:for-each select="tokenize(@kinds, ' ')"><xsl:value-of select="'    [TA_' || upper-case(.) || '] = TA_NAME_' || $atom || ' + 1,&#10;'"/></xsl:for-each>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { const char *member; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:value-of select="2 * (7 + max(well-known-symbols/symbol/@name ! string-length(.)))"/>
+    <xsl:text>]; } ta_well_known_symbols[] = {&#10;</xsl:text>
+    <xsl:for-each select="well-known-symbols/symbol">
+      <xsl:variable name="description" select="'Symbol.' || @name"/>
+      <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length($description)) || ', {' || string-join(string-to-codepoints($description) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;enum { TA_SYMBOL_COUNT = sizeof ta_well_known_symbols / sizeof ta_well_known_symbols[0] };&#10;</xsl:text>
     <xsl:text>static const uint8_t ta_export_carriers[256] = {&#10;</xsl:text>
     <xsl:for-each select="export-abi/type">
       <xsl:value-of select="'    [' || @tag || '] = ' || wasm:type(string(@wasm)) || ',&#10;'"/>

@@ -83,7 +83,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_ITER_CALL, TA_ARRAY_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -197,6 +197,7 @@ static uint8_t ta_annotation_atom(ta_reader *reader)
     if (ta_take(reader, "boolean")) return TA_BOOLEAN;
     if (ta_take(reader, "null")) return TA_NULL;
     if (ta_take(reader, "void")) return TA_VOID;
+    if (ta_take(reader, "symbol")) return TA_SYMBOL;
     if (ta_take(reader, "string")) return TA_STRING;
     ta_error(reader, "unsupported type annotation");
     return TA_VOID;
@@ -642,7 +643,7 @@ static bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input)
 {
     switch (input) {
         case TA_DYNAMIC: ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH); return true;
-        case TA_NULL: case TA_BOOLEAN: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
+        case TA_NULL: case TA_BOOLEAN: case TA_SYMBOL: case TA_SET: case TA_MAP: case TA_ARRAY: case TA_ITERATOR: case TA_ITER_RESULT: return true; /* Collection handles are nonzero. */
         case TA_STRING:
             ta_call_intrinsic(body, TA_INTRINSIC_STRING_LENGTH);
             return true;
@@ -690,7 +691,7 @@ static uint32_t ta_scratch_slot(ta_body *body, uint8_t type)
 static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     uint8_t type = operator->value_type;
-    if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || ta_object_type(type) || type == TA_DYNAMIC) {
+    if (type == TA_SYMBOL || type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || ta_object_type(type) || type == TA_DYNAMIC) {
         operator->saved_slot = ta_scratch_slot(body, type);
         if (operator->saved_slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
@@ -893,7 +894,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
             *top = TA_VOID;
         } else {
-            if (*top == TA_ARRAY) { ta_box_value(body, TA_ARRAY); *top = TA_DYNAMIC; }
+            if (*top == TA_ARRAY || *top == TA_SYMBOL) { ta_box_value(body, *top); *top = TA_DYNAMIC; }
             if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
             if (*top == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
@@ -975,7 +976,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             expression->types[expression->depth - 1] = TA_BOOLEAN;
             return true;
         }
-        if (left != right || left == TA_BOOLEAN || left == TA_NULL || ta_object_type(left) || left == TA_VOID) {
+        if (left != right || left == TA_SYMBOL || left == TA_BOOLEAN || left == TA_NULL || ta_object_type(left) || left == TA_VOID) {
             bool equal = operator.opcode == TA_OP_F64_EQ;
             if (left != right || left == TA_VOID) {
                 if (right != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
@@ -1068,6 +1069,28 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
+    if (ta_take(reader, "Symbol")) {
+        uint8_t method = TA_INTRINSIC_SYMBOL_NEW;
+        if (ta_take(reader, ".")) {
+            if (ta_take(reader, "for")) method = TA_INTRINSIC_SYMBOL_FOR;
+            else if (ta_take(reader, "keyFor")) method = TA_INTRINSIC_SYMBOL_KEY_FOR;
+            else {
+                for (int id = 1; id < TA_SYMBOL_COUNT; ++id) {
+                    if (!ta_take(reader, ta_well_known_symbols[id].member)) continue;
+                    ta_write_byte(&body->writer, TA_OP_I32_CONST);
+                    ta_write_signed(&body->writer, -id);
+                    expression->types[expression->depth++] = TA_SYMBOL;
+                    expression->wants_operand = false;
+                    return true;
+                }
+                return ta_error(reader, "unknown Symbol member");
+            }
+        }
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = TA_CONVERSION_CALL, .base = expression->depth, .function = TA_SYMBOL, .opcode = method};
+        return true;
+    }
     if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean") || ta_is(builtin, "String")) {
         ++reader->position;
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
@@ -1279,7 +1302,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
         ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
-        ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
+        ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
      * already bound but uninitialized. Only trap if the path is executed. */
@@ -1406,7 +1429,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number") ||
-                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "String")) &&
+                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "Symbol") || ta_is(token, "String")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -1735,7 +1758,10 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
 {
     uint8_t input = call->value_type;
     ta_writer *writer = &body->writer;
-    if (call->function == TA_STRING) {
+    if (call->function == TA_SYMBOL) {
+        ta_box_value(body, input == 0 ? TA_VOID : input);
+        ta_call_intrinsic(body, call->opcode);
+    } else if (call->function == TA_STRING) {
         if (input == 0) ta_integer(writer, (uint32_t)INT32_MIN);
         else if (input != TA_STRING) {
             ta_box_value(body, input);
@@ -1746,16 +1772,16 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
         ta_write_byte(writer, TA_OP_I32_EQZ);
         ta_write_byte(writer, TA_OP_I32_EQZ);
     } else if (call->function == TA_NUMBER) {
-        if (ta_object_type(input)) ta_box_value(body, input);
-        if (input == TA_DYNAMIC || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_NUMBER);
+        if (ta_object_type(input) || input == TA_SYMBOL) ta_box_value(body, input);
+        if (input == TA_DYNAMIC || input == TA_SYMBOL || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_NUMBER);
         else if (input == TA_BIGINT) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_TO_NUMBER);
         else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
         else if (input == TA_NULL || input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
         else if (input == 0 || input == TA_VOID) ta_number_constant(writer, input == 0 ? 0 : ta_binary64_nan());
         else if (input != TA_NUMBER) return ta_error(reader, "unsupported Number conversion");
     } else if (input != TA_BIGINT) {
-        if (ta_object_type(input)) ta_box_value(body, input);
-        if (input == TA_DYNAMIC || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
+        if (ta_object_type(input) || input == TA_SYMBOL) ta_box_value(body, input);
+        if (input == TA_DYNAMIC || input == TA_SYMBOL || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
         else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_STRING);
         else {
             if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
@@ -1780,9 +1806,9 @@ static void ta_call_argument(ta_body *body, ta_expression *expr, const ta_operat
     }
 }
 
-static bool ta_iter_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
+static bool ta_ignored_argument(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
-    if (expr->depth != expr->operators[expr->count - 1].base + 1) return ta_error(reader, "expected iterator method argument");
+    if (expr->depth != expr->operators[expr->count - 1].base + 1) return ta_error(reader, "expected method argument");
     if (expr->types[--expr->depth] != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
     return true;
 }
@@ -1899,10 +1925,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_ITER_CALL) {
-        if (!expression->wants_operand && !ta_iter_argument(reader, body, expression)) return false;
+    if (marker.kind == TA_RECEIVER_CALL) {
+        if (!expression->wants_operand && !ta_ignored_argument(reader, body, expression)) return false;
         if (marker.function == TA_INTRINSIC_ITER_MAKE) ta_integer(&body->writer, marker.opcode);
-        ta_call_intrinsic(body, (uint8_t)marker.function);
+        if (marker.function) ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[expression->depth++] = marker.value_type;
         --expression->count;
         expression->wants_operand = false;
@@ -1942,7 +1968,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         expression->types[marker.base - 1] = marker.value_type;
     } else if (marker.kind == TA_CONVERSION_CALL) {
         if (!ta_convert_value(reader, body, &marker)) return false;
-        expression->types[expression->depth++] = (uint8_t)marker.function;
+        expression->types[expression->depth++] = marker.function == TA_SYMBOL && marker.opcode == TA_INTRINSIC_SYMBOL_KEY_FOR ? TA_DYNAMIC : (uint8_t)marker.function;
     } else if (marker.kind == TA_NUMBER_CALL) {
         if (expression->wants_operand && marker.commas == 0) ta_integer(&body->writer, 0);
         expression->types[expression->depth++] = TA_BOOLEAN;
@@ -2096,6 +2122,20 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_operand(reader, body, &expression)) return 0;
         } else if (ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
+            if (receiver == TA_SYMBOL && ta_take(reader, "description")) {
+                ta_call_intrinsic(body, TA_INTRINSIC_SYMBOL_DESCRIPTION);
+                expression.types[expression.depth - 1] = TA_DYNAMIC;
+                continue;
+            }
+            if (receiver == TA_SYMBOL) {
+                bool text = ta_take(reader, "toString");
+                if ((!text && !ta_expect(reader, "valueOf")) || !ta_expect(reader, "(")) return 0;
+                if (text) ta_box_value(body, TA_SYMBOL);
+                expression.operators[expression.count++] = (ta_operator){.kind = TA_RECEIVER_CALL, .base = --expression.depth,
+                    .function = text ? TA_INTRINSIC_VALUE_TO_STRING : 0, .value_type = text ? TA_STRING : TA_SYMBOL};
+                expression.wants_operand = true;
+                continue;
+            }
             if (receiver == TA_ITER_RESULT) {
                 bool done = ta_take(reader, "done");
                 if (!done && !ta_expect(reader, "value")) return 0;
@@ -2110,7 +2150,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ++reader->position;
                 if (!ta_expect(reader, "(")) return 0;
                 if (factory) ta_box_value(body, receiver);
-                expression.operators[expression.count++] = (ta_operator){.kind = TA_ITER_CALL, .base = --expression.depth,
+                expression.operators[expression.count++] = (ta_operator){.kind = TA_RECEIVER_CALL, .base = --expression.depth,
                     .opcode = ta_is(member, "keys") ? TA_ITER_KEYS : ta_is(member, "values") ? TA_ITER_VALUES : TA_ITER_ENTRIES,
                     .function = factory ? TA_INTRINSIC_ITER_MAKE : TA_INTRINSIC_ITER_NEXT,
                     .value_type = factory ? TA_ITERATOR : TA_ITER_RESULT};
@@ -2166,8 +2206,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_ITER_CALL) {
-                if (!ta_iter_argument(reader, body, &expression)) return 0;
+            if (marker->kind == TA_RECEIVER_CALL) {
+                if (!ta_ignored_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_ARRAY_CALL) {
                 if (!ta_array_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_COLLECTION_CALL || marker->kind == TA_COLLECTION_CONSTRUCTOR) {
@@ -2258,7 +2298,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     body->initializing = (ta_bytes){0};
     if (type == 0) return false;
     if (expected == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
-    if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && !ta_object_type(type))
+    if (type != TA_DYNAMIC && type != TA_NUMBER && type != TA_BOOLEAN && type != TA_BIGINT && type != TA_NULL && type != TA_STRING && type != TA_SYMBOL && !ta_object_type(type))
         return ta_error(reader, "local must hold a Number, BigInt, boolean, string or null");
     if (expected != 0 && expected != type) return ta_error(reader, "local initializer type mismatch");
     ta_function *function = body->function;
@@ -2871,9 +2911,11 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 if (!ta_compile_body(&reader, &body)) return false;
             }
             if (function->exported && function->source == compilation->request->entry_source) {
-                if (ta_object_type(function->result_type)) return ta_error(&reader, "collection objects currently remain inside the invocation");
+                if (ta_object_type(function->result_type) || function->result_type == TA_SYMBOL)
+                    return ta_error(&reader, "object and symbol identities remain inside the invocation");
                 for (uint32_t i = 0; i < function->parameter_count; ++i)
-                    if (ta_object_type(function->parameter_types[i])) return ta_error(&reader, "collection objects currently remain inside the invocation");
+                    if (ta_object_type(function->parameter_types[i]) || function->parameter_types[i] == TA_SYMBOL)
+                        return ta_error(&reader, "object and symbol identities remain inside the invocation");
             }
             uint8_t assumed = program->assumed_results[entry->index];
             if (assumed != 0 && assumed != function->result_type)

@@ -75,6 +75,14 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/symbols.ts
+test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
+for js in 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '1n + 0'; do
+    echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
+    if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/primitive-error"
+done
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
 for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
