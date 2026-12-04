@@ -23,7 +23,7 @@
             <xs:enumeration value="unary"/><xs:enumeration value="fold"/><xs:enumeration value="host"/><xs:enumeration value="planned"/>
           </xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
-        <xs:element name="modules"><xs:complexType><xs:sequence><xs:element name="module" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="path" use="required"/><xs:attribute name="layer" use="required"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="modules"><xs:complexType><xs:sequence><xs:element name="module" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="path" use="required"/><xs:attribute name="layer" use="required"/><xs:attribute name="needs" type="xs:string"/><xs:attribute name="uses" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
         <xs:element name="dependencies"><xs:complexType><xs:sequence><xs:element name="dependency" type="named-text" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
         <xs:element name="api"><xs:complexType><xs:sequence><xs:element name="function" type="named-text" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
         <xs:element name="host-protocol"><xs:complexType><xs:sequence>

@@ -19,7 +19,7 @@
     <xsl:text>&#10;### Math members&#10;&#10;</xsl:text>
     <xsl:for-each select="math-members/*"><xsl:value-of select="'- `Math.' || @name || '` — ' || (@value, @opcode, @implementation)[1] || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## Source tree&#10;&#10;</xsl:text>
-    <xsl:for-each select="modules/module"><xsl:value-of select="'- `' || @path || '` (' || @layer || '). ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:for-each select="modules/module"><xsl:value-of select="'- `' || @path || '` (' || @layer || '). ' || . || (if (@needs) then ' Depends on ' || string-join(tokenize(@needs,' ') ! ('`' || . || '`'), ', ') || '.' else '') || (if (@uses) then ' Uses ' || @uses || '.' else '') || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## Dependencies&#10;&#10;</xsl:text>
     <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## C API&#10;&#10;</xsl:text>
