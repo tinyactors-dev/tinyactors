@@ -3082,6 +3082,70 @@ static unsigned ta_own_group(const ta_key *key, uint32_t op)
     return TA_TEXT_KEY;
 }
 
+/* Data properties have no read effects. Visit only present indices, even
+ * when a sparse input has a length of several billion. An array-like
+ * record may inherit indices, in which case the nearest owner wins. */
+static bool ta_concat_item(ta_tinyscript_invocation *state)
+{
+    ta_binary64 item = state->values[--state->value_count];
+    double destination = ta_pop(state);
+    ta_array *out = ta_array_at(state, destination);
+    uint8_t kind = ta_tag_kind(item.bits);
+    const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(item)) : NULL;
+    const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(item)) : NULL;
+    if (!out || (kind == TA_ARRAY && !array) || (kind == TA_RECORD && !record))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_key protocol = ta_protocol_key(TA_WELL_KNOWN_ISCONCATSPREADABLE);
+    uint64_t flag;
+    bool spread = array != NULL;
+    if ((array ? ta_map_get(&array->elements, &protocol, &flag) : ta_record_lookup(record, &protocol, &flag)) &&
+        ta_tag_kind(flag) != TA_VOID) {
+        if (!ta_push_slot(state, (ta_binary64){.bits = flag}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        spread = ta_pop(state) != 0;
+    }
+    uint64_t base = ((uint64_t)out->concat_high << 32) + out->length;
+    const uint64_t max_safe = UINT64_C(9007199254740991);
+    uint64_t length = spread ? (array ? array->length : 0u) : 1u;
+    if (spread && record) {
+        ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+        ta_binary64 value;
+        if (ta_record_lookup(record, &key, &value.bits)) {
+            if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+            double n = ta_pop(state);
+            if (n > 0) length = n >= (double)max_safe ? max_safe : (uint64_t)n;
+        }
+    }
+    if (length > max_safe - base)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Concatenated length exceeds the safe integer range");
+    uint64_t end = base + length;
+    out->length = (uint32_t)end;
+    out->concat_high = (uint32_t)(end >> 32);
+    /* Once the final length cannot fit in an Array, the private result can
+     * never escape. Later arguments can still throw during length coercion. */
+    if (out->concat_high) return ta_push(state, destination);
+    if (!spread) {
+        ta_map_pair pair = {.key = ta_index_key((double)base), .value = item.bits};
+        if (!ta_map_put(&out->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return ta_push(state, destination);
+    }
+    bool inherited = false;
+    do {
+        ta_own_source source = {0};
+        if (!ta_own_source_for(state, item, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        for (uint32_t i = 0; i < source.slots + source.named; ++i) {
+            ta_map_pair p = ta_own_slot(&source, i);
+            if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= length) continue;
+            p.key = ta_index_key((double)base + p.key.value);
+            if (inherited && ta_set_has(&out->elements, &p.key)) continue;
+            if (!ta_map_put(&out->elements, &p, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        record = record ? record->prototype : NULL;
+        if (record) item = ta_pack_value(TA_RECORD, record->identity);
+        inherited = true;
+    } while (record);
+    return ta_push(state, destination);
+}
+
 static void ta_sift_own_slots(uint64_t *slots, uint32_t count, uint32_t root)
 {
     uint64_t value = slots[root];
@@ -5399,6 +5463,12 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_WEAK_MAP_NEW && intrinsic <= TA_INTRINSIC_WEAK_SET_CONSUME)
                     return ta_weak_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_ARGUMENT_LENGTH) return ta_argument_length(invocation);
+                if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_ITEM) return ta_concat_item(invocation);
+                if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_FINISH) {
+                    const ta_array *out = ta_array_at(invocation, invocation->values[invocation->value_count - 1].number);
+                    if (!out) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                    return !out->concat_high || ta_language_error(invocation, TA_ERROR_RANGEERROR, "Invalid array length");
+                }
                 if (intrinsic == TA_INTRINSIC_ARRAY_NUMBER_SPAN) return ta_array_number_span(invocation);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
                     ta_binary64 value = invocation->values[--invocation->value_count];

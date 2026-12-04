@@ -130,7 +130,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_STRING_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -2470,7 +2470,7 @@ static bool ta_object_argument(ta_reader *reader, ta_body *body, ta_expression *
     ta_operator *call = &expr->operators[expr->count - 1];
     if (expr->depth != call->base + 1) return ta_error(reader, "expected method argument");
     uint8_t type = expr->types[--expr->depth];
-    if (call->commas < call->opcode) ta_box_value(body, type);
+    if (call->kind == TA_CONCAT_CALL || call->commas < call->opcode) ta_box_value(body, type);
     else if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
     return true;
 }
@@ -2723,9 +2723,8 @@ static bool ta_private_call(ta_body *body, ta_expression *expr, ta_operator call
 /* The method was resolved before evaluating its arguments. Dispatch an
  * override with the original receiver and arguments, or enter the linked
  * library body with an explicit distinction between missing and undefined. */
-static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, bool provided)
+static bool ta_open_array_dispatch(ta_reader *reader, ta_body *body, uint32_t count)
 {
-    uint32_t count = 2u + call.opcode;
     if (!ta_argument_locals(reader, body, count)) return false;
     const uint8_t *slots = body->argument_slots;
     for (uint32_t i = count; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
@@ -2735,6 +2734,40 @@ static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, 
     ta_write_byte(&body->writer, TA_OP_I64_EQ);
     ta_write_byte(&body->writer, TA_OP_IF);
     ta_write_byte(&body->writer, TA_I64);
+    return true;
+}
+
+static void ta_close_array_dispatch(ta_body *body, uint32_t kept)
+{
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    for (uint32_t i = 0; i < body->program->arity + 2; ++i) {
+        if (i < kept) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i]);
+        else ta_box_value(body, TA_VOID);
+    }
+    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_write_byte(&body->writer, TA_OP_END);
+}
+
+static bool ta_call_concat(ta_reader *reader, ta_body *body, uint32_t argc)
+{
+    if (!ta_open_array_dispatch(reader, body, argc + 2)) return false;
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+    for (uint32_t i = 0; i < argc + 2; ++i) {
+        if (i == 1) continue; /* slot 1 is the method */
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->argument_slots[i]);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_CONCAT_ITEM);
+    }
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_CONCAT_FINISH);
+    ta_box_value(body, TA_ARRAY);
+    ta_close_array_dispatch(body, argc + 2);
+    return true;
+}
+
+static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, bool provided)
+{
+    uint32_t count = 2u + call.opcode;
+    if (!ta_open_array_dispatch(reader, body, count)) return false;
+    const uint8_t *slots = body->argument_slots;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);
@@ -2755,11 +2788,7 @@ static bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, 
     }
     ta_call_definition(body, TA_MAX_FUNCTIONS + 1u + reducer * TA_ARRAY_VISITORS + call.function);
     ta_box_value(body, ta_array_visitors[call.function].result);
-    ta_write_byte(&body->writer, TA_OP_ELSE);
-    for (uint32_t i = 0; i < body->program->arity + 2; ++i)
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[i]);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
-    ta_write_byte(&body->writer, TA_OP_END);
+    ta_close_array_dispatch(body, count);
     return true;
 }
 
@@ -2824,13 +2853,15 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_APPLY_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL || marker.kind == TA_APPLY_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
         bool provided = argc >= 2;
-        while (argc++ < marker.opcode) ta_box_value(body, TA_VOID);
+        for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
         if (marker.kind == TA_APPLY_CALL) {
             if (!ta_apply_callback(reader, body)) return false;
+        } else if (marker.kind == TA_CONCAT_CALL) {
+            if (!ta_call_concat(reader, body, argc)) return false;
         } else if (marker.kind == TA_VISITOR_CALL) {
             if (!ta_call_visitor(reader, body, marker, provided)) return false;
         } else if (marker.kind == TA_METHOD_CALL) ta_call_definition(body, TA_MAX_FUNCTIONS);
@@ -3274,15 +3305,16 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_token field = ta_peek(reader);
                 uint32_t method = 0;
                 while (method < TA_ARRAY_VISITORS && !ta_is(field, ta_array_visitors[method].name)) ++method;
-                if (method < TA_ARRAY_VISITORS) {
+                bool concat = ta_is(field, "concat");
+                if (method < TA_ARRAY_VISITORS || concat) {
                     reader->position += 2;
                     ta_box_value(body, receiver);
                     if (!ta_duplicate_receiver(reader, body) || !ta_emit_string(reader, body, field)) return 0;
                     ta_box_value(body, TA_STRING);
                     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LOOKUP_METHOD);
                     uint32_t kept = body->program->arity < 2 ? 2 : body->program->arity;
-                    expression.operators[expression.count++] = (ta_operator){.kind = TA_VISITOR_CALL,
-                        .base = --expression.depth, .saved_slot = reader->position, .opcode = (uint8_t)kept, .function = method, .value_type = TA_DYNAMIC};
+                    expression.operators[expression.count++] = (ta_operator){.kind = concat ? TA_CONCAT_CALL : TA_VISITOR_CALL,
+                        .base = --expression.depth, .saved_slot = reader->position, .opcode = concat ? 0 : (uint8_t)kept, .function = method, .value_type = TA_DYNAMIC};
                     expression.wants_operand = true;
                     continue;
                 }
@@ -3411,7 +3443,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_APPLY_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;

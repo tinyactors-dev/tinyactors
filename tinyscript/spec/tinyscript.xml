@@ -429,6 +429,7 @@
     <member path="Array.Array" status="partial" evidence="tests/array-methods.ts">Callable and constructible. A single Number sets length. Other argument lists initialize elements in order.</member>
     <member path="Array.of" status="partial" evidence="tests/array-methods.ts">Creates an array containing all supplied arguments.</member>
     <member path="Array.isArray" status="partial" evidence="tests/array-methods.ts">Reads the runtime array brand for supported values.</member>
+    <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
     <member path="Array.push" status="partial" evidence="tests/array-methods.ts">Appends all evaluated arguments in order and returns the new length.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-methods.ts">Removes the last index and returns the removed value or undefined.</member>
     <member path="Array.forEach" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
@@ -906,6 +907,8 @@
     <intrinsic id="158" name="error_new" type="record-init" extension="error"/>
     <intrinsic id="159" name="error_prototype" type="i32-to-i32" extension="error"/>
     <intrinsic id="160" name="error_is_error" type="value-to-test" extension="error"/>
+    <intrinsic id="161" name="array_concat_item" type="set-value" extension="array"/>
+    <intrinsic id="162" name="array_concat_finish" type="i32-to-i32" extension="array"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
