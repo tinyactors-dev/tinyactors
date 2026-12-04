@@ -89,7 +89,7 @@ typedef struct {
     uint32_t table_functions[TA_MAX_FUNCTIONS + TA_FIRST_GUEST_SLOT];
     uint32_t table_count;
     uint32_t arity;
-    uint32_t dispatch;
+    uint32_t dispatch, construct;
     ta_arena *scratch;
     uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
     ta_buffer data;
@@ -156,7 +156,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -1689,6 +1689,11 @@ static bool ta_object_conversion(ta_reader *reader, ta_body *body, ta_expression
     return true;
 }
 
+static bool ta_new_target(const ta_expression *expr)
+{
+    return expr->count && expr->operators[expr->count - 1].kind == TA_NEW_TARGET;
+}
+
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
@@ -1696,7 +1701,7 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
         ta_token member = reader->source->tokens[reader->position + 2];
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
             if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
-            if (ta_static_functions[i].direct_lowering && reader->position + 3 < reader->source->count &&
+            if (ta_static_functions[i].direct_lowering && !ta_new_target(expression) && reader->position + 3 < reader->source->count &&
                 ta_is(reader->source->tokens[reader->position + 3], "(")) break;
             ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};
             if (!ta_emit_string(reader, body, path)) return false;
@@ -2483,9 +2488,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     ta_token constructor = token;
     if (ta_is(token, "new") && reader->position + 1 < reader->source->count)
         constructor = reader->source->tokens[reader->position + 1];
-    if (ta_is(token, "new") && ta_module_name(body->program, reader->source_index, constructor.text))
-        return ta_error(reader, "constructing module-bound values requires generic constructors");
-    uint8_t error_kind = ta_error_class(constructor);
+    bool direct_new = ta_is(token, "new") && !ta_module_name(body->program, reader->source_index, constructor.text) &&
+        !ta_local(body, constructor.text) && ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX;
+    if (direct_new && reader->position + 2 < reader->source->count) {
+        ta_token next = reader->source->tokens[reader->position + 2];
+        direct_new = !ta_is(next, ".") && !ta_is(next, "[");
+    }
+    uint8_t error_kind = (!ta_is(token, "new") || direct_new) ? ta_error_class(constructor) : 0;
     if (error_kind && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX) {
         bool construct = ta_take(reader, "new");
@@ -2517,20 +2526,18 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .function = method, .opcode = arity, .value_type = result};
         return true;
     }
-    if ((body->library || ta_is(token, "new")) && ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
+    if (body->library && ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX)
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
-        if ((ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "Object")) && !ta_local(body, name.text) &&
-            ta_callable(body->program, reader->source_index, name.text) == UINT32_MAX) {
+        if (direct_new && (ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "Object"))) {
             ++reader->position;
             uint8_t mode = ta_is(name, "Number") ? TA_BOX_NEW_NUMBER :
                            ta_is(name, "BigInt") ? TA_BOX_NEW_BIGINT : TA_BOX_TO_OBJECT;
             return ta_object_conversion(reader, body, expression, mode);
         }
-        if (ta_is(name, "WeakRef") && !ta_local(body, name.text) &&
-            ta_callable(body->program, reader->source_index, name.text) == UINT32_MAX) {
+        if (direct_new && ta_is(name, "WeakRef")) {
             ++reader->position;
             if (!ta_collection_types(reader, false)) return false;
             if (ta_take(reader, "(")) {
@@ -2546,9 +2553,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         bool weak = ta_is(name, "WeakMap") || ta_is(name, "WeakSet");
         bool map = ta_is(name, "Map") || ta_is(name, "WeakMap");
-        if ((!weak && !map && !ta_is(name, "Set")) || ta_local(body, name.text) != NULL ||
-            ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
-            return ta_error(reader, "unsupported constructor");
+        if (!direct_new || (!weak && !map && !ta_is(name, "Set"))) {
+            expression->operators[expression->count++] = (ta_operator){.kind = TA_NEW_TARGET, .base = expression->depth};
+            return true;
+        }
         ++reader->position;
         if (!ta_collection_types(reader, map)) return false;
         uint8_t kind = map ? TA_MAP : TA_SET;
@@ -2620,7 +2628,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_binding *local = ta_local(body, token.text);
         if (local != NULL) {
             if (local->worker) {
-                if (reader->position + 1 >= reader->source->count ||
+                if (ta_new_target(expression) || reader->position + 1 >= reader->source->count ||
                     !ta_is(reader->source->tokens[reader->position + 1], "(")) {
                     body->retry_private = true;
                     return false;
@@ -2670,7 +2678,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             if (body->program->functions[function].arguments_main ||
                 body->program->functions[function].generator)
                 return ta_error(reader, "this entry point is called only by the embedder");
-            if (!ta_is(ta_peek(reader), "(") || body->generic_source) {
+            if (ta_new_target(expression) || !ta_is(ta_peek(reader), "(") || body->generic_source) {
                 body->program->addressed[function] = true;
                 ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + function);
                 expression->types[expression->depth++] = TA_FUNCTION;
@@ -3435,13 +3443,13 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
     }
-    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL || marker.kind == TA_APPLY_CALL) {
+    if (marker.kind == TA_OBJECT_CALL || marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_CONSTRUCT_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL || marker.kind == TA_APPLY_CALL) {
         if (!expression->wants_operand && !ta_object_argument(reader, body, expression)) return false;
         unsigned argc = marker.commas + (expression->wants_operand ? 0u : 1u);
         unsigned actual = argc;
         if (marker.kind == TA_METHOD_CALL && marker.opcode > body->program->arity)
             actual -= 2; /* The library's invokeCallback supplies receiver and callee explicitly. */
-        if ((marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL) &&
+        if ((marker.kind == TA_METHOD_CALL || marker.kind == TA_BUILTIN_CALL || marker.kind == TA_CONSTRUCT_CALL || marker.kind == TA_VISITOR_CALL || marker.kind == TA_CONCAT_CALL) &&
             actual > body->program->arity) return ta_error(reader, "argument count exceeds image frame width");
         if (marker.kind != TA_BUILTIN_CALL)
             for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
@@ -3454,9 +3462,9 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
             if (!ta_call_concat(reader, body, argc)) return false;
         } else if (marker.kind == TA_VISITOR_CALL) {
             if (!ta_call_visitor(reader, body, marker, argc)) return false;
-        } else if (marker.kind == TA_METHOD_CALL) {
+        } else if (marker.kind == TA_METHOD_CALL || marker.kind == TA_CONSTRUCT_CALL) {
             ta_integer(&body->writer, actual);
-            ta_call_definition(body, TA_MAX_FUNCTIONS);
+            ta_call_definition(body, marker.kind == TA_CONSTRUCT_CALL ? UINT32_MAX : TA_MAX_FUNCTIONS);
         } else ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[expression->depth++] = marker.value_type;
         --expression->count;
@@ -3599,7 +3607,8 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
         if (!close || expr->wants_operand || expr->depth != marker.base + 1)
             return ta_error(reader, "expected property key");
         uint8_t key = expr->types[expr->depth - 1];
-        bool call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
+        bool construct = expr->count > 1 && expr->operators[expr->count - 2].kind == TA_NEW_TARGET;
+        bool call = !construct && reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
         bool indexed = !call && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
@@ -3799,6 +3808,28 @@ static bool ta_template_part(ta_reader *reader, ta_body *body, ta_expression *ex
     return true;
 }
 
+/* Member access belongs to the constructor target. The following
+ * argument list, if present, belongs to new rather than to that member. */
+static bool ta_begin_construct(ta_reader *reader, ta_body *body, ta_expression *expr, bool arguments)
+{
+    ta_operator *pending = &expr->operators[expr->count - 1];
+    if (expr->depth != pending->base + 1) return ta_error(reader, "expected constructor expression");
+    ta_box_value(body, expr->types[--expr->depth]);
+    if (arguments) {
+        ++reader->position;
+        *pending = (ta_operator){.kind = TA_CONSTRUCT_CALL, .base = expr->depth,
+            .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
+        expr->wants_operand = true;
+    } else {
+        for (unsigned i = 0; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+        ta_integer(&body->writer, 0);
+        ta_call_definition(body, UINT32_MAX);
+        --expr->count;
+        expr->types[expr->depth++] = TA_DYNAMIC;
+    }
+    return true;
+}
+
 static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 {
     ta_expression expression = {.wants_operand = true};
@@ -3808,6 +3839,11 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             return 0;
         }
         ta_token token = ta_peek(reader);
+        bool new_target = !expression.wants_operand && ta_new_target(&expression);
+        if (new_target && !ta_is(token, ".") && !ta_is(token, "[")) {
+            if (!ta_begin_construct(reader, body, &expression, ta_is(token, "("))) return 0;
+            continue;
+        }
         bool has_group = ta_has_group(&expression);
         if (token.kind == TA_TEMPLATE_BEGIN) {
             if (!expression.wants_operand) {
@@ -3890,7 +3926,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             expression.wants_operand = true;
         } else if (ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
-            if ((receiver == TA_ARRAY || receiver == TA_DYNAMIC) && reader->position + 1 < reader->source->count &&
+            if (!new_target && (receiver == TA_ARRAY || receiver == TA_DYNAMIC) && reader->position + 1 < reader->source->count &&
                 ta_is(reader->source->tokens[reader->position + 1], "(")) {
                 ta_token field = ta_peek(reader);
                 uint32_t method = 0;
@@ -3910,7 +3946,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 }
             }
             bool builtin_object = ta_collection_type(receiver) || ta_weak_collection_type(receiver) || receiver == TA_WEAK_REF;
-            bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
+            bool next_call = !new_target && reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
             if (receiver == TA_STRING && next_call) {
                 unsigned method = 0;
                 for (unsigned i = 0; i < sizeof ta_builtin_members / sizeof ta_builtin_members[0]; ++i) {
@@ -3942,7 +3978,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_token field = ta_peek(reader);
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
-                bool call = ta_is(ta_peek(reader), "(");
+                bool call = next_call;
                 if (!call && !ta_is(ta_peek(reader), "=")) {
                     if (receiver != TA_RECORD && receiver != TA_DYNAMIC) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
@@ -4044,7 +4080,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
-            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_BUILTIN_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
+            if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_BUILTIN_CALL || marker->kind == TA_CONSTRUCT_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_RECEIVER_CALL) {
                 if (!ta_ignored_argument(reader, body, &expression)) return 0;
@@ -4097,6 +4133,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             ++reader->position;
         }
     }
+    while (!expression.wants_operand && ta_new_target(&expression))
+        if (!ta_begin_construct(reader, body, &expression, false)) return 0;
     if (expression.wants_operand || !ta_flush(reader, body, &expression) ||
         expression.count != 0 || expression.depth != 1) {
         ta_error(reader, "incomplete expression");
@@ -5927,6 +5965,29 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     }
     ta_write_byte(&body.writer, TA_OP_END);
     dispatch->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    bool constructs = false;
+    for (ta_call_site *site = program->calls; site; site = site->previous)
+        if (site->function == UINT32_MAX) constructs = true;
+    if (constructs) {
+        /* Callee and all arguments are already evaluated. The saved
+         * receiver survives a thrown exception, fuel boundary or host call
+         * under the same WASM frame rules as ordinary JavaScript calls. */
+        program->construct = program->function_count;
+        ta_function *fn = ta_generic_entry(program, program->arity + 2u);
+        if (!fn) return false;
+        start = program->code.length;
+        fn->local_types[fn->local_count++] = TA_DYNAMIC;
+        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
+        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_RECEIVER);
+        ta_index_instruction(&body.writer, TA_OP_LOCAL_TEE, fn->parameter_count);
+        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, fn->parameter_count);
+        for (unsigned i = 0; i < fn->parameter_count; ++i)
+            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, i);
+        ta_call_definition(&body, program->dispatch);
+        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_RESULT);
+        ta_write_byte(&body.writer, TA_OP_END);
+        fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    }
     return !body.writer.failed;
 }
 
@@ -5939,7 +6000,7 @@ static bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
     struct { uint32_t key, index; } entries[TA_MAX_FUNCTIONS];
     uint32_t count = 0;
     for (ta_call_site *call = p->calls; call; call = call->previous) {
-        if (call->function <= TA_MAX_FUNCTIONS) continue;
+        if (call->function <= TA_MAX_FUNCTIONS || call->function == UINT32_MAX) continue;
         uint32_t key = call->function - TA_MAX_FUNCTIONS - 1u;
         uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
         uint32_t entry = 0;
@@ -6062,6 +6123,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
         if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
+        else if (target == UINT32_MAX) target = program->construct;
         target += program->intrinsic_count;
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);

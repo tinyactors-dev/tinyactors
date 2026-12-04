@@ -321,7 +321,7 @@
     <feature name="import.meta" area="operators" catalog="operators/import_meta" status="planned">Expose stable metadata from the embedding module loader.</feature>
     <feature name="in" area="operators" status="partial">Membership checks own array indices, named keys and length, and traverses ordinary-object prototypes. Built-in prototype members remain in scope.</feature>
     <feature name="instanceof" area="operators" status="partial">Evaluates the right operand’s Symbol.hasInstance method with the original receiver and converts its result to Boolean. The ordinary fallback checks the callable’s current prototype against the left operand’s ancestry. Bound functions and remaining exotic prototype chains are in scope.</feature>
-    <feature name="new" area="operators" evidence="tests/weak-collections.ts" status="partial">Construct Array, Map, Set, WeakMap, WeakSet, WeakRef and the supported Error classes. User-defined constructors and new.target remain open.</feature>
+    <feature name="new" area="operators" evidence="tests/construct.js" status="partial">Guest constructors receive a fresh ordinary receiver with the current constructor prototype. An explicit object return replaces it. Arguments evaluate before constructibility is checked. Named, computed, closure and mutable global Array targets share this path, including construction without parentheses. new.target and subclass construction remain open.</feature>
     <feature name="new.target" area="operators" catalog="operators/new_target" status="planned">Outside the first executable profile.</feature>
     <feature name="null" area="operators" evidence="tests/conditionals.js" status="implemented">The null literal yields the primitive null value, with its own tag.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -1052,6 +1052,8 @@
     <intrinsic id="190" name="builtin_override" type="tagged-step" extension="object"/>
     <intrinsic id="191" name="instance_method" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="192" name="ordinary_instance" type="values-to-test" extension="object"/>
+    <intrinsic id="193" name="construct_receiver" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="194" name="construct_result" type="value-pair" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
