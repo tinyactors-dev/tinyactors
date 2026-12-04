@@ -45,12 +45,22 @@ typedef struct ta_record {
         struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_FIELDS]; } compact;
         ta_ordered_table properties;
     };
-    uint32_t identity, field_count;
+    uint32_t identity;
+    uint8_t field_count;
+    bool string_indices;
 } ta_record;
 
 /* Only wrapper objects pay for an internal primitive slot. The ordinary
  * prefix supports the same property and prototype operations as records. */
 typedef struct { ta_record ordinary; ta_binary64 primitive; } ta_boxed_record;
+
+/* Index properties are views into the original UTF-16 backing. Image and
+ * managed strings borrow it. Immediate characters retain up to two units. */
+typedef struct {
+    ta_boxed_record boxed;
+    ta_bytes units;
+    uint8_t immediate[4];
+} ta_string_box;
 
 typedef struct { uint64_t description; bool registered; } ta_symbol;
 

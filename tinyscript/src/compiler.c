@@ -1695,6 +1695,10 @@ static void ta_emit_box_object(ta_body *body, uint8_t input, uint8_t mode)
         ta_number_constant(&body->writer, 0);
         input = TA_NUMBER;
     }
+    if (!input && mode == TA_BOX_NEW_STRING) {
+        ta_integer(&body->writer, (uint32_t)INT32_MIN);
+        input = TA_STRING;
+    }
     ta_box_value(body, input ? input : TA_VOID);
     ta_integer(&body->writer, mode);
     ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_BOX);
@@ -2730,10 +2734,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return ta_array_factory(reader, body, expression);
     if (ta_take(reader, "new")) {
         ta_token name = ta_peek(reader);
-        if (direct_new && (ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "Object"))) {
+        if (direct_new && (ta_is(name, "Number") || ta_is(name, "BigInt") || ta_is(name, "String") || ta_is(name, "Object"))) {
             ++reader->position;
             uint8_t mode = ta_is(name, "Number") ? TA_BOX_NEW_NUMBER :
-                           ta_is(name, "BigInt") ? TA_BOX_NEW_BIGINT : TA_BOX_TO_OBJECT;
+                           ta_is(name, "BigInt") ? TA_BOX_NEW_BIGINT : ta_is(name, "String") ? TA_BOX_NEW_STRING : TA_BOX_TO_OBJECT;
             return ta_object_conversion(reader, body, expression, mode);
         }
         if (direct_new && ta_is(name, "WeakRef")) {

@@ -155,6 +155,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, shape, sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape), false);
         }
         case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record,
+                obj->value.ordinary.record->string_indices ? sizeof(ta_string_box) :
                 obj->value.ordinary.boxed ? sizeof(ta_boxed_record) : sizeof(ta_record),
                 obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) : _Alignof(ta_record), false) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties));
@@ -257,6 +258,10 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
         case TA_OBJECT_LAYOUT: o->value.shape = ta_moved(p, o->value.shape); break;
         case TA_OBJECT_RECORD:
             o->value.ordinary.record = ta_moved(p, o->value.ordinary.record);
+            if (o->value.ordinary.record->string_indices) {
+                ta_string_box *string = (ta_string_box *)o->value.ordinary.record;
+                string->units.data = ta_moved(p, string->units.data);
+            }
             if (o->value.ordinary.record->field_count == TA_RECORD_SHAPED)
                 o->value.ordinary.record->compact.shape = ta_moved(p, o->value.ordinary.record->compact.shape);
             else if (o->value.ordinary.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.ordinary.record->properties);
