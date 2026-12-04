@@ -237,6 +237,32 @@ static bool add_variable(chart_scripts *scripts, ta_string_view name, bool read_
     return true;
 }
 
+/* _event.name and _event.type as the module's string literals, which live in the image, so a
+ * session's _event holds no string of its own for them, as QuickJS's atoms do. A name is the
+ * image's event name bind_event passes by its id (event_literal); any other is passed as text. */
+static bool event_literal(ta_string_view name) {
+    if (!name.length) return false;
+    for (uint32_t i = 0; i < name.length; ++i) {
+        char c = name.pointer[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '_' || c == '-' || c == ':'))
+            return false;
+    }
+    return true;
+}
+
+static int write_event_names(FILE *source, const chart_code *code) {
+    ta_image_info info;
+    ta_image_get_info(code->image, &info);
+    fputs("function $tsEventName(i:number){switch(i){", source);
+    for (uint32_t i = 0; i < info.event_name_count; ++i) {
+        ta_string_view name = ta_image_event_name(code->image, i);
+        if (event_literal(name)) fprintf(source, "case %u:return \"%.*s\";", i, (int)name.length, name.pointer);
+    }
+    fputs("}return \"\";}\n", source);
+    return !ferror(source);
+}
+
 static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
                         ta_tinyscript_compiler *compiler) {
     fputs("export function membership(active:unknown){return (id:string)=>active[id]===true;}\n", source);
@@ -365,10 +391,13 @@ static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
           "export function addProcessor(obj:unknown,key:string,location:string,alias:string){"
           "const entry={location};obj[key]=entry;if(alias) obj[alias]=entry;}"
           "export function "
-          "event(name:string,type:string,sendid:unknown,origin:unknown,origintype:unknown,"
+          "event(name:unknown,type:number,sendid:unknown,origin:unknown,origintype:unknown,"
           "invokeid:unknown,raw:unknown,data:unknown){return "
-          "{name,type,sendid,origin,origintype,invokeid,raw,data};}\n",
+          "{name:typeof name===\"number\"?$tsEventName(name):name,"
+          "type:type===0?\"platform\":type===1?\"internal\":\"external\","
+          "sendid,origin,origintype,invokeid,raw,data};}\n",
           source);
+    if (!write_event_names(source, code)) return 0;
     static const unsigned char dom_source[] = {
 #include "scxml-dom.inc"
     };
@@ -782,18 +811,26 @@ static ta_status assign_string(const ta_datamodel_call *call, ta_expression expr
 
 static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *event) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    const char *types[] = {"platform", "internal", "external"};
     if (event->type > TA_EVENT_TYPE_EXTERNAL) {
         ++((observation *)call->datamodel)->errors;
         return TA_ERROR_UNSUPPORTED;
     }
     const uint32_t slots[] = {EVENT_NAME,  EVENT_TYPE, SEND_ID, ORIGIN,
                               ORIGIN_TYPE, INVOKE_ID,  RAW,     EVENT_DATA};
-    const ta_string_view fields[] = {event->name,       ta_string(types[event->type]),
+    const ta_string_view fields[] = {event->name,       {NULL, 0},
                                      event->sendid,     event->origin,
                                      event->origintype, event->invokeid,
                                      event->raw};
-    for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
+    ta_string_view known = ta_image_event_name(instance->code->image, event->name_id);
+    bool literal = event_literal(event->name) && known.length == event->name.length &&
+                   !memcmp(known.pointer, event->name.pointer, known.length);
+    ta_tinyscript_value name_id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = event->name_id};
+    ta_tinyscript_value type = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = event->type};
+    if ((literal && ta_tinyscript_write_slot(instance->realm, EVENT_NAME, &name_id) != TA_TINYSCRIPT_OK) ||
+        ta_tinyscript_write_slot(instance->realm, EVENT_TYPE, &type) != TA_TINYSCRIPT_OK)
+        return TA_ERROR_EXECUTION;
+    for (unsigned i = literal ? 2 : 0; i < sizeof fields / sizeof fields[0]; ++i) {
+        if (i == 1) continue;
         if (i < 2 || fields[i].length) {
             if (!put_text(instance, slots[i], fields[i])) return TA_ERROR_EXECUTION;
         } else if (ta_tinyscript_write_slot(instance->realm, slots[i], NULL) != TA_TINYSCRIPT_OK)
