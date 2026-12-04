@@ -119,6 +119,12 @@ ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *
                                           ta_tinyscript_compile_result *result);
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result);
+/* Evaluate the entry module, then call request.name if it is exported.
+ * An empty name evaluates the module alone. The optional export must have
+ * zero parameters. Drive effects and fuel with the ordinary run/reply API. */
+ta_tinyscript_status ta_tinyscript_start_program(const ta_tinyscript_module *module,
+                                                const ta_tinyscript_invoke_request *request,
+                                                ta_tinyscript_invocation **invocation);
 ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          const ta_tinyscript_invoke_request *request,
                                          ta_tinyscript_invocation **invocation);

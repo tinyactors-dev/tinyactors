@@ -45,8 +45,25 @@ typedef struct {
     ta_capture_seed seeds[TA_MAX_PARAMETERS];
 } ta_private_worker;
 
+typedef struct ta_module_step {
+    struct ta_module_step *next;
+    const ta_module_binding *binding;
+    uint32_t begin, end;
+} ta_module_step;
+
+typedef struct ta_dependency {
+    struct ta_dependency *next;
+    uint32_t source;
+} ta_dependency;
+
+typedef struct {
+    ta_module_step *first, *last;
+    ta_dependency *dependency, *last_dependency;
+} ta_module_plan;
+
 typedef struct {
     ta_module_binding *bindings, *last_binding;
+    ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
     bool evaluate_modules;
     ta_function functions[TA_MAX_FUNCTIONS];
@@ -461,25 +478,33 @@ static void ta_include_module(ta_program *program, uint32_t source)
 
 static bool ta_imports(ta_reader *reader, ta_program *program)
 {
-    if (!ta_expect(reader, "{")) return false;
     uint32_t start = program->import_count;
-    while (!ta_take(reader, "}")) {
-        if (program->import_count == TA_MAX_FUNCTIONS) return ta_error(reader, "too many imports");
-        ta_import *item = &program->imports[program->import_count++];
-        item->source = reader->source_index;
-        if (!ta_identifier(reader, &item->original)) return false;
-        item->name = item->original;
-        if (ta_take(reader, "as") && !ta_identifier(reader, &item->name)) return false;
-        if (!ta_take(reader, ",")) {
-            if (!ta_expect(reader, "}")) return false;
-            break;
+    if (ta_peek(reader).kind != TA_LITERAL_STRING) {
+        if (!ta_expect(reader, "{")) return false;
+        while (!ta_take(reader, "}")) {
+            if (program->import_count == TA_MAX_FUNCTIONS) return ta_error(reader, "too many imports");
+            ta_import *item = &program->imports[program->import_count++];
+            item->source = reader->source_index;
+            if (!ta_identifier(reader, &item->original)) return false;
+            item->name = item->original;
+            if (ta_take(reader, "as") && !ta_identifier(reader, &item->name)) return false;
+            if (!ta_take(reader, ",")) {
+                if (!ta_expect(reader, "}")) return false;
+                break;
+            }
         }
+        if (!ta_expect(reader, "from")) return false;
     }
-    if (!ta_expect(reader, "from")) return false;
     uint32_t source = ta_import_source(reader);
-    if (start == program->import_count) return ta_error(reader, "empty import is outside the profile");
     if (source == UINT32_MAX) return ta_error(reader, "import must name a supplied relative JS or TS file");
     ta_include_module(program, source);
+    ta_module_plan *plan = &program->plans[reader->source_index];
+    ta_dependency *edge = ta_allocate(program->scratch, sizeof *edge, _Alignof(ta_dependency));
+    if (!edge) return ta_error(reader, "module dependencies exceed workspace");
+    *edge = (ta_dependency){.source = source};
+    if (plan->last_dependency) plan->last_dependency->next = edge;
+    else plan->dependency = edge;
+    plan->last_dependency = edge;
     for (uint32_t index = start; index < program->import_count; ++index)
         program->imports[index].target = source;
     return ta_end_statement(reader);
@@ -517,6 +542,19 @@ static const ta_module_binding *ta_module_name(const ta_program *p, uint32_t sou
             return ta_own_binding(p, item->target, item->original);
     }
     return NULL;
+}
+
+static bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
+                               uint32_t begin, uint32_t end)
+{
+    ta_module_plan *plan = &p->plans[r->source_index];
+    ta_module_step *step = ta_allocate(p->scratch, sizeof *step, _Alignof(ta_module_step));
+    if (!step) return ta_error(r, "module initialization exceeds workspace");
+    *step = (ta_module_step){.binding = binding, .begin = begin, .end = end};
+    if (plan->last) plan->last->next = step;
+    else plan->first = step;
+    plan->last = step;
+    return true;
 }
 
 /* Keep the grammar's expression span. A graph of primitive constants can
@@ -564,6 +602,7 @@ static bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bo
         else p->bindings = b;
         p->last_binding = b;
         ++p->binding_count;
+        if ((!hoisted || b->end) && !ta_add_module_step(r, p, b, b->begin, b->end)) return false;
     } while (ta_take(r, ","));
     return ta_end_statement(r);
 }
@@ -588,6 +627,14 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
                 bool writable = !ta_take(&reader, "const");
                 if (writable) ++reader.position;
                 if (!ta_module_declaration(&reader, program, writable, exported, hoisted)) return false;
+                continue;
+            }
+            uint32_t end_offset = ta_peek(&reader).statement_end;
+            if (!exported && end_offset) {
+                uint32_t first = reader.position;
+                do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
+                program->evaluate_modules = true;
+                if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
                 continue;
             }
             if (!ta_expect(&reader, "function")) return false;
@@ -628,7 +675,7 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
             else b->flag = program->binding_count + ++program->flag_count;
         }
     }
-    return program->function_count != 0;
+    return true;
 }
 
 /* Keep the span supplied by tinyparse, including the exact end of a concise
@@ -709,9 +756,12 @@ static bool ta_inventory_closures(ta_compilation *compilation, ta_program *progr
         const ta_function *fn = owner < program->definitions ? &program->functions[owner] :
             &program->closures[owner - program->definitions]->source;
         if (owner + 1 == program->start_function) {
-            for (const ta_module_binding *b = program->bindings; b; b = b->next) {
-                ta_function fragment = {.source = b->source, .body = b->begin, .end = b->end};
-                if (!ta_inventory_nested(compilation, program, owner, &fragment)) return false;
+            for (uint32_t i = 0; i < program->module_count; ++i) {
+                uint32_t index = program->modules[i];
+                for (const ta_module_step *step = program->plans[index].first; step; step = step->next) {
+                    ta_function fragment = {.source = index, .body = step->begin, .end = step->end};
+                    if (!ta_inventory_nested(compilation, program, owner, &fragment)) return false;
+                }
             }
         } else if (!ta_inventory_nested(compilation, program, owner, fn)) return false;
     }
@@ -5009,26 +5059,34 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
     ta_body body = {.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, false}};
     size_t start = p->code.length;
     bool visited[TA_MAX_FUNCTIONS] = {false};
-    ta_pending_body stack[TA_MAX_FUNCTIONS] = {{.index = compilation->request->entry_source}};
-    visited[stack[0].index] = true;
+    uint32_t root = compilation->request->entry_source;
+    struct ta_visit { uint32_t source; const ta_dependency *next; };
+    struct ta_visit stack[TA_MAX_FUNCTIONS] = {{root, p->plans[root].dependency}};
+    visited[root] = true;
     uint32_t depth = 1;
     while (depth) {
-        ta_pending_body *top = &stack[depth - 1];
-        if (top->position < p->import_count) {
-            const ta_import *item = &p->imports[top->position++];
-            if (item->source == top->index && !visited[item->target]) {
-                visited[item->target] = true;
-                stack[depth++] = (ta_pending_body){.index = item->target};
+        struct ta_visit *top = &stack[depth - 1];
+        if (top->next) {
+            uint32_t target = top->next->source;
+            top->next = top->next->next;
+            if (!visited[target]) {
+                visited[target] = true;
+                stack[depth++] = (struct ta_visit){target, p->plans[target].dependency};
             }
             continue;
         }
-        for (const ta_module_binding *b = p->bindings; b; b = b->next) {
-            if (b->source != top->index || (b->hoisted && !b->end)) continue;
-            ta_tokens span = p->sources[b->source];
-            span.count = b->end;
-            ta_reader r = {compilation, &span, b->source, b->begin};
+        for (const ta_module_step *step = p->plans[top->source].first; step; step = step->next) {
+            ta_tokens span = p->sources[top->source];
+            span.count = step->end;
+            ta_reader r = {compilation, &span, top->source, step->begin};
+            const ta_module_binding *b = step->binding;
+            if (!b) {
+                if (!ta_simple_statement(&r, &body) || r.position != span.count)
+                    return ta_error(&r, "unsupported module statement");
+                continue;
+            }
             uint8_t type = b->end ? ta_compile_expression(&r, &body) : TA_VOID;
-            if (!type || r.position != b->end) return ta_error(&r, "unsupported module initializer expression");
+            if (!type || r.position != span.count) return ta_error(&r, "unsupported module initializer expression");
             if (b->type == TA_DYNAMIC) ta_box_value(&body, type);
             else if (b->type != type) return ta_error(&r, "module initializer type mismatch");
             ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
@@ -5205,6 +5263,10 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     ta_zero(program, sizeof *program);
     program->scratch = &compilation.arena;
     size_t sources_size = (size_t)(capacity_sources + 1) * sizeof(ta_tokens);
+    size_t plan_bytes = (size_t)capacity_sources * sizeof *program->plans;
+    program->plans = ta_allocate(&compilation.arena, plan_bytes, _Alignof(ta_module_plan));
+    if (!program->plans) return TA_TINYSCRIPT_LIMIT;
+    ta_zero(program->plans, plan_bytes);
     program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
     if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program->sources, sources_size);

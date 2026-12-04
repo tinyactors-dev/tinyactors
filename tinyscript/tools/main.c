@@ -360,11 +360,11 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         .input = count == 0 ? (ta_bytes){0} : arguments[0],
     };
     ta_tinyscript_invocation *invocation = NULL;
-    ta_tinyscript_status status = ta_tinyscript_invoke_values(module, &request, NULL, &invocation);
+    ta_tinyscript_status status = ta_tinyscript_start_program(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
         free(arguments);
-        return message("could not invoke the main export");
+        return message("could not start the program");
     }
     uint64_t remaining = UINT64_C(1000000000);
     for (;;) {

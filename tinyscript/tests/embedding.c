@@ -812,6 +812,12 @@ static int wasm_start(regions memory)
                ta_tinyscript_run(realm, 128, &out) == TA_TINYSCRIPT_DONE && out.number == 41 &&
                run_export(realm, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42,
                "WASM start shares fuel and runs once before the first export")) return 0;
+    ta_tinyscript_invoke_request entry = {.workspace = workspace};
+    if (!check(ta_tinyscript_start_program(module.module, &entry, &realm) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(realm, 1, &out) == TA_TINYSCRIPT_YIELD &&
+               ta_tinyscript_run(realm, 64, &out) == TA_TINYSCRIPT_DONE && !out.has_result &&
+               run_export(realm, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 41,
+               "explicit evaluation runs just the initializer and retains its state")) return 0;
     /* Preserve the body size while making the initializer trap. */
     size_t body = sizeof bytes - 18;
     bytes[body] = 0;
