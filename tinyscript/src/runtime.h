@@ -264,12 +264,7 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
-bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out);
-bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
-uint32_t ta_regex_word(const uint8_t *p);
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
-bool ta_regexp_prototype(ta_tinyscript_invocation *state);
-bool ta_regexp_object(ta_tinyscript_invocation *state);
 bool ta_global_object(ta_tinyscript_invocation *state);
 uint64_t ta_var_marker(void);
 bool ta_script_environment(ta_tinyscript_invocation *state);
@@ -529,6 +524,15 @@ bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 /* builtin-json.c */
 bool ta_parse_json(ta_tinyscript_invocation *state);
 bool ta_stringify_json(ta_tinyscript_invocation *state);
+
+/* builtin-regexp.c */
+uint32_t ta_regex_word(const uint8_t *p);
+bool ta_regexp_prototype(ta_tinyscript_invocation *state);
+bool ta_regexp_object(ta_tinyscript_invocation *state);
+
+/* builtin-symbol.c */
+bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol *out);
+bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
 
