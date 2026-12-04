@@ -317,7 +317,7 @@ export function main() { return `${Symbol()}${later()}`; }
 JS
 if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 test ! -s "$scratch/output"
-grep -q trap "$scratch/error"
+grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/error"
 test "$("$binary" run tests/var.js)" = 0
 test "$("$binary" run tests/bits.js)" = 0
 test "$("$binary" run tests/mutable-locals.js)" = 0
@@ -399,12 +399,15 @@ done
 echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
 if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
 grep -q 'limit' "$scratch/limit"
-for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' '/x/.test(Symbol())'; do
+for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
     grep -q trap "$scratch/primitive-error"
 done
+echo 'export function main() { /x/.test(Symbol()); return 0; }' > "$scratch/invalid-primitive.js"
+if "$binary" run "$scratch/invalid-primitive.js" > "$scratch/primitive-error" 2>&1; then exit 1; fi
+grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/primitive-error"
 test "$("$binary" run tests/optional-chaining.ts)" = 0
 for js in 'v?.x = 1' 'v?.x.y += 1' 'v?.[0] = 2' 'v?.x++' '++v?.x' 'new v?.x()'; do
     printf 'export function main(){let v={x:1}; %s; return 0;}\n' "$js" > "$scratch/invalid-chain.js"

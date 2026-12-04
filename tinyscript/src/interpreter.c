@@ -1306,7 +1306,8 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_JSON_STRINGIFY) return ta_stringify_json(invocation);
                 if (intrinsic == TA_INTRINSIC_STRING_COERCE) {
                     ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
-                    return ta_tag_kind(value.bits) == TA_SYMBOL ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
+                    return ta_tag_kind(value.bits) == TA_SYMBOL ?
+                        ta_language_error(invocation, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string") :
                         ta_value_string(invocation, value);
                 }
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
