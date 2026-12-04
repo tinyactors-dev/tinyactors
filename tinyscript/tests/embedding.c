@@ -92,7 +92,9 @@ static int fuel(regions memory)
     static const uint8_t filename[] = "loop.js";
     static const uint8_t source[] =
         "function weight(i) { let base = i * (i + 1); if (i < 10) { return base; } return base + 10; } "
+        "function low(i) { return i + 2; } function high(i) { return i + 5; } "
         "export function main() { let sum = 0; "
+        "for (let i=0; i<10; i++) { const choose=i<5 ? low : high; sum += choose(i); } "
         "for (let i = 0; i < 20; i++) { let term = weight(i); sum = sum + term; } "
         "const records = new Map([[0,1],[1,2]]); "
         "for (const n of records.values()) { if (n === 1) records.set(2,3); sum += Number(n); } return sum; }";
@@ -124,7 +126,7 @@ static int fuel(regions memory)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start whole loop")) return 0;
     invoke.workspace.data = memory.other_frames;
     ta_tinyscript_outcome whole;
-    if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2766,
+    if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2846,
                "whole loop result")) return 0;
     for (uint64_t budget = 1; budget <= 80; ++budget) {
         if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;

@@ -12,17 +12,18 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 65,100,843 | 83,279,226 | 155,584,112 | 21.8% |
-| Numeric loop with a helper | 65,100,861 | 156,179,616 | 236,884,502 | 58.3% |
-| Branching reconnect policy | 206,451,121 | 328,454,104 | 576,553,938 | 37.1% |
-| Clamp a retry deadline with Math.min/max | 28,398,946 | 95,503,891 | 155,639,725 | 70.3% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,461,238 | 20,180,006 | 24,810,932 | 68.0% |
-| Append status lines and branch from a saved header | 2,019,397 | 2,601,207 | 3,445,453 | 22.4% |
-| Deduplicate message IDs within each batch | 32,593,949 | 35,740,038 | 93,969,290 | 8.8% |
-| Track the last offset for each of 64 partitions | 9,131,174 | 13,125,404 | 39,035,131 | 30.4% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,789,987 | 8,699,925 | 15,294,250 | 22.0% |
-| Sum pending counts across live partition records | 5,744,321 | 8,454,660 | 11,364,454 | 32.1% |
-| Read inherited and overridden session retry delays | 7,286,519 | 7,929,299 | 13,001,214 | 8.1% |
+| Numeric loop | 69,000,847 | 83,279,226 | 155,584,112 | 17.1% |
+| Numeric loop with a helper | 69,000,865 | 156,179,616 | 236,884,502 | 55.8% |
+| Branching reconnect policy | 215,301,125 | 328,454,104 | 576,553,938 | 34.5% |
+| Clamp a retry deadline with Math.min/max | 29,698,950 | 95,503,891 | 155,639,725 | 68.9% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,621,245 | 20,179,998 | 24,810,932 | 67.2% |
+| Append status lines and branch from a saved header | 2,044,003 | 2,601,207 | 3,445,453 | 21.4% |
+| Deduplicate message IDs within each batch | 32,993,358 | 35,740,047 | 93,969,300 | 7.7% |
+| Track the last offset for each of 64 partitions | 9,331,783 | 13,125,404 | 39,035,131 | 28.9% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,982,076 | 8,699,925 | 15,294,250 | 19.7% |
+| Sum pending counts across live partition records | 5,828,421 | 8,454,668 | 11,364,454 | 31.1% |
+| Read inherited and overridden session retry delays | 6,096,543 | 7,929,299 | 13,001,222 | 23.1% |
+| Select a delivery policy for each event | 5,308,099 | 9,702,991 | 14,758,176 | 45.3% |
 
 ## Reproduce
 
@@ -75,6 +76,14 @@ The live partition dashboard samples all 64 Map values after each of 200
 updates and returns 999,424. Explicit iterator calls produce fresh result
 objects. An internal loop can read the value and exhaustion marker in one
 operation. The original two-call loop used 9,838,226 instructions.
+
+The delivery callback benchmark returns 50,445,000. Its first implementation
+ran 23,730,457 instructions. An immutable local choosing between two named
+policies can call their ordinary numeric entries. When two pure conditional
+arms perform the same arithmetic on different inputs, the prepared operation
+selects the input and performs the arithmetic once. Calls with unknown targets
+still use a WASM function table. The callback benchmark measures the known
+two-target case.
 
 These counts describe warm invocation on these workloads. Startup, general
 JavaScript objects, collection pauses and SCXML workloads remain unmeasured.

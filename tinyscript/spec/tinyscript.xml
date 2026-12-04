@@ -13,6 +13,7 @@
     <section title="Standard runtime">Use ECMA-262 algorithms and published implementations as references for arithmetic and object behavior. Keep the low-level WASM artifact format separate from the JavaScript realm and object model. A standard built-in may require scheduling, locale data, or entropy. The embedder supplies those policies or inputs through an explicit boundary.</section>
     <section title="BigInt representation">The first managed value is an immutable BigInt. A JavaScript BigInt becomes an i32 handle in WASM. Literal magnitudes live in the data section in minimal big-endian byte order, while invocation values use normalized little-endian 32-bit magnitude limbs and a sign. The handle table grows in caller-owned workspace. QuickJS-ng's limb routines are a reference for arithmetic; this implementation uses sign and magnitude and writes CBOR tags 2 and 3. Machine-word fast paths can follow measurements.</section>
     <section title="Deployment">An image is immutable. A prepared module can be shared across invocations. Side-by-side versions retain their own code. State migration is an embedder decision.</section>
+    <section title="Callable entries">A declaration has one identity per image. A generic call first evaluates its receiver, callee and arguments, then selects the entry through a standard funcref table. The image sets a common argument width from the largest declared arity. The receiver and arguments occupy WASM frame slots. A specialized call can enter a numeric definition directly when the target and argument representations are proven. Lexical environments and construct calls remain separate design cases.</section>
     <section title="Image boundaries">Prepared code and invocation state live in different caller-owned regions. A host can retain prepared version one while preparing version two. A future inspection image must describe values and source identities independently of native pointers and remain tied to its source version. Cross-version transfer needs an explicit compatibility check or migration. No live frame migration or persistence API is shipped.</section>
     <section title="Target">The runtime target includes JavaScript standard built-in functions and classes, including BigInt, and SCXML interoperability. The first executable profile is scalar and command-line oriented. Planned status is work in scope. Excluded status denotes a source feature outside the chosen profile.</section>
     <section title="Performance">Measure cold compile, prepare and steady-state invocation separately. Compare identical program results and Callgrind invocation counts against both upstream QuickJS and QuickJS-ng. At image preparation, resolve numeric operands and constant slots once, group adjacent assignments and branches into register blocks, and keep decoded WASM for exact fuel boundaries. Prefer shared code, known bindings, typed locals and eliminating host crossings over instruction tuning.</section>
@@ -142,7 +143,7 @@
     <feature name="Float16Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float32Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Float64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Function" area="built-in" status="planned">Functions, closure environments, and budgeted new Function. Direct calls between numeric functions are available in the initial profile.</feature>
+    <feature name="Function" area="built-in" status="partial">Named module functions have stable identity and can be passed, returned inside the guest, stored in objects or collections and invoked. Function.prototype methods, constructable function objects, captured environments and budgeted new Function remain in scope.</feature>
     <feature name="Generator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="GeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Infinity" area="built-in" status="partial">Global reads produce positive binary64 infinity and respect local bindings. Global-object property descriptors remain planned.</feature>
@@ -196,7 +197,7 @@
     <feature name="parseInt" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="undefined" area="built-in" status="partial">The global value is available in scalar expressions. General storage and export of undefined remain planned.</feature>
     <feature name="unescape" area="built-in" status="planned">The legacy function remains in scope as a standard-library task.</feature>
-    <feature name="function" area="language" status="partial">Named scalar functions, typed numeric parameters, local bindings and direct calls.</feature>
+    <feature name="function" area="language" status="partial">Named functions support specialized direct calls and first-class references. Generic entries receive boxed arguments and a strict-mode receiver. Function expressions and lexical captures remain in scope.</feature>
     <feature name="module" area="language" status="partial">Named function exports and explicit relative named imports. A host may supply sources up front or resolve each missing source on demand.</feature>
     <feature name="let and const" area="language" status="partial">Function-local numeric and boolean bindings; initialization precedes use.</feature>
     <feature name="control flow" area="language" status="partial">Return, if/else, while, do/while, classic for, break, continue and short-circuit logic. A single statement or a block can form the body. An else belongs to the nearest unmatched if. A continue in a do/while reaches its trailing condition.</feature>
@@ -265,7 +266,7 @@
     <feature name="Equality" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Function_call" area="operators" status="partial">Direct calls to known scalar functions. Dynamic dispatch, receivers, and callable values are planned.</feature>
+    <feature name="Function_call" area="operators" status="partial">Call a named function, select one at runtime, or call a property by name or computed key. Arguments evaluate once in source order. Generic entries receive undefined for missing arguments and drop excess arguments after evaluation.</feature>
     <feature name="Greater_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Grouping" area="operators" status="partial">Parenthesized expressions in the scalar profile.</feature>
@@ -316,8 +317,8 @@
     <feature name="new.target" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="null" area="operators" status="partial">Null literals and inferred locals support strict equality, truth tests, unary plus, Math conversion and nullish coalescing.</feature>
     <feature name="super" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="this" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="typeof" area="operators" status="partial">Evaluates operands once. Known primitive and collection types use shared type-name strings. Dynamic values select the name from their runtime tag. Bare undeclared names return undefined as a string, and visible function names return function. Function objects, Proxies and Symbols await their runtime representations.</feature>
+    <feature name="this" area="operators" status="partial">An ordinary property call passes the evaluated receiver. A detached strict function receives undefined. Constructors, classes, arrow capture and explicit rebinding are pending.</feature>
+    <feature name="typeof" area="operators" status="partial">Evaluates operands once. Known primitive and collection types use shared type-name strings. Dynamic values select the name from their runtime tag. Bare undeclared names return undefined as a string, and visible function names return function. Remaining function object behavior and Proxies await their runtime representations.</feature>
     <feature name="void" area="operators" status="partial">Evaluates the supported operand once, discards its result and produces undefined.</feature>
     <feature name="yield" area="operators" status="partial">Numeric yield expressions park host-driven invocations. Resuming with return or throw unwinds through pending handlers.</feature>
     <feature name="yield*" area="operators" status="planned">Outside the first executable profile.</feature>
@@ -567,7 +568,7 @@
     <atom name="number" kinds="number"/>
     <atom name="bigint" kinds="bigint"/>
     <atom name="string" kinds="string"/>
-    <atom name="function" kinds="native"/>
+    <atom name="function" kinds="native function"/>
     <atom name="symbol" kinds="symbol"/>
   </type-names>
   <object-prototype>
@@ -637,6 +638,7 @@
     <signature name="three-values" arguments="i64 i64 i64" result="i64" extension="property"/>
     <signature name="record-field" arguments="i32 i32" result="i64" extension="object"/>
     <signature name="record-init" arguments="i32 i64 i64" result="i32" extension="object"/>
+    <signature name="numeric-operation" arguments="i64 i64 i32" result="i64" extension="value"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -745,6 +747,8 @@
     <intrinsic id="103" name="object_names" type="value-to-test" extension="object"/>
     <intrinsic id="104" name="object_symbols" type="value-to-test" extension="object"/>
     <intrinsic id="105" name="reflect_keys" type="value-to-test" extension="object"/>
+    <intrinsic id="106" name="function_slot" type="value-to-test" extension="object"/>
+    <intrinsic id="107" name="value_arithmetic" type="numeric-operation" extension="value"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

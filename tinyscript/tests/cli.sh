@@ -77,10 +77,15 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
+# Invalid callees still evaluate their arguments before failing.
+echo 'function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }' > "$scratch/invalid-call.js"
+if "$binary" run "$scratch/invalid-call.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test "$(cat "$scratch/output")" = 17
+grep -q trap "$scratch/error"
 echo 'export function main() { const a=Object.create(null); const b=Object.create(a); Object.setPrototypeOf(a,b); }' > "$scratch/prototype-cycle.js"
 if "$binary" run "$scratch/prototype-cycle.js" > "$scratch/prototype-error" 2>&1; then exit 1; fi
 grep -q trap "$scratch/prototype-error"
