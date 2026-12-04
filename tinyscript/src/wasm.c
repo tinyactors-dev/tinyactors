@@ -2442,6 +2442,7 @@ static bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint
 }
 
 static bool ta_array_like_length(ta_tinyscript_invocation *, ta_binary64, uint64_t *);
+static bool ta_array_like_index(ta_tinyscript_invocation *, ta_binary64, uint64_t, uint64_t *);
 
 static unsigned ta_iterator_next_id(const ta_iterator *it)
 {
@@ -2458,20 +2459,10 @@ static bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it
         if (!ta_array_like_length(state, ta_pack_value(it->source, it->receiver), &length)) return false;
         if (it->index >= length) it->done = true;
         else {
-            ta_key index = ta_index_key((double)it->index++);
-            key = index.bits;
-            value = ta_tag_prefix(TA_VOID);
-            if (it->mode != TA_ITER_KEYS) {
-                if (it->source == TA_STRING) {
-                    ta_string_view text;
-                    if (!ta_string_view_at(state, it->receiver, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-                    const uint8_t *unit = text.units.data + (size_t)index.value * 2;
-                    value = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256).bits;
-                } else {
-                    const ta_record *record = it->source == TA_RECORD ? ta_record_at(state, it->receiver) : state->root;
-                    ta_record_lookup(record, &index, &value);
-                }
-            }
+            key = ta_index_key((double)it->index).bits;
+            if (it->mode != TA_ITER_KEYS &&
+                !ta_array_like_index(state, ta_pack_value(it->source, it->receiver), it->index, &value)) return false;
+            ++it->index;
         }
     } else if (it->source == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, it->receiver);
@@ -4169,6 +4160,73 @@ static bool ta_array_like_length(ta_tinyscript_invocation *state, ta_binary64 re
     return true;
 }
 
+/* Read a canonical integer index, including inherited data and UTF-16 code
+ * units. The caller has already checked the bounds against ToLength. */
+static bool ta_array_like_index(ta_tinyscript_invocation *state, ta_binary64 receiver, uint64_t index, uint64_t *out)
+{
+    if (!ta_native_properties(state, &receiver)) return false;
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    double ref = ta_unpack_scalar(receiver);
+    if (kind == TA_ARRAY) *out = ta_array_element(state, ta_array_at(state, ref), (double)index);
+    else if (kind == TA_STRING) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, ref, &text) || index >= text.units.length / 2)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        const uint8_t *unit = text.units.data + (size_t)index * 2;
+        *out = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256).bits;
+    } else {
+        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ref) : state->root;
+        ta_key key = ta_index_key((double)index);
+        *out = ta_tag_prefix(TA_VOID);
+        ta_record_lookup(record, &key, out);
+    }
+    return true;
+}
+
+/* These methods use Get semantics, including for holes. The replacement
+ * supplied to with() completely bypasses the read at that index. */
+static bool ta_array_copy_or_at(ta_tinyscript_invocation *state, unsigned id,
+                                ta_binary64 receiver, ta_native_arguments args)
+{
+    uint64_t length;
+    if (!ta_array_like_length(state, receiver, &length)) return false;
+    uint64_t index = 0;
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+    if (id != TA_NATIVE_ARRAY_TO_REVERSED) {
+        double n;
+        if (!ta_require_number(state, args.count ? args.values[0] : undef, &n)) return false;
+        if (n != n) n = 0;
+        if (!length || n >= (double)length || n <= -(double)length - 1) {
+            if (id == TA_NATIVE_ARRAY_AT) return ta_push_slot(state, undef);
+            return ta_language_error(state, TA_ERROR_RANGEERROR, "Replacement index is out of range");
+        }
+        index = n <= -1 ? length - (uint64_t)(-n) : n >= 1 ? (uint64_t)n : 0;
+        if (id == TA_NATIVE_ARRAY_AT) {
+            ta_binary64 item;
+            return ta_array_like_index(state, receiver, index, &item.bits) && ta_push_slot(state, item);
+        }
+    }
+    if (length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    if (length > SIZE_MAX / sizeof(uint64_t)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_array *array = ta_allocate(&state->managed, sizeof *array, _Alignof(ta_array));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint32_t count = (uint32_t)length;
+    *array = (ta_array){.length = count, .elements = {.mapped = true, .dense = true,
+        .used = count, .size = count, .capacity = count}};
+    if (count) {
+        uint64_t *items = ta_allocate(&state->managed, (size_t)count * sizeof *items, _Alignof(uint64_t));
+        if (!items) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        array->elements.values = items;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (id == TA_NATIVE_ARRAY_WITH && i == index) items[i] = args.count > 1 ? args.values[1].bits : undef.bits;
+            else if (!ta_array_like_index(state, receiver, id == TA_NATIVE_ARRAY_WITH ? i : count - i - 1, items + i))
+                return false;
+        }
+    }
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
 static bool ta_array_search_equal(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right,
                                   bool includes, bool *equal)
 {
@@ -4374,6 +4432,8 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         return ta_push_slot(state, ta_pack_value(TA_ITER_RESULT, ta_pop(state)));
     }
     if (ta_native_methods[id].owner == TA_ARRAY) {
+        if (id == TA_NATIVE_ARRAY_WITH || id == TA_NATIVE_ARRAY_AT || id == TA_NATIVE_ARRAY_TO_REVERSED)
+            return ta_array_copy_or_at(state, id, receiver, args);
         if (id == TA_NATIVE_ARRAY_KEYS) return ta_generic_array_iterator(state, receiver, TA_ITER_KEYS);
         if (id == TA_NATIVE_ARRAY_VALUES) return ta_generic_array_iterator(state, receiver, TA_ITER_VALUES);
         if (id == TA_NATIVE_ARRAY_ENTRIES) return ta_generic_array_iterator(state, receiver, TA_ITER_ENTRIES);
