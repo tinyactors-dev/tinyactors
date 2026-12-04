@@ -478,6 +478,67 @@ static int script_units(regions memory)
                  "reject conflicting declarations in a single script");
 }
 
+/* A session variable is a realm slot every source names (d-session-variables): modules and
+ * scripts read and write it, a script's var of it declares nothing, it is not on globalThis, and
+ * a read-only one refuses writes. The host reaches it through the slot. */
+static int session_variables(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.ts"), ta_text("export function bump(){count=count+1;count+=1;count++;return count;} "
+            "export function shape(){return typeof count+'/'+typeof missing+'/'+(Object.hasOwn(globalThis,'count')?1:0)+'/'+typeof frozen;} "
+            "export function freeze(){try{frozen=2;return 0;}catch(e){return e.name==='TypeError'?1:0;}} "
+            "export function nested(){const f=()=>count*2;return f();}")},
+        {ta_text("script.js"), ta_text("var count; count = (count|0) + 10; var helper = 7; if (frozen !== 'fixed') throw 1;")},
+    };
+    ta_tinyscript_script scripts[] = {{1, ta_text("setup")}};
+    ta_tinyscript_session_variable variables[] = {{ta_text("count"), 1, 0}, {ta_text("frozen"), 0, 1}};
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 2, .scripts = scripts, .script_count = 1,
+        .workspace = {memory.compilation, COMPILE_BYTES, 0}, .session_variables = variables, .session_variable_count = 2,
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with session variables")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    uint16_t units[32];
+    ta_tinyscript_buffer text_storage = {(uint8_t *)units, sizeof units, 0};
+    ta_tinyscript_value fixed = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {(const uint8_t *)u"fixed", 10}};
+    ta_tinyscript_value value;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module,
+            .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 0, &fixed) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "setup", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realm, "bump", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 13 &&
+        run_export(realm, "nested", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 26 &&
+        run_export(realm, "freeze", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 1,
+        "modules and scripts share the slot; a read-only one throws TypeError")) return 0;
+    if (!check(run_export(realm, "shape", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_read_result(realm, &text_storage, &value) == TA_TINYSCRIPT_OK &&
+        value.kind == TA_TINYSCRIPT_STRING_VALUE &&
+        ta_equal(value.bytes, (ta_bytes){(const uint8_t *)u"number/undefined/0/string", 50}),
+        "typeof sees a session variable, which is not a property of globalThis")) return 0;
+    if (!check(ta_tinyscript_save_result(realm, 1) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "shape", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_read_result(realm, &text_storage, &value) == TA_TINYSCRIPT_OK &&
+        ta_equal(value.bytes, (ta_bytes){(const uint8_t *)u"string/undefined/0/string", 50}),
+        "the host writes a session variable through its slot")) return 0;
+    ta_tinyscript_close_realm(realm);
+    sources[1].text = ta_text("let count = 1;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+               "a script's lexical declaration of a session variable is a compile error")) return 0;
+    sources[1].text = ta_text("function count() {}");
+    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+               "a script's function declaration of a session variable is a compile error")) return 0;
+    sources[1].text = ta_text("var x;");
+    variables[1].name = ta_text("count");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID, "session variable names are distinct")) return 0;
+    variables[1].name = ta_text("a-b");
+    return check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID, "session variable names are identifiers");
+}
+
 /* Evaluate scripts independently so declaration checks run against the actual
  * realm. A failed declaration must leave earlier names in that script absent. */
 static int script_lexicals(regions memory)
@@ -1687,7 +1748,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

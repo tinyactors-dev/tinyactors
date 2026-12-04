@@ -329,6 +329,24 @@ static bool ta_valid_layouts(const ta_tinyscript_compile_request *request)
     return true;
 }
 
+/* Session variables are identifier names, distinct; the realm checks slots against its count. */
+static bool ta_valid_session_variables(const ta_tinyscript_compile_request *request)
+{
+    if (request->session_variable_count && !request->session_variables) return false;
+    for (uint32_t i = 0; i < request->session_variable_count; ++i) {
+        ta_bytes name = request->session_variables[i].name;
+        if (!ta_valid_layout_name(name)) return false;
+        for (size_t k = 0; k < name.length; ++k) {
+            uint8_t unit = name.data[k];
+            bool letter = (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z') || unit == '_' || unit == '$';
+            if (!letter && !(k && unit >= '0' && unit <= '9') && unit < 0x80) return false;
+        }
+        for (uint32_t j = 0; j < i; ++j)
+            if (ta_equal(name, request->session_variables[j].name)) return false;
+    }
+    return true;
+}
+
 static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
                                               const ta_tinyscript_compile_request *request,
                                               ta_tinyscript_compile_result *result)
@@ -337,7 +355,8 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         request->entry_source >= request->source_count ||
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return TA_TINYSCRIPT_INVALID;
-    if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request))
+    if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request) ||
+        !ta_valid_session_variables(request))
         return TA_TINYSCRIPT_INVALID;
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];

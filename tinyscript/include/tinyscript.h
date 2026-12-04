@@ -50,6 +50,17 @@ typedef struct {
     uint32_t field_count;
 } ta_tinyscript_record_layout;
 
+/* A variable of the embedder's session, such as an SCXML chart's data: every source, module or
+ * script entry, reads and writes a free identifier of this name in realm slot `slot`, before the
+ * global environment, so it costs the slot alone. A script's var of the name declares nothing; any
+ * other declaration of it is a compile error. A write to a read-only one throws TypeError. It is
+ * not a property of globalThis. Realms of the image need slot_count above every slot named. */
+typedef struct {
+    ta_tinyscript_bytes name; /* UTF-8, borrowed for compile. */
+    uint32_t slot;
+    uint32_t read_only; /* Nonzero: a write throws TypeError. */
+} ta_tinyscript_session_variable;
+
 typedef struct {
     const ta_tinyscript_source *sources;
     uint32_t source_count;
@@ -62,6 +73,8 @@ typedef struct {
     uint32_t script_count;
     const ta_tinyscript_record_layout *layouts;
     uint32_t layout_count;
+    const ta_tinyscript_session_variable *session_variables; /* Distinct names. */
+    uint32_t session_variable_count;
 } ta_tinyscript_compile_request;
 
 typedef struct {

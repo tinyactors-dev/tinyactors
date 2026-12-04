@@ -18,7 +18,6 @@ enum {
     ACTIVE,
     FIELD_KEY,
     FIELD_VALUE,
-    EVENT_KEY,
     EVENT_NAME,
     EVENT_TYPE,
     SEND_ID,
@@ -30,13 +29,15 @@ enum {
     INIT_DATA,
     CAPTURE,
     DOM, DOM_WIRE, DOM_METADATA,
+    IN_FUNCTION, EVENT, /* With SESSION_ID, CHART_NAME and PROCESSORS, the system variables. */
     LOOP_BASE,
-    SLOT_COUNT = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
+    /* The chart's variables (its <data>, then <foreach> items it does not declare) follow. */
+    VARIABLE_BASE = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
 };
 
 typedef struct {
     const ta_image *image;
-    uint32_t chart, expressions, states;
+    uint32_t chart, expressions, states, slot_count;
     ta_tinyscript_buffer wasm, prepared;
     ta_tinyscript_module *module;
     char (*script_names)[32];
@@ -147,7 +148,14 @@ typedef struct {
     ta_tinyscript_script *exports;
     char **blocks;
     uint32_t count;
+    ta_tinyscript_session_variable *variables;
+    uint32_t variable_count;
 } chart_scripts;
+
+/* The system variables, read-only, in these slots. */
+enum { SYSTEM_VARIABLES = 5 };
+static const char *const system_names[SYSTEM_VARIABLES] = {"_sessionid", "_name", "_ioprocessors", "In", "_event"};
+static const uint32_t system_slots[SYSTEM_VARIABLES] = {SESSION_ID, CHART_NAME, PROCESSORS, IN_FUNCTION, EVENT};
 
 /* Source 0 contains the expression module. Each further source has a named
  * script entry. Core decides when that entry executes in the session. */
@@ -157,9 +165,9 @@ static void add_script(chart_scripts *scripts, const char *name, ta_tinyscript_b
     scripts->exports[index] = (ta_tinyscript_script){index + 1, text(name)};
 }
 
-/* What an expression function allows: read takes it with no arguments, write passes the value
- * (and true, for a location, which reads otherwise). */
-enum { NO_ENTRY, READ_ENTRY, LOCATION_ENTRY, STORE_ENTRY, ENTRY_CHUNK = 64, MAX_CHUNKS = 128 };
+/* What an expression function allows: read calls it with no arguments, write (a location's)
+ * passes the value and true. */
+enum { NO_ENTRY, READ_ENTRY, LOCATION_ENTRY, ENTRY_CHUNK = 64, MAX_CHUNKS = 128 };
 
 /* read(id) and write(id, value): a switch over chunks of 64 ids, each a switch over its ids,
  * so both compile to two branch tables (a switch's cases are at most 128). */
@@ -173,7 +181,7 @@ static int write_dispatch(FILE *source, const uint8_t *entries, uint32_t count) 
         for (uint32_t chunk = 0; chunk * ENTRY_CHUNK < count; ++chunk) {
             bool any = false;
             for (uint32_t i = chunk * ENTRY_CHUNK; i < count && i < (chunk + 1) * ENTRY_CHUNK; ++i)
-                any |= writing ? entries[i] >= LOCATION_ENTRY : entries[i] == READ_ENTRY || entries[i] == LOCATION_ENTRY;
+                any |= writing ? entries[i] == LOCATION_ENTRY : entries[i] != NO_ENTRY;
             if (!any) continue;
             if (!any_chunk) fputs("switch(id>>>6){", source);
             any_chunk = true;
@@ -183,13 +191,13 @@ static int write_dispatch(FILE *source, const uint8_t *entries, uint32_t count) 
         for (uint32_t chunk = 0; chunk * ENTRY_CHUNK < count; ++chunk) {
             bool any = false;
             for (uint32_t i = chunk * ENTRY_CHUNK; i < count && i < (chunk + 1) * ENTRY_CHUNK; ++i) {
-                bool wanted = writing ? entries[i] >= LOCATION_ENTRY : entries[i] == READ_ENTRY || entries[i] == LOCATION_ENTRY;
+                bool wanted = writing ? entries[i] == LOCATION_ENTRY : entries[i] != NO_ENTRY;
                 if (!wanted) continue;
                 if (!any) fprintf(source, "function $ts%s%u(id:number%s){switch(id){", names[writing], chunk,
                                   writing ? ",v:unknown" : "");
                 any = true;
                 if (!writing) fprintf(source, "case %u:return $tsE%u();", i, i);
-                else fprintf(source, entries[i] == LOCATION_ENTRY ? "case %u:$tsE%u(v,true);return;" : "case %u:$tsE%u(v);return;", i, i);
+                else fprintf(source, "case %u:$tsE%u(v,true);return;", i, i);
             }
             if (any) fputs("}throw new TypeError('no such expression');}\n", source);
         }
@@ -197,48 +205,40 @@ static int write_dispatch(FILE *source, const uint8_t *entries, uint32_t count) 
     return !ferror(source);
 }
 
-static int write_module(FILE *source, FILE *declarations, chart_code *code, chart_scripts *scripts,
+/* A chart's variable, a realm slot every source names directly (d-session-variables); false when
+ * the name is one already. */
+static bool add_variable(chart_scripts *scripts, ta_string_view name, bool read_only) {
+    for (uint32_t i = 0; i < scripts->variable_count; ++i)
+        if (scripts->variables[i].name.length == name.length &&
+            !memcmp(scripts->variables[i].name.data, name.pointer, name.length))
+            return false;
+    uint32_t slot = scripts->variable_count < SYSTEM_VARIABLES ? system_slots[scripts->variable_count]
+                                                                 : VARIABLE_BASE + scripts->variable_count - SYSTEM_VARIABLES;
+    scripts->variables[scripts->variable_count++] = (ta_tinyscript_session_variable){
+        {(const uint8_t *)name.pointer, name.length}, slot, read_only};
+    return true;
+}
+
+static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
                         ta_tinyscript_compiler *compiler) {
     fputs("export function membership(active:unknown){return (id:string)=>active[id]===true;}\n", source);
+    for (unsigned i = 0; i < SYSTEM_VARIABLES; ++i) add_variable(scripts, ta_string(system_names[i]), true);
     uint32_t n = ta_image_data_count(code->image, code->chart);
     for (uint32_t i = 0; i < n; ++i) {
         ta_data_info data;
         if (ta_image_data(code->image, (ta_chart_item){code->chart, i}, &data) != TA_OK ||
             !identifier(data.id) || (data.id.length >= 3 && !memcmp(data.id.pointer, "$ts", 3)) ||
-            same(data.id, "In") || same(data.id, "_sessionid") || same(data.id, "_name") ||
-            same(data.id, "_ioprocessors") || same(data.id, "_event"))
+            !add_variable(scripts, data.id, false))
             return 0;
-        fprintf(declarations, "var %.*s;\n", (int)data.id.length, data.id.pointer);
     }
     for (uint32_t i = 0; i < code->expressions; ++i) {
         ta_expression_info expr;
         if (ta_image_expression(code->image, (ta_chart_item){code->chart, i}, &expr) != TA_OK)
             return 0;
-        if (expr.kind != TA_EXPRESSION_ITEM || !identifier(expr.source) ||
-            protected_location(expr.source))
-            continue;
-        int declared = 0;
-        for (uint32_t j = 0; j < n; ++j) {
-            ta_data_info data;
-            if (ta_image_data(code->image, (ta_chart_item){code->chart, j}, &data) != TA_OK)
-                return 0;
-            if (data.id.length == expr.source.length &&
-                !memcmp(data.id.pointer, expr.source.pointer, data.id.length))
-                declared = 1;
-        }
-        for (uint32_t j = 0; j < i && !declared; ++j) {
-            ta_expression_info other;
-            if (ta_image_expression(code->image, (ta_chart_item){code->chart, j}, &other) != TA_OK)
-                return 0;
-            if (other.kind == TA_EXPRESSION_ITEM && other.source.length == expr.source.length &&
-                !memcmp(other.source.pointer, expr.source.pointer, expr.source.length))
-                declared = 1;
-        }
-        if (!declared)
-            fprintf(declarations, "var %.*s;\n", (int)expr.source.length,
-                    expr.source.pointer);
+        if (expr.kind == TA_EXPRESSION_ITEM && identifier(expr.source) && !protected_location(expr.source))
+            add_variable(scripts, expr.source, false);
     }
-    uint8_t *entries = calloc((size_t)code->expressions + n + 1, 1);
+    uint8_t *entries = calloc((size_t)code->expressions + 1, 1);
     if (!entries) return 0;
     for (uint32_t i = 0; i < code->expressions; ++i) {
         ta_expression_info expr;
@@ -329,15 +329,7 @@ static int write_module(FILE *source, FILE *declarations, chart_code *code, char
             goto fail;
         }
     }
-    /* Store initializers in the same realm properties seen by each script. */
-    for (uint32_t i = 0; i < n; ++i) {
-        ta_data_info data;
-        if (ta_image_data(code->image, (ta_chart_item){code->chart, i}, &data) != TA_OK) goto fail;
-        fprintf(source, "function $tsE%u($tsValue:unknown){%.*s=$tsValue;}\n", code->expressions + i,
-                (int)data.id.length, data.id.pointer);
-        entries[code->expressions + i] = STORE_ENTRY;
-    }
-    if (!write_dispatch(source, entries, code->expressions + n)) goto fail;
+    if (!write_dispatch(source, entries, code->expressions)) goto fail;
     free(entries);
     fputs("export function literal(v:string){return v;}export function "
           "parseContent(v:string){return JSON.parse(v);}"
@@ -377,15 +369,15 @@ static void detach(void *context, void *attached) {
 
 static ta_status attach(void *context, const ta_datamodel_chart *chart, void **attached) {
     chart_code *code = calloc(1, sizeof *code);
-    FILE *f = tmpfile(), *declarations = tmpfile();
+    FILE *f = tmpfile();
     chart_scripts scripts = {0};
     uint32_t expressions = 0;
     ta_tinyscript_buffer scratch = region(COMPILE_SPACE);
     ta_tinyscript_buffer parser = region(COMPILE_SPACE);
     ta_tinyscript_compiler *compiler;
-    char *source = NULL, *bindings = NULL;
+    char *source = NULL;
     ta_status status = TA_ERROR_NO_MEMORY;
-    if (!code || !f || !declarations || !scratch.data || ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK) goto done;
+    if (!code || !f || !scratch.data || ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK) goto done;
     code->chart = chart->chart;
     code->image = chart->image;
     code->states = ta_image_state_count(code->image, code->chart);
@@ -393,23 +385,25 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     code->wasm = region(IMAGE_SPACE);
     code->prepared = region(PREPARED_SPACE);
     expressions = code->expressions;
-    /* At most one source per expression, plus the expression module and the
-     * session's data declarations. Keep names and source bytes through emit. */
-    if (expressions > UINT32_MAX - 2) goto done;
+    /* At most one source per expression, plus the expression module; a variable per system
+     * variable, <data> and <foreach> item. Keep names and source bytes through emit. */
+    uint32_t data_count = ta_image_data_count(code->image, code->chart);
+    if (expressions > UINT32_MAX - 2 || data_count > UINT32_MAX - SYSTEM_VARIABLES - expressions) goto done;
+    scripts.variables = calloc(SYSTEM_VARIABLES + data_count + expressions, sizeof *scripts.variables);
     scripts.sources = calloc(expressions + 2, sizeof *scripts.sources);
     scripts.exports = calloc(expressions + 1, sizeof *scripts.exports);
     scripts.blocks = calloc(expressions + 1, sizeof *scripts.blocks);
     code->script_names = calloc(expressions + 1, sizeof *code->script_names);
     if (!code->wasm.data || !code->prepared.data || !scripts.sources || !scripts.exports ||
-        !scripts.blocks || !code->script_names) goto done;
+        !scripts.blocks || !code->script_names || !scripts.variables) goto done;
     status = TA_ERROR_UNSUPPORTED;
-    if (!write_module(f, declarations, code, &scripts, compiler) || !(source = read_stream(f)) ||
-        !(bindings = read_stream(declarations))) goto done;
+    if (!write_module(f, code, &scripts, compiler) || !(source = read_stream(f))) goto done;
     scripts.sources[0] = (ta_tinyscript_source){text("chart.ts"), text(source)};
-    add_script(&scripts, "$tsData", text(bindings));
+    code->slot_count = VARIABLE_BASE + scripts.variable_count - SYSTEM_VARIABLES;
     ta_tinyscript_compile_request request = {
         .sources = scripts.sources, .source_count = scripts.count + 1,
-        .scripts = scripts.exports, .script_count = scripts.count, .workspace = scratch};
+        .scripts = scripts.exports, .script_count = scripts.count, .workspace = scratch,
+        .session_variables = scripts.variables, .session_variable_count = scripts.variable_count};
     ta_tinyscript_compile_result compiled = {.image = code->wasm};
     if (ta_tinyscript_compile_with(compiler, &request, &compiled) != TA_TINYSCRIPT_OK) {
         fprintf(stderr, "chart source %u byte %u: %s\n", compiled.diagnostic.source, compiled.diagnostic.offset,
@@ -431,9 +425,8 @@ done:
     free(scripts.blocks);
     free(scripts.sources);
     free(scripts.exports);
+    free(scripts.variables);
     free(source);
-    free(bindings);
-    if (declarations) fclose(declarations);
     if (f) fclose(f);
     free(parser.data);
     free(scratch.data);
@@ -484,20 +477,9 @@ static int initialize_system(chart_instance *instance, const ta_datamodel_system
             !run(instance, "addProcessor", processor, 4))
             return 0;
     }
-    if (!run(instance, "membership", &membership, 1) ||
-        ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK) return 0;
-    const struct { const char *name; uint32_t slot; } globals[] = {
-        {"_sessionid", SESSION_ID}, {"_name", CHART_NAME}, {"_ioprocessors", PROCESSORS}, {"In", VALUE}
-    };
-    for (unsigned i = 0; i < sizeof globals / sizeof globals[0]; ++i) {
-        if (!put_text(instance, FIELD_KEY, ta_string(globals[i].name)) ||
-            ta_tinyscript_bind_global(instance->realm, FIELD_KEY, globals[i].slot) != TA_TINYSCRIPT_OK)
-            return 0;
-    }
-    return put_text(instance, EVENT_KEY, ta_string("_event")) &&
-           ta_tinyscript_write_slot(instance->realm, VALUE, NULL) == TA_TINYSCRIPT_OK &&
-           ta_tinyscript_bind_global(instance->realm, EVENT_KEY, VALUE) == TA_TINYSCRIPT_OK &&
-           run(instance, "$tsData", NULL, 0);
+    /* The slots are the variables (d-session-variables); _event stays undefined until an event. */
+    return run(instance, "membership", &membership, 1) &&
+           ta_tinyscript_save_result(instance->realm, IN_FUNCTION) == TA_TINYSCRIPT_OK;
 }
 
 static bool ensure_dom(chart_instance *instance) {
@@ -542,7 +524,7 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
     thread_runtime *shared = runtime();
     if (!instance->membership || !shared ||
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
-            .module = instance->code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = SLOT_COUNT,
+            .module = instance->code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = instance->code->slot_count,
             .executor = shared->executor}, &instance->realm) !=
             TA_TINYSCRIPT_OK ||
         !import_payload(instance, INIT_DATA, start->init) ||
@@ -737,14 +719,15 @@ static ta_status initialize(const ta_datamodel_call *call, uint32_t i) {
             value.kind != TA_TINYSCRIPT_BOOLEAN_VALUE)
             return TA_ERROR_EXECUTION;
         if (value.number != 0) {
-            if (!run(instance, "getField", args, 2) ||
-                ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
-                return TA_ERROR_EXECUTION;
-            return evaluate(call, code->expressions + i, 1);
+            return run(instance, "getField", args, 2) &&
+                   ta_tinyscript_save_result(instance->realm, VARIABLE_BASE + i) == TA_TINYSCRIPT_OK
+                ? TA_OK : TA_ERROR_EXECUTION;
         }
     }
     if (data.expression == TA_NIL) return TA_OK;
-    return assign(call, code->expressions + i, data.expression);
+    /* <data> i is the chart's variable in slot VARIABLE_BASE + i (write_module). */
+    if (evaluate(call, data.expression, 0) != TA_OK) return TA_ERROR_EXECUTION;
+    return ta_tinyscript_save_result(instance->realm, VARIABLE_BASE + i) == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_EXECUTION;
 }
 
 static ta_status condition(const ta_datamodel_call *call, ta_expression expr, int *out) {
@@ -789,9 +772,9 @@ static ta_status bind_event(const ta_datamodel_call *call, const ta_event_view *
             return TA_ERROR_EXECUTION;
     }
     if (!import_payload(instance, EVENT_DATA, event->data) || !run(instance, "event", slots, 8) ||
-        ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
+        ta_tinyscript_save_result(instance->realm, EVENT) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
-    return ta_tinyscript_bind_global(instance->realm, EVENT_KEY, VALUE) == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_EXECUTION;
+    return TA_OK;
 }
 
 static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_string_view *out) {

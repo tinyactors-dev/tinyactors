@@ -369,6 +369,40 @@ size: their heaps are still one 15 KB block, which `bind_global` and the
 variable); step 4 (d-session-variables) takes those out. The
 interpreter is unchanged, so Callgrind's workloads are too.
 
+## 2026-12-04: a chart's variables in session slots
+
+Step 4 of p1-sessions (d-session-variables): the compile request names a
+chart's variables, each with a realm slot and a read-only flag, and the
+compiler resolves a free identifier of that name, in every source of the
+module, to its slot through the intrinsics `session_read` and
+`session_write`, before the global environment. The adapter names the
+`<data>` ids, the `<foreach>` items and indices, and the system
+variables (`_sessionid`, `_name`, `_ioprocessors`, `In`, `_event`, read
+only) and writes them into slots. A session no longer runs `bind_global`,
+so it has no global copy and declares no global per variable. Same
+machine and method; 10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 10,050 (16,450) | 10,050 (16,450) | 10,048 (15,152) | 2,620 (7,624) | 3,008 (8,008) | 648 | 1,015 |
+| policy | 10,066 (16,448) | 10,114 (16,457) | 10,064 (15,152) | 2,912 (8,376) | 3,486 (8,950) | 1,048 | 1,590 |
+| user | 10,047 (16,887) | 10,047 (16,887) | 10,048 (16,176) | 3,692 (8,692) | 4,676 (9,948) | 835 | 1,202 |
+| job | 13,633 (21,789) | 13,633 (21,789) | 12,290 (20,272) | 6,648 (13,504) | 6,976 (12,897) | 2,468 | 2,468 |
+
+In parentheses, the previous section's. The engine heap of the three
+small charts falls by about 5 KB a session, the global copy and the
+globals the variables were, and the session's first heap block shrinks
+with it. What remains of the counter's 10 KB malloc is the realm's
+workspace (5,840 B reserved: a 1,744 B header and 4,816 B of blocks) and
+the adapter's 4 KiB log buffer per session, which one buffer per thread
+could replace (a datamodel's output lives until its next call).
+
+Callgrind, with the pinned clang: every workload is unchanged but
+collector, 11,052,426 to 11,092,430 instructions (+0.36 %, 4 a call, in
+`ta_step`'s code layout). The new intrinsic is tested last in the chain
+of intrinsics the interpreter runs inline; tested before
+`script_environment`, it cost up to 2.2 % on six workloads.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

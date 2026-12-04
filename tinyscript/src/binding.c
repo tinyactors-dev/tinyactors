@@ -467,11 +467,26 @@ ta_binding *ta_resolve_value(ta_reader *r, ta_body *body, ta_bytes name, ta_bind
     ta_binding *local = ta_local(body, name);
     if (local) return local;
     const ta_module_binding *b = ta_module_name(body->program, r->source_index, name);
-    if (!b) return NULL;
+    if (!b) return ta_session_binding(r, name, location);
     bool imported = b->source != r->source_index || !ta_equal(b->name, name);
     *location = (ta_binding){.name = name, .slot = b->index, .type = b->type,
         .writable = b->writable && !imported, .module = true, .flag = b->flag, .imported = imported};
     return location;
+}
+
+/* A session variable of the request (d-session-variables): its realm slot, between the module's
+ * scope and the global environment. */
+ta_binding *ta_session_binding(const ta_reader *r, ta_bytes name, ta_binding *location)
+{
+    const ta_tinyscript_compile_request *request = r->compilation->request;
+    for (uint32_t i = 0; i < request->session_variable_count; ++i) {
+        const ta_tinyscript_session_variable *variable = &request->session_variables[i];
+        if (!ta_equal(variable->name, name)) continue;
+        *location = (ta_binding){.name = name, .slot = variable->slot, .type = TA_DYNAMIC,
+            .writable = !variable->read_only, .declaration = UINT32_MAX, .session = true};
+        return location;
+    }
+    return NULL;
 }
 
 bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end)
