@@ -208,6 +208,7 @@ test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
 test "$("$binary" run tests/array-copy.js)" = 0
 test "$("$binary" run tests/array-join.js)" = 0
+test "$("$binary" run tests/register-block-array-writes.js)" = 0
 test "$("$binary" run tests/array-reorder.js)" = 0
 test "$("$binary" run tests/array-splice.js)" = 0
 test "$("$binary" run tests/array-sort.js)" = 0

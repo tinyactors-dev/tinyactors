@@ -1422,8 +1422,9 @@ static uint32_t ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *r
                 ta_array *array = existing ? ta_writable_array(state, existing, left) : NULL;
                 if (!array || !array->elements.dense || !(right >= 0 && right < array->elements.size) ||
                     (uint32_t)right != right) return i;
-                array->elements.values[(uint32_t)right] = registers[block->write_operand].bits;
-                registers[op.destination] = registers[block->write_operand];
+                const uint8_t written = ((const uint8_t *)(block->operations + block->count))[i];
+                array->elements.values[(uint32_t)right] = registers[written].bits;
+                registers[op.destination] = registers[written];
                 continue;
             }
             case TA_OP_I64_EQ:

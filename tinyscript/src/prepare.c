@@ -159,10 +159,10 @@ static bool ta_register_for(ta_register_constants *pool, ta_operand_reference op
 
 typedef struct {
     ta_register_op ops[TA_BLOCK_OPERATIONS];
-    uint8_t alternatives[TA_BLOCK_OPERATIONS];
+    uint8_t thirds[TA_BLOCK_OPERATIONS];
     ta_block_resume resumes[TA_BLOCK_OPERATIONS];
     uint32_t resume_count;
-    bool selects;
+    bool has_thirds;
     uint32_t count;
     uint32_t linear_end;
     uint32_t next;
@@ -171,7 +171,6 @@ typedef struct {
     uint8_t condition;
     bool branch_on_zero;
     bool extended;
-    uint8_t write_operand;
 } ta_block_builder;
 
 static bool ta_register_expression(ta_register_constants *pool, ta_block_builder *block,
@@ -184,11 +183,11 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
             !ta_register_for(pool, op->right, &prepared.right)) return false;
         if (op->opcode >= TA_REG_REMAINDER || op->opcode == TA_OP_I64_EQ || op->opcode == TA_OP_I32_MUL ||
             op->opcode == TA_OP_I32_CLZ) block->extended = true;
-        if (op->opcode == TA_REG_SELECT) {
-            block->selects = true;
-            if (!ta_register_for(pool, op->third, &block->alternatives[block->count])) return false;
+        /* Each operation keeps its own third operand: a block may hold several writes. */
+        if (op->opcode == TA_REG_SELECT || op->opcode == TA_REG_ARRAY_WRITE) {
+            block->has_thirds = true;
+            if (!ta_register_for(pool, op->third, &block->thirds[block->count])) return false;
         }
-        if (op->opcode == TA_REG_ARRAY_WRITE && !ta_register_for(pool, op->third, &block->write_operand)) return false;
         block->ops[block->count++] = prepared;
     }
     return ta_register_for(pool, expression->operands[0], result);
@@ -360,7 +359,7 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         }
         size_t bytes = block.count * sizeof block.ops[0], resumes = block.resume_count * sizeof block.resumes[0];
         ta_numeric_block *compiled = ta_allocate(arena, sizeof *compiled + bytes + _Alignof(ta_block_resume) + resumes +
-                                                 (block.selects ? block.count : 0), _Alignof(ta_numeric_block));
+                                                 (block.has_thirds ? block.count : 0), _Alignof(ta_numeric_block));
         if (compiled == NULL) { have_space = false; break; }
         compiled->next = block.next;
         compiled->taken = block.taken;
@@ -368,12 +367,11 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         compiled->condition = block.condition;
         compiled->branch_on_zero = block.branch_on_zero;
         compiled->extended = block.extended;
-        compiled->write_operand = block.write_operand;
         compiled->count = (uint8_t)block.count;
         compiled->resume_count = (uint8_t)block.resume_count;
         ta_copy(compiled->operations, block.ops, bytes);
-        compiled->selects = block.selects;
-        if (block.selects) ta_copy(compiled->operations + block.count, block.alternatives, block.count);
+        compiled->thirds = block.has_thirds;
+        if (block.has_thirds) ta_copy(compiled->operations + block.count, block.thirds, block.count);
         ta_copy((ta_block_resume *)(uintptr_t)ta_block_resumes(compiled), block.resumes, resumes);
         fn->blocks[i] = compiled;
         if (block.linear_end > covered) covered = block.linear_end;
