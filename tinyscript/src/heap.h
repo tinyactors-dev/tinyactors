@@ -27,10 +27,15 @@ typedef struct {
 
 typedef struct { uint64_t value; bool done; } ta_iteration_result;
 
+enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1 };
+
 typedef struct ta_record {
     struct ta_record *prototype;
-    ta_ordered_table properties;
-    uint32_t identity;
+    union {
+        ta_map_pair fields[TA_INLINE_FIELDS];
+        ta_ordered_table properties;
+    };
+    uint32_t identity, field_count;
 } ta_record;
 
 typedef struct { uint64_t description; bool registered; } ta_symbol;
