@@ -36,6 +36,12 @@ for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
 separator and passed to `console.log`.
 
+The global object belongs to a single realm. Setting `globalThis.queue`
+makes `queue` available to other functions called in that realm. An existing
+property can hold `undefined`. Reading an absent name throws a ReferenceError
+and `typeof` on that name returns `"undefined"`. Standard constructors and
+namespaces are still being added to the global object.
+
 A named function can be passed to another function, selected at runtime, or
 stored as an object method. Property calls supply the receiver as `this`.
 A detached function receives `undefined`. Generic calls keep their arguments

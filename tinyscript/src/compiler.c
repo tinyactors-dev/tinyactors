@@ -1854,6 +1854,38 @@ static bool ta_reference_error(ta_reader *reader, ta_body *body, ta_token name, 
     return ta_throw_error(reader, body, TA_ERROR_REFERENCEERROR, (ta_bytes){text, name.text.length + suffix.length});
 }
 
+static void ta_global_has(ta_body *body, uint32_t name)
+{
+    ta_integer(&body->writer, name);
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+    ta_box_value(body, TA_RECORD);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_HAS);
+}
+
+static bool ta_require_reference(ta_reader *reader, ta_body *body, ta_token name)
+{
+    ta_write_byte(&body->writer, TA_OP_I32_EQZ);
+    ta_empty_block(&body->writer, TA_OP_IF);
+    if (!ta_reference_error(reader, body, name, false)) return false;
+    ta_write_byte(&body->writer, TA_OP_END);
+    return true;
+}
+
+static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool required)
+{
+    uint32_t offset;
+    if (!ta_intern_string(reader, body, name, &offset, NULL)) return false;
+    if (required) {
+        ta_global_has(body, offset);
+        if (!ta_require_reference(reader, body, name)) return false;
+    }
+    ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+    ta_integer(&body->writer, offset);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
+    return true;
+}
+
 /* A bare unresolved reference under typeof has a special evaluation rule.
  * Member access and calls still evaluate the reference normally. */
 static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression *expr)
@@ -1874,10 +1906,16 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
     if (ta_equal(name.text, body->initializing) || ta_module_name(body->program, reader->source_index, name.text)) return false;
     int global = ta_global_type(name);
-    unsigned atom = ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ?
-        TA_NAME_FUNCTION : global >= 0 ? (unsigned)global : TA_NAME_UNDEFINED;
+    if (!name.identifier && global < 0) return false;
+    if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
+        ta_emit_type_name(&body->writer, TA_NAME_FUNCTION);
+    else if (global >= 0 && !ta_is(name, "globalThis"))
+        ta_emit_type_name(&body->writer, (unsigned)global);
+    else {
+        if (!ta_global_read(reader, body, name, false)) return false;
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TYPEOF);
+    }
     reader->position = look.position;
-    ta_emit_type_name(&body->writer, atom);
     expr->types[expr->depth++] = TA_STRING;
     expr->wants_operand = false;
     return true;
@@ -2306,8 +2344,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 else if (ta_is(token, "this")) { ta_box_value(body, TA_VOID); type = TA_DYNAMIC; }
                 else {
                     if (!token.identifier) return ta_error(reader, "unsupported expression");
-                    if (ta_global_type(token) >= 0) return ta_error(reader, "first-class access to this global is not implemented");
-                    if (!ta_reference_error(reader, body, token, false)) return false;
+                    if (ta_global_type(token) >= 0 && !ta_is(token, "globalThis"))
+                        return ta_error(reader, "first-class access to this global is not implemented");
+                    if (!ta_global_read(reader, body, token, true)) return false;
                     type = TA_DYNAMIC;
                 }
                 expression->types[expression->depth++] = type;
@@ -4265,14 +4304,29 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
     ta_binding *binding = ta_resolve_value(reader, body, ta_peek(reader).text, &location);
     if (!binding && head.identifier && reader->position + 1 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 1], "=") &&
-        ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX && ta_global_type(head) < 0) {
-        /* Strict assignment resolves the reference, evaluates the RHS, then
-         * PutValue throws. RHS effects and exceptions therefore happen first. */
+        ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX &&
+        (ta_global_type(head) < 0 || ta_is(head, "globalThis") || ta_is(head, "NaN") ||
+         ta_is(head, "undefined") || ta_is(head, "Infinity"))) {
+        /* Resolve before the RHS. It may add the missing property or throw;
+         * PutValue must still use the original reference. */
+        uint32_t offset, slot = ta_scratch_slot(body, TA_DYNAMIC);
+        if (slot == UINT32_MAX) return ta_error(reader, "global assignment exceeds local workspace");
+        if (!ta_intern_string(reader, body, head, &offset, NULL)) return false;
+        ta_global_has(body, offset);
         reader->position += 2;
         uint8_t rhs = ta_compile_expression(reader, body);
         if (!rhs) return false;
-        if (rhs != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
-        return ta_reference_error(reader, body, head, false) && ta_end_statement(reader);
+        ta_box_value(body, rhs);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+        if (!ta_require_reference(reader, body, head)) return false;
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+        ta_box_value(body, TA_RECORD);
+        ta_integer(&body->writer, offset);
+        ta_box_value(body, TA_STRING);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+        ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
+        ta_write_byte(&body->writer, TA_OP_DROP);
+        return ta_end_statement(reader);
     }
     if (binding != NULL && reader->position + 1 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 1];

@@ -317,6 +317,23 @@ static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const ch
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
 }
 
+static int global_environment(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/global-object.js");
+    ta_tinyscript_invocation *a, *b;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    ta_buffer scratch = {memory.compilation, COMPILE_BYTES, 0};
+    return check(module && ta_tinyscript_open_realm(module, first, 0, &a) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(module, second, 0, &b) == TA_TINYSCRIPT_OK &&
+        run_export(a, "main", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        ta_tinyscript_collect(a, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        run_export(b, "publishedSize", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        run_export(a, "publishedSize", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
+        "global properties survive collection between calls and stay private to their realm");
+}
+
 static int structured_slots(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
@@ -1108,7 +1125,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !global_environment(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
