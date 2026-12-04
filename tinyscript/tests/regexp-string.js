@@ -28,5 +28,9 @@ export function main() {
     const plain = /b/;
     plain[Symbol.match] = false;
     if (!'a/b/c'.includes(plain)) return 18;
+    try { 'a'.replaceAll(/a/, 'b'); return 19; } catch (e) { if (!(e instanceof TypeError)) return 20; }
+    const literal = /./g;
+    Object.defineProperty(literal, Symbol.replace, {value: undefined});
+    if ('aa /./g aa'.replaceAll(literal, 'z') !== 'aa z aa') return 21;
     return 0;
 }

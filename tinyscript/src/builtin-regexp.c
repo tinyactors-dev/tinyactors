@@ -405,22 +405,22 @@ static bool ta_regexp_search(ta_tinyscript_executor *state, ta_binary64 receiver
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, index));
 }
 
-enum { TA_REGEXP_IRREGULAR = 1 << TA_REGEXP_FLAG_COUNT };
-
-/* The letters of ToString(Get(R, "flags")) as a ta_regexp_flag set, with TA_REGEXP_IRREGULAR when a
- * letter is no flag or repeats. */
-static bool ta_regexp_flag_letters(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags)
+/* The letters of ToString(Get(R, "flags")) as a ta_regexp_flag set, with TA_REGEX_FLAGS_IRREGULAR when
+ * a letter is no flag or repeats and TA_REGEX_FLAGS_NULLISH when the value was undefined or null. */
+bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags)
 {
-    if (!ta_regexp_get(state, regexp, TA_FIELD_REGEX_FLAGS) || !ta_regexp_text(state)) return false;
+    if (!ta_regexp_get(state, regexp, TA_FIELD_REGEX_FLAGS)) return false;
+    uint8_t kind = ta_tag_kind(ta_peek(state, 0)->bits);
+    if (!ta_regexp_text(state)) return false;
     ta_string_view view;
     if (!ta_string_view_at(state, ta_pop(state), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     static const char letters[TA_REGEXP_FLAG_COUNT] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
-    *flags = 0;
+    *flags = kind == TA_VOID || kind == TA_NULL ? TA_REGEX_FLAGS_NULLISH : 0;
     for (size_t index = 0; index < view.units.length / 2; ++index) {
         uint32_t unit = ta_regexp_u16(view.units.data + 2 * index), bit = 0;
         for (uint32_t letter = 0; letter < TA_REGEXP_FLAG_COUNT && !bit; ++letter)
             if (unit == (uint32_t)letters[letter]) bit = 1u << letter;
-        *flags |= !bit || (*flags & bit) ? TA_REGEXP_IRREGULAR : bit;
+        *flags |= !bit || (*flags & bit) ? TA_REGEX_FLAGS_IRREGULAR : bit;
     }
     return true;
 }
@@ -469,7 +469,7 @@ static bool ta_regexp_match_method(ta_tinyscript_executor *state, ta_binary64 re
 {
     uint32_t flags;
     if (!ta_regexp_receiver(state, receiver) || !ta_regexp_input(state, argument) ||
-        !ta_regexp_flag_letters(state, receiver, &flags)) return false;
+        !ta_regexp_flags(state, receiver, &flags)) return false;
     if (!(flags & TA_REGEXP_GLOBAL)) return ta_regexp_builtin(state, receiver) && ta_regexp_builtin_exec(state, receiver);
     ta_regexp_scan scan;
     if (!ta_regexp_scan_begin(state, receiver, flags, &scan)) return false;
