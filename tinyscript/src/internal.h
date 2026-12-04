@@ -82,7 +82,9 @@ enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CH
        TA_ENV_CHECK_LET, TA_ENV_CHECK_CONST, TA_ENV_CREATE_VAR, TA_ENV_CREATE_FUNCTION,
        TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST, TA_ENV_DELETE };
 
-enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL };
+/* TA_ITER_PROTOCOL: the built-in iterator of a string, an array, a collection or an iterator,
+ * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0 or -1 ends. */
+enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL, TA_ITER_PROTOCOL };
 
 unsigned ta_type_name(uint8_t kind);
 ta_bytes ta_type_name_units(unsigned index);
