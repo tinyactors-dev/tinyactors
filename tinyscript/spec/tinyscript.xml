@@ -1548,4 +1548,513 @@
     <instruction code="195" name="i64.extend16_s" operand="none"/>
     <instruction code="196" name="i64.extend32_s" operand="none"/>
   </instructions>
+  <plan>
+    <goal>Run the everyday JavaScript and erasable TypeScript that people and language models write today, in strict mode, with fewer retired instructions than the vendored QuickJS-ng on every workload of the corpus.</goal>
+    <goal>Cost no more memory per live session than QuickJS does in the same SCXML host, so a host can keep millions of actors, and store a session as its values, never as a heap image.</goal>
+    <goal>Measure conformance with test262 in strict mode, and keep the W3C SCXML suite passing at every step.</goal>
+    <goal>Keep the compiler available at run time: eval, new Function, dynamic import and a tinyscript:compiler module for compilation and source analysis.</goal>
+
+    <decision id="d-in-repo" date="2026-12-04">Tinyscript stays a project of this repository, beside tinyparse and tinyxml. Tinyparse and SXML are its development tools: it generates parsers, tables and reports with them, and it may require them to build. A release repository comes later, as tinyactors-core's did.</decision>
+    <decision id="d-instructions" date="2026-12-04">Tinyscript must retire fewer instructions than QuickJS-ng (the version tinyactors-core vendors) on every workload, measured with Callgrind inside prepared invocations, while it covers the everyday language surface. Upstream QuickJS stays a reported comparison, not a gate.</decision>
+    <decision id="d-memory" date="2026-12-04">Memory per live session must be competitive with QuickJS's in tinyactors-core's ecmascript datamodel, which keeps each session as a global object of one shared context (about 240 B of heap for policy.js) with the chart's compiled code shared. QuickJS sessions are hibernated and snapshotted as their values (globals, lexical bindings, _event, written with JS_WriteObject), never as heap images, and Tinyscript sessions are stored the same way.</decision>
+    <decision id="d-strict" date="2026-12-04">Strict mode is the default everywhere. A sloppy-mode behaviour exists only where SCXML requires it (a script's top-level var and function declarations on the session's global object, a top-level this that is that global), and each such exception names the W3C test that requires it.</decision>
+    <decision id="d-test262" date="2026-12-04">Conformance is measured by test262, run in strict mode, with a checked-in list of expected failures. Tinyscript does not chase QuickJS's pass rate: the everyday tier is the target, and the other tiers are reported.</decision>
+    <decision id="d-corpus" date="2026-12-04">The everyday surface is measured, not guessed. The corpus has three parts: pinned open-source projects from sources that build for language-model applications (Earendil's Pi, Vercel, Stately, Cloudflare), programs generated blind from a fixed list of prompts against vendored real dependencies, and chart code. Only the first two rank features; chart code feeds the SCXML gates and workloads and never the ranking, so the surface does not lean toward the expressions charts use.</decision>
+    <decision id="d-transcripts" date="2026-12-04">A corpus program's I/O is answered from an XML transcript: the requests it makes through tinyscript:host and their canned replies, the clock's advances and the expected output. SXML validates the transcripts and compiles them to CBOR replay data, and one generic C driver replays them. The projects' own tests are corpus programs, run under a vitest subset whose matchers the census counts.</decision>
+    <decision id="d-runtime-compiler" date="2026-12-04">The compiler is available at run time. eval, new Function and dynamic import compile inside a running invocation with their own fuel and scratch, and the new image joins the realm's function table. Code compiled at run time runs on Tinyscript's own interpreter, which validates and runs the emitted WebAssembly itself, wherever the engine runs: it is never handed to the host's WebAssembly runtime, so a browser needs no instantiation, shared memory or shared table for it. A tinyscript:compiler module gives guest code compilation and source analysis: the syntax tree, diagnostics, declarations and imports.</decision>
+    <decision id="d-estree" date="2026-12-04">The syntax tree tinyscript:compiler returns has the ESTree shape, which JavaScript tools and language models already know. Tinyparse's node kinds stay internal.</decision>
+    <decision id="d-web-platform" date="2026-12-04">Web-platform APIs that are pure computation are runtime built-ins, tested with the Web Platform Tests' data files where they exist: URL and URLSearchParams, TextEncoder and TextDecoder, atob and btoa, structuredClone, AbortController and AbortSignal, Headers, and Request and Response as values. Effectful APIs are host capabilities over tinyscript:host: fetch, timers, entropy for crypto, the file system and processes.</decision>
+    <decision id="d-node-shims" date="2026-12-04">node:path is a pure shim. node:fs, node:os and node:child_process exist only in the corpus, as shims whose requests the transcripts answer; they are never shipped.</decision>
+    <decision id="d-ratchet" date="2026-12-04">The corpus gate ratchets. It starts with the programs that pass once the first three everyday packets land, and from then on a program that passed may not fail again; the set only grows.</decision>
+    <decision id="d-release-later" date="2026-12-04">Release artifacts (an amalgamation, CLI binaries per target, a package of the imports for WebAssembly engines, the engine itself (compiler and interpreter) built as WebAssembly for browsers, a release repository) are recorded in this plan and built after the gates hold. Replacing QuickJS behind the ecmascript datamodel is an ADR of tinyactors, written later.</decision>
+
+    <gate id="g-instructions" kind="measure">On every workload, the existing eighteen and one per selected corpus workload (a zod parse, an xstate transition, AI SDK stream processing among them), Tinyscript retires fewer Callgrind instructions than the vendored QuickJS-ng inside prepared invocations, with identical results. Compilation and preparation are measured and reported separately.</gate>
+    <gate id="g-memory" kind="measure">Resident bytes per session, idle and after one event, at a population of 10,000 and of 100,000, are at most QuickJS's for the same charts in the same SCXML host and harness. A hibernated session holds nothing in the engine.</gate>
+    <gate id="g-test262" kind="suite">test262 at the pinned commit in strict mode: every test of an everyday-tier feature passes except the entries of the expected-failure list, each with its reason; the pass rates of the other tiers are reported.</gate>
+    <gate id="g-w3c" kind="suite">The W3C SCXML IRP suite in the ECMAScript datamodel passes 191 of 191 fixtures (158 mandatory, 33 optional), plus the five fixtures of tests/scxml-*.scxml.</gate>
+    <gate id="g-corpus" kind="corpus">Every program in the ratchet set compiles, passes its own assertions and its transcript, and prints what QuickJS-ng prints for it.</gate>
+
+    <corpus census="spec/census.xq" taken="2026-12-04">
+      <project id="c-pi" href="https://github.com/earendil-works/pi" commit="4cff36d4f19c" licence="MIT" role="upstream">Earendil's Pi agent harness, including packages/durable (Pi Durable).</project>
+      <project id="c-vercel-ai" href="https://github.com/vercel/ai" commit="67f696fb5743" licence="Apache-2.0" role="upstream">The AI SDK: providers, streaming, tools, agents.</project>
+      <project id="c-vercel-workflow" href="https://github.com/vercel/workflow" commit="8261dfd4d1be" licence="Apache-2.0" role="upstream">Vercel Workflow: durable steps and workflows.</project>
+      <project id="c-vercel-chat" href="https://github.com/vercel/chat" commit="94255650c86a" licence="MIT" role="upstream">Chat SDK: bots over chat platforms.</project>
+      <project id="c-durable-harness" href="https://github.com/vercel-labs/durable-harness" commit="24a8871c99dc" licence="Apache-2.0" role="upstream">Durable agent harnesses on Workflow, including a Pi Durable variant.</project>
+      <project id="c-xstate" href="https://github.com/statelyai/xstate" commit="f228a72ac40d" licence="MIT" role="upstream">XState and @xstate/store.</project>
+      <project id="c-stately-agent" href="https://github.com/statelyai/agent" commit="693273347041" licence="MIT" role="upstream">Agents as typed XState machines.</project>
+      <project id="c-stately-sketch" href="https://github.com/statelyai/sketch" commit="a29bbd11662e" licence="MIT" role="upstream">A state machine visualizer and simulator.</project>
+      <project id="c-cf-agents" href="https://github.com/cloudflare/agents" commit="37e7355e7a10" licence="MIT" role="upstream">The Cloudflare Agents SDK, Think, shell and voice packages.</project>
+      <project id="c-cf-actors" href="https://github.com/cloudflare/actors" commit="6bbf82b23901" licence="MIT" role="upstream">Actors over Durable Objects.</project>
+      <finding name="method">The census parsed 20,081 of 21,192 TypeScript and JavaScript files of the ten projects with SXML's tree-sitter:parse (two batches stopped on a file whose characters XML cannot hold). A figure is the share of library and example files that use a feature, averaged per project so that one large project does not dominate; the count after it is the number of projects using it in more than 1 % of their files. Tree-sitter's for_in_statement covers for...in and for...of. Members are counted by property name, not by receiver.</finding>
+      <finding name="syntax">Call expressions 92 %, lexical declarations 77 %, arrow functions 63 %, template strings 46 %, object destructuring 44 %, spread 39 %, await 36 %, nullish coalescing 36 %, optional chaining 33 %, for...of and for...in 26 %, throw 25 %, try and catch 24 %, array destructuring 22 %, classes 16 %, rest 14 %, regular-expression literals 14 %, class fields 11 %, finally 7 %, switch 6 %. Generators 1.4 %, decorators 0.8 %, labels 0.1 %, enums 0.1 %, namespaces 0.1 %: erasable TypeScript loses almost nothing.</finding>
+      <finding name="globals">Error 24 %, JSON 22 %, console 17 %, Object 16 %, String 16 %, Set 14 %, process 13 %, Map 13 %, Promise 12 %, Math 11 %, Date 11 %, Array 11 %, URL 10 %, Number 8 %, Response 8 %, setTimeout 8 %, fetch 4 %, Symbol 3 %, globalThis 3 %, Uint8Array 3 %, crypto 3 %, TextEncoder 2 %, AbortController 2 %, WeakMap 2 %, RegExp 2 %, Proxy and Reflect 1 %, Intl 0.3 %.</finding>
+      <finding name="members">length 32 %, map 26 %, stringify 19 %, push 19 %, get 18 %, join 16 %, filter 16 %, slice 16 %, set 14 %, has 14 %, includes 12 %, startsWith 10 %, parse 10 %, catch 10 %, add 10 %, trim 10 %, entries 9 %, replace 9 %, isArray 9 %, split 8 %, find 8 %, now 8 %, keys 8 %, some 8 %, delete 8 %, test 7 %, values 6 %, then 6 %, sort 6 %, min and max 6 %, toString 6 %, resolve 5 %, from 5 %, at 5 %, exec 5 %, flatMap 5 %, fromEntries 4 %, toLowerCase 4 %.</finding>
+      <finding name="operators">=== 48 %, ! 44 %, &amp;&amp; 39 %, ?? 36 %, || 35 %, !== 33 %, + 25 %, typeof 21 %, instanceof 11 %, in 8 %, += 8 %, void 8 %, ??= 4 %, == 2 %, delete 2 %, ** 2 %; bitwise operators under 1 %.</finding>
+      <finding name="imports">vitest is the most imported package (4,987 imports), then ai, node:fs, zod (1,866), node:path, react, xstate, cloudflare:workers and node:child_process. Of 5,456 test files, 3,395 use no module mocking, no file system, process or network module, no React and no Cloudflare runtime. Their assertions use toBe, toEqual, toMatchObject, toContain, toHaveLength, toBeUndefined, the call matchers and toThrow most; vi.fn, vi.spyOn, vi.waitFor and fake timers most of vi. 246 files define mock language models.</finding>
+    </corpus>
+
+    <phase id="p0" title="Land the project and build the instruments">
+      <packet id="p0-land" status="todo" decisions="d-in-repo">
+        <title>Tinyscript lands on main under the repository's rules</title>
+        <now>Tinyscript lives on the tinyscript branch, built by a Makefile that calls cc from PATH. Five public functions take four parameters, commit subjects lost their scope, and the root test table does not name the project.</now>
+        <then>Its commits are on main, replayed one by one (they touch only tinyscript/). mise tasks build, test and benchmark it on the pinned toolchain through Toolchain::Target; the root test table names what reruns it; its public functions take at most three parameters; its commits use the tinyscript scope; check-acronyms and check-portability pass over it.</then>
+        <work>
+          <step>Replay the branch's commits onto main with a linear history.</step>
+          <step>Write mise tasks build, test, spec, bench and scxml-test in tinyscript/mise/tasks, on the root toolchain, with their MISE sources; keep SXML and tinyparse as the tools they call.</step>
+          <step>Change ta_tinyscript_check_syntax, invoke_values, open_realm, write_cbor_slot and read_cbor_slot in place to take a struct, and migrate their callers.</step>
+          <step>Add tinyscript's row to the root AGENTS.md test table and a tinyscript AGENTS.md with its rules.</step>
+        </work>
+        <done-when>
+          <check kind="command">mise run test in tinyscript passes: the spec checks, the CLI tests, the embedding test and the SCXML suite.</check>
+          <check kind="command">mise run check-acronyms, check-portability and toolchain-test pass at the root.</check>
+          <check kind="query">validate.xq reports no public function with more than three parameters.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-plan" status="doing" decisions="d-in-repo">
+        <title>The plan is part of the checked specification</title>
+        <now>The work ahead was described in conversation only.</now>
+        <then>spec/tinyscript.xml holds the goals, decisions, gates, corpus and packets; tinyscript.xsd describes them; validate.xq checks every reference between them and the rest of the specification; reference.md renders them; spec/plan.xq prints the plan's status, the packets that can start, and one packet's brief.</then>
+        <work>
+          <step>Add the plan elements to tinyscript.xsd.</step>
+          <step>Write the plan into tinyscript.xml.</step>
+          <step>Check references, the order of packets and the status of done packets in validate.xq.</step>
+          <step>Render the plan in reference.xsl and write spec/plan.xq.</step>
+        </work>
+        <done-when>
+          <check kind="command">make spec passes, and reference.md shows the plan.</check>
+          <check kind="query">spec/plan.xq with action=next lists the packets whose prerequisites are done.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-census" status="todo" after="p0-land" decisions="d-corpus">
+        <title>Each feature carries its measured tier and frequency</title>
+        <covers case="scxml-datamodel-boundaries"/>
+        <now>spec/census.xq exists and produced the findings of the corpus element by hand, over clones outside the repository.</now>
+        <then>A task fetches the pinned upstream projects at their commits into the build directory, runs the census over them and writes each feature's and member's frequency and tier (everyday, complete or excluded) into the specification; a tier is computed, never written by hand, and an excluded feature gives its reason.</then>
+        <work>
+          <step>Map census keys (syntax kinds, globals, members, operators) to feature and member entries of the specification.</step>
+          <step>Define the tier rule: everyday when used by at least 2 % of files in at least four projects; excluded only with a decision.</step>
+          <step>Add frequency and tier to features and members, and a validate.xq rule that refuses a tier the census does not give.</step>
+        </work>
+        <done-when>
+          <check kind="command">The census task, run twice on the pinned commits, writes the same specification.</check>
+          <check kind="query">Every feature and member of the everyday tier names its frequency and the number of projects using it.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-corpus-upstream" status="todo" after="p0-census" decisions="d-corpus d-node-shims">
+        <title>The pinned projects become corpus programs</title>
+        <now>The ten projects are pinned for the census only.</now>
+        <then>Each project names the programs it contributes: library entry points, examples and test files, selected by rules the specification states (no React, no module mocking, no Cloudflare runtime, OS modules only through transcript-answered shims). Their dependencies are vendored as source (zod, xstate, ai's core, @ai-sdk/provider-utils, among others) and compiled by Tinyscript like any program.</then>
+        <work>
+          <step>Write the selection rules per project and list the selected programs.</step>
+          <step>Vendor the dependencies the selection needs, pinned, with their licences.</step>
+          <step>Write the node:path shim and the transcript-answered shims of node:fs, node:os and node:child_process.</step>
+        </work>
+        <done-when>
+          <check kind="query">Every selected program resolves all its imports to the corpus, the vendored dependencies or a shim.</check>
+          <check kind="command">QuickJS-ng runs every selected program to a recorded output.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-transcripts" status="todo" after="p0-land" decisions="d-transcripts">
+        <title>Canned answers in XML, replayed by one driver</title>
+        <covers case="realm-and-host-policies"/>
+        <now>Tests are CLI scripts and a C embedding test; host replies are written in C for each case.</now>
+        <then>A transcript format (spec/transcript.xsd) lists a program, its expected tinyscript:host requests with their replies, the clock's advances and its expected output. SXML validates transcripts and compiles them to CBOR replay data; one C driver replays any transcript against a compiled program. A tinyscript:test module gives the vitest subset the census counts: describe, it, expect with the counted matchers, vi.fn, vi.spyOn and fake timers.</then>
+        <work>
+          <step>Define the transcript format and its schema.</step>
+          <step>Write the XQuery that compiles a transcript to CBOR replay data with the EXPath binary module.</step>
+          <step>Write the replay driver and tinyscript:test.</step>
+          <step>Move the CLI tests that need host replies to transcripts.</step>
+        </work>
+        <done-when>
+          <check kind="test">A transcript whose request differs from the program's fails with both requests shown.</check>
+          <check kind="test">The same transcript passes under the replay driver and under QuickJS-ng with the same shims.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-corpus-blind" status="todo" after="p0-transcripts p0-corpus-upstream" decisions="d-corpus">
+        <title>Programs generated blind against vendored libraries</title>
+        <now>No generated programs exist.</now>
+        <then>A checked-in list of prompts per library and domain (an AI SDK tool loop, a Workflow step, an xstate checkout, a Chat SDK bot, a Durable harness task, a Cloudflare agent) produced programs that never mention Tinyscript or its profile. Each program runs against the vendored dependencies with a transcript, and its output under QuickJS-ng is recorded.</then>
+        <work>
+          <step>Write the prompt list, with the model and date of each generation.</step>
+          <step>Generate, keep only programs QuickJS-ng runs, and write their transcripts.</step>
+        </work>
+        <done-when>
+          <check kind="query">Every prompt has at least one program with a transcript and a recorded output.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-corpus-charts" status="todo" after="p0-transcripts" decisions="d-corpus">
+        <title>Chart code as a corpus of its own</title>
+        <covers feature="language:SCXML datamodel"/>
+        <covers case="scxml-datamodel-boundaries"/>
+        <now>Chart code is the W3C suite and five local fixtures.</now>
+        <then>The repository's example and website charts and the W3C scripts form the chart corpus, run through the SCXML adapter; it feeds g-w3c, g-memory and SCXML workloads and never the census ranking.</then>
+        <work>
+          <step>Collect the charts and the programs their hosts need.</step>
+          <step>Run each through the adapter with its expected outcome.</step>
+        </work>
+        <done-when>
+          <check kind="suite">Every chart of the corpus reaches its expected outcome, or is listed with its reason.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-test262" status="todo" after="p0-census" decisions="d-test262 d-strict">
+        <title>test262 in strict mode, per feature</title>
+        <now>No test262 runner exists; conformance is shown by local tests and the W3C suite.</now>
+        <then>test262 is pinned at one commit. A runner compiles each test in strict mode (noStrict tests skipped unless a sloppy exception covers them), maps its features tag to specification features, and writes pass rates per feature and per tier against a checked-in list of expected failures, each with its reason.</then>
+        <work>
+          <step>Pin test262 and write the harness includes Tinyscript needs.</step>
+          <step>Write the runner and the mapping of test262 features to specification features.</step>
+          <step>Record the first expected-failure list.</step>
+        </work>
+        <done-when>
+          <check kind="suite">The runner's results equal the expected-failure list.</check>
+          <check kind="query">Every everyday feature names its test262 pass rate.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-bench" status="todo" after="p0-corpus-upstream" decisions="d-instructions">
+        <title>One instruction gate over every workload</title>
+        <now>Eighteen hand-written workloads are compared under Callgrind; QuickJS-ng retires fewer instructions on one of them.</now>
+        <then>Corpus workloads join the eighteen (a zod schema parse, an xstate transition, AI SDK stream processing, JSON shaping), and one task runs g-instructions over all of them, reporting compilation and preparation separately.</then>
+        <work>
+          <step>Choose and pin the corpus workloads, with their checksums.</step>
+          <step>Write the gate task and its report.</step>
+        </work>
+        <done-when>
+          <check kind="measure">The gate task prints every workload's instructions for both engines and fails when Tinyscript retires more on any.</check>
+        </done-when>
+      </packet>
+      <packet id="p0-memory" status="todo" after="p0-land" decisions="d-memory">
+        <title>Bytes per session beside QuickJS</title>
+        <covers case="managed-heap-and-weak-reachability"/>
+        <now>A realm needs more than 128 KiB of workspace to open for the W3C charts (it opens with 256 KiB, the adapter gives 512 KiB); no measurement compares it with QuickJS.</now>
+        <then>A measurement spawns 10,000 and 100,000 sessions of the same charts (among them policy.js) in the Tinyscript adapter and in tinyactors-core's QuickJS datamodel, and reports resident bytes per session, idle and after one event.</then>
+        <work>
+          <step>Write the measurement and its report, with the machine's signature.</step>
+        </work>
+        <done-when>
+          <check kind="measure">The report gives both engines' bytes per session for each chart and population.</check>
+        </done-when>
+      </packet>
+    </phase>
+
+    <phase id="p1" title="Change the shape before adding features">
+      <packet id="p1-sessions" status="todo" after="p0-memory" gates="g-memory g-w3c" decisions="d-memory">
+        <title>Many sessions in one instance's memory</title>
+        <covers case="managed-heap-and-weak-reachability"/>
+        <covers case="image-deployment-and-inspection"/>
+        <now>Each session opens a realm in its own workspace of WebAssembly pages, and needs more than 128 KiB.</now>
+        <then>Sessions of one image share one instance's memory and function table; a session is a global record and its lexical environment, created in a few hundred bytes, and the collector's scope is settled with it.</then>
+        <work>
+          <step>Spike first: find what makes a realm need its workspace, and measure a session record in a shared memory.</step>
+          <step>Design the shared memory, the per-session roots and the collector's scope; record the design in the design section.</step>
+          <step>Implement it and move the SCXML adapter to it.</step>
+        </work>
+        <done-when>
+          <check kind="measure">g-memory holds on the charts of p0-memory.</check>
+          <check kind="suite">g-w3c holds.</check>
+        </done-when>
+      </packet>
+      <packet id="p1-state" status="todo" after="p1-sessions" gates="g-w3c" decisions="d-memory">
+        <title>A session is stored as its values</title>
+        <covers case="image-deployment-and-inspection"/>
+        <now>The adapter cannot hibernate, export or snapshot a session.</now>
+        <then>A session serializes to its values (its global's own properties, its lexical bindings, _event, invoke parameters) and restores into a new session of the same image or a newer one, as QuickJS sessions do; payloads serialize the same way; a hibernated session holds nothing in the engine.</then>
+        <work>
+          <step>Write serialize, deserialize and the payload functions of the adapter over the realm's values.</step>
+          <step>Refuse what cannot be stored (a function, a promise) with the variable's name.</step>
+        </work>
+        <done-when>
+          <check kind="test">Hibernation, migration and snapshot scenarios of tinyactors-test pass on the adapter.</check>
+        </done-when>
+      </packet>
+      <packet id="p1-strict" status="todo" after="p0-test262" gates="g-w3c g-test262" decisions="d-strict">
+        <title>Strict semantics everywhere, SCXML's exceptions named</title>
+        <covers feature="language:SCXML datamodel"/>
+        <covers case="lexical-goals-and-early-errors"/>
+        <now>The compiler's sloppy behaviours for SCXML are spread through the code, and no list names them.</now>
+        <then>Every source compiles in strict mode. Each sloppy behaviour SCXML requires is a sloppy-exception entry naming its W3C test, and validate.xq refuses one without a test.</then>
+        <work>
+          <step>List the behaviours the W3C suite needs in sloppy form and add the entries.</step>
+          <step>Make strict mode the only mode outside those entries.</step>
+        </work>
+        <done-when>
+          <check kind="suite">g-w3c holds, and test262's strict results do not regress.</check>
+        </done-when>
+      </packet>
+      <packet id="p1-split" status="todo" after="p0-bench" gates="g-instructions">
+        <title>The compiler and interpreter in reviewable modules</title>
+        <now>compiler.c holds 434 KB and wasm.c 588 KB.</now>
+        <then>Both are split into the modules the modules element describes (binding, lowering, emission, validation, preparation, interpretation, heap, built-ins), each with its layer and dependencies checked.</then>
+        <work>
+          <step>Split by layer without changing behaviour, one module per commit.</step>
+        </work>
+        <done-when>
+          <check kind="measure">Every workload retires the same instructions as before the split.</check>
+          <check kind="query">validate.xq's include check passes for every new module.</check>
+        </done-when>
+      </packet>
+      <packet id="p1-errors" status="todo" after="p0-land">
+        <title>An uncaught exception says what and where</title>
+        <covers feature="language:exceptions"/>
+        <now>The CLI reports an uncaught exception as "uncaught exception".</now>
+        <then>It reports the error's name, message and source position, and the C API gives the same to an embedder.</then>
+        <work>
+          <step>Carry the throw site's source position with the exception.</step>
+          <step>Format it in the CLI and expose it in the C API.</step>
+        </work>
+        <done-when>
+          <check kind="test">An uncaught TypeError from a missing method prints its name, message, file, line and column.</check>
+        </done-when>
+      </packet>
+      <packet id="p1-runtime-compiler" status="todo" after="p1-sessions" gates="g-memory" decisions="d-runtime-compiler">
+        <title>The compiler callable inside an invocation</title>
+        <covers case="modules-and-dynamic-code"/>
+        <now>Compilation happens before preparation, in the embedder.</now>
+        <then>A running invocation can compile source into a new image with its own fuel and scratch; the image joins the realm's function table and runs on the interpreter like any other image, a per-host cache keys it by source, and the realm keeps it alive while code of it can run.</then>
+        <work>
+          <step>Expose compilation as an import with fuel accounting.</step>
+          <step>Link a new image into the shared table and collect it when unreachable.</step>
+        </work>
+        <done-when>
+          <check kind="test">A function compiled at run time is called, collected after its last reference, and compiled again from the cache.</check>
+        </done-when>
+      </packet>
+    </phase>
+
+    <phase id="p2" title="The everyday surface, in census order">
+      <packet id="p2-bindings" status="todo" after="p1-sessions p0-census" gates="g-test262 g-instructions" decisions="d-strict">
+        <title>Destructuring, spread, rest and default values</title>
+        <covers feature="operators:Destructuring"/>
+        <covers feature="operators:Spread_syntax"/>
+        <covers feature="language:function"/>
+        <covers case="closures-and-bindings"/>
+        <now>Destructuring is refused, rest parameters and array spread are refused, spread of objects works.</now>
+        <then>Object and array patterns in declarations, assignments and parameters, with defaults and rest; spread in calls, arrays and objects.</then>
+        <work>
+          <step>Lower patterns through the iterator protocol for arrays and through property reads for objects.</step>
+          <step>Give parameter initializers their own environment.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's destructuring, spread, rest and default-parameter tests pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-async" status="todo" after="p2-bindings p1-state" gates="g-test262 g-instructions" decisions="d-strict">
+        <title>Promises, async functions and the job queue</title>
+        <covers feature="language:async"/>
+        <covers feature="built-in:Promise"/>
+        <covers feature="built-in:AsyncFunction"/>
+        <covers feature="statements:async_function"/>
+        <covers feature="operators:await"/>
+        <covers case="async-and-jobs"/>
+        <now>async functions are refused and Promise is absent.</now>
+        <then>Promise with every static and prototype method, async functions and arrows, await in every position, thenable assimilation and a job queue the host drives: an invocation runs jobs until the queue is empty or it waits for a host reply, and a session keeps pending jobs across events.</then>
+        <work>
+          <step>Implement promise records and reaction jobs on the resumable frames.</step>
+          <step>Lower async functions to the generator machinery.</step>
+          <step>Define how the SCXML adapter drives the queue between events.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's Promise and async-functions tests pass in strict mode, except listed failures.</check>
+          <check kind="corpus">The first corpus programs that await a transcript-answered request pass.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-strings" status="todo" after="p2-bindings" gates="g-test262 g-instructions">
+        <title>Strings and templates complete</title>
+        <covers feature="built-in:String"/>
+        <covers feature="expressions:Template_literals"/>
+        <covers feature="operators:Nullish_coalescing_assignment"/>
+        <covers feature="operators:Logical_OR_assignment"/>
+        <covers feature="operators:Logical_AND_assignment"/>
+        <covers case="strings-regex-and-unicode"/>
+        <now>split, toUpperCase and replace throw; tagged templates and logical assignment are absent.</now>
+        <then>Every String.prototype method, tagged templates with raw strings, and the logical assignment operators.</then>
+        <work>
+          <step>Implement the census's string members first, then the rest of the prototype.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's String and template tests pass in strict mode, except listed failures.</check>
+          <check kind="corpus">After this packet the ratchet set of g-corpus is recorded.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-collections" status="todo" after="p2-strings" gates="g-test262 g-instructions g-corpus">
+        <title>Array, Object and JSON complete</title>
+        <covers feature="built-in:Array"/>
+        <covers feature="built-in:Object"/>
+        <covers feature="built-in:JSON"/>
+        <covers case="sparse-arrays-and-exotic-properties"/>
+        <now>join and sort throw; Array.from, Object.assign and several prototype methods are absent.</now>
+        <then>Every member of Array, Object and JSON, the census's members first.</then>
+        <work>
+          <step>Implement join, sort, from, fromEntries, assign, flatMap, at and the rest of the census's members, then the remaining members.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's Array, Object and JSON tests pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-classes" status="todo" after="p2-collections" gates="g-test262 g-instructions g-corpus">
+        <title>Classes and errors complete</title>
+        <covers feature="statements:class"/>
+        <covers feature="operators:class"/>
+        <covers feature="language:classes"/>
+        <covers feature="built-in:Error"/>
+        <covers feature="built-in:TypeError"/>
+        <covers case="construction-and-class-initialization"/>
+        <now>Private fields are refused; extending built-ins is partial.</now>
+        <then>Private fields, methods and accessors, static blocks, extending every built-in, Error subclasses with cause.</then>
+        <work>
+          <step>Implement private brands and their checks.</step>
+          <step>Construct subclasses of built-ins through new.target.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's class and Error tests pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-control" status="todo" after="p2-collections" gates="g-test262 g-instructions g-corpus">
+        <title>Iteration and exceptions complete</title>
+        <covers feature="statements:for...of"/>
+        <covers feature="statements:for...in"/>
+        <covers feature="statements:try...catch"/>
+        <covers feature="language:iteration"/>
+        <covers case="iterator-acquisition-and-close"/>
+        <covers case="exception-and-cleanup-unwind"/>
+        <now>for...in is refused; user-defined iterators are partial.</now>
+        <then>for...of over any iterable with IteratorClose, for...in with the specified enumeration order, finally with every completion kind.</then>
+        <work>
+          <step>Implement iterator acquisition with the cached next method and IteratorClose's precedence.</step>
+          <step>Implement for...in over the prototype chain.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's for-of, for-in and try tests pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-library" status="todo" after="p2-collections" gates="g-test262 g-instructions g-corpus">
+        <title>Map, Set, Date, Math and Number complete</title>
+        <covers feature="built-in:Map"/>
+        <covers feature="built-in:Set"/>
+        <covers feature="built-in:Date"/>
+        <covers feature="built-in:Math"/>
+        <covers feature="built-in:Number"/>
+        <covers case="realm-and-host-policies"/>
+        <now>new Date is refused; Map and Set lack part of their prototypes.</now>
+        <then>Every member of these built-ins; Date reads the host's clock and time zone as injected policies.</then>
+        <work>
+          <step>Implement Date over an injected clock and time-zone rules.</step>
+          <step>Complete the remaining members.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's tests for these built-ins pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-regexp" status="todo" after="p2-strings" gates="g-test262 g-instructions g-corpus">
+        <title>Regular expressions complete</title>
+        <covers feature="built-in:RegExp"/>
+        <covers feature="language:regular-expression backreferences"/>
+        <covers case="strings-regex-and-unicode"/>
+        <now>Only test on supported literal patterns compiles; exec with captures is refused.</now>
+        <then>A backtracking engine with a step budget beside the DFA path: captures, named groups, backreferences, lookaround, the u, v, y, g, s, d flags, and every method that takes a regular expression (exec, match, matchAll, replace with a function, split, search).</then>
+        <work>
+          <step>Implement the backtracking engine with fuel accounting.</step>
+          <step>Keep the DFA path for patterns it decides, and choose between them at compilation.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's RegExp tests pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-web-platform" status="todo" after="p2-collections" gates="g-instructions g-corpus" decisions="d-web-platform">
+        <title>The pure web-platform APIs as built-ins</title>
+        <covers case="realm-and-host-policies"/>
+        <now>None of them exists.</now>
+        <then>URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</then>
+        <work>
+          <step>Add the web-platform area to the features, with their sources.</step>
+          <step>Implement URL with IDNA mapping tables generated from the pinned Unicode data.</step>
+          <step>Run the Web Platform Tests' data files (urltestdata.json and the encoding tests).</step>
+        </work>
+        <done-when>
+          <check kind="suite">The pinned WPT data files pass, except listed failures.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-dynamic-code" status="todo" after="p1-runtime-compiler p2-async" gates="g-test262" decisions="d-runtime-compiler d-estree">
+        <title>eval, new Function, import() and tinyscript:compiler</title>
+        <covers feature="built-in:eval"/>
+        <covers feature="built-in:Function"/>
+        <covers feature="language:dynamic import"/>
+        <covers case="modules-and-dynamic-code"/>
+        <now>eval is planned; the compiler cannot be reached from guest code.</now>
+        <then>Direct and indirect eval in strict mode, new Function, dynamic import through the resolver, and a tinyscript:compiler module that compiles source and returns ESTree syntax trees, diagnostics, declarations and imports.</then>
+        <work>
+          <step>Keep the variables of a function that contains a direct eval in environment records.</step>
+          <step>Write tinyscript:compiler over the run-time compiler and tinyparse's tree.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's eval and Function tests pass in strict mode, except listed failures.</check>
+          <check kind="test">tinyscript:compiler's syntax tree of every test262 parse test matches its ESTree shape.</check>
+        </done-when>
+      </packet>
+      <packet id="p2-complete" status="todo" after="p2-classes p2-control" gates="g-test262 g-instructions">
+        <title>The complete tier</title>
+        <covers feature="built-in:Symbol"/>
+        <covers feature="built-in:WeakMap"/>
+        <covers feature="built-in:WeakSet"/>
+        <covers feature="built-in:WeakRef"/>
+        <covers feature="built-in:FinalizationRegistry"/>
+        <covers feature="built-in:Proxy"/>
+        <covers feature="built-in:Reflect"/>
+        <covers feature="built-in:TypedArray"/>
+        <covers feature="built-in:ArrayBuffer"/>
+        <covers feature="built-in:DataView"/>
+        <covers feature="built-in:Generator"/>
+        <covers feature="language:generators"/>
+        <covers feature="statements:label"/>
+        <covers case="objects-and-metaobject-protocol"/>
+        <covers case="generators-and-coroutines"/>
+        <covers case="binary-memory-and-sharing"/>
+        <now>These are partial or planned and rare in the corpus.</now>
+        <then>Each is complete, in the order the census ranks them.</then>
+        <work>
+          <step>Split into one packet per built-in when this packet starts.</step>
+        </work>
+        <done-when>
+          <check kind="suite">test262's tests of each pass in strict mode, except listed failures.</check>
+        </done-when>
+      </packet>
+    </phase>
+
+    <phase id="p3" title="Tinyactors as one application">
+      <packet id="p3-datamodel" status="todo" after="p1-state p2-async" gates="g-w3c g-memory g-corpus">
+        <title>The SCXML adapter becomes a datamodel</title>
+        <covers feature="language:SCXML datamodel"/>
+        <covers case="scxml-datamodel-boundaries"/>
+        <now>The adapter is tests/scxml.c, a test program.</now>
+        <then>A datamodel under tinyscript/ implements tinyactors-core's datamodel interface, and core's hibernation, migration and snapshot gates run against it. It does not replace QuickJS behind ecmascript.</then>
+        <work>
+          <step>Move the adapter into a library with its own tests.</step>
+          <step>Run tinyactors-test's scenarios against it.</step>
+        </work>
+        <done-when>
+          <check kind="suite">tinyactors-test's scenarios and the W3C suite pass on it.</check>
+          <check kind="measure">g-memory holds at 100,000 sessions under core's stress gate.</check>
+        </done-when>
+      </packet>
+    </phase>
+
+    <phase id="p4" title="Release">
+      <packet id="p4-release" status="later" after="p3-datamodel p2-complete p2-dynamic-code" gates="g-instructions g-memory g-test262 g-w3c g-corpus" decisions="d-release-later">
+        <title>Release artifacts and a release repository</title>
+        <now>Tinyscript is built from source in this repository only.</now>
+        <then>Each release ships an amalgamation (one C file and its header), CLI binaries per target, a JavaScript package of the imports emitted modules need in WebAssembly engines, the engine itself (compiler and interpreter) built as WebAssembly, and a changelog, through a release repository as tinyactors-core's.</then>
+        <work>
+          <step>Write the release tasks and checks after the gates hold.</step>
+        </work>
+        <done-when>
+          <check kind="command">A release builds every artifact reproducibly and smoke-tests it on each target.</check>
+        </done-when>
+      </packet>
+    </phase>
+
+    <candidate id="k-replace-quickjs" needs="p4-release">An ADR of tinyactors that proposes Tinyscript behind the ecmascript datamodel in place of QuickJS, once every gate holds.</candidate>
+    <candidate id="k-browser-native" needs="p1-sessions">Running images compiled ahead of time natively in browser engines with the many-sessions memory, as a speed-up over the interpreter. Code compiled at run time stays on the interpreter.</candidate>
+    <out-of-scope>Sloppy-mode features outside SCXML's requirements, including with.</out-of-scope>
+    <out-of-scope>Intl and Temporal, until the census or a decision brings them in.</out-of-scope>
+    <out-of-scope>JSX, TSX and TypeScript features that need code generation (enums, runtime namespaces, parameter properties, decorators).</out-of-scope>
+  </plan>
 </tinyscript>

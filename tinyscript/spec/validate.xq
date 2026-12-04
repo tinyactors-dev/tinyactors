@@ -30,6 +30,10 @@ let $native-names := (
 let $api := $root/api/function/@name ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
 let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
+let $plan := $root/plan
+let $packets := $plan//packet
+let $packet-ids := $packets/@id ! string(.)
+let $cases := $root/architecture-cases/case/@name ! string(.)
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
   else if (empty($paths) or
@@ -140,4 +144,25 @@ return
     then error((), 'Invalid host method name')
   else if (exists($intrinsics[@method and not(@method = $methods)]))
     then error((), 'Intrinsic maps to an unknown host method')
+  else if (some $packet in $packets satisfies
+             (some $id in tokenize($packet/@after) satisfies not($id = $packet/preceding::packet/@id)))
+    then error((), 'A packet comes after a packet that is unknown or not earlier in the plan')
+  else if (some $packet in $packets satisfies
+             (some $id in tokenize($packet/@gates) satisfies not($id = $plan/gate/@id)) or
+             (some $id in tokenize($packet/@decisions) satisfies not($id = $plan/decision/@id)))
+    then error((), 'A packet names an unknown gate or decision')
+  else if (exists($packets/covers[@feature and not(@feature = $keys)]) or
+           exists($packets/covers[@case and not(@case = $cases)]) or
+           exists($packets/covers[not(@feature or @case)]))
+    then error((), 'A packet covers an unknown feature or architecture case')
+  else if (exists($packets[@status = 'done' and not(@landed)]) or
+           exists($packets[@status != 'done' and @landed]) or
+           (some $packet in $packets[@status = 'done'] satisfies
+              (some $id in tokenize($packet/@after) satisfies $packets[@id = $id]/@status != 'done')))
+    then error((), 'A done packet lacks its commit, waits for an unfinished packet, or an unfinished one names a commit')
+  else if (exists($plan/candidate[some $id in tokenize(@needs) satisfies not($id = $packet-ids)]))
+    then error((), 'A candidate needs an unknown packet')
+  else if (count($plan/corpus/project/@href) != count(distinct-values($plan/corpus/project/@href)) or
+           not(unparsed-text-available(string($plan/corpus/@census))))
+    then error((), 'A corpus project is listed twice, or the census query is missing')
   else 'Tinyscript specification valid'
