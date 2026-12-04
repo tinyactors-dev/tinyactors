@@ -247,7 +247,7 @@
     <feature name="throw" area="statements" status="partial">Numeric throws in generator bodies enter the enclosing handler. Uncaught throws reach the embedder.</feature>
     <feature name="try...catch" area="statements" status="partial">Generators support nested try/catch, try/finally and try/catch/finally, including optional catch bindings.</feature>
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="var" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="var" area="statements" status="partial">Simple function-scoped names are initialized to undefined at entry. Initializers execute in source order. Repeated declarations share a binding with parameters and function declarations. Classic and for-of loops keep one shared variable across iterations. Module-level var and destructuring remain in scope.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="with" area="statements" status="excluded">Source modules are strict. Dynamic scope injection conflicts with statically resolved bindings.</feature>
     <feature name="Addition" area="operators" status="partial">Converts built-in operands to primitives after evaluating both expressions. Concatenates strings or adds a pair of Numbers or BigInts. Mixing numeric kinds traps. User-defined conversion hooks remain in scope.</feature>

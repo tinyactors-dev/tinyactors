@@ -91,6 +91,13 @@ JS
 if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 test ! -s "$scratch/output"
 grep -q trap "$scratch/error"
+test "$("$binary" run tests/var.js)" = 0
+cp tests/var.js "$scratch/vars.ts"
+test "$("$binary" run "$scratch/vars.ts")" = 0
+for declarations in 'let x=1; var x;' 'var x; let x=2;' 'let x; if(false){var x;}' '{var x; let x;}' 'const x;'; do
+    printf 'export function main(){ %s return 0; }\n' "$declarations" > "$scratch/invalid-bindings.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-bindings.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
 for expr in 'Math.max(1n, later())' 'Math.floor(Symbol(), later())' 'Math.min(0, Symbol(), later())'; do
     printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/math-error.js"
     if "$binary" run "$scratch/math-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

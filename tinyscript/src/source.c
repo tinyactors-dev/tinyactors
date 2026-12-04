@@ -52,6 +52,7 @@ static bool ta_scan_one(ta_scan_operation operation)
      * so raw template text never becomes a binding or a block delimiter. */
     struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
     unsigned template_depth = 0;
+    bool function_var = false;
     uint32_t depth = 0, function_end = 0;
     uint8_t form = TA_FORM_NONE;
     for (;;) {
@@ -75,6 +76,19 @@ static bool ta_scan_one(ta_scan_operation operation)
             templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
         }
+        bool declarator = ta_equal(name, ta_text("variable_declarator"));
+        if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
+                           ta_equal(output->tokens[output->count - 1].text, ta_text("var")))) {
+            tinyparse_tree_cursor_storage parent = storage;
+            tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
+            if (tinyparse_tree_cursor_goto_parent(owner)) {
+                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
+                ta_bytes parent_name = {kind.pointer, kind.length};
+                if (declarator ? (ta_equal(parent_name, ta_text("variable_declaration")) ||
+                                  ta_equal(parent_name, ta_text("variable_declaration_noterm"))) :
+                                 ta_equal(parent_name, ta_text("for_in_of"))) function_var = true;
+            }
+        }
         if (node) {
             form = node;
             function_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -90,7 +104,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
-                .function_end = function_end, .form = form};
+                .function_end = function_end, .form = form, .function_var = function_var};
+            function_var = false;
             if (template_depth) {
                 unsigned i = template_depth - 1;
                 if (start == templates[i].begin) token->kind = TA_TEMPLATE_BEGIN;

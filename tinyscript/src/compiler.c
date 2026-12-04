@@ -119,7 +119,7 @@ typedef struct {
     uint32_t binding_count;
     bool saw_return;
     bool widen_result;
-    bool private_disabled, retry_private;
+    bool private_disabled, retry_private, has_vars;
     bool library;
     uint32_t reducer; /* One-based proven scalar callback for the linked library body. */
     ta_bytes initializing;
@@ -1655,6 +1655,10 @@ static bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_
     for (uint32_t i = 0; i < fn->source.parameter_count; ++i)
         if (ta_equal(fn->source.parameters[i], name)) return false;
     const ta_token *tokens = program->sources[fn->source.source].tokens;
+    for (uint32_t i = fn->source.body; i < fn->source.end; ++i) {
+        if (tokens[i].closure) { i = program->closures[tokens[i].closure - 1]->after - 1; continue; }
+        if (tokens[i].function_var && ta_equal(tokens[i].text, name)) return false;
+    }
     for (uint32_t i = fn->source.body; i < fn->source.end; ++i)
         if (tokens[i].kind == TA_WORD && ta_equal(tokens[i].text, name) &&
             (i == fn->source.body || !ta_is(tokens[i - 1], "."))) return true;
@@ -3441,12 +3445,79 @@ static bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *bi
     return true;
 }
 
+/* Instantiate var once per call, even when its statement never runs.
+ * Uncaptured names live in tagged WASM locals. Closures share one cell
+ * across blocks, redeclarations and loop iterations. */
+static bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base)
+{
+    const ta_function *source = body->generic_source ? body->generic_source : body->function;
+    const ta_token *tokens = reader->source->tokens;
+    for (uint32_t i = source->body; i < source->end; ++i) {
+        ta_token name = tokens[i];
+        if (name.closure) { i = body->program->closures[name.closure - 1]->after - 1; continue; }
+        if (!name.function_var) continue;
+        body->has_vars = true;
+        if (name.kind != TA_WORD || ta_is(name, "console"))
+            return ta_error(reader, "unsupported var binding");
+        ta_binding *b = ta_local(body, name.text);
+        if (b && b->declaration == UINT32_MAX) continue;
+        bool parameter = b && b >= body->bindings + parameter_base &&
+                         b < body->bindings + parameter_base + source->parameter_count;
+        if (parameter && (b->cell || b->type == TA_DYNAMIC)) {
+            b->declaration = UINT32_MAX;
+            continue;
+        }
+        if (parameter) {
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
+            ta_box_value(body, b->type);
+        } else {
+            if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many function bindings");
+            b = &body->bindings[body->binding_count++];
+            *b = (ta_binding){.name = name.text, .writable = true};
+            ta_box_value(body, TA_VOID);
+        }
+        b->declaration = UINT32_MAX;
+        b->type = TA_DYNAMIC;
+        if (ta_captured(body, name.text)) {
+            ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+            if (!ta_store_cell_local(reader, body, b)) return false;
+        } else {
+            ta_function *fn = body->function;
+            b->slot = fn->parameter_count + fn->local_count;
+            if (b->slot >= TA_MAX_LOCALS) return ta_error(reader, "var exceeds local workspace");
+            fn->local_types[fn->local_count++] = TA_DYNAMIC;
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, b->slot);
+        }
+    }
+    return true;
+}
+
+static bool ta_var_statement(ta_reader *reader, ta_body *body)
+{
+    do {
+        ta_bytes name;
+        if (!ta_identifier(reader, &name)) return false;
+        ta_binding *b = ta_local(body, name);
+        if (!b || b->declaration != UINT32_MAX) return ta_error(reader, "var conflicts with a lexical binding");
+        (void)ta_annotation(reader, 0, NULL);
+        if (ta_take(reader, "=")) {
+            if (b->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
+            uint8_t type = ta_compile_expression(reader, body);
+            if (!type) return false;
+            ta_box_value(body, type);
+            if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
+            else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, b->slot);
+        }
+    } while (ta_take(reader, ","));
+    return ta_end_statement(reader);
+}
+
 /* Instantiate the enclosing block before running its statements. Functions
  * can capture an uninitialized binding. Reading or writing it still traps
  * until its declaration executes. Block entry runs anew on each iteration. */
 static bool ta_scope_cells(ta_reader *reader, ta_body *body)
 {
-    if (!body->program->closure_count) return true;
+    if (!body->program->closure_count && !body->has_vars) return true;
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     bool function_scope = reader->position == source->body;
     uint32_t first = body->binding_count, depth = 0;
@@ -3488,6 +3559,13 @@ static bool ta_scope_cells(ta_reader *reader, ta_body *body)
         if (!ta_emit_closure(&at, body, head.closure)) return false;
         ta_box_value(body, TA_FUNCTION);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
+        if (function_scope) {
+            for (uint32_t j = 0; j < first; ++j)
+                if (body->bindings[j].declaration == UINT32_MAX && ta_equal(b->name, body->bindings[j].name)) {
+                    b->declaration = UINT32_MAX;
+                    break;
+                }
+        }
     }
     return true;
 }
@@ -3504,13 +3582,18 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
     uint8_t expected = ta_annotation(reader, 0, NULL);
-    if (!ta_expect(reader, "=")) return false;
+    bool initialized = ta_take(reader, "=");
+    if (!initialized && !writable) return ta_error(reader, "const requires an initializer");
     uint32_t start = reader->position;
     if (predeclared) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pending->slot);
-    body->initializing = name;
-    uint8_t type = ta_compile_expression(reader, body);
-    body->initializing = (ta_bytes){0};
-    if (type == 0) return false;
+    uint8_t type = TA_VOID;
+    if (initialized) {
+        body->initializing = name;
+        type = ta_compile_expression(reader, body);
+        body->initializing = (ta_bytes){0};
+        if (!type) return false;
+    }
+    if (!initialized || (!expected && writable && type == TA_VOID)) expected = TA_DYNAMIC;
     if (predeclared) {
         ta_box_value(body, type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_INIT);
@@ -3537,6 +3620,7 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     function->local_types[function->local_count++] = type;
     ta_targets targets = {0};
     if (!writable && type == TA_FUNCTION) targets = ta_initializer_targets(reader, body, start);
+    if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
     body->bindings[body->binding_count++] = (ta_binding){name, slot, type, writable, targets, false, 0, 0};
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
     return ta_end_statement(reader);
@@ -3625,17 +3709,17 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
             break;
         }
     }
-    if (binding->cell) {
+    if (binding->cell || binding->type == TA_DYNAMIC) {
         ta_box_value(body, type);
         if (opcode == TA_OP_F64_ADD) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ADD);
         else if (opcode) {
             ta_integer(&body->writer, opcode);
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
         }
-        ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
+        if (binding->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
+        else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, binding->slot);
         return ta_end_statement(reader);
     }
-    if (opcode == 0 && binding->type == TA_DYNAMIC) { ta_box_value(body, type); type = TA_DYNAMIC; }
     if (type != binding->type || (opcode != 0 && type != TA_NUMBER && type != TA_BIGINT &&
         !(type == TA_STRING && opcode == TA_OP_F64_ADD)))
         return ta_error(reader, "assignment type mismatch");
@@ -3676,6 +3760,7 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         reader->position = body->program->closures[head.closure - 1]->after;
         return true;
     }
+    if (ta_take(reader, "var")) return ta_var_statement(reader, body);
     if (ta_take(reader, "const")) return ta_declare(reader, body, false);
     if (ta_take(reader, "let")) return ta_declare(reader, body, true);
     if (ta_take(reader, "console")) return ta_log(reader, body);
@@ -3792,14 +3877,16 @@ static bool ta_condition(ta_reader *reader, ta_body *body)
  * No IteratorResult objects escape this loop. */
 static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
-    bool writable = ta_take(reader, "let");
+    bool shared = ta_take(reader, "var");
+    bool writable = shared || ta_take(reader, "let");
     if (!writable && !ta_expect(reader, "const")) return false;
     ta_bytes name;
     if (!ta_identifier(reader, &name) || !ta_expect(reader, "of")) return false;
-    if (ta_local(body, name) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+    ta_binding *hoisted = ta_local(body, name);
+    if ((shared ? (!hoisted || hoisted->declaration != UINT32_MAX) : hoisted != NULL) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
         ta_equal(name, ta_text("console")) || (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
-    body->initializing = name;
+    if (!shared) body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = (ta_bytes){0};
     if (!ta_expect(reader, ")")) return false;
@@ -3819,7 +3906,10 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     fn->local_types[fn->local_count++] = indexed ? type : TA_ITERATOR;
     if (indexed) fn->local_types[fn->local_count++] = TA_NUMBER;
     fn->local_types[fn->local_count++] = value_type;
-    body->bindings[body->binding_count++] = (ta_binding){name, value, value_type, writable, {0}, false, 0, 0};
+    if (!shared) {
+        if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
+        body->bindings[body->binding_count++] = (ta_binding){name, value, value_type, writable, {0}, false, 0, 0};
+    }
     scope->body_bindings = body->binding_count;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
     if (indexed) {
@@ -3849,7 +3939,13 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_write_byte(&body->writer, TA_OP_F64_ADD);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
     } else ta_loop_iterator_value(body, receiver, value);
-    if (ta_captured(body, name)) {
+    if (shared) {
+        if (hoisted->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, hoisted->slot);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
+        ta_box_value(body, value_type);
+        if (hoisted->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
+        else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, hoisted->slot);
+    } else if (ta_captured(body, name)) {
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
         ta_box_value(body, value_type);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
@@ -3862,7 +3958,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     if (!ta_expect(reader, "(")) return false;
-    if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const")) && reader->position + 2 < reader->source->count &&
+    if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) && reader->position + 2 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
     if (!ta_take(reader, ";")) {
         if (!ta_simple_statement(reader, body) ||
@@ -4095,6 +4191,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("this"), .type = body->generic_source ? TA_DYNAMIC : TA_VOID};
     }
+    uint32_t parameter_base = body->binding_count;
     for (uint32_t index = 0; index < source->parameter_count; ++index) {
         if (ta_equal(source->parameters[index], ta_text("console")))
             return ta_error(reader, "parameter shadows host capability");
@@ -4121,7 +4218,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         ta_close_label(body);
         return !body->writer.failed;
     }
-    if (!ta_scope_cells(reader, body)) return false;
+    if (!ta_hoist_vars(reader, body, parameter_base) || !ta_scope_cells(reader, body)) return false;
     bool complete = false;
     while (reader->position < function->end || (scopes[depth - 1].single && complete)) {
         if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {
