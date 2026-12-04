@@ -610,7 +610,7 @@
         <reruns>tinyactors-cpython, tinyactors-napi (remote-python)</reruns>
       </packet>
 
-      <packet id="d2-scripts" status="todo" component="tinyactors-cpython" decisions="6 13 14" after="d1-datamodels" surfaces="s-py-scripts s-py-blobs" commit="refactor(cpython)!">
+      <packet id="d2-scripts" status="done" component="tinyactors-cpython" decisions="6 13 14" after="d1-datamodels" surfaces="s-py-scripts s-py-blobs" commit="refactor(cpython)!" landed="96b6f456">
         <title>A "python" script is a function body; def is refused; .py is rewritten at attach</title>
         <now>A script's top-level <code>def</code>s are the chart's methods; every name a script assigns is a session variable; a <code>.py</code> <code>src</code> is rewritten by the binding's resolver as it is read (<path>src/compile.c:105-120</path>), so its errors come at compile time.</now>
         <then>A <code>"python"</code> script's statements run as a function body: a name the chart declares (<code>&lt;data&gt;</code>, <code>&lt;foreach&gt;</code> names) is the session's, any other name is local to the run. <code>def</code> is refused by the rewrite. A <code>.py</code> <code>src</code> is a script like any other: the resolver returns its text, and the rewrite runs on it with the chart's other code at <code>chart_attach</code>, so a refused construct is reported then, at its line in the file. A blob or snapshot holding a name the chart does not declare is refused with <code>TA_ERROR_INVALID</code> naming it.</then>
@@ -626,7 +626,7 @@
         <reruns>tinyactors-cpython, tinyactors-napi (remote-python)</reruns>
       </packet>
 
-      <packet id="d3-modules" status="todo" component="tinyactors-cpython" decisions="4 6 8 9 11 12" after="d2-scripts" surfaces="s-py-modules" commit="feat(cpython)">
+      <packet id="d3-modules" status="done" component="tinyactors-cpython" decisions="4 6 8 9 11 12" after="d2-scripts" surfaces="s-py-modules" commit="feat(cpython)" landed="0ea15741">
         <title>Host modules in the "python" datamodel</title>
         <now>A chart's logic is its <code>def</code>s.</now>
         <then><code>Host(..., modules={"pricing": pricing})</code>, where a module is any object whose public attributes that are plain functions are its functions; an <code>async def</code>, a generator or an async generator is refused with <code>TypeError</code>. At <code>chart_attach</code> the rewrite learns the module names; a name that collides with a declared name, a system variable or <code>In</code> refuses the chart, naming both. <code>pricing.total(order)</code> is rewritten to <code>pricing.total(view, order)</code>, where the view is the session's for the call: it reads the scope's names, writes declared names only, offers <code>In</code>, refuses <code>_event</code> and system variables, and is invalidated when the call returns. A module function used as a value (<code>map(pricing.price, items)</code>) is refused by the rewrite. An awaitable result is <code>error.execution</code>. A missing module is <code>error.execution</code> naming it. A module's call into its host is refused with <code>TA_ERROR_STATE</code>.</then>
@@ -642,7 +642,7 @@
         <reruns>tinyactors-cpython, tinyactors-napi (remote-python)</reruns>
       </packet>
 
-      <packet id="d4-mjs-refusal" status="todo" component="tinyactors-cpython" decisions="14" after="d3-modules b3-load" surfaces="s-py-modules" commit="feat(cpython)">
+      <packet id="d4-mjs-refusal" status="done" component="tinyactors-cpython" decisions="14" after="d3-modules b3-load" surfaces="s-py-modules" commit="feat(cpython)" landed="b11c8cc0">
         <title>The "python" datamodel refuses a .mjs declaration</title>
         <now>No declaration exists.</now>
         <then>A <code>"python"</code> chart that declares a module is refused at <code>chart_attach</code> with "a <code>.mjs</code> file is a portable module of an <code>"ecmascript"</code> chart; a <code>"python"</code> chart gets its modules from the host's <code>modules</code>".</then>

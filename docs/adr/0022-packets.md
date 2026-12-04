@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 15 done, 0 doing, 25 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 18 done, 0 doing, 22 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -50,9 +50,9 @@ flowchart LR
   end
   subgraph pd["D. tinyactors (Python)"]
     d1_datamodels["d1-datamodels"]:::done
-    d2_scripts["d2-scripts"]:::todo
-    d3_modules["d3-modules"]:::todo
-    d4_mjs_refusal["d4-mjs-refusal"]:::todo
+    d2_scripts["d2-scripts"]:::done
+    d3_modules["d3-modules"]:::done
+    d4_mjs_refusal["d4-mjs-refusal"]:::done
     d5_quickjs["d5-quickjs"]:::todo
     d6_examples_docs["d6-examples-docs"]:::todo
   end
@@ -187,9 +187,9 @@ Python's charts follow the same principle: `"python"` scripts are statements, lo
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
 | d1-datamodels | ☑ done (6bc67737) | Host(..., datamodels=) with QuickJS's limits | `refactor(cpython)!` | a5-lazy b5-attach-message |
-| d2-scripts | ☐ todo | A "python" script is a function body; def is refused; .py is rewritten at attach | `refactor(cpython)!` | d1-datamodels |
-| d3-modules | ☐ todo | Host modules in the "python" datamodel | `feat(cpython)` | d2-scripts |
-| d4-mjs-refusal | ☐ todo | The "python" datamodel refuses a .mjs declaration | `feat(cpython)` | d3-modules b3-load |
+| d2-scripts | ☑ done (96b6f456) | A "python" script is a function body; def is refused; .py is rewritten at attach | `refactor(cpython)!` | d1-datamodels |
+| d3-modules | ☑ done (0ea15741) | Host modules in the "python" datamodel | `feat(cpython)` | d2-scripts |
+| d4-mjs-refusal | ☑ done (b11c8cc0) | The "python" datamodel refuses a .mjs declaration | `feat(cpython)` | d3-modules b3-load |
 | d5-quickjs | ☐ todo | Portable charts with modules run the same in Python | `test(cpython)` | d4-mjs-refusal c5-modules-quickjs |
 | d6-examples-docs | ☐ todo | Python's examples, README, AGENTS.md and API map | `docs(cpython)` | d5-quickjs |
 
