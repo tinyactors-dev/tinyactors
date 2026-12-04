@@ -143,6 +143,7 @@ struct ta_tinyscript_invocation {
     size_t collect_below;
     ta_object *objects;
     uint32_t object_count, free_head, kept_head;
+    bool importing_data;
     ta_ordered_table *symbols;
     ta_record *root;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
@@ -1242,6 +1243,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     state->symbols = NULL;
     state->object_count = 0;
     state->free_head = 0;
+    state->importing_data = false;
     state->kept_head = 0;
     state->input = input.data ? input : ta_text("undefined");
     state->pages = 0;
@@ -1384,6 +1386,7 @@ static bool ta_store_object(ta_tinyscript_invocation *invocation, ta_object obje
     uint32_t id = invocation->free_head;
     if (id) {
         invocation->free_head = invocation->objects[-(ptrdiff_t)id].value.next_free;
+        if (invocation->importing_data) object.kept_next = invocation->free_head;
     } else {
         if (invocation->object_count == INT32_MAX ||
             sizeof object > invocation->managed.capacity - invocation->managed.used)
@@ -3125,6 +3128,323 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
     }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
+}
+
+static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_invocation *state, ta_bytes *input, ta_binary64 *value)
+{
+    ta_bytes bytes;
+    if (!ta_cbor_read_span(input, TA_CBOR_TEXT, &bytes)) return TA_TINYSCRIPT_INVALID;
+    if (bytes.length > SIZE_MAX / 2 || bytes.length > INT32_MAX) return TA_TINYSCRIPT_LIMIT;
+    size_t mark = state->managed.used;
+    ta_buffer units = {.capacity = bytes.length * 2};
+    units.data = ta_allocate(&state->managed, units.capacity, 1);
+    if (!units.data) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_status status = ta_tinyscript_decode_utf8(bytes, &units);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    if (units.length <= 2) {
+        double ref = INT32_MIN;
+        if (units.length) ref += 1u + units.data[0] + ((uint32_t)units.data[1] << 8);
+        *value = ta_pack_value(TA_STRING, ref);
+        state->managed.used = mark;
+        return TA_TINYSCRIPT_OK;
+    }
+    state->managed.used = mark + units.length;
+    units.capacity = units.length;
+    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return TA_TINYSCRIPT_LIMIT;
+    *storage = units;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, units.length}}))
+        return state->status;
+    *value = ta_pack_value(TA_STRING, ta_pop(state));
+    return TA_TINYSCRIPT_OK;
+}
+
+static ta_tinyscript_status ta_cbor_scalar(ta_tinyscript_invocation *state, ta_bytes *input, ta_binary64 *value)
+{
+    uint8_t head = input->data[0], major = head >> 5;
+    if (major == TA_CBOR_TEXT) return ta_cbor_text_value(state, input, value);
+    if (major < TA_CBOR_BYTES) {
+        uint64_t magnitude;
+        if (!ta_cbor_read_head(input, major, &magnitude)) return TA_TINYSCRIPT_INVALID;
+        if (magnitude <= UINT64_C(9007199254740991) - major) {
+            value->number = major ? -1.0 - (double)magnitude : (double)magnitude;
+            return TA_TINYSCRIPT_OK;
+        }
+        uint8_t bytes[8];
+        for (unsigned i = 0; i < 8; ++i) bytes[7 - i] = (uint8_t)(magnitude >> (8 * i));
+        if (!ta_managed_store(state, ta_bigint_decode(&state->managed, (ta_bytes){bytes, sizeof bytes},
+                major ? TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE))) return state->status;
+        *value = ta_pack_value(TA_BIGINT, ta_pop(state));
+        return TA_TINYSCRIPT_OK;
+    }
+    if (head >= 0xf4 && head <= 0xf7) {
+        *value = ta_pack_value(head == 0xf7 ? TA_VOID : head == 0xf6 ? TA_NULL : TA_BOOLEAN, head == 0xf5);
+        ++input->data;
+        --input->length;
+        return TA_TINYSCRIPT_OK;
+    }
+    if (head == 0xf9 || head == 0xfa) {
+        unsigned n = head == 0xf9 ? 2 : 4;
+        if (input->length <= n) return TA_TINYSCRIPT_INVALID;
+        uint32_t bits = 0;
+        for (unsigned i = 0; i < n; ++i) bits = (bits << 8) | input->data[1 + i];
+        input->data += n + 1;
+        input->length -= n + 1;
+        double number;
+        if (n == 4) number = ta_promote_f32(bits);
+        else {
+            unsigned exp = (bits >> 10) & 31, fraction = bits & 1023;
+            if (!exp) number = fraction * 0x1p-24;
+            else if (exp == 31) number = fraction ? ta_binary64_nan() : ta_binary64_infinity();
+            else number = ta_promote_f32(((exp + 112) << 23) | (fraction << 13));
+            if (bits & 0x8000) number = -number;
+        }
+        *value = ta_pack_value(TA_NUMBER, number);
+        return TA_TINYSCRIPT_OK;
+    }
+    ta_wire_value scalar;
+    if (head != TA_CBOR_FLOAT64 && major != TA_CBOR_TAG) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (!ta_wire_value_read(input, &scalar)) return TA_TINYSCRIPT_INVALID;
+    if (scalar.kind == TA_WIRE_NUMBER) *value = ta_pack_value(TA_NUMBER, scalar.number);
+    else {
+        if (!ta_managed_store(state, ta_bigint_decode(&state->managed, scalar.bytes,
+                scalar.kind == TA_WIRE_BIGINT_NEGATIVE ? TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE))) return state->status;
+        *value = ta_pack_value(TA_BIGINT, ta_pop(state));
+    }
+    return TA_TINYSCRIPT_OK;
+}
+
+typedef struct ta_data_input_frame {
+    struct ta_data_input_frame *parent;
+    size_t mark;
+    uint32_t remaining;
+    ta_binary64 container;
+    ta_map_pair field;
+} ta_data_input_frame;
+
+static ta_tinyscript_status ta_cbor_tree(ta_tinyscript_invocation *state, ta_bytes input, ta_arena scratch, ta_binary64 *value)
+{
+    ta_data_input_frame *frame = NULL;
+    for (;;) {
+        if (frame && ta_tag_kind(frame->container.bits) == TA_RECORD) {
+            ta_binary64 key;
+            ta_tinyscript_status status = ta_cbor_text_value(state, &input, &key);
+            if (status != TA_TINYSCRIPT_OK) return status;
+            if (!ta_property_key(state, key, &frame->field.key)) return state->status;
+            ta_record *r = ta_record_at(state, ta_unpack_scalar(frame->container));
+            if (ta_record_own(r, &frame->field.key, &frame->field.value)) return TA_TINYSCRIPT_INVALID;
+        }
+        if (!input.length) return TA_TINYSCRIPT_INVALID;
+        uint8_t major = input.data[0] >> 5;
+        if (major == TA_CBOR_MAP || major == TA_CBOR_ARRAY) {
+            uint64_t n;
+            if (!ta_cbor_read_head(&input, major, &n) || n > input.length / (major == TA_CBOR_MAP ? 2 : 1))
+                return TA_TINYSCRIPT_INVALID;
+            if (n > UINT32_MAX) return TA_TINYSCRIPT_LIMIT;
+            if (major == TA_CBOR_MAP ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_LITERAL) :
+                                      !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return state->status;
+            *value = ta_pack_value(major == TA_CBOR_MAP ? TA_RECORD : TA_ARRAY, ta_pop(state));
+            if (n) {
+                size_t mark = scratch.used;
+                ta_data_input_frame *next = ta_allocate(&scratch, sizeof *next, _Alignof(ta_data_input_frame));
+                if (!next) return TA_TINYSCRIPT_LIMIT;
+                *next = (ta_data_input_frame){.parent = frame, .mark = mark, .remaining = (uint32_t)n, .container = *value};
+                frame = next;
+                continue;
+            }
+        } else {
+            ta_tinyscript_status status = ta_cbor_scalar(state, &input, value);
+            if (status != TA_TINYSCRIPT_OK) return status;
+        }
+        while (frame) {
+            double ref = ta_unpack_scalar(frame->container);
+            if (ta_tag_kind(frame->container.bits) == TA_RECORD) {
+                frame->field.value = value->bits;
+                if (!ta_record_put(ta_record_at(state, ref), &frame->field, &state->managed)) return TA_TINYSCRIPT_LIMIT;
+            } else {
+                if (!ta_push(state, ref) || !ta_push_slot(state, *value) ||
+                    !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return state->status;
+                --state->value_count;
+            }
+            if (--frame->remaining) break;
+            *value = frame->container;
+            scratch.used = frame->mark;
+            frame = frame->parent;
+        }
+        if (!frame) return input.length ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_OK;
+    }
+}
+
+/* Reused handles retain their old free-list links until the slot commits.
+ * A short buffer or malformed nested value can therefore unwind every new
+ * allocation without tracing the heap or touching existing guest objects. */
+ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                  ta_bytes message, ta_buffer scratch)
+{
+    if (!ta_between_calls(realm) || slot >= realm->slot_count || !message.length || !message.data ||
+        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    ta_arena saved = realm->managed;
+    ta_record *root = realm->root;
+    uint32_t count = realm->object_count, free_head = realm->free_head, previous = realm->status;
+    realm->value_count = 0;
+    realm->importing_data = true;
+    ta_binary64 value;
+    uint8_t empty;
+    ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0};
+    ta_tinyscript_status status = ta_cbor_tree(realm, message, frames, &value);
+    realm->importing_data = false;
+    for (uint32_t id = free_head; id != realm->free_head;) {
+        ta_object *item = realm->objects - id;
+        uint32_t next = item->kept_next;
+        item->kept_next = 0;
+        if (status != TA_TINYSCRIPT_OK) *item = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = next};
+        id = next;
+    }
+    if (status == TA_TINYSCRIPT_OK) realm->slots[slot] = value;
+    else {
+        realm->managed = saved;
+        realm->object_count = count;
+        realm->free_head = free_head;
+        realm->root = root;
+    }
+    realm->value_count = 0;
+    realm->status = previous;
+    return status;
+}
+
+static ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes units)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < units.length;) {
+        uint32_t cp = ta_next_codepoint(units, &i);
+        if (cp >= 0xd800 && cp <= 0xdfff) return TA_TINYSCRIPT_UNSUPPORTED;
+        unsigned width = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+        if (width > SIZE_MAX - n) return TA_TINYSCRIPT_LIMIT;
+        n += width;
+    }
+    ta_cbor_head(out, TA_CBOR_TEXT, n);
+    if (out->failed || !ta_string_utf8(units, out->output)) return TA_TINYSCRIPT_LIMIT;
+    return TA_TINYSCRIPT_OK;
+}
+
+static ta_tinyscript_status ta_cbor_write_scalar(ta_tinyscript_invocation *state, ta_writer *out, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    double scalar = ta_unpack_scalar(value);
+    if (kind == TA_STRING) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, scalar, &text)) return TA_TINYSCRIPT_INVALID;
+        return ta_cbor_write_text(out, text.units);
+    }
+    if (kind == TA_BOOLEAN) ta_write_byte(out, scalar ? 0xf5 : 0xf4);
+    else if (kind == TA_VOID || kind == TA_NULL) ta_write_byte(out, kind == TA_VOID ? 0xf7 : 0xf6);
+    else if (kind == TA_NUMBER) {
+        if (scalar >= -9007199254740991.0 && scalar <= 9007199254740991.0 &&
+            (double)(int64_t)scalar == scalar && value.bits != (UINT64_C(1) << 63)) {
+            ta_cbor_head(out, scalar < 0 ? TA_CBOR_NEGATIVE : TA_CBOR_UNSIGNED, (uint64_t)(scalar < 0 ? -1.0 - scalar : scalar));
+        } else ta_wire_value_write(out, &(ta_wire_value){.kind = TA_WIRE_NUMBER, .number = scalar}, NULL);
+    } else if (kind == TA_BIGINT) {
+        const ta_bigint *integer = ta_bigint_at(state, scalar);
+        uint8_t bytes[TA_BIGINT_BYTES];
+        ta_buffer buf = {bytes, sizeof bytes, 0};
+        if (!integer || !ta_bigint_encode(integer, &buf, integer->negative ? TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE))
+            return TA_TINYSCRIPT_INVALID;
+        ta_wire_value_write(out, &(ta_wire_value){.kind = integer->negative ? TA_WIRE_BIGINT_NEGATIVE : TA_WIRE_BIGINT_POSITIVE,
+                                                  .bytes = {bytes, buf.length}}, NULL);
+    } else return TA_TINYSCRIPT_UNSUPPORTED;
+    return out->failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+typedef struct ta_data_output_frame {
+    struct ta_data_output_frame *parent;
+    size_t mark;
+    ta_own_source fields;
+    const ta_array *array;
+    uint32_t handle, index, slots;
+} ta_data_output_frame;
+
+ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                 ta_buffer *output, ta_buffer scratch)
+{
+    if (!ta_between_calls(realm) || slot >= realm->slot_count || !output || (output->capacity && !output->data) ||
+        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    uint8_t empty;
+    ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0};
+    ta_buffer encoded = {output->data ? output->data : &empty, output->capacity, 0};
+    ta_writer writer = {&encoded, false};
+    ta_data_output_frame *frame = NULL;
+    ta_binary64 value = realm->slots[slot];
+    uint8_t *active = NULL;
+    for (;;) {
+        uint8_t kind = ta_tag_kind(value.bits);
+        if (kind == TA_RECORD || kind == TA_ARRAY) {
+            uint32_t id = (uint32_t)ta_unpack_scalar(value);
+            if (!active) {
+                size_t bytes = (size_t)realm->object_count / 8 + 1;
+                active = ta_allocate(&frames, bytes, 1);
+                if (!active) return TA_TINYSCRIPT_LIMIT;
+                ta_zero(active, bytes);
+            }
+            uint8_t bit = (uint8_t)(1u << (id % 8));
+            if (active[id / 8] & bit) return TA_TINYSCRIPT_UNSUPPORTED;
+            active[id / 8] |= bit;
+            size_t mark = frames.used;
+            ta_data_output_frame *next = ta_allocate(&frames, sizeof *next, _Alignof(ta_data_output_frame));
+            if (!next) return TA_TINYSCRIPT_LIMIT;
+            *next = (ta_data_output_frame){.parent = frame, .mark = mark, .handle = id};
+            frame = next;
+            if (kind == TA_ARRAY) {
+                frame->array = ta_array_at(realm, id);
+                if (!frame->array) return TA_TINYSCRIPT_INVALID;
+                frame->slots = frame->array->length;
+                ta_cbor_head(&writer, TA_CBOR_ARRAY, frame->slots);
+            } else {
+                if (!ta_own_source_for(realm, value, &frame->fields)) return TA_TINYSCRIPT_INVALID;
+                frame->slots = frame->fields.named + frame->fields.slots;
+                uint32_t count = 0;
+                for (uint32_t i = 0; i < frame->slots; ++i) {
+                    ta_map_pair p = ta_own_slot(&frame->fields, i);
+                    if (p.key.hidden || !p.key.type) continue;
+                    if (p.key.type == TA_SYMBOL) return TA_TINYSCRIPT_UNSUPPORTED;
+                    ++count;
+                }
+                ta_cbor_head(&writer, TA_CBOR_MAP, count);
+            }
+            if (writer.failed) return TA_TINYSCRIPT_LIMIT;
+        } else {
+            ta_tinyscript_status status = ta_cbor_write_scalar(realm, &writer, value);
+            if (status != TA_TINYSCRIPT_OK) return status;
+        }
+        while (frame) {
+            if (frame->index == frame->slots) {
+                active[frame->handle / 8] &= (uint8_t)~(1u << (frame->handle % 8));
+                frames.used = frame->mark;
+                frame = frame->parent;
+                continue;
+            }
+            uint32_t i = frame->index++;
+            if (frame->array) value.bits = ta_array_element(frame->array, i);
+            else {
+                ta_map_pair p = ta_own_slot(&frame->fields, i);
+                if (!p.key.type || p.key.hidden) continue;
+                if (p.key.type == TA_NUMBER) {
+                    uint8_t digits[32];
+                    size_t n = ta_number_ascii(p.key.value, digits);
+                    ta_cbor_head(&writer, TA_CBOR_TEXT, n);
+                    ta_write(&writer, (ta_bytes){digits, n});
+                    if (writer.failed) return TA_TINYSCRIPT_LIMIT;
+                } else {
+                    ta_tinyscript_status status = ta_cbor_write_scalar(realm, &writer, ta_pack_value(TA_STRING, p.key.value));
+                    if (status != TA_TINYSCRIPT_OK) return status;
+                }
+                value.bits = p.value;
+            }
+            break;
+        }
+        if (!frame) break;
+    }
+    output->length = encoded.length;
+    return TA_TINYSCRIPT_OK;
 }
 
 static bool ta_json_string_value(ta_tinyscript_invocation *state, const ta_json_token *token, ta_binary64 *value)

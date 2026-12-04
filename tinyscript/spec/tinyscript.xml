@@ -617,6 +617,8 @@
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
     <function name="ta_tinyscript_invoke_values">Invoke with checked source-level values. Copy UTF-16LE strings and CBOR bignum magnitudes into invocation storage. Standalone WASM i64 arguments carry exactly eight little-endian bytes. Encoded byte arrays are owned by the caller.</function>
     <function name="ta_tinyscript_open_realm">Open a prepared JavaScript image in caller storage with an explicit number of retained value slots.</function>
+    <function name="ta_tinyscript_write_cbor_slot">Import a definite-length CBOR tree between calls. Failed imports restore the old slot, previous result, payload allocator and free handles.</function>
+    <function name="ta_tinyscript_read_cbor_slot">Write a data tree with string-keyed records and dense arrays to a caller buffer. Traversal uses explicit scratch, ignores prototypes, and refuses cycles, unsupported values and lone surrogates. Repeated shared subtrees are written by value.</function>
     <function name="ta_tinyscript_write_slot">Between calls, copy a primitive or release a slot by setting it to undefined.</function>
     <function name="ta_tinyscript_save_result">Keep a completed guest value by identity in a realm slot, including closures and cyclic objects.</function>
     <function name="ta_tinyscript_call">Invoke another export in the same realm using slot indices as arguments. Check source types before replacing the previous call result.</function>

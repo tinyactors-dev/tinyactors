@@ -1,10 +1,6 @@
 #include "wire.h"
 #include "instructions.inc"
 
-enum { TA_CBOR_UNSIGNED = 0, TA_CBOR_NEGATIVE = 1, TA_CBOR_BYTES = 2, TA_CBOR_TEXT = 3, TA_CBOR_ARRAY = 4, TA_CBOR_TAG = 6,
-       TA_CBOR_POSITIVE_BIGNUM = 2, TA_CBOR_NEGATIVE_BIGNUM = 3,
-       TA_CBOR_NULL = 0xf6, TA_CBOR_FLOAT64 = 0xfb };
-
 static void ta_cbor_bytes(ta_writer *writer, uint64_t value, uint32_t width)
 {
     while (width != 0) {
@@ -13,7 +9,7 @@ static void ta_cbor_bytes(ta_writer *writer, uint64_t value, uint32_t width)
     }
 }
 
-static void ta_cbor_head(ta_writer *writer, uint8_t major, uint64_t value)
+void ta_cbor_head(ta_writer *writer, uint8_t major, uint64_t value)
 {
     uint8_t prefix = (uint8_t)(major << 5);
     if (value < 24) {
@@ -40,7 +36,7 @@ static bool ta_wire_join_size(ta_bytes separator, const ta_wire_join *join, size
     return true;
 }
 
-static void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join)
+void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join)
 {
     switch (value->kind) {
         case TA_WIRE_NULL:
@@ -125,7 +121,7 @@ static bool ta_cbor_read_bytes(ta_bytes *input, size_t width, uint64_t *value)
     return true;
 }
 
-static bool ta_cbor_read_head(ta_bytes *input, uint8_t major, uint64_t *length)
+bool ta_cbor_read_head(ta_bytes *input, uint8_t major, uint64_t *length)
 {
     uint64_t head;
     if (!ta_cbor_read_bytes(input, 1, &head) || (head >> 5) != major) return false;
@@ -139,7 +135,7 @@ static bool ta_cbor_read_head(ta_bytes *input, uint8_t major, uint64_t *length)
     return *length >= minimum[code - 24];
 }
 
-static bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value)
+bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value)
 {
     uint64_t length;
     if (!ta_cbor_read_head(input, major, &length) || length > input->length) return false;
@@ -149,7 +145,7 @@ static bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value)
     return true;
 }
 
-static bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value)
+bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value)
 {
     if (input->length == 0) return false;
     uint8_t major = (uint8_t)(input->data[0] >> 5);

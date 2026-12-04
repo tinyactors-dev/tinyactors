@@ -131,6 +131,16 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module
  * value and sets the slot to undefined. */
 ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
                                               const ta_tinyscript_value *value);
+/* Exchange one definite-length CBOR data value between calls. Records use
+ * text keys. Arrays, UTF-8 strings, Numbers, tagged BigInts, booleans, null
+ * and undefined retain their JavaScript types. A rejected import preserves
+ * both the slot and the preceding call result. Scratch and message/output
+ * are exclusive caller-owned buffers disjoint from the realm and each other.
+ * On a short output or scratch buffer, retry with more space. */
+ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                  ta_tinyscript_bytes message, ta_tinyscript_buffer scratch);
+ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
+                                                 ta_tinyscript_buffer *output, ta_tinyscript_buffer scratch);
 ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot);
 typedef struct {
     ta_tinyscript_bytes name;
