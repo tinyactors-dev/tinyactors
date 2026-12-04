@@ -104,7 +104,7 @@
     </case>
   </architecture-cases>
   <wasm-coverage>
-    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Floating-point numeric conversions, f32 and the remaining floating-point operators are in scope.</family>
+    <family name="Numeric values and conversions" state="partial">Number arithmetic and comparisons plus i32 arithmetic, comparisons, bit operations and trapping division are implemented. The i64 lane preserves all 64 bits through locals, calls and branches. It implements arithmetic, trapping division, bit operations, counts, signed and unsigned comparisons, sign extension, i32 wrap/extend and f64 bit reinterpretation. Binary64 implements nearest-even rounding, square root, copy-sign, and checked truncation to signed and unsigned 32- and 64-bit integers. Both integer widths convert back to binary64. The f32 lane and saturating conversions remain in scope.</family>
     <family name="Structured control and calls" state="partial">Blocks, loops, if/else, branch, return, direct calls and signature-checked indirect calls are implemented. Blocks may produce an i32, i64 or f64 result. Branches carry the label result and discard values above the target's stack base. Branch tables, parameterized and multi-value blocks and tail calls are in scope.</family>
     <family name="Memory, globals and tables" state="partial">Data initialization and bounded read-only loads are implemented. Defined funcref tables support active element segments, null slots and signature-checked indirect calls. Stores, globals, mutable tables, memory growth, bulk operations and multi-resource modules are in scope.</family>
     <family name="Reference and managed values" state="planned">Reference types, typed function references and the choice between WASM GC types and an explicit heap are future lowering decisions. A JS value must retain identity across suspension and inspection.</family>
@@ -158,7 +158,7 @@
     <feature name="Iterator" area="built-in" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
     <feature name="JSON" area="built-in" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. JSON.stringify serializes data properties with well-formed UTF-16 escaping, property selection, and indentation. Callable hooks remain planned.</feature>
     <feature name="Map" area="built-in" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
-    <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
+    <feature name="Math" area="built-in" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, sqrt, trunc, min and max lower to standard WASM. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" status="partial">Global reads produce a binary64 NaN and respect local bindings. Global-object property descriptors remain planned.</feature>
     <feature name="Number" area="built-in" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Boxed Number objects, parseInt, parseFloat and prototype methods remain open.</feature>
     <feature name="Object" area="built-in" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Object literals share an invocation-local Object.prototype with native toString, valueOf, hasOwnProperty, isPrototypeOf and the legacy prototype accessor. Descriptor objects, additional intrinsic prototypes and exotic receivers remain in scope.</feature>
@@ -536,7 +536,7 @@
     <method name="sign" implementation="planned"/>
     <method name="sin" implementation="planned"/>
     <method name="sinh" implementation="planned"/>
-    <method name="sqrt" implementation="planned"/>
+    <method name="sqrt" implementation="unary" opcode="f64.sqrt"/>
     <method name="sumPrecise" implementation="planned"/>
     <method name="tan" implementation="planned"/>
     <method name="tanh" implementation="planned"/>
@@ -949,18 +949,30 @@
     <instruction code="155" name="f64.ceil" operand="none"/>
     <instruction code="156" name="f64.floor" operand="none"/>
     <instruction code="157" name="f64.trunc" operand="none"/>
+    <instruction code="158" name="f64.nearest" operand="none"/>
+    <instruction code="159" name="f64.sqrt" operand="none"/>
     <instruction code="160" name="f64.add" operand="none" />
     <instruction code="161" name="f64.sub" operand="none" />
     <instruction code="162" name="f64.mul" operand="none" />
     <instruction code="163" name="f64.div" operand="none" />
     <instruction code="164" name="f64.min" operand="none"/>
     <instruction code="165" name="f64.max" operand="none"/>
+    <instruction code="166" name="f64.copysign" operand="none"/>
     <instruction code="167" name="i32.wrap_i64" operand="none"/>
+    <instruction code="170" name="i32.trunc_f64_s" operand="none"/>
+    <instruction code="171" name="i32.trunc_f64_u" operand="none"/>
     <instruction code="172" name="i64.extend_i32_s" operand="none"/>
     <instruction code="173" name="i64.extend_i32_u" operand="none"/>
+    <instruction code="176" name="i64.trunc_f64_s" operand="none"/>
+    <instruction code="177" name="i64.trunc_f64_u" operand="none"/>
     <instruction code="183" name="f64.convert_i32_s" operand="none"/>
+    <instruction code="184" name="f64.convert_i32_u" operand="none"/>
+    <instruction code="185" name="f64.convert_i64_s" operand="none"/>
+    <instruction code="186" name="f64.convert_i64_u" operand="none"/>
     <instruction code="189" name="i64.reinterpret_f64" operand="none"/>
     <instruction code="191" name="f64.reinterpret_i64" operand="none"/>
+    <instruction code="192" name="i32.extend8_s" operand="none"/>
+    <instruction code="193" name="i32.extend16_s" operand="none"/>
     <instruction code="194" name="i64.extend8_s" operand="none"/>
     <instruction code="195" name="i64.extend16_s" operand="none"/>
     <instruction code="196" name="i64.extend32_s" operand="none"/>
