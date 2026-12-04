@@ -6061,7 +6061,8 @@ static bool ta_constructor_prototype(ta_tinyscript_invocation *state, ta_binary6
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
     *prototype = ta_pack_value(TA_VOID, 0);
     ta_record_lookup(state, ta_record_at(state, ta_unpack_scalar(new_target)), &key, &prototype->bits);
-    return true;
+    ta_binary64 backing = *prototype;
+    return ta_function_properties(state, &backing);
 }
 
 static bool ta_construct_receiver(ta_tinyscript_invocation *state, ta_binary64 callee, ta_binary64 new_target)
