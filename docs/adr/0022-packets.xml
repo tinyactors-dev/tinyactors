@@ -792,7 +792,7 @@
         <reruns>website</reruns>
       </packet>
 
-      <packet id="g3-numbers" status="todo" component="tinyactors-napi tinyactors-cpython website" decisions="3 12" after="c8-docs d6-examples-docs" surfaces="s-numbers" commit="docs">
+      <packet id="g3-numbers" status="done" component="tinyactors-napi tinyactors-cpython website" decisions="3 12" after="c8-docs d6-examples-docs" surfaces="s-numbers" commit="docs" landed="6c5f2a3e">
         <title>The published numbers, rerun</title>
         <now>The memory tables, the 2 and 4 million actor gates and the scale table were measured with a context per declaring QuickJS session and the native datamodel as Node's default.</now>
         <then>Every table of root <path>AGENTS.md</path>'s "Published numbers" is replaced whole with this design's: the memory sweep (10,000 to 4,000,000) under node and bun on <code>"ecmascript"</code> and <code>"node"</code>, and Python on <code>"ecmascript"</code> and <code>"python"</code>; the stress, migration, snapshot and services gates at 2 and 4 million; the scale table. Each names the program, date, machine and versions; the CSVs are committed beside the earlier ones.</then>
