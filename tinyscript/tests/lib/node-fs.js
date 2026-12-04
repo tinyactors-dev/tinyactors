@@ -30,3 +30,31 @@ export function mkdirSync(path, options) {
     const recursive = options !== null && typeof options === "object" && options.recursive === true;
     return request("fs.mkdir", [String(path), recursive]);
 }
+
+// fs.stat answers {kind: "file" | "directory" | "other", size, mtimeMs}.
+function stats(answer) {
+    return {
+        size: answer.size,
+        mtimeMs: answer.mtimeMs,
+        isFile() { return answer.kind === "file"; },
+        isDirectory() { return answer.kind === "directory"; },
+        isSymbolicLink() { return false; },
+    };
+}
+
+export function statSync(path) {
+    return stats(request("fs.stat", [String(path)]));
+}
+
+export function appendFileSync(path, data, options) {
+    request("fs.appendFile", [String(path), data, encodingOf(options)]);
+}
+
+export function rmSync(path, options) {
+    const recursive = options !== null && typeof options === "object" && options.recursive === true;
+    request("fs.rm", [String(path), recursive]);
+}
+
+export function unlinkSync(path) {
+    request("fs.rm", [String(path), false]);
+}

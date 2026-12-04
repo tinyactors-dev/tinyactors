@@ -1,0 +1,103 @@
+<transcript xmlns="urn:tinyscript:transcript" name="shims">
+  <description>The node:os, node:child_process and node:fs shims answered by a transcript.</description>
+  <program root="." entry="main.js" export="main">
+    <import specifier="node:os" to="../../tests/lib/node-os.js"/>
+    <import specifier="node:child_process" to="../../tests/lib/node-child_process.js"/>
+  </program>
+  <request method="child_process.execSync">
+    <string>git rev-parse HEAD</string>
+    <map>
+      <entry key="cwd">
+        <string>/srv/shop</string>
+      </entry>
+      <entry key="encoding">
+        <string>utf8</string>
+      </entry>
+      <entry key="input">
+        <null/>
+      </entry>
+    </map>
+    <return>
+      <string>8261dfd4d1be
+</string>
+    </return>
+  </request>
+  <request method="child_process.spawnSync">
+    <string>node</string>
+    <array>
+      <string>--version</string>
+    </array>
+    <map>
+      <entry key="cwd">
+        <null/>
+      </entry>
+      <entry key="encoding">
+        <null/>
+      </entry>
+      <entry key="input">
+        <null/>
+      </entry>
+    </map>
+    <return>
+      <map>
+        <entry key="status">
+          <number>0</number>
+        </entry>
+        <entry key="stdout">
+          <string>v22.0.0
+</string>
+        </entry>
+        <entry key="stderr">
+          <string/>
+        </entry>
+      </map>
+    </return>
+  </request>
+  <request method="fs.stat">
+    <string>/srv/shop/orders.json</string>
+    <return>
+      <map>
+        <entry key="kind">
+          <string>file</string>
+        </entry>
+        <entry key="size">
+          <number>120</number>
+        </entry>
+        <entry key="mtimeMs">
+          <number>0</number>
+        </entry>
+      </map>
+    </return>
+  </request>
+  <request method="fs.rm">
+    <string>/srv/shop/tmp</string>
+    <boolean>true</boolean>
+    <return>
+      <undefined/>
+    </return>
+  </request>
+  <request method="os.homedir">
+    <return>
+      <string>/home/shop</string>
+    </return>
+  </request>
+  <request method="os.platform">
+    <return>
+      <string>linux</string>
+    </return>
+  </request>
+  <request method="os.cpus">
+    <return>
+      <array>
+        <map/>
+        <map/>
+      </array>
+    </return>
+  </request>
+  <stdout>/home/shop linux 2 8261dfd4d1be 0 true 120
+../b/c orders
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>
