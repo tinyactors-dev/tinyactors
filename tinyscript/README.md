@@ -61,6 +61,9 @@ in WASM frame slots and select the target through a standard function table.
 `Reflect.apply(fn, receiver, args)` accepts sparse arrays and ordinary
 array-like objects, including inherited length and indexed data properties.
 It uses the same call frame, so the callee can suspend for a host reply.
+The frame records how many arguments the caller supplied, including explicit
+`undefined`. This implementation supports up to 16 positional arguments;
+a longer dynamic list returns a resource limit.
 Each evaluation of an arrow or function expression creates a fresh identity.
 Sibling callbacks share captured bindings after their parent returns. A
 `for (let …)` or `for … of` loop gives each iteration its own binding.

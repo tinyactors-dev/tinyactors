@@ -39,7 +39,7 @@ enum {
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
-    TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 2, /* Receiver and callee on the dispatch path. */
+    TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 3, /* Receiver, callee and actual count. */
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
@@ -112,7 +112,7 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCT
 typedef struct {
     const ta_tinyscript_compile_request *request;
     ta_tinyscript_source *sources;
-    uint32_t source_count;
+    uint32_t source_count, supplied_arguments;
     ta_tinyscript_diagnostic *diagnostic;
     ta_arena arena;
     ta_tinyscript_status status;

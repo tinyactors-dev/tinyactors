@@ -90,6 +90,7 @@
             <xs:attribute name="name" use="required"/>
             <xs:attribute name="arguments" use="required"/>
             <xs:attribute name="result" use="required"/>
+            <xs:attribute name="frame" type="xs:boolean"/>
             <xs:attribute name="extension"/>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
