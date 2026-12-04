@@ -1,13 +1,13 @@
 /* Built-in Array: element instructions, array-likes, copying, searching and mutation, species
  * results. */
-#include "runtime.h"
+#include "builtin.h"
 
 /* A bounded lookahead lets a numeric fold consume dense elements directly.
  * A hole or a different value type leaves the cursor for the JS callback. */
 bool ta_array_number_span(ta_tinyscript_invocation *state)
 {
-    ta_binary64 reverse = state->hot.values[--state->hot.value_count];
-    ta_binary64 index = state->hot.values[--state->hot.value_count], list = state->hot.values[--state->hot.value_count];
+    ta_binary64 reverse = ta_pop_slot(state);
+    ta_binary64 index = ta_pop_slot(state), list = ta_pop_slot(state);
     const ta_array *array = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
     if (!array || ta_tag_kind(index.bits) != TA_NUMBER || ta_tag_kind(reverse.bits) != TA_BOOLEAN)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -25,25 +25,25 @@ bool ta_array_number_span(ta_tinyscript_invocation *state)
 bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_ARRAY_NEW) {
-        ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
+        ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
         if (array == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *array = (ta_array){.elements = {.mapped = true, .dense = true}};
         return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_IS_ARRAY) {
-        ta_binary64 value = state->hot.values[--state->hot.value_count];
+        ta_binary64 value = ta_pop_slot(state);
         if (ta_tag_kind(value.bits) != TA_ARRAY) return ta_push(state, 0);
         return ta_array_at(state, ta_unpack_scalar(value)) ? ta_push(state, 1) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_UNPACK) {
-        ta_binary64 tagged = state->hot.values[--state->hot.value_count];
+        ta_binary64 tagged = ta_pop_slot(state);
         double ref = ta_unpack_scalar(tagged);
         if (ta_tag_kind(tagged.bits) != TA_ARRAY || !ta_array_at(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return ta_push(state, ref);
     }
     ta_map_pair pair = {0};
     double index = 0;
-    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SINGLE) pair.value = state->hot.values[--state->hot.value_count].bits;
+    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SINGLE) pair.value = ta_pop_slot(state).bits;
     if (intrinsic == TA_INTRINSIC_ARRAY_READ || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) index = ta_pop(state);
     double ref = ta_pop(state);
     ta_array *array = ta_array_at(state, ref);
@@ -56,7 +56,7 @@ bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
             const ta_key *attributes = ta_stored_key(&array->elements, &key);
             if (attributes && attributes->permanent)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent array element");
-            if (ta_map_delete(&array->elements, &key, &state->hot.managed) < 0)
+            if (ta_map_delete(&array->elements, &key, ta_heap_arena(state)) < 0)
                 return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
         if (array->length_read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array length is read-only");
@@ -67,7 +67,7 @@ bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
         if (ta_tag_kind(pair.value) == TA_NUMBER) {
             double length = (ta_binary64){.bits = pair.value}.number;
             if (!ta_array_set_length(state, array, length)) return false;
-            --state->hot.value_count;
+            ta_drop(state, 1);
             return ta_push(state, ref);
         }
         intrinsic = TA_INTRINSIC_ARRAY_APPEND;
@@ -80,7 +80,7 @@ bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_WRITE) {
         pair.key = ta_index_key(index);
-        if (state->hot.has_read_only_fields && !ta_set_has(&array->elements, &pair.key) &&
+        if (ta_has_read_only_fields(state) && !ta_set_has(&array->elements, &pair.key) &&
             ta_readonly_property(state, ta_pack_value(TA_ARRAY, ref), &pair.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
         if (!ta_array_put(state, array, &pair)) return false;
@@ -108,7 +108,7 @@ bool ta_generic_array_iterator(ta_tinyscript_invocation *state, ta_binary64 rece
     } else {
         /* Borrowed array iterators read the receiver's current length on next,
          * including UTF-16 indices on primitive strings. */
-        ta_iterator *it = ta_allocate(&state->hot.managed, sizeof *it, _Alignof(ta_iterator));
+        ta_iterator *it = ta_allocate(ta_heap_arena(state), sizeof *it, _Alignof(ta_iterator));
         if (!it) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *it = (ta_iterator){.receiver = ta_unpack_scalar(receiver), .source = kind, .mode = (uint8_t)mode,
             .array_like = true, .current = ta_tag_prefix(TA_VOID)};
@@ -127,12 +127,12 @@ bool ta_array_from_arguments(ta_tinyscript_invocation *state, ta_native_argument
         length = (uint32_t)n;
         count = 0;
     }
-    ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
+    ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *array = (ta_array){.length = length, .elements = {.dense = true, .mapped = true,
         .used = count, .size = count, .capacity = count}};
     if (count) {
-        array->elements.values = ta_allocate(&state->hot.managed, (size_t)count * sizeof(uint64_t), _Alignof(uint64_t));
+        array->elements.values = ta_allocate(ta_heap_arena(state), (size_t)count * sizeof(uint64_t), _Alignof(uint64_t));
         if (!array->elements.values) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         for (uint32_t i = 0; i < count; ++i) array->elements.values[i] = args.values[i].bits;
     }
@@ -159,7 +159,7 @@ bool ta_array_like_length(ta_tinyscript_invocation *state, ta_binary64 receiver,
         if (!id || id >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         *length = ta_native_methods[id].arity;
     } else {
-        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : state->hot.root;
+        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : ta_object_prototype(state);
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
         ta_record_lookup(state, record, &key, &field.bits);
@@ -185,7 +185,7 @@ bool ta_array_like_index(ta_tinyscript_invocation *state, ta_binary64 receiver, 
         const uint8_t *unit = text.units.data + (size_t)index * 2;
         *out = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256).bits;
     } else {
-        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ref) : state->hot.root;
+        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ref) : ta_object_prototype(state);
         ta_key key = ta_index_key((double)index);
         *out = ta_tag_prefix(TA_VOID);
         ta_record_lookup(state, record, &key, out);
@@ -218,13 +218,13 @@ bool ta_array_copy_or_at(ta_tinyscript_invocation *state, unsigned id,
     }
     if (length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
     if (length > SIZE_MAX / sizeof(uint64_t)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
+    ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t count = (uint32_t)length;
     *array = (ta_array){.length = count, .elements = {.mapped = true, .dense = true,
         .used = count, .size = count, .capacity = count}};
     if (count) {
-        uint64_t *items = ta_allocate(&state->hot.managed, (size_t)count * sizeof *items, _Alignof(uint64_t));
+        uint64_t *items = ta_allocate(ta_heap_arena(state), (size_t)count * sizeof *items, _Alignof(uint64_t));
         if (!items) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         array->elements.values = items;
         for (uint32_t i = 0; i < count; ++i) {
