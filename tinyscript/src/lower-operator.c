@@ -441,6 +441,11 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
             return true;
         }
         ta_box_value(body, expression->types[operator.base]);
+        expression->types[operator.base] = TA_DYNAMIC;
+        if (ta_logical_opcode(operator.opcode)) {
+            ta_logical_write_end(body, &operator);
+            return true;
+        }
         if (operator.opcode) ta_compound_value(body, operator.opcode);
         if (operator.has_object) {
             if (!ta_super_reflect(reader, body, true, false)) return false;

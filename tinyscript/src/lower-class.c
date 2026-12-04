@@ -206,6 +206,7 @@ bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr)
     }
     uint8_t assignment;
     if (after < r->source->count && ta_assignment_opcode(r->source->tokens[after], &assignment)) {
+        if (ta_logical_opcode(assignment)) return ta_error(r, "logical assignment to a super property is not implemented");
         if (assignment && !ta_super_reflect(r, body, false, true)) return false;
         r->position = after + 1;
         expr->count -= groups;
