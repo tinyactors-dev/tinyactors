@@ -97,3 +97,104 @@ uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset)
     }
     return lo;
 }
+
+/* Skip a bracketed group from its opening token through its matching close.
+ * Template text and substitution delimiters are not punctuation. */
+static bool ta_skip_group(ta_reader *reader, const char *open, const char *close)
+{
+    if (!ta_expect(reader, open)) return false;
+    uint32_t depth = 1;
+    while (reader->position < reader->source->count) {
+        ta_token token = reader->source->tokens[reader->position++];
+        if (ta_is(token, open)) ++depth;
+        else if (ta_is(token, close) && --depth == 0) return true;
+    }
+    return ta_error(reader, "unclosed group");
+}
+
+/* Advance past one statement of a script or module's top level, using the
+ * grammar's spans where it records them. Nested statements are pending
+ * continuations on an explicit stack, so the C stack never grows with them. */
+/* `using x` (no line break between) starts a using declaration, which,
+ * like let and const, needs a block (explicit resource management). */
+bool ta_using_declaration(const ta_reader *reader)
+{
+    if (!ta_is(ta_peek(reader), "using") || reader->position + 1 >= reader->source->count) return false;
+    ta_reader next = *reader;
+    ++next.position;
+    return ta_peek(&next).kind == TA_WORD && !ta_line_break(&next);
+}
+
+bool ta_statement_extent(ta_reader *reader)
+{
+    enum { TA_AFTER_IF, TA_AFTER_DO };
+    uint8_t pending[TA_MAX_LOCALS];
+    uint32_t depth = 0;
+    bool nested = false;
+    for (;;) {
+        ta_token head = ta_peek(reader);
+        bool complete = true;
+        if (ta_using_declaration(reader))
+            return ta_error(reader, nested ? "lexical declarations require a block here" : "unsupported using declaration");
+        if (ta_is(head, "{")) {
+            if (!ta_skip_group(reader, "{", "}")) return false;
+        } else if (ta_take(reader, "if") || ta_take(reader, "while") || ta_take(reader, "with")) {
+            if (ta_is(head, "if")) {
+                if (depth == TA_MAX_LOCALS) return ta_error(reader, "statements nest too deeply");
+                pending[depth++] = TA_AFTER_IF;
+            }
+            if (!ta_skip_group(reader, "(", ")")) return false;
+            complete = false;
+        } else if (ta_take(reader, "for")) {
+            ta_take(reader, "await");
+            if (!ta_skip_group(reader, "(", ")")) return false;
+            complete = false;
+        } else if (ta_take(reader, "do")) {
+            if (depth == TA_MAX_LOCALS) return ta_error(reader, "statements nest too deeply");
+            pending[depth++] = TA_AFTER_DO;
+            complete = false;
+        } else if (ta_take(reader, "try")) {
+            if (!ta_skip_group(reader, "{", "}")) return false;
+            if (ta_take(reader, "catch") && ((ta_is(ta_peek(reader), "(") && !ta_skip_group(reader, "(", ")")) ||
+                                             !ta_skip_group(reader, "{", "}"))) return false;
+            if (ta_take(reader, "finally") && !ta_skip_group(reader, "{", "}")) return false;
+        } else if (ta_take(reader, "switch")) {
+            if (!ta_skip_group(reader, "(", ")") || !ta_skip_group(reader, "{", "}")) return false;
+        } else if (head.kind == TA_WORD && head.identifier && reader->position + 1 < reader->source->count &&
+                   ta_is(reader->source->tokens[reader->position + 1], ":")) {
+            reader->position += 2;
+            complete = false;
+        } else if (ta_take(reader, ";")) {
+        } else if (head.statement_end) {
+            reader->position = ta_token_at_byte(reader, head.statement_end);
+            if (head.lexical) ta_take(reader, ";");
+        } else if (head.form == TA_FORM_DECLARATION) {
+            reader->position = ta_token_at_byte(reader, head.function_end);
+        } else if (head.class_declaration) {
+            reader->position = ta_token_at_byte(reader, head.class_end);
+        } else if (ta_take(reader, "var")) {
+            do {
+                uint32_t end = ta_peek(reader).declarator_end;
+                if (!end) return ta_error(reader, "unsupported var binding");
+                reader->position = ta_token_at_byte(reader, end);
+            } while (ta_take(reader, ","));
+            ta_take(reader, ";");
+        } else if (ta_take(reader, "break") || ta_take(reader, "continue") || ta_take(reader, "debugger")) {
+            if (ta_peek(reader).identifier && !ta_line_break(reader)) ++reader->position;
+            ta_take(reader, ";");
+        } else return ta_error(reader, "unexpected token in supported syntax");
+        nested = !complete;
+        if (!complete) continue;
+        bool resumed = false;
+        while (depth && !resumed) {
+            if (pending[--depth] == TA_AFTER_IF) {
+                resumed = ta_take(reader, "else");
+            } else {
+                if (!ta_expect(reader, "while") || !ta_skip_group(reader, "(", ")")) return false;
+                ta_take(reader, ";");
+            }
+        }
+        if (!resumed) return true;
+        nested = true;
+    }
+}

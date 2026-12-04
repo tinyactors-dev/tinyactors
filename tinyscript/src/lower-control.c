@@ -112,9 +112,174 @@ static void ta_next_iteration(ta_body *body, const ta_scope *scope)
     }
 }
 
+typedef struct { uint32_t receiver, object, names, index, key, cursor; } ta_for_in_slots;
+
+static void ta_null_test(ta_body *body, uint32_t slot)
+{
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_write_byte(&body->writer, TA_OP_I64_CONST);
+    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NULL));
+    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+}
+
+/* Find the next key the loop visits and leave it in the key slot, or leave
+ * the loop. A key is visited when it is still an own enumerable property of
+ * the object that listed it, and no object between the receiver and that one
+ * has it as an own property (which shadows it, enumerable or not). */
+static void ta_for_in_next_key(ta_body *body, const ta_for_in_slots *slots)
+{
+    ta_writer *writer = &body->writer;
+    ta_open_label(body, TA_OP_BLOCK); /* found */
+    ta_open_label(body, TA_OP_LOOP); /* scan */
+    ta_null_test(body, slots->object);
+    ta_index_instruction(writer, TA_OP_BR_IF, 3); /* scan, found, next, stop */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->index);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->names);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_LENGTH);
+    ta_write_byte(writer, TA_OP_F64_GE);
+    ta_open_label(body, TA_OP_IF); /* the object's names are done: up the chain */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->object);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_PROTOTYPE);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->object);
+    ta_null_test(body, slots->object);
+    ta_index_instruction(writer, TA_OP_BR_IF, 4); /* if, scan, found, next, stop */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->object);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_NAMES);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->names);
+    ta_number_constant(writer, 0);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->index);
+    ta_index_instruction(writer, TA_OP_BR, 1);
+    ta_close_label(body);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->names);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->index);
+    ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_READ);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->key);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->index);
+    ta_number_constant(writer, 1);
+    ta_write_byte(writer, TA_OP_F64_ADD);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->index);
+    /* Deleted or non-enumerable when its turn comes: skip it. */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->object);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->key);
+    ta_call_intrinsic(body, TA_INTRINSIC_OWN_ENUMERABLE);
+    ta_write_byte(writer, TA_OP_I32_EQZ);
+    ta_index_instruction(writer, TA_OP_BR_IF, 0);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->receiver);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->cursor);
+    ta_open_label(body, TA_OP_LOOP); /* shadow */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->cursor);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->object);
+    ta_write_byte(writer, TA_OP_I64_EQ);
+    ta_index_instruction(writer, TA_OP_BR_IF, 2); /* shadow, scan, found */
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->cursor);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->key);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_HAS_OWN);
+    ta_index_instruction(writer, TA_OP_BR_IF, 1);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots->cursor);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_PROTOTYPE);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots->cursor);
+    ta_index_instruction(writer, TA_OP_BR, 0);
+    ta_close_label(body);
+    ta_close_label(body); /* scan */
+    ta_close_label(body); /* found */
+}
+
+/* for (x in e): the string keys of e's own and inherited enumerable
+ * properties, integer keys ascending, then strings in insertion order, then
+ * up the prototype chain; e null or undefined runs no iteration. Each
+ * object's names are a snapshot taken when the loop reaches it. */
+static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    bool shared = ta_take(reader, "var");
+    bool lexical = !shared && (ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const"));
+    bool writable = shared || !lexical || ta_is(ta_peek(reader), "let");
+    if (lexical) ++reader->position;
+    ta_bytes name;
+    if (!ta_identifier(reader, &name)) return false;
+    if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
+        return ta_error(reader, "eval and arguments cannot be bound in strict code");
+    if (!ta_expect(reader, "in")) return false;
+    ta_binding location = {.name = name}, *target = NULL;
+    if (shared) target = ta_var_target(reader, body, &location);
+    else if (!lexical) target = ta_resolve_value(reader, body, name, &location);
+    if ((!lexical && (!target || !target->writable || target->type != TA_DYNAMIC)) ||
+        (lexical && (ta_callable(body->program, reader->source_index, name) != UINT32_MAX || ta_equal(name, ta_text("console")))))
+        return ta_error(reader, "unsupported for-in binding");
+    if (lexical) body->initializing = name;
+    uint8_t type = ta_compile_expression(reader, body);
+    body->initializing = (ta_bytes){0};
+    if (!type || !ta_expect(reader, ")")) return false;
+    ta_box_value(body, type);
+    ta_function *fn = body->function;
+    uint32_t first = fn->parameter_count + fn->local_count;
+    if (first > TA_MAX_LOCALS - 7) return ta_error(reader, "for-in exceeds local limit");
+    ta_for_in_slots slots = {first, first + 1, first + 2, first + 3, first + 4, first + 5};
+    static const uint8_t types[] = {TA_DYNAMIC, TA_DYNAMIC, TA_ARRAY, TA_NUMBER, TA_DYNAMIC, TA_DYNAMIC};
+    for (unsigned i = 0; i < sizeof types; ++i) fn->local_types[fn->local_count++] = types[i];
+    ta_writer *writer = &body->writer;
+    ta_index_instruction(writer, TA_OP_LOCAL_TEE, slots.receiver);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(TA_VOID));
+    ta_write_byte(writer, TA_OP_I64_EQ);
+    ta_null_test(body, slots.receiver);
+    ta_write_byte(writer, TA_OP_I32_OR);
+    ta_open_label(body, TA_OP_IF);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(TA_NULL));
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots.object);
+    ta_write_byte(writer, TA_OP_ELSE);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots.receiver);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots.object);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, slots.receiver);
+    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_NAMES);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots.names);
+    ta_close_label(body);
+    ta_number_constant(writer, 0);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, slots.index);
+    ta_open_label(body, TA_OP_BLOCK); /* stop */
+    ta_open_label(body, TA_OP_LOOP); /* next */
+    ta_for_in_next_key(body, &slots);
+    if (lexical) {
+        if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
+        ta_binding *b = &body->bindings[body->binding_count++];
+        *b = (ta_binding){.name = name, .slot = slots.key, .type = TA_DYNAMIC, .writable = writable};
+        if (ta_captured(body, name)) {
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, slots.key);
+            ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+            if (!ta_store_cell_local(reader, body, b)) return false;
+        }
+    } else {
+        if (target->cell) ta_index_instruction(writer, TA_OP_LOCAL_GET, target->slot);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, slots.key);
+        ta_set_binding(body, target);
+    }
+    scope->body_bindings = body->binding_count;
+    ta_open_label(body, TA_OP_BLOCK); /* continue */
+    return true;
+}
+
+/* A for-in head: a single binding or name, then in, and no semicolon
+ * before the closing parenthesis (for (a in b;;) is a classic for). */
+static bool ta_for_in_head(const ta_reader *reader)
+{
+    const ta_token *tokens = reader->source->tokens;
+    uint32_t i = reader->position, count = reader->source->count;
+    if (i < count && (ta_is(tokens[i], "var") || ta_is(tokens[i], "let") || ta_is(tokens[i], "const"))) ++i;
+    if (i + 1 >= count || tokens[i].kind != TA_WORD || !ta_is(tokens[i + 1], "in")) return false;
+    for (uint32_t depth = 0; i < count; ++i) {
+        if (ta_is(tokens[i], "(") || ta_is(tokens[i], "[") || ta_is(tokens[i], "{")) ++depth;
+        else if (ta_is(tokens[i], ")") || ta_is(tokens[i], "]") || ta_is(tokens[i], "}")) {
+            if (!depth) return true;
+            --depth;
+        } else if (!depth && ta_is(tokens[i], ";")) return false;
+    }
+    return false;
+}
+
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     if (!ta_expect(reader, "(")) return false;
+    if (ta_for_in_head(reader)) return ta_for_in(reader, body, scope);
     if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) && reader->position + 2 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
     ta_token head = ta_peek(reader);
@@ -124,6 +289,30 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_reader declarations = *reader;
         declarations.source = &header;
         if (!ta_scope_cells(&declarations, body)) return false;
+    }
+    /* The initializer is parsed without the in operator: for (a in b;;)
+     * is a syntax error, not a membership test. */
+    for (uint32_t i = reader->position, depth = 0; i < reader->source->count; ++i) {
+        ta_token token = reader->source->tokens[i];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+            if (!depth) break;
+            --depth;
+        } else if (!depth && ta_is(token, ";")) break;
+        else if (!depth && ta_is(token, "in")) {
+            ta_reader at = *reader;
+            at.position = i;
+            bool classic = false;
+            for (uint32_t j = i + 1, inner = 0; j < reader->source->count && !classic; ++j) {
+                ta_token next = reader->source->tokens[j];
+                if (ta_is(next, "(") || ta_is(next, "[") || ta_is(next, "{")) ++inner;
+                else if (ta_is(next, ")") || ta_is(next, "]") || ta_is(next, "}")) {
+                    if (!inner) break;
+                    --inner;
+                } else classic = !inner && ta_is(next, ";");
+            }
+            return ta_error(&at, classic ? "in is not allowed in a for initializer" : "unsupported for-in head");
+        }
     }
     if (!ta_take(reader, ";")) {
         if (!ta_simple_statement(reader, body) ||
@@ -394,6 +583,25 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
         ta_bytes name;
         if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
         if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");
+        if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
+            return ta_error(reader, "eval and arguments cannot be bound in strict code");
+        /* The catch block may not declare its parameter's name lexically. */
+        for (uint32_t i = reader->position + 1, depth = 0; i < reader->source->count; ++i) {
+            ta_token token = reader->source->tokens[i];
+            const ta_lexical *nested = token.closure ? body->program->closures[token.closure - 1] : NULL;
+            if (!depth && ((token.lexical && ta_equal(token.text, name)) ||
+                           (nested && nested->declaration && ta_equal(nested->source.name, name)))) {
+                ta_reader at = *reader;
+                at.position = i;
+                return ta_error(&at, "catch block redeclares its parameter");
+            }
+            if (nested) { i = nested->after - 1; continue; }
+            if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+            else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+                if (!depth) break;
+                --depth;
+            }
+        }
         ta_function *function = body->function;
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS || body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "catch binding exceeds local limit");
@@ -562,9 +770,72 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
     return true;
 }
 
+typedef struct { ta_scope *scopes; uint32_t end; } ta_statement_span;
+
+/* Compile statements until the span's end, each nested statement a scope
+ * of its own; the outermost scope is the function's or the step's. */
+static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span span)
+{
+    ta_scope *scopes = span.scopes;
+    uint32_t depth = 1;
+    bool complete = false;
+    while (reader->position < span.end || (scopes[depth - 1].single && complete)) {
+        if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {
+            if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
+            complete = scopes[depth - 1].kind == TA_SCOPE_FUNCTION;
+            if (complete) {
+                bool returns = scopes[--depth].returns;
+                scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
+            }
+            continue;
+        }
+        if (scopes[depth - 1].kind == TA_SCOPE_SWITCH && ta_peek(reader).case_colon) {
+            reader->position = ta_token_at_byte(reader, ta_peek(reader).case_colon) + 1;
+            ta_close_label(body);
+            scopes[depth - 1].returns = false;
+            continue;
+        }
+        complete = true;
+        if (scopes[depth - 1].single && (ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "let") ||
+                                         ta_peek(reader).form == TA_FORM_DECLARATION || ta_peek(reader).class_declaration ||
+                                         ta_using_declaration(reader)))
+            return ta_error(reader, "lexical declarations require a block here");
+        if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
+            bool stop = ta_is(ta_peek(reader), "break");
+            if (!body->loop || (!stop && !body->loop->next)) return ta_error(reader, "branch has no enclosing target");
+            ++reader->position;
+            ta_exit_loop(body, stop);
+            if (!ta_end_statement(reader)) return false;
+            continue;
+        }
+        ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
+        if (!ta_block_start(reader, body, &scope)) return false;
+        if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
+        if (scope.kind == TA_SCOPE_FUNCTION) {
+            bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
+            if (!ta_simple_statement(reader, body)) return false;
+            scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
+        } else {
+            if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
+            complete = false;
+            scopes[depth] = scope;
+            if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)))
+                body->cleanup = &scopes[depth].cleanup;
+            if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
+            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
+                uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
+                scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels};
+                body->loop = &scopes[depth].loop;
+            }
+            ++depth;
+        }
+    }
+    if (depth != 1) return ta_error(reader, "unfinished block");
+    return true;
+}
+
 static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes)
 {
-    uint32_t depth = 1;
     ta_function *function = body->function;
     const ta_function *source = body->generic_source ? body->generic_source : function;
     ta_lexical *lexical = body->lexical;
@@ -681,57 +952,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         if (!ta_prepare_script(reader, body)) return false;
     } else if (!ta_hoist_vars(reader, body, parameter_base)) return false;
     if (!ta_scope_cells(reader, body)) return false;
-    bool complete = false;
-    while (reader->position < function->end || (scopes[depth - 1].single && complete)) {
-        if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {
-            if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
-            complete = scopes[depth - 1].kind == TA_SCOPE_FUNCTION;
-            if (complete) {
-                bool returns = scopes[--depth].returns;
-                scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
-            }
-            continue;
-        }
-        if (scopes[depth - 1].kind == TA_SCOPE_SWITCH && ta_peek(reader).case_colon) {
-            reader->position = ta_token_at_byte(reader, ta_peek(reader).case_colon) + 1;
-            ta_close_label(body);
-            scopes[depth - 1].returns = false;
-            continue;
-        }
-        complete = true;
-        if (scopes[depth - 1].single && (ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "let")))
-            return ta_error(reader, "lexical declarations require a block here");
-        if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
-            bool stop = ta_is(ta_peek(reader), "break");
-            if (!body->loop || (!stop && !body->loop->next)) return ta_error(reader, "branch has no enclosing target");
-            ++reader->position;
-            ta_exit_loop(body, stop);
-            if (!ta_end_statement(reader)) return false;
-            continue;
-        }
-        ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
-        if (!ta_block_start(reader, body, &scope)) return false;
-        if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
-        if (scope.kind == TA_SCOPE_FUNCTION) {
-            bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
-            if (!ta_simple_statement(reader, body)) return false;
-            scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
-        } else {
-            if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
-            complete = false;
-            scopes[depth] = scope;
-            if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)))
-                body->cleanup = &scopes[depth].cleanup;
-            if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
-            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
-                uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
-                scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels};
-                body->loop = &scopes[depth].loop;
-            }
-            ++depth;
-        }
-    }
-    if (depth != 1) return ta_error(reader, "unfinished block");
+    if (!ta_statements(reader, body, (ta_statement_span){scopes, function->end})) return false;
     if (function->result_type != TA_VOID) {
         if (scopes[0].returns) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
         else if (derived) ta_get_binding(body, ta_local(body, ta_text("this")));
@@ -768,4 +989,33 @@ bool ta_compile_body(ta_reader *reader, ta_body *body)
         *reader = first;
         *body = entry;
     }
+}
+
+/* A statement at a module's top level compiles as in a function body, in
+ * the start function's frame. Its var bindings are the module's; its
+ * blocks' lexical bindings are the start function's locals. */
+bool ta_module_statement(ta_reader *reader, ta_body *body)
+{
+    ta_function *function = body->function;
+    uint32_t saved_body = function->body, saved_end = function->end;
+    function->body = UINT32_MAX;
+    function->end = reader->source->count;
+    const ta_body entry = *body;
+    const ta_reader first = *reader;
+    ta_emission_mark mark = ta_mark_emission(body);
+    bool ok;
+    for (;;) {
+        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        ok = ta_statements(reader, body, (ta_statement_span){scopes, reader->source->count});
+        body->cleanup = NULL;
+        body->loop = NULL;
+        if (ok || !body->widen_local) break;
+        /* As in a function body: a widened declaration keeps its new fact. */
+        ta_restore_emission(body, &mark);
+        *reader = first;
+        *body = entry;
+    }
+    function->body = saved_body;
+    function->end = saved_end;
+    return ok;
 }

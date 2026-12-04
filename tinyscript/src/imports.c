@@ -187,7 +187,14 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
             .index = p->binding_count, .hoisted = hoisted};
         uint32_t end_offset = ta_peek(r).declarator_end;
         if (!ta_identifier(r, &b->name)) return false;
-        if (ta_own_binding(p, b->source, b->name) || ta_find_function(p, b->source, b->name) != UINT32_MAX)
+        if (ta_equal(b->name, ta_text("eval")) || ta_equal(b->name, ta_text("arguments")))
+            return ta_error(r, "eval and arguments cannot be bound in strict code");
+        /* A var may repeat a var, including one a nested statement hoisted:
+         * the step assigns the one binding. */
+        const ta_module_binding *previous = ta_own_binding(p, b->source, b->name);
+        bool repeated = previous && hoisted && previous->hoisted;
+        if (repeated) b->index = previous->index;
+        else if (previous || ta_find_function(p, b->source, b->name) != UINT32_MAX)
             return ta_error(r, "duplicate module binding");
         uint8_t annotation = ta_annotation(r, 0, NULL);
         uint8_t kind = TA_VOID;
@@ -216,6 +223,12 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
         b->type = annotation ? annotation : (writable || kind == TA_VOID ? TA_DYNAMIC : kind);
         if (b->type == TA_VOID) b->type = TA_DYNAMIC;
         if (b->type == TA_DYNAMIC && kind != TA_NUMBER) b->bits |= ta_tag_prefix(kind);
+        if (repeated) {
+            b->type = TA_DYNAMIC;
+            p->evaluate_modules = true;
+            if (b->end && !ta_add_module_step(r, p, b, b->begin, b->end)) return false;
+            continue;
+        }
         if (p->last_binding) p->last_binding->next = b;
         else p->bindings = b;
         p->last_binding = b;
@@ -223,4 +236,56 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
         if ((!hoisted || b->end) && !ta_add_module_step(r, p, b, b->begin, b->end)) return false;
     } while (ta_take(r, ","));
     return ta_end_statement(r);
+}
+
+/* A var inside a top-level statement belongs to the module's scope, as
+ * one in a function body belongs to the function. Nested functions and
+ * classes keep their own. The statement's step assigns it when it runs. */
+bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
+{
+    const ta_token *tokens = r->source->tokens;
+    ta_reader at = *r;
+    /* A private name outside every class body is an early error. */
+    for (uint32_t i = first; i < r->position; ++i) {
+        ta_token name = tokens[i];
+        if (name.class_end && ta_is(name, "class")) {
+            at.position = i;
+            i = ta_token_at_byte(&at, name.class_end) - 1;
+        } else if (name.kind != TA_LITERAL_STRING && name.text.length > 1 && name.text.data[0] == '#') {
+            at.position = i;
+            return ta_error(&at, "private name outside a class body");
+        }
+    }
+    for (uint32_t i = first; i < r->position; ++i) {
+        ta_token name = tokens[i];
+        if (name.form) {
+            at.position = i;
+            i = ta_token_at_byte(&at, name.function_end) - 1;
+            continue;
+        }
+        if (name.class_end && ta_is(name, "class")) {
+            at.position = i;
+            i = ta_token_at_byte(&at, name.class_end) - 1;
+            continue;
+        }
+        if (!name.function_var) continue;
+        at.position = i;
+        if (name.kind != TA_WORD || !name.identifier) return ta_error(&at, "unsupported var binding");
+        if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
+            return ta_error(&at, "eval and arguments cannot be bound in strict code");
+        const ta_module_binding *previous = ta_own_binding(p, r->source_index, name.text);
+        if (previous) {
+            if (!previous->hoisted) return ta_error(&at, "duplicate module binding");
+            continue;
+        }
+        if (ta_find_function(p, r->source_index, name.text) != UINT32_MAX) return ta_error(&at, "duplicate module binding");
+        ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
+        if (!b) return ta_error(&at, "module bindings exceed workspace");
+        *b = (ta_module_binding){.name = name.text, .writable = true, .hoisted = true, .source = r->source_index,
+            .index = p->binding_count++, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID)};
+        if (p->last_binding) p->last_binding->next = b;
+        else p->bindings = b;
+        p->last_binding = b;
+    }
+    return true;
 }
