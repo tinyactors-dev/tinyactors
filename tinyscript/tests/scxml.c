@@ -8,7 +8,7 @@
 #include "compile_util.h"
 #include "compile/xml.h"
 
-enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024, EXECUTOR_SPACE = 256 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
+enum { IMAGE_SPACE = 512 * 1024, REALM_SPACE = 512 * 1024 /* a realm's ceiling */, EXECUTOR_SPACE = 256 * 1024, COMPILE_SPACE = 16 * 1024 * 1024 };
 enum {
     FUNCTIONS,
     EXPRESSION,
@@ -45,7 +45,6 @@ typedef struct {
 
 typedef struct {
     chart_code *code;
-    void *memory;
     bool has_initial_data, has_dom;
     ta_tinyscript_invocation *realm;
     uint8_t *membership;
@@ -71,6 +70,12 @@ static ta_tinyscript_buffer region(size_t size) {
     return (ta_tinyscript_buffer){malloc(size), size, 0};
 }
 
+/* Core's allocator, passed through: realms' heaps grow and shrink in it. */
+static ta_tinyscript_allocator heaps(void) {
+    ta_allocator core = ta_compile_default_allocator();
+    return (ta_tinyscript_allocator){core.context, core.alloc, core.free};
+}
+
 /* What every session of this thread shares: the executor its realms run on, and the scratch of
  * their CBOR exchange. NULL when either cannot be had. */
 typedef struct {
@@ -84,7 +89,8 @@ static thread_runtime *runtime(void) {
         if (!shared.memory.data) shared.memory = region(EXECUTOR_SPACE);
         if (!shared.scratch.data) shared.scratch = region(REALM_SPACE);
         if (!shared.memory.data || !shared.scratch.data ||
-            ta_tinyscript_open_executor(shared.memory, &shared.executor) != TA_TINYSCRIPT_OK)
+            ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){shared.memory, heaps()},
+                                        &shared.executor) != TA_TINYSCRIPT_OK)
             return NULL;
     }
     return &shared;
@@ -489,14 +495,12 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
         return TA_ERROR_NO_MEMORY;
     }
     instance->code = start->chart_context;
-    ta_tinyscript_buffer memory = region(REALM_SPACE);
-    instance->memory = memory.data;
     instance->has_initial_data = start->init != 0;
     instance->membership = calloc(instance->code->states, 1);
     thread_runtime *shared = runtime();
-    if (!instance->membership || !memory.data || !shared ||
+    if (!instance->membership || !shared ||
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
-            .module = instance->code->module, .workspace = memory, .slot_count = SLOT_COUNT,
+            .module = instance->code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = SLOT_COUNT,
             .executor = shared->executor}, &instance->realm) !=
             TA_TINYSCRIPT_OK ||
         !import_payload(instance, INIT_DATA, start->init) ||
@@ -504,7 +508,6 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
         release(context, start->init);
         if (instance->realm) ta_tinyscript_close_realm(instance->realm);
         free(instance->membership);
-        free(instance->memory);
         free(instance);
         return TA_ERROR_EXECUTION;
     }
@@ -517,7 +520,6 @@ static void destroy(const ta_datamodel_call *call) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
     ta_tinyscript_close_realm(instance->realm);
     free(instance->membership);
-    free(instance->memory);
     free(instance);
 }
 

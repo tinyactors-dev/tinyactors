@@ -80,11 +80,25 @@ typedef struct ta_tinyscript_module ta_tinyscript_module;
 typedef struct ta_tinyscript_invocation ta_tinyscript_invocation;
 typedef struct ta_tinyscript_executor ta_tinyscript_executor;
 
+/* An allocator the host lends an executor for its realms' heaps: tinyactors-core's ta_allocator,
+ * field for field. allocate returns size bytes aligned to align (a power of two, at most 8), or
+ * NULL to refuse; release takes a block back with the size it was allocated with. */
+typedef struct {
+    void *context;
+    void *(*allocate)(void *context, size_t size, size_t align);
+    void (*release)(void *context, void *pointer, size_t size);
+} ta_tinyscript_allocator;
+
+typedef struct {
+    ta_tinyscript_buffer workspace;    /* The executor's own storage; retained. */
+    ta_tinyscript_allocator allocator; /* Optional: the heaps of realms opened without a workspace. */
+} ta_tinyscript_executor_request;
+
 /* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,
  * about 170 KB. Open one per host thread and give it to every realm that thread runs; a realm
- * borrows it while a call on it runs, and parks its live frames in its own workspace when another
+ * borrows it while a call on it runs, and parks its live frames in its own heap when another
  * realm takes it. The executor retains its workspace, which must outlive every realm on it. */
-ta_tinyscript_status ta_tinyscript_open_executor(ta_tinyscript_buffer workspace,
+ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_request *request,
                                                  ta_tinyscript_executor **executor);
 
 typedef struct {
@@ -171,18 +185,21 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
                                                 const ta_tinyscript_invoke_request *request,
                                                 ta_tinyscript_invocation **invocation);
 /* A realm runs one export at a time. Its prepared image and exclusive
- * workspace outlive every call. Slots initially hold JavaScript undefined.
+ * workspace outlive every call. A realm opened with no workspace data, on an executor with an
+ * allocator, takes its heap from the allocator instead: opened small, grown and shrunk as its live
+ * size changes, never past workspace.capacity bytes in all (TA_TINYSCRIPT_LIMIT beyond). Slots
+ * initially hold JavaScript undefined.
  * Saved guest objects retain identity across calls and explicit collection. */
 typedef struct {
     const ta_tinyscript_module *module;
-    ta_tinyscript_buffer workspace; /* Exclusive to the realm. */
+    ta_tinyscript_buffer workspace; /* Exclusive to the realm; or no data and a ceiling. */
     uint32_t slot_count;
     ta_tinyscript_executor *executor; /* Borrowed; outlives the realm. */
 } ta_tinyscript_realm_request;
 ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
                                               ta_tinyscript_invocation **realm);
-/* Release a realm from its executor before its workspace is freed or reused. The realm is no
- * longer usable; its executor's other realms are unaffected. */
+/* Release a realm from its executor, and its heap to the allocator, before its workspace is freed
+ * or reused. The realm is no longer usable; its executor's other realms are unaffected. */
 ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm);
 /* Between calls, copy a primitive into a slot. NULL releases the previous
  * value and sets the slot to undefined. */

@@ -1,0 +1,18 @@
+// A realm whose heap is the host allocator's (tests/embedding.c, growing_heap).
+
+// One call parses a model response many times the heap's opening size.
+export function parse(text: string): number {
+    const response = JSON.parse(text);
+    let total = 0;
+    for (const choice of response.choices) total += choice.index;
+    return total + response.choices.length;
+}
+
+// Keeps count sessions' worth of rows alive, then checks every one survived the heap's moves.
+export function keep(count: number): number {
+    const rows = [];
+    for (let i = 0; i < count; ++i) rows.push({ id: i, label: "order " + i, lines: [i, i + 1] });
+    let sum = 0;
+    for (const row of rows) sum += row.id + row.lines[1] - row.label.length;
+    return sum;
+}

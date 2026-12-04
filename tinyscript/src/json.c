@@ -125,7 +125,7 @@ static bool ta_json_reserve(ta_json_output *out, size_t bytes)
     if (bytes <= buffer->capacity - buffer->length) return true;
     if (bytes > SIZE_MAX - buffer->length) return false;
     size_t needed = buffer->length + bytes;
-    size_t room = out->arena->capacity - out->arena->used;
+    size_t room = ta_arena_room(out->arena);
     if (needed > room || needed / 2 > INT32_MAX) return false;
     size_t capacity = buffer->capacity ? buffer->capacity : 64;
     while (capacity < needed && capacity <= room / 2) capacity *= 2;

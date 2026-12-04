@@ -30,7 +30,6 @@
 #define main ta_memory_adapter_main
 #include "../../tests/scxml.c"
 #undef main
-#include <malloc.h>
 #include <tinyactors/datamodel_ecmascript.h>
 #include "quickjs.h"
 #include "count.h"
@@ -62,7 +61,7 @@ typedef struct {
     int phase, counting;
     int64_t engine_added[MEMORY_ENTRIES][MEMORY_PHASES];
     int64_t heap_added[MEMORY_ENTRIES][MEMORY_PHASES];
-    int64_t workspace_reserved; /* Tinyscript: each realm's workspace */
+    int64_t workspace_reserved; /* Tinyscript: each realm's blocks from the allocator */
     uint64_t *instances;
     size_t instance_count, instance_capacity;
 } memory_measure;
@@ -89,10 +88,6 @@ static void memory_mark_add(int entry, memory_mark before, uint64_t instance) {
     measured.heap_added[entry][measured.phase] += after.heap - before.heap;
 }
 
-static size_t memory_chunk(void *pointer) {
-    return pointer ? malloc_usable_size(pointer) + sizeof(size_t) : 0;
-}
-
 /* ---- the measuring vtable: each entry of the engine's, between two marks ---- */
 
 static ta_status memory_create(void *datamodel, const ta_datamodel_start *start, uint64_t *out) {
@@ -106,8 +101,7 @@ static ta_status memory_create(void *datamodel, const ta_datamodel_start *start,
         memory_mark_add(MEMORY_CREATE, before, *out);
         if (measured.counting) {
             chart_instance *session = (chart_instance *)(uintptr_t)*out;
-            measured.workspace_reserved +=
-                (int64_t)memory_chunk(session->memory);
+            measured.workspace_reserved += (int64_t)ta_memory_realm_reserved(session->realm);
         }
     }
     if (measured.counting && measured.instance_count < measured.instance_capacity)
@@ -496,6 +490,10 @@ int main(int argc, char **argv) {
         }
     }
     memory_sample after_collection = memory_sample_now();
+    int64_t reserved_after = 0;
+    if (options.engine == MEMORY_TINYSCRIPT)
+        for (size_t i = 0; i < measured.instance_count; ++i)
+            reserved_after += (int64_t)ta_memory_realm_reserved(((chart_instance *)(uintptr_t)measured.instances[i])->realm);
 
     uint32_t n = options.count;
     const char *engine = options.engine == MEMORY_QUICKJS ? "quickjs" : "tinyscript";
@@ -540,9 +538,10 @@ int main(int argc, char **argv) {
         for (uint32_t i = 0; i < calls->count; ++i)
             printf("    %-20s %+9.0f  %5.1f\n", calls->names[i], memory_per(calls->bytes[i], n),
                    (double)calls->times[i] / n);
-        printf("  realm after collection: heap and handles %.0f (before %.0f); arena %.0f, handles %.0f\n",
+        printf("  realm after collection: heap and handles %.0f (before %.0f); arena %.0f, handles %.0f; "
+               "blocks reserved %.0f\n",
                memory_per(collected, n), memory_per(collected_before, n), memory_per(heap, n),
-               memory_per(handles, n));
+               memory_per(handles, n), memory_per(reserved_after, n));
     } else
         printf("  engine heap after JS_RunGC    %10.0f\n", memory_per(collected, n));
     printf("  resident after collection     %10.0f\n",

@@ -1,16 +1,24 @@
 #include "internal.h"
 
+/* Out of the bump path: an arena without overflow blocks has no more room. Overflow blocks align
+ * to 8, the most a heap allocation asks for. */
+static __attribute__((noinline)) void *ta_allocate_beyond(ta_arena *arena, size_t count)
+{
+    return arena->spill ? ta_spill_allocate(arena, count, 8) : NULL;
+}
+
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment)
 {
     size_t address = (size_t)(uintptr_t)(arena->data + arena->used);
     size_t padding = (alignment - (address & (alignment - 1))) & (alignment - 1);
-    if (padding > arena->capacity - arena->used ||
-        count > arena->capacity - arena->used - padding)
-        return NULL;
-    arena->used += padding;
-    void *result = arena->data + arena->used;
-    arena->used += count;
-    return result;
+    size_t room = arena->capacity - arena->used;
+    if (padding <= room && count <= room - padding) {
+        arena->used += padding;
+        void *result = arena->data + arena->used;
+        arena->used += count;
+        return result;
+    }
+    return ta_allocate_beyond(arena, count);
 }
 
 void ta_copy(void *destination, const void *source, size_t length)
@@ -152,4 +160,9 @@ void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
         compilation->status = status;
         *compilation->diagnostic = diagnostic;
     }
+}
+
+void ta_arena_trim(ta_arena *arena, const void *end, size_t bytes)
+{
+    if ((const uint8_t *)end == arena->data + arena->used) arena->used -= bytes;
 }

@@ -43,7 +43,7 @@ void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
 
 bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch)
 {
-    *trace = (ta_heap_trace){.heap = heap, .scratch = {scratch.data, scratch.capacity, 0}};
+    *trace = (ta_heap_trace){.heap = heap, .scratch = {scratch.data, scratch.capacity, 0, NULL}};
     trace->marked = ta_allocate(&trace->scratch, heap.count, 1);
     if (heap.count > scratch.capacity / sizeof *trace->live) return false;
     trace->live = ta_allocate(&trace->scratch, (size_t)heap.count * sizeof *trace->live, _Alignof(uint32_t));
@@ -125,27 +125,34 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
     }
 }
 
-/* Each entry describes an actual allocation, never a borrowed slice. Shared
- * string prefixes can name the same allocation. Sort and deduplicate before
- * moving anything, so scratch exhaustion leaves the invocation untouched. */
-typedef struct {
-    uintptr_t old, dest;
-    size_t bytes;
-    unsigned align;
-    bool string_buffer;
-} ta_heap_range;
+/* Sort and deduplicate the ranges before moving anything, so scratch exhaustion leaves the
+ * invocation untouched. Payloads lie in the main block's used prefix or in an overflow block. */
+static bool ta_plan_holds(const ta_move_plan *plan, uintptr_t at, size_t bytes)
+{
+    if (at >= plan->begin && at <= plan->end && bytes <= plan->end - at) return true;
+    for (uint32_t i = 0; i < plan->block_count; ++i) {
+        uintptr_t begin = (uintptr_t)plan->blocks[i].data, end = begin + plan->blocks[i].bytes;
+        if (at >= begin && at <= end && bytes <= end - at) return true;
+    }
+    return false;
+}
 
-typedef struct {
-    ta_heap_range *ranges;
-    size_t count, capacity;
-    uintptr_t begin, end;
-} ta_move_plan;
+/* Whether a pointer points into a payload that moves (one past a block's end does not). */
+static bool ta_plan_moves(const ta_move_plan *plan, uintptr_t at)
+{
+    if (at >= plan->begin && at < plan->end) return true;
+    for (uint32_t i = 0; i < plan->block_count; ++i) {
+        uintptr_t begin = (uintptr_t)plan->blocks[i].data;
+        if (at >= begin && at - begin < plan->blocks[i].bytes) return true;
+    }
+    return false;
+}
 
 static bool ta_span(ta_move_plan *plan, const void *ptr, size_t bytes, unsigned align, bool buffer)
 {
     if (!bytes || !ptr) return true;
     uintptr_t at = (uintptr_t)ptr;
-    if (at < plan->begin || at > plan->end || bytes > plan->end - at || plan->count == plan->capacity) return false;
+    if (!ta_plan_holds(plan, at, bytes) || plan->count == plan->capacity) return false;
     plan->ranges[plan->count++] = (ta_heap_range){at, 0, bytes, align, buffer};
     return true;
 }
@@ -214,7 +221,8 @@ static void ta_sift_range(ta_heap_range *ranges, size_t count, size_t root)
     ranges[root] = value;
 }
 
-static bool ta_finish_plan(ta_move_plan *p, size_t *used)
+/* Destinations are laid out from the main block's start. In place, no payload may move up. */
+static bool ta_finish_plan(ta_move_plan *p, size_t *used, bool in_place)
 {
     for (size_t i = p->count / 2; i > 0; --i) ta_sift_range(p->ranges, p->count, i - 1);
     for (size_t i = p->count; i > 1; --i) {
@@ -230,7 +238,7 @@ static bool ta_finish_plan(ta_move_plan *p, size_t *used)
         if (unique && range.old == p->ranges[unique - 1].old) continue;
         if (unique && range.old < p->ranges[unique - 1].old + p->ranges[unique - 1].bytes) return false;
         range.dest = next + ((0u - next) & (range.align - 1u));
-        if (range.dest > range.old) return false;
+        if (in_place && range.dest > range.old) return false;
         next = range.dest + range.bytes;
         p->ranges[unique++] = range;
     }
@@ -244,14 +252,14 @@ static bool ta_finish_plan(ta_move_plan *p, size_t *used)
 static void *ta_moved(const ta_move_plan *p, const void *ptr)
 {
     uintptr_t at = (uintptr_t)ptr;
-    if (at < p->begin || at >= p->end) return (void *)ptr;
+    if (!ta_plan_moves(p, at)) return (void *)ptr;
     size_t lo = 0, hi = p->count;
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         const ta_heap_range *r = &p->ranges[mid];
         if (at < r->old) hi = mid;
         else if (at - r->old >= r->bytes) lo = mid + 1;
-        else return (void *)(r->dest + (at - r->old));
+        else return (void *)(r->dest - p->begin + p->base + (at - r->old));
     }
     return NULL;
 }
@@ -365,12 +373,13 @@ static void ta_sweep_weak(const ta_heap_trace *trace, ta_ordered_table *table)
     }
 }
 
-bool ta_heap_compact(ta_heap_trace *trace)
+bool ta_heap_plan(ta_heap_trace *trace)
 {
     ta_heap *heap = &trace->heap;
     ta_mark_table(trace, heap->symbols);
     if (!ta_trace_reachable(trace)) return false;
-    ta_move_plan p = {.begin = (uintptr_t)heap->payload.data, .end = (uintptr_t)(heap->payload.data + heap->payload.used)};
+    ta_move_plan p = {.begin = (uintptr_t)heap->payload.data, .end = (uintptr_t)(heap->payload.data + heap->payload.used),
+        .blocks = heap->overflow, .block_count = heap->overflow_count, .base = (uintptr_t)heap->payload.data};
     p.ranges = ta_allocate(&trace->scratch, 0, _Alignof(ta_heap_range));
     if (!p.ranges) return false;
     p.capacity = (trace->scratch.capacity - trace->scratch.used) / sizeof *p.ranges;
@@ -378,9 +387,20 @@ bool ta_heap_compact(ta_heap_trace *trace)
         !ta_table_spans(&p, heap->symbols))) return false;
     for (uint32_t i = 0; i < trace->count; ++i)
         if (!ta_object_spans(&p, &heap->end[-(ptrdiff_t)trace->live[i]])) return false;
-    size_t used;
-    if (!ta_finish_plan(&p, &used)) return false;
+    if (!ta_finish_plan(&p, &trace->live_bytes, heap->overflow_count == 0)) return false;
+    uint32_t high = heap->count;
+    while (high && !trace->marked[high - 1]) --high;
+    trace->live_high = high;
+    trace->plan = p;
+    return true;
+}
 
+bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
+{
+    ta_heap *heap = &trace->heap;
+    ta_move_plan *p = &trace->plan;
+    if (!destination && p->block_count) return false;
+    if (destination) p->base = (uintptr_t)destination;
     for (uint32_t i = 0; i < trace->count; ++i) {
         ta_object *object = heap->end - trace->live[i];
         if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
@@ -390,31 +410,39 @@ bool ta_heap_compact(ta_heap_trace *trace)
             if (id && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
         }
     }
-    for (size_t i = 0; i < p.count; ++i) {
-        const ta_heap_range *r = &p.ranges[i];
-        if (r->old != r->dest) ta_copy((void *)r->dest, (const void *)r->old, r->bytes);
+    for (size_t i = 0; i < p->count; ++i) {
+        const ta_heap_range *r = &p->ranges[i];
+        uintptr_t to = r->dest - p->begin + p->base;
+        if (r->old != to) ta_copy((void *)to, (const void *)r->old, r->bytes);
     }
-    for (size_t i = 0; i < p.count; ++i) {
-        if (!p.ranges[i].string_buffer) continue;
-        ta_buffer *buffer = (ta_buffer *)p.ranges[i].dest;
-        buffer->data = ta_moved(&p, buffer->data);
+    for (size_t i = 0; i < p->count; ++i) {
+        if (!p->ranges[i].string_buffer) continue;
+        ta_buffer *buffer = (ta_buffer *)(p->ranges[i].dest - p->begin + p->base);
+        buffer->data = ta_moved(p, buffer->data);
     }
-    heap->root = ta_moved(&p, heap->root);
-    heap->symbols = ta_moved(&p, heap->symbols);
-    if (heap->symbols) ta_fix_table(&p, heap->symbols);
-    uint32_t high = heap->count;
-    while (high && !trace->marked[high - 1]) --high;
+    heap->root = ta_moved(p, heap->root);
+    heap->symbols = ta_moved(p, heap->symbols);
+    if (heap->symbols) ta_fix_table(p, heap->symbols);
+    uint32_t high = trace->live_high;
     heap->free_head = 0;
     for (uint32_t i = high; i > 0; --i) {
         ta_object *o = heap->end - i;
-        if (trace->marked[i - 1]) ta_fix_object(&p, o);
+        if (trace->marked[i - 1]) ta_fix_object(p, o);
         else {
             *o = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = heap->free_head};
             heap->free_head = i;
         }
     }
-    heap->payload.capacity += (heap->count - high) * sizeof(ta_object);
+    if (!destination) heap->payload.capacity += (heap->count - high) * sizeof(ta_object);
+    else heap->payload.data = destination;
     heap->count = high;
-    heap->payload.used = used;
+    heap->payload.used = trace->live_bytes;
+    heap->overflow = NULL;
+    heap->overflow_count = 0;
     return true;
+}
+
+bool ta_heap_compact(ta_heap_trace *trace)
+{
+    return ta_heap_plan(trace) && ta_heap_apply(trace, NULL);
 }

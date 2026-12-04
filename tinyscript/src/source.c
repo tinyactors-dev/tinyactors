@@ -732,7 +732,7 @@ ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
                                                 ta_tinyscript_compiler **compiler)
 {
     if (workspace.data == NULL || compiler == NULL) return TA_TINYSCRIPT_INVALID;
-    ta_arena arena = {workspace.data, workspace.capacity, 0};
+    ta_arena arena = {workspace.data, workspace.capacity, 0, NULL};
     *compiler = ta_scanner_open(&arena, workspace.capacity);
     return *compiler == NULL ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }

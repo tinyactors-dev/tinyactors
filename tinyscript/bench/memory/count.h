@@ -16,7 +16,7 @@ ta_memory_heap ta_memory_heap_now(void);
 
 /* A realm's workspace in use, from its private state. */
 typedef struct {
-    size_t header;  /* the invocation (frames, value stack, caches), slots and globals */
+    size_t header;  /* the session's record, slots and globals */
     size_t heap;    /* the managed arena's bump pointer: live objects and garbage */
     size_t handles; /* the object handle table at the workspace's end */
 } ta_memory_realm;
@@ -24,6 +24,8 @@ typedef struct {
 struct ta_tinyscript_invocation;
 ta_memory_realm ta_memory_realm_of(const struct ta_tinyscript_invocation *realm);
 size_t ta_memory_realm_bytes(const struct ta_tinyscript_invocation *realm);
+/* Every block a realm holds from its executor's allocator: record, main and overflow blocks. */
+size_t ta_memory_realm_reserved(const struct ta_tinyscript_invocation *realm);
 size_t ta_memory_invocation_bytes(void);
 
 /* What the adapter's calls add to a realm while `ta_memory_calls_watch` is

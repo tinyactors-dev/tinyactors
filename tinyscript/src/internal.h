@@ -7,7 +7,10 @@
 typedef ta_tinyscript_bytes ta_bytes;
 typedef ta_tinyscript_buffer ta_buffer;
 
-typedef struct { uint8_t *data; size_t capacity; size_t used; } ta_arena;
+/* A bump arena. A session heap's main arena has a spill: an allocation that does not fit takes an
+ * overflow block from the host allocator there (realm.c); every other arena has none. */
+typedef struct ta_arena_spill ta_arena_spill;
+typedef struct { uint8_t *data; size_t capacity; size_t used; ta_arena_spill *spill; } ta_arena;
 typedef struct { ta_buffer *output; bool failed; } ta_writer;
 
 enum {
@@ -272,6 +275,26 @@ typedef struct {
 } ta_image;
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
+void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment);
+/* The most an arena can still give: its gap, or without bound when overflow blocks take what the
+ * gap cannot (their ceiling refuses the rest). For checks only, never as room to write into. */
+static inline size_t ta_arena_room(const ta_arena *arena)
+{
+    return arena->spill ? SIZE_MAX : arena->capacity - arena->used;
+}
+/* Gives back the last bytes of an allocation that ends at end, when it was the main block's last;
+ * an allocation in an overflow block keeps them until the next collection. */
+void ta_arena_trim(ta_arena *arena, const void *end, size_t bytes);
+/* Lowers an arena's top by bytes (handles and linear memory grow down from it): from the gap, or,
+ * once a heap from the allocator has sent its payloads to overflow blocks, from the gap they left
+ * or a new main block. */
+bool ta_spill_lower_top(ta_arena *arena, size_t bytes);
+static inline bool ta_arena_lower_top(ta_arena *arena, size_t bytes)
+{
+    if (bytes > arena->capacity - arena->used) return ta_spill_lower_top(arena, bytes);
+    arena->capacity -= bytes;
+    return true;
+}
 void ta_copy(void *destination, const void *source, size_t length);
 void ta_zero(void *destination, size_t length);
 ta_bytes ta_text(const char *text);

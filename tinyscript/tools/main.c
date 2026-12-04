@@ -248,7 +248,7 @@ static int output_effect(ta_wire_value value)
     if (value.kind == TA_WIRE_BYTES || value.kind == TA_WIRE_TEXT) return print_text(value.bytes) && putchar('\n') != EOF;
     if (value.kind != TA_WIRE_BIGINT_POSITIVE && value.kind != TA_WIRE_BIGINT_NEGATIVE) return 0;
     _Alignas(ta_bigint) uint8_t storage[sizeof(ta_bigint) + TA_BIGINT_BYTES + sizeof(uint32_t)];
-    ta_arena arena = {storage, sizeof storage, 0};
+    ta_arena arena = {storage, sizeof storage, 0, NULL};
     ta_bigint_encoding encoding = value.kind == TA_WIRE_BIGINT_NEGATIVE ?
         TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE;
     ta_bigint *integer = ta_bigint_decode(&arena, value.bytes, encoding);

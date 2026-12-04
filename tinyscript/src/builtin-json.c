@@ -187,7 +187,7 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
         frame->array = ta_array_at(state, ref);
         if (!frame->array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         frame->length = frame->array->length;
-        if (frame->length > (ta_heap_arena(state)->capacity - ta_heap_arena(state)->used) / 2 + 1)
+        if (frame->length > ta_arena_room(ta_heap_arena(state)) / 2 + 1)
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_array_lookup(state, frame->array, &hook, &method);
     } else {

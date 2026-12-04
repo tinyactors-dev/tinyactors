@@ -59,15 +59,13 @@ bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta)
 {
     if (delta > state->module->maximum_pages - state->pages) return false;
     if (delta && state->module->memory_writable) {
-        size_t free = state->hot.managed.capacity - state->hot.managed.used;
-        if (delta > free / TA_PAGE_BYTES) return false;
         size_t bytes = (size_t)delta * TA_PAGE_BYTES;
+        if (!ta_arena_lower_top(&state->hot.managed, bytes)) return false;
         size_t handles = state->hot.object_count * sizeof *state->hot.objects;
         uint8_t *end = (uint8_t *)state->hot.objects;
         ta_copy(end - bytes - handles, end - handles, handles);
         ta_zero(end - bytes, bytes);
         state->hot.objects = (ta_object *)(end - bytes);
-        state->hot.managed.capacity -= bytes;
     }
     state->pages += delta;
     return true;
@@ -514,6 +512,10 @@ static void ta_branch(ta_tinyscript_executor *invocation, ta_frame *frame,
  * nearly full heap can continue executing allocation-free guest code. */
 static void ta_collect_under_pressure(ta_tinyscript_executor *state)
 {
+    if (state->hot.managed.spill) {
+        ta_heap_settle(state);
+        return;
+    }
     size_t gap = state->hot.managed.capacity - state->hot.managed.used;
     ta_buffer scratch = {state->hot.managed.data + state->hot.managed.used, gap, 0};
     ta_tinyscript_collection result;
