@@ -27,7 +27,7 @@ json = ENV['usage_json'] || ARGV.each_cons(2).find { |flag, _| flag == '--json' 
        Core::ROOT.join('build/scale/scale.json').to_s
 
 program = Core::TOOLS.find { |tool| tool.name == 'ta-scale' }
-Core.build_layers('release', program.uses)
+Core.build_layers('release', Core.link_order(program.uses))
 Core.build_program('release', program)
 binary = Core.program_path('release', 'ta-scale').to_s
 valgrind = Toolchain::Tool[:valgrind]
