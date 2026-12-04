@@ -158,7 +158,9 @@
                (not (regex "\\xE2\\x80[\\xA8\\xA9]") (regex "[^\\]\\r\\n\\\\]")))) "]")
              (not (regex "\\xE2\\x80[\\xA8\\xA9]") (regex "[^/\\\\\\r\\n\\[]"))))
          "/"
-         (repeat (regex "[a-z]"))))
+         ; The flags are IdentifierPartChars (12.9.5): any of them, or an escape, which the
+         ; compiler then refuses as an early error unless it is one of dgimsuvy.
+         (repeat (choice (regex "[A-Za-z0-9_$\\x80]") (seq "\\" (regex "[A-Za-z0-9_${}]"))))))
   (token Div "/")
 
   (lex-goal expr slash: regex)

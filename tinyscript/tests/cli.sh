@@ -118,6 +118,7 @@ for statement in 'const invalid = new.target;' 'const invalid = () => new.target
 done
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/regexp-search.js)" = 0
+test "$("$binary" run tests/regexp-exec.js)" = 0
 test "$("$binary" run tests/unicode-identifiers.js)" = 27
 test "$("$binary" run tests/debugger.js)" = 0
 # U+2028 and U+2029 separate a keyword from the next statement.

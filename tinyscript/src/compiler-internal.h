@@ -119,6 +119,8 @@ typedef struct ta_compiled_pattern {
     ta_bytes source; /* UTF-8 bytes for compilation and duplicate detection. */
     uint32_t spelling, descriptor;
     bool fold, string_argument;
+    uint32_t flags, record; /* The ta_regexp_flag set; the program's index in tinyscript.regexp. */
+    ta_bytes program;
 } ta_compiled_pattern;
 
 typedef struct {
@@ -128,6 +130,8 @@ typedef struct {
     uint32_t binding_count, flag_count, start_function;
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
     ta_compiled_pattern *patterns;
+    uint32_t pattern_count;
+    ta_bytes regexps; /* tinyscript.regexp's body after its version (ta_image.regexps). */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. functions, assumed_results and workers are
      * parallel; addressed and table_functions are sized once the closures

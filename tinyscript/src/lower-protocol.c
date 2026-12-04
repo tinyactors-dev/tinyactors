@@ -143,10 +143,35 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     ta_write_byte(w, TA_OP_END);
     ta_write_byte(w, TA_OP_END);
 
+    /* RegExpExec: a callable exec runs, else the built-in one (22.2.7.1). The built-in exec on a
+     * RegExp whose descriptor has a DFA runs the DFA below; every other exec is dispatched. */
     ta_search_get(body, 0, exec_key);
     ta_index_instruction(w, TA_OP_LOCAL_SET, method);
     ta_search_type(body, method, TA_NAME_FUNCTION);
+    ta_write_byte(w, TA_OP_I32_EQZ);
     ta_empty_block(w, TA_OP_IF);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
+    ta_write_byte(w, TA_OP_END);
+    ta_empty_block(w, TA_OP_BLOCK); /* Ends where the DFA runs. */
+    ta_empty_block(w, TA_OP_BLOCK); /* Ends where exec is dispatched. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC);
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
+    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_DESCRIPTOR);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, descriptor);
+    ta_write_byte(w, TA_OP_I32_LOAD);
+    ta_write_byte(w, 0);
+    ta_write_unsigned(w, 8); /* The DFA's classes: 0 when the descriptor has none. */
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_index_instruction(w, TA_OP_BR_IF, 1);
+    ta_index_instruction(w, TA_OP_BR, 2);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
     ta_dispatch_one(body, (ta_protocol_call){0, method, text, TA_STRING});
     ta_index_instruction(w, TA_OP_LOCAL_SET, result);
     ta_search_type(body, result, TA_NAME_OBJECT); /* includes null */
@@ -174,9 +199,6 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     ta_write_byte(w, TA_OP_RETURN);
     ta_write_byte(w, TA_OP_END);
 
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_DESCRIPTOR);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
     ta_index_instruction(w, TA_OP_LOCAL_GET, text);
     ta_regex_table dynamic = {.classes = descriptor, .reverse = true};
     if (!ta_emit_matcher(reader, body, &dynamic, false)) return false;

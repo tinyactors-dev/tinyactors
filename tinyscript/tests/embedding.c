@@ -1717,6 +1717,32 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
+/* An image section of Tinyscript's that this runtime does not know is refused with its name, since
+ * the image may need what it says; a custom section of another tool's is skipped. */
+static int image_sections(regions memory)
+{
+    uint8_t bytes[] = {
+        0,97,115,109,1,0,0,0,
+        0,17,14,'t','i','n','y','s','c','r','i','p','t','.','a','b','i',1,0,
+        0,19,17,'t','i','n','y','s','c','r','i','p','t','.','f','u','t','u','r','e',1,
+        1,5,1,96,0,1,124,3,2,1,0,
+        7,8,1,4,'m','a','i','n',0,0,
+        10,13,1,11,0,68,0,0,0,0,0,0,69,64,11
+    };
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_INVALID && module.diagnostic.message &&
+               strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
+               "an unknown tinyscript section is refused with its name")) return 0;
+    memcpy(bytes + 30, "othertools", 10); /* Another tool's section: othertools.future. */
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome result;
+    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "main", NULL, 0, &result) == TA_TINYSCRIPT_DONE && result.number == 42,
+                 "a custom section of another tool is skipped");
+}
+
 /* The runtime sizes its function table from the image: 600 defined functions, each returning its
  * index, and a main that calls and sums them all, load and run. */
 static void wasm_unsigned(ta_buffer *out, uint32_t value)
@@ -2087,7 +2113,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

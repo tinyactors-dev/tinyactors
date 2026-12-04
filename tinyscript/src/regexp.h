@@ -73,6 +73,10 @@ typedef struct {
 /* Run until a match, a failure, the end of the fuel (PAUSED) or a full stack (SHORT: grow stack, keep
  * its contents and stack_count, and call again). *fuel is decreased by the steps spent. */
 ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *state, uint64_t *fuel);
+/* Whether bytes are a program the VM may run: every instruction whole and one the compiler writes,
+ * every jump onto an instruction, every slot in range. An image's programs are checked once, when it
+ * is prepared. scratch lends code length / 8 + 1 bytes past its length and keeps its length. */
+bool ta_regexp_program_check(ta_bytes bytes, ta_buffer *scratch);
 
 /* The bytecode, shared by the compiler and the VM. Operands follow the opcode little-endian; a jump is
  * an i32 relative to the end of its instruction. An opcode with TA_REGEXP_BACKWARD reads the input

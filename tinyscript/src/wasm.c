@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "regexp.h"
 
 typedef struct {
     uint32_t instruction;
@@ -755,7 +756,20 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         module->callable_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed && module->callable_records.length != 0;
     }
-    if (!ta_equal(name, ta_text("tinyscript.abi"))) return true;
+    if (ta_equal(name, ta_text("tinyscript.regexp"))) {
+        if (module->regexp_records.data || ta_byte(section) != 1) return false;
+        module->regexp_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed;
+    }
+    /* Every tinyscript.* section is required knowledge (d-image-sections): one this runtime does
+     * not know refuses the image, named in the diagnostic. */
+    static const char prefix[] = "tinyscript.";
+    bool ours = name.length >= sizeof prefix - 1 && ta_equal((ta_bytes){name.data, sizeof prefix - 1}, ta_text(prefix));
+    if (ours && !ta_equal(name, ta_text("tinyscript.abi"))) {
+        module->refused_section = name;
+        return false;
+    }
+    if (!ours) return true;
     uint8_t version = ta_byte(section);
     if (module->explicit_abi || (version != 1 && version != 2)) return false;
     uint8_t input = ta_byte(section);
@@ -899,6 +913,48 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         ta_bind_source_text(module, arena) && ta_prepare_layouts(module, arena);
 }
 
+/* Why the image was refused: a section this runtime does not know, named, in the workspace. */
+static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *arena)
+{
+    static const char generic[] = "invalid or unsupported WebAssembly image";
+    static const char unknown[] = "unknown image section ";
+    ta_bytes name = module->refused_section;
+    if (!name.data) return generic;
+    char *message = ta_allocate(arena, sizeof unknown + name.length, 1);
+    if (!message) return generic;
+    ta_copy(message, unknown, sizeof unknown - 1);
+    for (size_t index = 0; index < name.length; ++index)
+        message[sizeof unknown - 1 + index] = name.data[index] >= 0x20 && name.data[index] < 0x7f ? (char)name.data[index] : '?';
+    message[sizeof unknown - 1 + name.length] = 0;
+    return message;
+}
+
+/* tinyscript.regexp version 1: a count, then each program with its length. Index the programs and
+ * check each once, so a match never reads past its program or the input. */
+static bool ta_index_regexps(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->regexp_records.data) return true;
+    ta_input input = {module->regexp_records, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    if (input.failed || count > input.bytes.length) return false;
+    uint32_t *offsets = ta_allocate(arena, 2 * (size_t)count * sizeof *offsets, _Alignof(uint32_t));
+    if (count && !offsets) return false;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t length = ta_unsigned(&input);
+        size_t start = input.position;
+        ta_bytes program = ta_slice(&input, length);
+        if (input.failed) return false;
+        ta_buffer scratch = {arena->data + arena->used, arena->capacity - arena->used, 0};
+        if (!ta_regexp_program_check(program, &scratch)) return false;
+        offsets[2 * index] = (uint32_t)start;
+        offsets[2 * index + 1] = length;
+    }
+    if (input.position != input.bytes.length) return false;
+    module->regexp_offsets = offsets;
+    module->regexp_count = count;
+    return true;
+}
+
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result)
 {
@@ -911,7 +967,11 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
     ta_zero(module, sizeof *module);
     ta_input image = {request->image, 0, false};
     if (!ta_decode_module(&image, module, &arena)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"invalid or unsupported WebAssembly image", 0, (uint32_t)image.position};
+        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    if (!ta_index_regexps(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0};
         return TA_TINYSCRIPT_INVALID;
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i)

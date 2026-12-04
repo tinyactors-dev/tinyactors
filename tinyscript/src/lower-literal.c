@@ -1,6 +1,7 @@
 /* Lowering of literals: strings, BigInts, regular-expression matchers, array and object literal
  * layouts and names. */
 #include "compiler-internal.h"
+#include "regexp.h"
 
 
 /* A literal .test can bake each address into WASM. The protocol wrapper
@@ -148,7 +149,7 @@ bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expressi
     ++reader->position;
     if (!ta_expect(reader, ".") || !ta_expect(reader, "test") || !ta_expect(reader, "(")) return false;
     ta_regex_table table;
-    if (!ta_compile_regex((ta_regex_request){pattern, fold, false}, &body->program->data, &table)) return ta_error(reader, "unsupported regexp pattern or automaton limit");
+    if (!ta_compile_regex((ta_regex_request){pattern, fold, false, 0}, &body->program->data, &table)) return ta_error(reader, "unsupported regexp pattern or automaton limit");
     body->program->export_memory = true;
     ta_reader look = *reader;
     if (body->function->arguments_main && ta_equal(ta_peek(&look).text, body->function->parameters[0])) {
@@ -230,56 +231,158 @@ bool ta_regex_literal(ta_bytes literal, ta_regex_request *request)
     while (slash > 1 && literal.data[slash - 1] != '/') --slash;
     if (slash < 2) return false;
     ta_bytes flags = {literal.data + slash, literal.length - slash};
-    if (flags.length && !ta_equal(flags, ta_text("i"))) return false;
-    *request = (ta_regex_request){{literal.data + 1, slash - 2}, flags.length != 0, true};
+    uint8_t units[2 * TA_REGEXP_FLAG_COUNT];
+    if (flags.length > TA_REGEXP_FLAG_COUNT) return false;
+    for (size_t index = 0; index < flags.length; ++index) {
+        units[2 * index] = flags.data[index];
+        units[2 * index + 1] = 0;
+    }
+    uint32_t set;
+    if (!ta_regexp_parse_flags((ta_bytes){units, 2 * flags.length}, &set)) return false;
+    *request = (ta_regex_request){{literal.data + 1, slash - 2}, (set & TA_REGEXP_IGNORE_CASE) != 0, true, set};
     return true;
 }
 
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request)
 {
     for (ta_compiled_pattern *p = program->patterns; p; p = p->next)
-        if (p->fold == request.ignore_case && ta_equal(p->source, request.pattern)) return p;
+        if (p->flags == request.flags && ta_equal(p->source, request.pattern)) return p;
     return NULL;
+}
+
+typedef struct {
+    ta_regexp_source source;
+    ta_bytes program;
+    const char *error;
+} ta_pattern_build;
+
+/* Compile a pattern for the backtracking VM at the top of the compilation's arena: its program
+ * stays there, the parser's scratch above it is released. */
+static ta_regexp_status ta_build_program(ta_arena *arena, ta_pattern_build *build)
+{
+    size_t mark = arena->used, half = (arena->capacity - mark) / 2;
+    ta_buffer program = {arena->data + mark, half, 0};
+    ta_buffer scratch = {arena->data + mark + half, arena->capacity - mark - half, 0};
+    ta_regexp_output output = {&program, &scratch, NULL};
+    ta_regexp_status status = ta_regexp_compile(&build->source, &output);
+    build->error = output.error;
+    if (status != TA_REGEXP_OK) return status;
+    arena->used = mark + program.length;
+    build->program = (ta_bytes){program.data, program.length};
+    return TA_REGEXP_OK;
+}
+
+/* Whether a literal's `.test(` call can run its DFA without a RegExp object: flags i at most, a
+ * pattern the DFA takes, and one the engine takes too (else its error is the literal's). */
+static bool ta_dfa_literal(ta_program *program, ta_token literal)
+{
+    ta_regex_request request;
+    if (!ta_regex_literal(literal.text, &request) || (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
+    ta_buffer *data = &program->data;
+    size_t data_mark = data->length, arena_mark = program->scratch->used;
+    ta_buffer units = {program->scratch->data + arena_mark, program->scratch->capacity - arena_mark, 0};
+    bool decoded = ta_tinyscript_decode_utf8(request.pattern, &units) == TA_TINYSCRIPT_OK;
+    program->scratch->used += units.length;
+    ta_pattern_build build = {.source = {{units.data, units.length}, request.flags}};
+    ta_regex_table table;
+    bool good = decoded && ta_build_program(program->scratch, &build) == TA_REGEXP_OK &&
+                ta_compile_regex((ta_regex_request){request.pattern, request.ignore_case, false, request.flags}, data, &table);
+    data->length = data_mark;
+    program->scratch->used = arena_mark;
+    return good;
 }
 
 static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token literal)
 {
     bool text = literal.kind != TA_LITERAL_REGEX;
     uint32_t spelling;
+    ta_bytes units;
     ta_regex_request request = {.reverse = true};
     if (text) {
-        ta_bytes units;
         if (!ta_intern_string(reader, body, literal, &spelling, &units)) return false;
         uint8_t *bytes = ta_allocate(body->program->scratch, literal.text.length, 1);
         ta_buffer raw = {bytes, literal.text.length, 0};
         if (!bytes || !ta_string_utf8(units, &raw)) return false;
         request.pattern = (ta_bytes){raw.data, raw.length};
     } else {
-        if (!ta_regex_literal(literal.text, &request)) return ta_error(reader, "unsupported regexp flags");
-        if (!ta_intern_string(reader, body, (ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &spelling, NULL)) return false;
+        if (!ta_regex_literal(literal.text, &request)) return ta_error(reader, "invalid regular expression flags");
+        if (!ta_intern_string(reader, body, (ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &spelling, &units)) return false;
     }
     ta_compiled_pattern *known = ta_pattern_at(body->program, request);
     if (known) { known->string_argument |= text; return true; }
-    ta_regex_table table;
-    if (!ta_compile_regex(request, &body->program->data, &table)) {
-        /* An ordinary object can accept arbitrary text in its own search()
-         * method. Defer unsupported string patterns to the built-in call. */
-        return text || ta_error(reader, "unsupported regexp pattern or automaton limit");
+    ta_pattern_build build = {.source = {units, request.flags}};
+    ta_regexp_status status = ta_build_program(body->program->scratch, &build);
+    if (status != TA_REGEXP_OK) {
+        /* An ordinary object can accept arbitrary text in its own search() method. Defer a string
+         * pattern the engine refuses to the built-in call. */
+        if (text) return true;
+        return ta_error(reader, status == TA_REGEXP_SYNTAX ? build.error : status == TA_REGEXP_UNSUPPORTED ?
+            "unsupported regular expression (Unicode property escapes or v-mode strings)" : "regular expression exceeds the compiler workspace");
     }
+    /* The DFA serves test and search when the flags are i at most; others run the engine. */
+    ta_buffer *data = &body->program->data;
+    size_t data_mark = data->length;
+    ta_regex_table table = {0};
+    if ((request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE) || !ta_compile_regex(request, data, &table)) {
+        data->length = data_mark;
+        table = (ta_regex_table){0};
+    }
+    char flag_text[TA_REGEXP_FLAG_COUNT];
+    size_t flag_length = ta_regexp_flags_text(request.flags, flag_text);
     uint32_t flags;
-    ta_token flag_text = {.kind = TA_LITERAL_REGEX, .text = ta_text(request.ignore_case ? "i" : "")};
-    if (!ta_intern_string(reader, body, flag_text, &flags, NULL)) return false;
+    ta_token flag_token = {.kind = TA_LITERAL_REGEX, .text = {(const uint8_t *)flag_text, flag_length}};
+    if (!ta_intern_string(reader, body, flag_token, &flags, NULL)) return false;
     ta_compiled_pattern *item = ta_allocate(body->program->scratch, sizeof *item, _Alignof(ta_compiled_pattern));
     if (!item) return false;
-    ta_buffer *data = &body->program->data;
-    *item = (ta_compiled_pattern){body->program->patterns, request.pattern, spelling, (uint32_t)data->length, request.ignore_case, text};
+    *item = (ta_compiled_pattern){body->program->patterns, request.pattern, spelling, (uint32_t)data->length,
+        request.ignore_case, text, request.flags, body->program->pattern_count++, build.program};
     body->program->patterns = item;
-    uint32_t fields[] = {spelling, flags, table.classes, table.transitions, table.accepting, table.width, table.end_only};
+    /* The descriptor: spelling, flags text, the DFA's classes (0: none), transitions, accepting,
+     * width and end_only, the flag set, and the program's index in tinyscript.regexp. */
+    uint32_t fields[] = {spelling, flags, table.classes, table.transitions, table.accepting, table.width, table.end_only,
+                         request.flags, item->record};
     ta_writer writer = {data, false};
     for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i)
         for (unsigned shift = 0; shift < 32; shift += 8)
             ta_write_byte(&writer, (uint8_t)(fields[i] >> shift));
     return !writer.failed && data->length <= TA_INPUT_ADDRESS;
+}
+
+static size_t ta_leb_size(uint32_t value)
+{
+    size_t size = 1;
+    while (value >>= 7) ++size;
+    return size;
+}
+
+static void ta_leb_write(uint8_t **at, uint32_t value)
+{
+    do {
+        uint8_t byte = (uint8_t)(value & 0x7f);
+        value >>= 7;
+        *(*at)++ = (uint8_t)(byte | (value ? 0x80 : 0));
+    } while (value);
+}
+
+/* tinyscript.regexp's body: the count, then each program by its index, with its length. */
+static bool ta_regexp_section(ta_program *program)
+{
+    size_t total = ta_leb_size(program->pattern_count);
+    for (ta_compiled_pattern *p = program->patterns; p; p = p->next)
+        total += ta_leb_size((uint32_t)p->program.length) + p->program.length;
+    ta_compiled_pattern **order = ta_allocate(program->scratch, program->pattern_count * sizeof *order, _Alignof(ta_compiled_pattern *));
+    uint8_t *bytes = ta_allocate(program->scratch, total, 1);
+    if (!order || !bytes) return false;
+    for (ta_compiled_pattern *p = program->patterns; p; p = p->next) order[p->record] = p;
+    uint8_t *at = bytes;
+    ta_leb_write(&at, program->pattern_count);
+    for (uint32_t index = 0; index < program->pattern_count; ++index) {
+        ta_leb_write(&at, (uint32_t)order[index]->program.length);
+        ta_copy(at, order[index]->program.data, order[index]->program.length);
+        at += order[index]->program.length;
+    }
+    program->regexps = (ta_bytes){bytes, total};
+    return true;
 }
 
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
@@ -292,7 +395,8 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
             if (ta_is(token, "search") || ta_is(token, "'search'") || ta_is(token, "\"search\"")) search = true;
             if (ta_is(token, "RegExp")) program->regex_objects = true;
             if (token.kind == TA_LITERAL_REGEX && !(j + 3 < source->count && ta_is(source->tokens[j + 1], ".") &&
-                    ta_is(source->tokens[j + 2], "test") && ta_is(source->tokens[j + 3], "("))) program->regex_objects = true;
+                    ta_is(source->tokens[j + 2], "test") && ta_is(source->tokens[j + 3], "(") && ta_dfa_literal(program, token)))
+                program->regex_objects = true;
         }
     }
     program->regex_objects |= search;
@@ -310,7 +414,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
             if ((token.kind == TA_LITERAL_REGEX || static_argument) && !ta_collect_pattern(&reader, &literals, token)) return false;
         }
     }
-    return true;
+    return ta_regexp_section(program);
 }
 
 bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)

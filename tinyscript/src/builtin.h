@@ -258,6 +258,7 @@ static const struct { uint8_t length; uint8_t units[24]; } ta_field_names[] = {
     {16, "w\0r\0i\0t\0a\0b\0l\0e"}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e"}, {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e"}, {6, "g\0e\0t"}, {6, "s\0e\0t"},
     {10, "e\0r\0r\0o\0r"}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d"},
     {12, "e\0r\0r\0o\0r\0s"}, {8, "n\0e\0x\0t"}, {12, "c\0a\0l\0l\0e\0e"},
+    {10, "i\0n\0d\0e\0x"}, {10, "i\0n\0p\0u\0t"}, {12, "g\0r\0o\0u\0p\0s"}, {14, "i\0n\0d\0i\0c\0e\0s"},
 };
 
 typedef struct {
@@ -268,7 +269,9 @@ typedef struct {
 
 typedef struct { uint8_t owner; const ta_key *key; } ta_property_reference;
 
-enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER };
+/* The raw getters of RegExp.prototype: source, flags, then one per flag, by its bit (ta_regexp_flag). */
+enum { TA_REGEX_SOURCE_GETTER = 1, TA_REGEX_FLAGS_GETTER, TA_REGEX_FLAG_GETTER, TA_REGEX_FLAG_GETTERS = 8,
+       TA_REGEX_DESCRIPTOR_FLAGS = 28 };
 
 /* Return through the compiler's ordinary WASM dispatcher. The receiver and
  * the assignment result survive suspension and collection in live VM lanes. */
@@ -311,6 +314,10 @@ bool ta_close_native(ta_tinyscript_executor *state, uint32_t native); /* false: 
 const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_executor *state);
 void ta_keep_alive(ta_tinyscript_executor *state, ta_binary64 target);
 ta_bytes ta_module_data(const ta_tinyscript_executor *state);
+/* The image's index-th regular expression program (tinyscript.regexp), checked at prepare. */
+bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program);
+/* The executor's words for a match: captures, registers and the backtrack stack. */
+uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words);
 ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot);
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uint8_t expected,
                                             const ta_tinyscript_value *value);
@@ -541,6 +548,9 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_regexp_prototype(ta_tinyscript_executor *state);
 bool ta_regexp_object(ta_tinyscript_executor *state);
+/* A RegExp method: exec, toString or compile, by native id. */
+typedef struct { uint32_t id; ta_binary64 receiver, argument; } ta_regexp_call;
+bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
 
 /* builtin-symbol.c */
 bool ta_read_symbol(const ta_tinyscript_executor *state, double ref, ta_symbol *out);
