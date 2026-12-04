@@ -623,7 +623,7 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                     case TA_INTRINSIC_VALUE_ADD: instruction->register_opcode = TA_REG_VALUE_ADD; break;
                     case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
                     case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
-                    case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
+                    case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
                     case TA_INTRINSIC_VALUE_READ_FIELD: instruction->register_opcode = TA_REG_VALUE_FIELD_READ; break;
                     case TA_INTRINSIC_OBJECT_READ_FIELD: instruction->register_opcode = TA_REG_FIELD_READ; break;
                     case TA_INTRINSIC_MAP_GET: instruction->register_opcode = TA_REG_MAP_GET; break;
@@ -981,8 +981,8 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
     return ta_register_for(pool, expression->operands[0], result);
 }
 
-/* Each block begins and ends with an empty operand stack. Every store
- * exposes its destination to the next expression in the same block. */
+/* Register expressions consume only their own inputs. Values held beneath
+ * them, for example a resolved callee, stay rooted on the WASM stack. */
 static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
                              ta_register_constants *pool, ta_block_builder *block)
 {
@@ -990,7 +990,6 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
     while (pc + 1 < fn->count && block->cost < TA_BLOCK_INSTRUCTIONS &&
            block->count + TA_REGION_OPERATIONS + 1 <= TA_BLOCK_OPERATIONS) {
         const ta_instruction *current = &fn->instructions[pc];
-        if (!current->starts_empty) break;
         if (current->opcode == TA_OP_BLOCK || current->opcode == TA_OP_LOOP || current->opcode == TA_OP_END) {
             ++pc;
             ++block->cost;
@@ -1025,7 +1024,7 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         const ta_instruction *terminal = &fn->instructions[end];
         bool jump_store = terminal->opcode == TA_OP_BR && terminal->carries_value &&
             !terminal->trims_stack && fn->instructions[terminal->target].opcode == TA_OP_LOCAL_SET;
-        bool table = terminal->opcode == TA_OP_BR_TABLE && !terminal->carries_value;
+        bool table = terminal->opcode == TA_OP_BR_TABLE && !terminal->carries_value && current->starts_empty;
         bool branch = table || terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
             !terminal->trims_stack && !terminal->carries_value);
         bool discard = terminal->opcode == TA_OP_DROP;
@@ -1123,7 +1122,7 @@ static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
     }
     uint32_t covered = 0;
     for (uint32_t i = 0; i < fn->count; ++i) {
-        if (!fn->instructions[i].starts_empty || (i < covered && !fn->instructions[i].block_entry)) continue;
+        if (i < covered && !fn->instructions[i].block_entry) continue;
         ta_block_builder block = {.taken = TA_NO_TARGET};
         uint32_t previous = pool.count;
         if (!ta_prepare_block(fn, i, &pool, &block)) {
