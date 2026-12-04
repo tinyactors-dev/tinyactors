@@ -202,11 +202,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
     }
     if (ta_native_methods[id].owner == TA_BIGINT) return ta_bigint_method(state, id, receiver, arg);
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, id, receiver, arg);
-    if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {
-        if (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST)
-            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Image lacks the compiled protocol. */
-        return ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg});
-    }
+    if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH)
+        return ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg, second});
     if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
     if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     switch (id) {
