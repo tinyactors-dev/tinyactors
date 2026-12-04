@@ -83,6 +83,7 @@ The upgrader in the tinyactors repository, run as mise run upgrade -- PATH (tool
 
 **Fixed**
 
+- allow strspn and strcspn in the packages' symbol checks (fc13558)
 - wasm:test's conform runs name the driver's "node" (58f97f8)
 - quickjs's heap reads 0 before the first chart; iot-rules' fuel budget (d6395d5)
 - @tinyactors/wasm imports where import.meta.url is undefined (3c77d5f)

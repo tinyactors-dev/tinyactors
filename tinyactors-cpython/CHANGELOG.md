@@ -51,6 +51,7 @@ The upgrader in the tinyactors repository, run as mise run upgrade -- PATH (tool
 
 **Fixed**
 
+- allow strspn and strcspn in the packages' symbol checks (fc13558)
 - snapshot() holds the time of its call, as Node's does (e91573e)
 - Snapshot.traces through ta_host_trace_history, its spans named as the Inspector names them (cdf5e2c)
 - a bare MemoryError names the memory row's failure; the order example runs on 3.13 (40a579f)
