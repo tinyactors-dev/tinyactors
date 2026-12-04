@@ -191,8 +191,10 @@ static int write_module(FILE *source, FILE *declarations, chart_code *code, char
             expr.kind == TA_EXPRESSION_LOCATION) {
             ta_tinyscript_source input = {text("fragment.js"), {(const uint8_t *)s, expr.source.length}};
             ta_tinyscript_diagnostic diagnostic;
-            ta_tinyscript_status result = ta_tinyscript_check_syntax(compiler, &input,
-                script ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX,
+            ta_tinyscript_status result = ta_tinyscript_check_syntax(compiler,
+                &(ta_tinyscript_syntax_request){
+                    .source = &input,
+                    .goal = script ? TA_TINYSCRIPT_PROGRAM_SYNTAX : TA_TINYSCRIPT_EXPRESSION_SYNTAX},
                 &diagnostic);
             /* An ECMAScript expression statement can end in a semicolon.
              * Strip its terminator only if the remaining source is one
@@ -202,7 +204,9 @@ static int write_module(FILE *source, FILE *declarations, chart_code *code, char
                 while (end && strchr(" \t\n\r\v\f", s[end - 1])) --end;
                 if (end && s[end - 1] == ';') {
                     input.text.length = end - 1;
-                    result = ta_tinyscript_check_syntax(compiler, &input, TA_TINYSCRIPT_EXPRESSION_SYNTAX, &diagnostic);
+                    result = ta_tinyscript_check_syntax(compiler,
+                        &(ta_tinyscript_syntax_request){.source = &input, .goal = TA_TINYSCRIPT_EXPRESSION_SYNTAX},
+                        &diagnostic);
                     if (result == TA_TINYSCRIPT_OK) nbytes = (int)input.text.length;
                 }
             }
@@ -440,13 +444,15 @@ static bool ensure_dom(chart_instance *instance) {
 static bool import_payload(chart_instance *instance, uint32_t slot, ta_payload id) {
     if (!id) return ta_tinyscript_write_slot(instance->realm, slot, NULL) == TA_TINYSCRIPT_OK;
     const message_data *message = (const message_data *)(uintptr_t)id;
-    if (ta_tinyscript_write_cbor_slot(instance->realm, slot,
-            (ta_tinyscript_bytes){message->bytes, message->size}, instance->scratch) != TA_TINYSCRIPT_OK)
+    if (ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
+            .slot = slot, .message = {message->bytes, message->size}, .scratch = instance->scratch}) !=
+        TA_TINYSCRIPT_OK)
         return false;
     if (!message->dom_size) return true;
     const uint32_t args[] = {DOM, slot, DOM_METADATA};
-    return ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, DOM_METADATA,
-               (ta_tinyscript_bytes){message->bytes + message->size, message->dom_size}, instance->scratch) == TA_TINYSCRIPT_OK &&
+    return ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
+               .slot = DOM_METADATA, .message = {message->bytes + message->size, message->dom_size},
+               .scratch = instance->scratch}) == TA_TINYSCRIPT_OK &&
            run(instance, "unpackDocuments", args, 3) &&
            ta_tinyscript_save_result(instance->realm, slot) == TA_TINYSCRIPT_OK;
 }
@@ -471,7 +477,8 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
     instance->has_initial_data = start->init != 0;
     instance->membership = calloc(instance->code->states, 1);
     if (!instance->membership || !memory.data || !instance->scratch.data ||
-        ta_tinyscript_open_realm(instance->code->module, memory, SLOT_COUNT, &instance->realm) !=
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
+            .module = instance->code->module, .workspace = memory, .slot_count = SLOT_COUNT}, &instance->realm) !=
             TA_TINYSCRIPT_OK ||
         !import_payload(instance, INIT_DATA, start->init) ||
         !initialize_system(instance, start->system_variables)) {
@@ -558,8 +565,9 @@ static ta_status read_xml(chart_instance *instance, ta_string_view markup) {
         status = ta_cbor_writer_bytes(&writer, &wire);
         const uint32_t args[] = {DOM, DOM_WIRE};
         if (status == TA_OK && (!ensure_dom(instance) ||
-            ta_tinyscript_write_cbor_slot(instance->realm, DOM_WIRE,
-                (ta_tinyscript_bytes){wire.pointer, wire.length}, instance->scratch) != TA_TINYSCRIPT_OK ||
+            ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
+                .slot = DOM_WIRE, .message = {wire.pointer, wire.length}, .scratch = instance->scratch}) !=
+                TA_TINYSCRIPT_OK ||
             !run(instance, "readDocument", args, 2))) status = TA_ERROR_EXECUTION;
     }
     ta_cbor_writer_free(&writer);
@@ -842,11 +850,13 @@ static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_captu
         if (!message) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {message->bytes, capacity, 0};
         ta_tinyscript_status status =
-            ta_tinyscript_read_cbor_slot(instance->realm, CAPTURE, &bytes, instance->scratch);
+            ta_tinyscript_read_cbor_slot(instance->realm,
+                &(ta_tinyscript_cbor_read){.slot = CAPTURE, .scratch = instance->scratch}, &bytes);
         message->dom_size = 0;
         if (status == TA_TINYSCRIPT_OK && instance->has_dom) {
             ta_tinyscript_buffer meta = {message->bytes + bytes.length, capacity - bytes.length, 0};
-            status = ta_tinyscript_read_cbor_slot(instance->realm, DOM_METADATA, &meta, instance->scratch);
+            status = ta_tinyscript_read_cbor_slot(instance->realm,
+                &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = instance->scratch}, &meta);
             /* The empty CBOR array has a one-byte encoding. Its side table
              * adds nothing to a plain payload, even in a realm that read XML. */
             if (meta.length > 1) message->dom_size = meta.length;

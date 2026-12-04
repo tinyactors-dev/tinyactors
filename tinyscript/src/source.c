@@ -676,10 +676,14 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
 }
 
-ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler, const ta_tinyscript_source *source,
-                                                ta_tinyscript_syntax_goal goal, ta_tinyscript_diagnostic *diagnostic)
+ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler,
+                                                const ta_tinyscript_syntax_request *request,
+                                                ta_tinyscript_diagnostic *diagnostic)
 {
-    if (!compiler || !source || !diagnostic || (source->name.length && !source->name.data) ||
+    if (!compiler || !request || !diagnostic) return TA_TINYSCRIPT_INVALID;
+    const ta_tinyscript_source *source = request->source;
+    ta_tinyscript_syntax_goal goal = request->goal;
+    if (!source || (source->name.length && !source->name.data) ||
         (source->text.length && !source->text.data) ||
         (goal != TA_TINYSCRIPT_PROGRAM_SYNTAX && goal != TA_TINYSCRIPT_EXPRESSION_SYNTAX)) return TA_TINYSCRIPT_INVALID;
     *diagnostic = (ta_tinyscript_diagnostic){0};

@@ -1658,9 +1658,10 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_invocation *state, uin
                                             const ta_tinyscript_value *value);
 
 typedef struct {
-    const ta_tinyscript_value *values;
+    const ta_tinyscript_module *module;
+    const ta_tinyscript_invoke_request *request;
     bool typed, program;
-} ta_invocation_arguments;
+} ta_invocation_call;
 
 static const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name)
 {
@@ -1709,9 +1710,12 @@ static void ta_linear_copy(ta_tinyscript_invocation *state, uint64_t address, ta
     }
 }
 
-static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta_buffer workspace,
-                                          uint32_t slot_count, ta_bytes input, ta_tinyscript_invocation **invocation)
+static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *request, ta_bytes input,
+                                          ta_tinyscript_invocation **invocation)
 {
+    const ta_tinyscript_module *module = request->module;
+    ta_buffer workspace = request->workspace;
+    uint32_t slot_count = request->slot_count;
     ta_arena arena = {workspace.data, workspace.capacity, 0};
     ta_tinyscript_invocation *state = ta_allocate(&arena, sizeof *state, _Alignof(ta_tinyscript_invocation));
     if (state == NULL) return TA_TINYSCRIPT_LIMIT;
@@ -1761,26 +1765,28 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     return TA_TINYSCRIPT_OK;
 }
 
-ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module, ta_tinyscript_buffer workspace,
-                                              uint32_t slot_count, ta_tinyscript_invocation **realm)
+ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
+                                              ta_tinyscript_invocation **realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
     *realm = NULL;
-    if (!module || !workspace.data) return TA_TINYSCRIPT_INVALID;
-    if (!module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    return ta_open_state(module, workspace, slot_count, (ta_bytes){0}, realm);
+    if (!request || !request->module || !request->workspace.data) return TA_TINYSCRIPT_INVALID;
+    if (!request->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
+    return ta_open_state(request, (ta_bytes){0}, realm);
 }
 
-static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const ta_tinyscript_invoke_request *request,
-                                    ta_invocation_arguments arguments, ta_tinyscript_invocation **invocation)
+static ta_tinyscript_status ta_invoke(ta_invocation_call arguments, ta_tinyscript_invocation **invocation)
 {
     if (invocation == NULL) return TA_TINYSCRIPT_INVALID;
     *invocation = NULL;
+    const ta_tinyscript_module *module = arguments.module;
+    const ta_tinyscript_invoke_request *request = arguments.request;
     if (module == NULL || request == NULL ||
         request->workspace.data == NULL || (!request->name.length && !arguments.program) ||
         (request->name.length && !request->name.data) ||
         (arguments.typed && request->arguments != NULL) ||
-        (request->argument_count != 0 && request->arguments == NULL && arguments.values == NULL) ||
+        (!arguments.typed && request->values != NULL) ||
+        (request->argument_count != 0 && request->arguments == NULL && request->values == NULL) ||
         (request->input.length != 0 && request->input.data == NULL) ||
         request->input.length > TA_PAGE_BYTES - 4 ||
         (request->cli_argument_count != 0 && request->cli_arguments == NULL)) return TA_TINYSCRIPT_INVALID;
@@ -1804,7 +1810,8 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
     }
     ta_tinyscript_invocation *state;
-    ta_tinyscript_status init = ta_open_state(module, request->workspace, 0, request->input, &state);
+    ta_tinyscript_status init = ta_open_state(
+        &(ta_tinyscript_realm_request){.module = module, .workspace = request->workspace}, request->input, &state);
     if (init != TA_TINYSCRIPT_OK) return init;
     state->status = TA_TINYSCRIPT_YIELD;
     if (function) state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;
@@ -1812,7 +1819,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
             uint8_t type = function->source_signature == NULL ? function->type->arguments[index] : function->source_signature[index + 1];
-            ta_tinyscript_status status = ta_import_value(state, type, &arguments.values[index]);
+            ta_tinyscript_status status = ta_import_value(state, type, &request->values[index]);
             if (status != TA_TINYSCRIPT_OK) return status;
             continue;
         }
@@ -1839,22 +1846,21 @@ ta_tinyscript_status ta_tinyscript_start_program(const ta_tinyscript_module *mod
         if (invocation) *invocation = NULL;
         return TA_TINYSCRIPT_INVALID;
     }
-    return ta_invoke(module, request, (ta_invocation_arguments){.typed = true, .program = true}, invocation);
+    return ta_invoke((ta_invocation_call){.module = module, .request = request, .typed = true, .program = true}, invocation);
 }
 
 ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          const ta_tinyscript_invoke_request *request,
                                          ta_tinyscript_invocation **invocation)
 {
-    return ta_invoke(module, request, (ta_invocation_arguments){0}, invocation);
+    return ta_invoke((ta_invocation_call){.module = module, .request = request}, invocation);
 }
 
 ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *module,
                                                 const ta_tinyscript_invoke_request *request,
-                                                const ta_tinyscript_value *arguments,
                                                 ta_tinyscript_invocation **invocation)
 {
-    return ta_invoke(module, request, (ta_invocation_arguments){.values = arguments, .typed = true}, invocation);
+    return ta_invoke((ta_invocation_call){.module = module, .request = request, .typed = true}, invocation);
 }
 
 static double ta_pop(ta_tinyscript_invocation *invocation)
@@ -7859,9 +7865,13 @@ static ta_tinyscript_status ta_import_cbor(ta_tinyscript_invocation *realm, ta_b
     return status;
 }
 
-ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                  ta_bytes message, ta_buffer scratch)
+ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm,
+                                                  const ta_tinyscript_cbor_write *request)
 {
+    if (!request) return TA_TINYSCRIPT_INVALID;
+    uint32_t slot = request->slot;
+    ta_bytes message = request->message;
+    ta_buffer scratch = request->scratch;
     if (!ta_between_calls(realm) || slot >= realm->slot_count || !message.length || !message.data ||
         (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     ta_binary64 value;
@@ -8005,9 +8015,12 @@ static ta_tinyscript_status ta_export_cbor(ta_tinyscript_invocation *realm, ta_b
     return TA_TINYSCRIPT_OK;
 }
 
-ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                 ta_buffer *output, ta_buffer scratch)
+ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm,
+                                                 const ta_tinyscript_cbor_read *request, ta_buffer *output)
 {
+    if (!request) return TA_TINYSCRIPT_INVALID;
+    uint32_t slot = request->slot;
+    ta_buffer scratch = request->scratch;
     if (!ta_between_calls(realm) || slot >= realm->slot_count || !output || (output->capacity && !output->data) ||
         (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     ta_buffer packet = {output->data, output->capacity, 0};

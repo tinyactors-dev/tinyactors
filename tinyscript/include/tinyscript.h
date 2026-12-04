@@ -89,24 +89,6 @@ typedef struct {
     ta_tinyscript_diagnostic diagnostic;
 } ta_tinyscript_prepare_result;
 
-typedef struct {
-    ta_tinyscript_bytes name;
-    const double *arguments;
-    uint32_t argument_count;
-    ta_tinyscript_buffer workspace; /* Exclusive to this invocation. */
-    ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
-    const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
-    uint32_t cli_argument_count;
-} ta_tinyscript_invoke_request;
-
-typedef struct {
-    uint32_t has_result;
-    double number; /* Scalar result or yield. Use read_result for a managed result. */
-    ta_tinyscript_bytes message; /* CBOR effect message, borrowed while parked. */
-    uint64_t instructions;
-    uint64_t request;
-} ta_tinyscript_outcome;
-
 typedef enum {
     TA_TINYSCRIPT_UNDEFINED_VALUE, TA_TINYSCRIPT_NUMBER_VALUE, TA_TINYSCRIPT_BOOLEAN_VALUE,
     TA_TINYSCRIPT_NULL_VALUE, TA_TINYSCRIPT_STRING_VALUE,
@@ -120,6 +102,25 @@ typedef struct {
     ta_tinyscript_bytes bytes; /* UTF-16LE or minimal big-endian CBOR bignum magnitude. */
 } ta_tinyscript_value;
 
+typedef struct {
+    ta_tinyscript_bytes name;
+    const double *arguments;
+    uint32_t argument_count;
+    ta_tinyscript_buffer workspace; /* Exclusive to this invocation. */
+    ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
+    const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
+    uint32_t cli_argument_count;
+    const ta_tinyscript_value *values; /* invoke_values only: argument_count values. */
+} ta_tinyscript_invoke_request;
+
+typedef struct {
+    uint32_t has_result;
+    double number; /* Scalar result or yield. Use read_result for a managed result. */
+    ta_tinyscript_bytes message; /* CBOR effect message, borrowed while parked. */
+    uint64_t instructions;
+    uint64_t request;
+} ta_tinyscript_outcome;
+
 typedef struct ta_tinyscript_compiler ta_tinyscript_compiler;
 
 /* The compiler retains its workspace. Use separate scratch for compile_with,
@@ -127,12 +128,17 @@ typedef struct ta_tinyscript_compiler ta_tinyscript_compiler;
 ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
                                                 ta_tinyscript_compiler **compiler);
 typedef enum { TA_TINYSCRIPT_PROGRAM_SYNTAX, TA_TINYSCRIPT_EXPRESSION_SYNTAX } ta_tinyscript_syntax_goal;
+typedef struct {
+    const ta_tinyscript_source *source; /* Borrowed for the call. */
+    ta_tinyscript_syntax_goal goal;
+} ta_tinyscript_syntax_request;
 
 /* Check a whole program or one expression against the generated grammar.
  * Uses the source extension to choose JS or TS. Reports an original byte
  * offset. Binding rules and executable-profile checks belong to compilation. */
-ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler, const ta_tinyscript_source *source,
-                                                ta_tinyscript_syntax_goal goal, ta_tinyscript_diagnostic *diagnostic);
+ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler,
+                                                const ta_tinyscript_syntax_request *request,
+                                                ta_tinyscript_diagnostic *diagnostic);
 ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
                                                 const ta_tinyscript_compile_request *request,
                                                 ta_tinyscript_compile_result *result);
@@ -149,18 +155,23 @@ ta_tinyscript_status ta_tinyscript_start_program(const ta_tinyscript_module *mod
 ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
                                          const ta_tinyscript_invoke_request *request,
                                          ta_tinyscript_invocation **invocation);
-/* Use request.argument_count and leave request.arguments NULL. Values are
+/* Pass request.argument_count values in request.values and leave
+ * request.arguments NULL; invoke and start_program take no values. Values are
  * copied before this call returns. Other borrowed request fields retain their
  * documented lifetimes. */
 ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *module,
                                                 const ta_tinyscript_invoke_request *request,
-                                                const ta_tinyscript_value *arguments,
                                                 ta_tinyscript_invocation **invocation);
 /* A realm runs one export at a time. Its prepared image and exclusive
  * workspace outlive every call. Slots initially hold JavaScript undefined.
  * Saved guest objects retain identity across calls and explicit collection. */
-ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module, ta_tinyscript_buffer workspace,
-                                              uint32_t slot_count, ta_tinyscript_invocation **realm);
+typedef struct {
+    const ta_tinyscript_module *module;
+    ta_tinyscript_buffer workspace; /* Exclusive to the realm. */
+    uint32_t slot_count;
+} ta_tinyscript_realm_request;
+ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
+                                              ta_tinyscript_invocation **realm);
 /* Between calls, copy a primitive into a slot. NULL releases the previous
  * value and sets the slot to undefined. */
 ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
@@ -176,10 +187,20 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
  * both the slot and the preceding call result. Scratch and message/output
  * are exclusive caller-owned buffers disjoint from the realm and each other.
  * On a short output or scratch buffer, retry with more space. */
-ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                  ta_tinyscript_bytes message, ta_tinyscript_buffer scratch);
-ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm, uint32_t slot,
-                                                 ta_tinyscript_buffer *output, ta_tinyscript_buffer scratch);
+typedef struct {
+    uint32_t slot;
+    ta_tinyscript_bytes message;
+    ta_tinyscript_buffer scratch;
+} ta_tinyscript_cbor_write;
+typedef struct {
+    uint32_t slot;
+    ta_tinyscript_buffer scratch;
+} ta_tinyscript_cbor_read;
+ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *realm,
+                                                  const ta_tinyscript_cbor_write *request);
+ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *realm,
+                                                 const ta_tinyscript_cbor_read *request,
+                                                 ta_tinyscript_buffer *output);
 ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot);
 typedef struct {
     ta_tinyscript_bytes name;
