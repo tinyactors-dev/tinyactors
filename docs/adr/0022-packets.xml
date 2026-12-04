@@ -719,7 +719,7 @@
     <phase id="pf" title="F. The charts">
       <goal>Every chart in the repository states which kind it is: portable, running on QuickJS, or the runtime's, with its logic in host modules.</goal>
 
-      <packet id="f1-elevator" status="todo" component="tinyactors-napi" decisions="4 5" after="c8-docs" surfaces="s-charts-napi" commit="refactor(napi)">
+      <packet id="f1-elevator" status="done" component="tinyactors-napi" decisions="4 5" after="c8-docs" surfaces="s-charts-napi" commit="refactor(napi)" landed="bfa06c52">
         <title>elevator-control moves to "node" with modules (first)</title>
         <now>Its helpers are closures in <code>&lt;data&gt;</code> set by chart-level scripts (<path>charts/car.scxml:65-76</path>, <path>dispatcher.scxml:30-36</path>), which keeps every car actor from hibernating.</now>
         <then>Its charts declare <code>"node"</code>; the helpers are a module (<code>car</code>, <code>dispatch</code>) given to the host, reading the session through <code>this</code>; its cars hibernate.</then>
@@ -728,7 +728,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="f2-napi-examples" status="todo" component="tinyactors-napi" decisions="1 4 5 15" after="f1-elevator" surfaces="s-charts-napi" commit="refactor(napi)">
+      <packet id="f2-napi-examples" status="done" component="tinyactors-napi" decisions="1 4 5 15" after="f1-elevator" surfaces="s-charts-napi" commit="refactor(napi)" landed="bfc56c54">
         <title>The other Node examples, one commit each</title>
         <now>chat-rooms (3 charts, 3 with scripts), chat-tutorial (24, 11), document-approval (1, 1), http-gateway (1, 1), inventory-sync (2, 2), iot-rules (16, 7; already QuickJS), job-scheduler (1, 0), memory (1, 0), order-fulfillment (1, 1), remote-python (1, 0), subscription-billing (4, 0), turn-game (3, 1): all but iot-rules run on the native datamodel through <code>"ecmascript"</code>.</now>
         <then>Each example's README says which kind its charts are and why. The rule: a chart whose scripts call the application's logic moves to <code>"node"</code> with that logic in a module; a chart whose logic is its own stays portable on QuickJS; a chart without scripts stays portable unless its values must be the application's. iot-rules keeps a host of <code>ecmascript</code> only, as the sandbox example. memory's columns report both datamodels.</then>
