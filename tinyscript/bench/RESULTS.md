@@ -12,21 +12,21 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 69,000,860 | 83,279,226 | 155,584,112 | 17.1% |
-| Numeric loop with a helper | 69,000,878 | 156,179,616 | 236,884,502 | 55.8% |
-| Branching reconnect policy | 215,301,138 | 328,454,104 | 576,553,938 | 34.5% |
-| Clamp a retry deadline with Math.min/max | 29,698,963 | 95,503,909 | 155,639,725 | 68.9% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,661,279 | 20,179,998 | 24,810,932 | 67.0% |
-| Append status lines and branch from a saved header | 1,834,589 | 2,601,207 | 3,445,453 | 29.5% |
-| Deduplicate message IDs within each batch | 33,199,130 | 35,740,046 | 93,969,284 | 7.1% |
-| Track the last offset for each of 64 partitions | 9,811,155 | 13,125,404 | 39,035,131 | 25.3% |
-| Maintain a rolling total in a 16-sample latency buffer | 7,238,241 | 8,699,925 | 15,294,250 | 16.8% |
-| Sum pending counts across live partition records | 6,071,301 | 8,454,660 | 11,364,454 | 28.2% |
-| Read inherited and overridden session retry delays | 6,226,545 | 7,929,309 | 13,001,214 | 21.5% |
-| Select a delivery policy for each event | 5,408,112 | 9,702,991 | 14,758,176 | 44.3% |
-| Advance a captured high-water mark per delivered offset | 6,625,533 | 10,630,073 | 15,740,653 | 37.7% |
-| Fold delivered byte counts across telemetry batches | 3,862,044 | 4,074,794 | 4,068,815 | 5.2% |
-| Keep the latest cyclic request receipt per partition | 76,509,579 | 31,491,346 | 44,157,837 | -143.0% |
+| Numeric loop | 69,000,953 | 83,279,226 | 155,584,112 | 17.1% |
+| Numeric loop with a helper | 69,000,971 | 156,179,616 | 236,884,502 | 55.8% |
+| Branching reconnect policy | 215,301,231 | 328,454,104 | 576,553,938 | 34.5% |
+| Clamp a retry deadline with Math.min/max | 29,699,056 | 95,503,891 | 155,639,725 | 68.9% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,741,380 | 20,179,998 | 24,810,932 | 66.6% |
+| Append status lines and branch from a saved header | 1,846,930 | 2,601,207 | 3,445,453 | 29.0% |
+| Deduplicate message IDs within each batch | 33,354,023 | 35,740,046 | 93,969,284 | 6.7% |
+| Track the last offset for each of 64 partitions | 9,850,848 | 13,125,412 | 39,035,131 | 24.9% |
+| Maintain a rolling total in a 16-sample latency buffer | 7,238,398 | 8,699,925 | 15,294,250 | 16.8% |
+| Sum pending counts across live partition records | 6,073,578 | 8,454,660 | 11,364,454 | 28.2% |
+| Read inherited and overridden session retry delays | 6,269,189 | 7,929,309 | 13,001,214 | 20.9% |
+| Select a delivery policy for each event | 5,408,205 | 9,702,991 | 14,758,176 | 44.3% |
+| Advance a captured high-water mark per delivered offset | 6,685,626 | 10,630,073 | 15,740,653 | 37.1% |
+| Fold delivered byte counts across telemetry batches | 3,847,789 | 4,074,794 | 4,068,815 | 5.6% |
+| Keep the latest cyclic request receipt per partition | 30,289,273 | 31,491,346 | 44,157,837 | 3.8% |
 
 ## Reproduce
 
@@ -106,7 +106,10 @@ callback behavior.
 The request workload processes 8,000 receipts and retains the latest one
 in each of 16 partitions. The receipt and request hold references to each
 other. The checksum is 31,876,120. This exercises cycle collection inside
-the normal 512 KiB invocation workspace.
+the normal 512 KiB invocation workspace. The original implementation allocated
+a hash table for each small record and used 76,509,579 instructions. Two inline
+properties cover both record shapes. Interning literal field names also lets
+chained reads use the same key across objects.
 
 These counts describe warm invocation on these workloads. Startup, cold compilation,
 collection pause times and SCXML workloads remain unmeasured.

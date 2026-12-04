@@ -73,7 +73,11 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_RECORD: {
             const ta_record *r = object->value.record;
             if (r->prototype) ta_mark_id(trace, r->prototype->identity);
-            ta_mark_table(trace, &r->properties);
+            if (r->field_count == TA_RECORD_TABLE) ta_mark_table(trace, &r->properties);
+            else for (uint32_t i = 0; i < r->field_count; ++i) {
+                ta_mark_typed(trace, r->fields[i].key.type, r->fields[i].key.value);
+                ta_mark_word(trace, r->fields[i].value);
+            }
             break;
         }
         case TA_OBJECT_TABLE: ta_mark_table(trace, object->value.table); break;
@@ -136,7 +140,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->capacity, 1, false);
         }
         case TA_OBJECT_RECORD: return ta_span(p, obj->value.record, sizeof(ta_record), _Alignof(ta_record), false) &&
-            ta_table_spans(p, &obj->value.record->properties);
+            (obj->value.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.record->properties));
         case TA_OBJECT_ARRAY: return ta_span(p, obj->value.array, sizeof(ta_array), _Alignof(ta_array), false) &&
             ta_table_spans(p, &obj->value.array->elements);
         case TA_OBJECT_TABLE: return ta_span(p, obj->value.table, sizeof(ta_ordered_table), _Alignof(ta_ordered_table), false) &&
@@ -236,7 +240,11 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
         case TA_OBJECT_RECORD:
             o->value.record = ta_moved(p, o->value.record);
             o->value.record->prototype = ta_moved(p, o->value.record->prototype);
-            ta_fix_table(p, &o->value.record->properties);
+            if (o->value.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.record->properties);
+            else for (uint32_t i = 0; i < o->value.record->field_count; ++i) {
+                ta_key *key = &o->value.record->fields[i].key;
+                if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
+            }
             break;
         case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_FREE: break;
     }

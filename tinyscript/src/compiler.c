@@ -70,6 +70,7 @@ typedef struct {
     uint32_t arity;
     uint32_t dispatch;
     ta_arena *scratch;
+    uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
     ta_buffer data;
     ta_buffer code;
 } ta_program;
@@ -157,6 +158,7 @@ typedef struct {
     size_t code_start;
     size_t branch_end;
     ta_emission_mark *fallback;
+    bool has_object; /* Object literal under construction on the operand stack. */
 } ta_operator;
 
 typedef struct {
@@ -893,7 +895,11 @@ static void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
         program->intrinsic_slots[intrinsic] = 0;
     }
     program->code.length = mark->code_length;
-    program->data.length = mark->data_length;
+    if (program->data.length != mark->data_length) {
+        for (size_t i = 0; i < 256; ++i)
+            if (program->literal_offsets[i] > mark->data_length) program->literal_offsets[i] = 0;
+        program->data.length = mark->data_length;
+    }
     program->calls = mark->calls;
     ta_copy(program->addressed, mark->addressed, sizeof mark->addressed);
     program->input_memory = mark->input_memory;
@@ -1451,7 +1457,7 @@ static bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal)
 
 /* An image owns its literals. Reading length or choosing a literal through
  * a branch needs no invocation heap allocation or host call. */
-static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
+static bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units)
 {
     ta_buffer *data = &body->program->data;
     size_t start = data->length;
@@ -1463,7 +1469,27 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
     for (unsigned index = 0; index < 4; ++index)
         data->data[start + index] = (uint8_t)(units >> (8 * index));
     body->program->export_memory = true;
-    ta_integer(&body->writer, (uint32_t)start);
+    ta_bytes entry = {data->data + start, data->length - start};
+    uint32_t hash = 2166136261u;
+    for (size_t i = 4; i < entry.length; ++i) hash = (hash ^ entry.data[i]) * 16777619u;
+    uint32_t *slot = &body->program->literal_offsets[hash % 256];
+    if (*slot && entry.length <= start - (*slot - 1) &&
+        ta_equal(entry, (ta_bytes){data->data + (*slot - 1), entry.length})) {
+        data->length = start;
+        start = *slot - 1;
+    } else {
+        *slot = (uint32_t)start + 1;
+    }
+    if (decoded_units) *decoded_units = (ta_bytes){data->data + start + 4, entry.length - 4};
+    *offset = (uint32_t)start;
+    return true;
+}
+
+static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
+{
+    uint32_t offset;
+    if (!ta_intern_string(reader, body, literal, &offset, NULL)) return false;
+    ta_integer(&body->writer, offset);
     return true;
 }
 
@@ -2640,21 +2666,31 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
 {
     ta_operator *marker = &expr->operators[expr->count - 1];
     if (ta_take(reader, "}")) {
+        if (!marker->has_object) ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
         expr->types[expr->depth++] = TA_RECORD;
         --expr->count;
         expr->wants_operand = false;
         return true;
     }
-    if (ta_take(reader, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     ta_token name = ta_peek(reader);
+    if (!marker->has_object && name.kind != TA_WORD && name.kind != TA_LITERAL_STRING) {
+        ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+        marker->has_object = true;
+    }
+    if (ta_take(reader, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     bool proto = false;
     if (name.kind == TA_WORD || name.kind == TA_LITERAL_STRING) {
-        size_t start = body->program->data.length + 4;
-        if (!ta_emit_string(reader, body, name)) return false;
+        ta_bytes decoded;
+        uint32_t offset;
+        if (!ta_intern_string(reader, body, name, &offset, &decoded)) return false;
         static const uint8_t proto_units[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
-        ta_buffer *data = &body->program->data;
-        proto = ta_equal((ta_bytes){data->data + start, data->length - start}, (ta_bytes){proto_units, sizeof proto_units});
-        ta_box_value(body, TA_STRING);
+        proto = ta_equal(decoded, (ta_bytes){proto_units, sizeof proto_units});
+        if (proto && !marker->has_object) {
+            ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+            marker->has_object = true;
+        }
+        ta_integer(&body->writer, offset);
+        if (marker->has_object) ta_box_value(body, TA_STRING);
     } else if (ta_bigint_token(name)) {
         if (!ta_emit_bigint(reader, body, name.text)) return false;
         ta_box_value(body, TA_BIGINT);
@@ -2688,7 +2724,10 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
         if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
         marker->opcode = TA_LITERAL_VALUE;
     } else {
-        ta_call_intrinsic(body, marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE);
+        uint8_t init = !marker->has_object ? TA_INTRINSIC_OBJECT_FROM_FIELD :
+            marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE;
+        ta_call_intrinsic(body, init);
+        marker->has_object = true;
         if (ta_take(reader, "}")) {
             expr->types[expr->depth++] = TA_RECORD;
             --expr->count;
@@ -2758,7 +2797,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             continue;
         }
         if (expression.wants_operand && ta_take(reader, "{")) {
-            ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+            /* The first data property constructs the object. Its key and
+             * value are the only observable work before that allocation. */
             expression.operators[expression.count++] = (ta_operator){.kind = TA_OBJECT_LITERAL, .base = expression.depth};
             continue;
         }
@@ -2829,9 +2869,9 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (field.kind != TA_WORD) { ta_error(reader, "expected property name"); return 0; }
                 ++reader->position;
                 bool call = ta_is(ta_peek(reader), "(");
-                if (receiver == TA_RECORD && !call && !ta_is(ta_peek(reader), "=")) {
+                if (!call && !ta_is(ta_peek(reader), "=")) {
                     if (!ta_emit_string(reader, body, field)) return 0;
-                    ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
+                    ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
                     expression.types[expression.depth - 1] = TA_DYNAMIC;
                     continue;
                 }
@@ -2845,13 +2885,11 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_METHOD_CALL,
                         .base = --expression.depth, .opcode = (uint8_t)body->program->arity, .value_type = TA_DYNAMIC};
                     expression.wants_operand = true;
-                } else if (ta_take(reader, "=")) {
+                } else {
+                    ++reader->position; /* Assignment after a named field. */
                     expression.operators[expression.count++] = (ta_operator){.kind = TA_ARRAY_WRITE,
                         .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
                     expression.wants_operand = true;
-                } else {
-                    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
-                    expression.types[expression.depth - 1] = TA_DYNAMIC;
                 }
                 continue;
             }

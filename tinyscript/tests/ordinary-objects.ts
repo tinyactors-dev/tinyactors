@@ -34,5 +34,16 @@ export function main() {
         const expected = step === 0 || step === 3 ? undefined : step === 1 ? 30 : step === 2 ? 60 : 15;
         if (session.delay !== expected) return 11;
     }
+    const small = {9: "last", 1: "first"};
+    if (Object.keys(small)[0] !== "1" || Object.values(small)[1] !== "last") return 12;
+    const named = {["long" + "Name"]: 1, longName: 2};
+    const symbol = Symbol("private");
+    named[symbol] = child;
+    if (Reflect.ownKeys(named).length !== 2 || named.longName !== 2) return 13;
+    named.extra = 3;
+    const ordered = Reflect.ownKeys(named);
+    if (ordered[0] !== "longName" || ordered[1] !== "extra" || ordered[2] !== symbol || named[symbol] !== child) return 14;
+    const derived = {"\u005f_proto__": named, extra: 4};
+    if (Object.getPrototypeOf(derived) !== named || derived.longName !== 2 || derived.extra !== 4) return 15;
     return 0;
 }
