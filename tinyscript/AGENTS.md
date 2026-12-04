@@ -60,8 +60,14 @@ these are the rules an agent follows.
   W3C, the full test262 run, Callgrind) run after the push; what they find
   is fixed forward by a commit on top. Never force-push.
 - **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
-  `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
-  needs a change there reports it, exactly (old → new).
+  `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent
+  whose code needs a change of the specification to validate (a
+  module's `needs`, an API or intrinsic entry, a feature's text, the
+  README's commands) makes it in the same commit, `spec/tinyscript.xml`
+  through an sxml XQuery Update applied to HEAD's copy, and lists it in its
+  report. A new decision, id block, gate or packet, and any change to
+  `validate.xq`, the schema, the `Makefile` or `mise/`, is asked of the
+  coordinator first, exactly (old → new).
 - **XML is handled only with sxml** (the maintainer, 2026-12-04): read it
   with XPath or XQuery, change it with XQuery Update or XSLT, validate it
   with `sxml validate`. Never Python, sed, awk or text tools on an XML
