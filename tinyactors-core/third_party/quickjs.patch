@@ -49,6 +49,22 @@
      flags = JS_PROP_HAS_VALUE | JS_PROP_THROW;
      if (!prs || (prs->flags & JS_PROP_CONFIGURABLE)) {
          flags |= JS_PROP_ENUMERABLE | JS_PROP_WRITABLE | def_flags |
+@@ -38372,6 +38407,15 @@
+     if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+         JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+         if (js_resolve_module(ctx, m) < 0) {
++            /* tinyactors: a module this call marked resolved may lack an
++               import it could not load; every module not linked yet goes,
++               so none is found half resolved by a later import. */
++            struct list_head *el;
++            list_for_each(el, &ctx->loaded_modules) {
++                JSModuleDef *m1 = list_entry(el, JSModuleDef, link);
++                if (m1->status == JS_MODULE_STATUS_UNLINKED)
++                    m1->resolved = false;
++            }
+             js_free_modules(ctx, JS_FREE_MODULE_NOT_RESOLVED);
+             return -1;
+         }
 --- quickjs-ng/quickjs.h
 +++ quickjs-ng/quickjs.h
 @@ -1047,6 +1047,11 @@
