@@ -2777,7 +2777,7 @@ static bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrins
     bool map = intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY;
     bool weak = intrinsic == TA_INTRINSIC_WEAK_MAP_NEW || intrinsic == TA_INTRINSIC_WEAK_SET_NEW;
     if (weak) map = intrinsic == TA_INTRINSIC_WEAK_MAP_NEW;
-    *set = (ta_ordered_table){.mapped = map, .weak = weak, .dense = map && !weak};
+    *set = (ta_ordered_table){.mapped = map, .weak = weak, .dense = !weak};
     if (intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_MAP_FROM_MAP) {
         const ta_ordered_table *source = ta_table_at(state, ta_pop(state), map ? TA_MAP : TA_SET);
         if (source == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -5787,7 +5787,10 @@ static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrins
             if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             return ta_push(state, receiver);
         case TA_INTRINSIC_SET_HAS: return ta_push(state, ta_set_has(set, &key));
-        case TA_INTRINSIC_SET_DELETE: return ta_push(state, ta_set_delete(set, &key));
+        case TA_INTRINSIC_SET_DELETE: {
+            int removed = ta_map_delete(set, &key, &state->managed);
+            return removed < 0 ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_push(state, removed);
+        }
         case TA_INTRINSIC_SET_SIZE: return ta_push(state, set->size);
         default: ta_set_clear(set); return true;
     }

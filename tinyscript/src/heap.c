@@ -49,7 +49,7 @@ bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch)
 
 static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
 {
-    if (!table) return;
+    if (!table || (table->dense && !table->mapped)) return;
     for (uint32_t i = 0; i < table->used; ++i) {
         if (!table->dense) {
             const ta_key *key = &table->entries[i].key;
