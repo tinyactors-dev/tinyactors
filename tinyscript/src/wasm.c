@@ -4194,6 +4194,7 @@ static bool ta_object_spread(ta_tinyscript_invocation *state)
     for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
         ta_map_pair property = ta_own_slot(&source, slot);
         if (!property.key.type || property.key.hidden) continue;
+        property.key.read_only = property.key.permanent = property.key.host_owned = false;
         if (!ta_record_put(target, &property, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     ta_invalidate_fields(state);
@@ -5091,6 +5092,56 @@ static bool ta_extensibility(ta_tinyscript_invocation *state, ta_binary64 argume
     return ta_push_slot(state, prevent && !reflect ? argument : ta_pack_value(TA_BOOLEAN, prevent || !*closed));
 }
 
+/* SetIntegrityLevel never calls a getter. Walk the stored descriptors once.
+ * When promotion replaces a shared shape, keep its original view until the
+ * walk finishes. No guest code or collection runs inside these operations. */
+static bool ta_integrity_level(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method)
+{
+    bool modify = method == TA_NATIVE_STATIC_OBJECT_FREEZE || method == TA_NATIVE_STATIC_OBJECT_SEAL;
+    bool freeze = method == TA_NATIVE_STATIC_OBJECT_FREEZE || method == TA_NATIVE_STATIC_OBJECT_ISFROZEN;
+    if (!ta_object_type(ta_tag_kind(argument.bits)))
+        return ta_push_slot(state, modify ? argument : ta_pack_value(TA_BOOLEAN, 1));
+    if (!ta_extensibility(state, argument, modify ? TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS :
+        TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE)) return false;
+    bool extensible = (uint32_t)state->values[--state->value_count].bits != 0;
+    if (!modify && extensible) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+    ta_binary64 target = argument;
+    if (!ta_function_properties(state, &target)) return false;
+    uint8_t kind = ta_tag_kind(target.bits);
+    ta_record *record = kind == TA_RECORD ? ta_record_at(state, (uint32_t)target.bits) : NULL;
+    ta_array *array = kind == TA_ARRAY ? ta_array_at(state, (uint32_t)target.bits) : NULL;
+    ta_own_source source = {0};
+    if (!ta_own_source_for(state, target, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_record previous;
+    if (source.compact && modify) {
+        previous = *source.compact;
+        source.compact = &previous;
+    }
+    for (uint32_t i = 0; i < source.slots + source.named; ++i) {
+        ta_map_pair pair = ta_own_slot(&source, i);
+        if (!pair.key.type) continue;
+        if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_property_flags flags = {0};
+        ta_own_attributes own = ta_own_attributes_of(state, target, &pair.key, &flags);
+        if (own == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        bool read_only = freeze && ta_tag_kind(pair.value) != 0;
+        if (flags.permanent && (!read_only || flags.read_only)) continue;
+        if (!modify) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        pair.key.permanent = true;
+        pair.key.hidden = own == TA_PROPERTY_HIDDEN;
+        pair.key.read_only = flags.read_only || read_only;
+        if (record) {
+            if (!ta_record_store(record, &pair, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else if (array) {
+            if (i < source.named) array->length_read_only = true;
+            else if (!ta_map_define(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (pair.key.read_only) state->has_read_only_fields = true;
+        ta_invalidate_fields(state);
+    }
+    return ta_push_slot(state, modify ? argument : ta_pack_value(TA_BOOLEAN, 1));
+}
+
 static bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args)
 {
     unsigned width = ta_signatures[ta_intrinsics[intrinsic].type].count;
@@ -5280,6 +5331,9 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     }
     if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
+        case TA_NATIVE_STATIC_OBJECT_FREEZE: case TA_NATIVE_STATIC_OBJECT_ISFROZEN:
+        case TA_NATIVE_STATIC_OBJECT_SEAL: case TA_NATIVE_STATIC_OBJECT_ISSEALED:
+            return ta_integrity_level(state, arg, id);
         case TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS:
         case TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS:
             return ta_extensibility(state, arg, id);
