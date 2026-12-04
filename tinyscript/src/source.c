@@ -337,7 +337,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_start = 0, function_end = 0, inferred_name = 0;
-    uint32_t class_end = 0, class_body = 0, class_element_end = 0;
+    uint32_t class_end = 0, class_body = 0, class_element_end = 0, strict_class_end = 0;
     bool class_declaration = false;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
     uint32_t type_start = 0, type_end = 0, scope_end = 0;
@@ -381,6 +381,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (!tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"body", 4})) return false;
             class_body = tinyparse_tree_cursor_start_byte(field);
             class_end = tinyparse_tree_cursor_end_byte(cursor);
+            if (class_end > strict_class_end) strict_class_end = class_end;
             class_declaration = ta_equal(name, ta_text("class_declaration"));
             inferred_name = ta_inferred_name(storage, tree, output, false);
         }
@@ -537,7 +538,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .class_end = class_end, .class_declaration = class_declaration,
+                .class_end = class_end, .class_declaration = class_declaration, .class_strict = start < strict_class_end,
                 .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = case_colon, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
                 has_types = has_types || type_fact == TA_TS_DECLARATION || type_fact == TA_TS_PARAMETERS;

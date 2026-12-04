@@ -5900,6 +5900,19 @@ static ta_record *ta_get_function_registry(ta_tinyscript_invocation *state)
     return ta_record_at(state, state->function_registry);
 }
 
+/* Ordinary closures have no spare cell. Only a source method containing a
+ * lexical super property reserves one, filled once at its definition site. */
+static bool ta_install_home(ta_tinyscript_invocation *state, ta_binary64 method, ta_binary64 home)
+{
+    if (ta_tag_kind(method.bits) != TA_FUNCTION || ta_unpack_scalar(method) >= 0) return true;
+    ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(method));
+    if (!closure || !closure->count) return true;
+    ta_object *last = ta_cell_at(state, closure->cells[closure->count - 1]);
+    if (!last) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (last->value.cell == TA_UNBOUND_HOME) last->value.cell = home.bits;
+    return true;
+}
+
 /* Positive references are stable image table slots shared across calls in a
  * realm. A closure holds its own property record, so two evaluations of the
  * same source function never share writes or constructor prototypes. */
@@ -5922,6 +5935,7 @@ static bool ta_guest_function_properties(ta_tinyscript_invocation *state, ta_bin
         constructor.key.hidden = true;
         if (!ta_new_record(state, state->root, &constructor)) return false;
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        if (function->callable_kind >= TA_JS_CLASS && !ta_install_home(state, *receiver, prototype)) return false;
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function->callable_kind < TA_JS_CLASS, false), prototype)) return false;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);
@@ -6724,7 +6738,8 @@ static bool ta_define_class_method(ta_tinyscript_invocation *state)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot redefine class prototype");
         if (!ta_function_properties(state, &target)) return false;
     } else if (!ta_constructor_prototype(state, target, &target)) return false;
-    if (!ta_name_new_function(state, method, name) ||
+    ta_binary64 home = is_static ? ta_pack_value(TA_FUNCTION, ref) : target;
+    if (!ta_install_home(state, method, home) || !ta_name_new_function(state, method, name) ||
         !ta_hidden_field(state, ta_record_at(state, ta_unpack_scalar(target)), key, method)) return false;
     ta_invalidate_fields(state);
     return ta_push(state, ref);
@@ -6739,7 +6754,9 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
             ta_map_pair pair = {.value = state->values[--state->value_count].bits};
             int32_t name = (int32_t)ta_pop(state);
             if (!ta_property_key(state, ta_pack_value(TA_STRING, name), &pair.key)) return false;
-            return ta_new_record(state, state->root, &pair);
+            if (!ta_new_record(state, state->root, &pair)) return false;
+            double ref = state->values[state->value_count - 1].number;
+            return ta_install_home(state, (ta_binary64){.bits = pair.value}, ta_pack_value(TA_RECORD, ref));
         }
         return ta_new_record(state, state->root, NULL);
     }
@@ -6764,7 +6781,7 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
         if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name)) return false;
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
-        if (!ta_put_data_field(state, record, &pair)) return false;
+        if (!ta_put_data_field(state, record, &pair) || !ta_install_home(state, value, ta_record_ref(record))) return false;
     }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
