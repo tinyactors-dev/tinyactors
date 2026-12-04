@@ -33,7 +33,7 @@ typedef struct {
     uint32_t argument;
     uint32_t target;
     union { double number; uint64_t bits; };
-    union { uint32_t block_end; uint32_t table_index; };
+    union { uint32_t block_end; uint32_t table_index; uint32_t global_slot; };
     uint8_t opcode;
     bool starts_empty;
     bool block_entry;
@@ -86,7 +86,15 @@ typedef struct { uint32_t *slots; uint32_t length; } ta_funcref_table;
 
 typedef struct { uint32_t offset; ta_bytes bytes; } ta_data_segment;
 
+typedef struct {
+    ta_binary64 initial;
+    uint32_t slot; /* One-based realm slot for mutable globals. */
+    uint8_t type;
+} ta_global;
+
 struct ta_tinyscript_module {
+    ta_global *globals;
+    uint32_t global_count, mutable_globals;
     ta_funcref_table *tables;
     uint32_t table_count;
     ta_type types[TA_MAX_TYPES];
@@ -131,6 +139,7 @@ enum { TA_FIELD_CACHE_SIZE = 8 };
 
 struct ta_tinyscript_invocation {
     const ta_tinyscript_module *module;
+    ta_binary64 *globals;
     ta_binary64 *slots;
     uint32_t slot_count;
     uint64_t result_bits;
@@ -569,6 +578,14 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return argument < state->module->type_count && instruction->table_index < state->module->table_count &&
                 ta_pop_type(state, TA_BOOLEAN) && ta_validate_call(state, &state->module->types[argument]);
         case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
+        case TA_OP_GLOBAL_GET: case TA_OP_GLOBAL_SET: {
+            if (argument >= state->module->global_count) return false;
+            const ta_global *global = &state->module->globals[argument];
+            instruction->bits = global->initial.bits;
+            instruction->global_slot = global->slot;
+            if (opcode == TA_OP_GLOBAL_SET) return global->slot && ta_pop_type(state, global->type);
+            return ta_push_type(state, global->type);
+        }
         case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET: case TA_OP_LOCAL_TEE:
             if (argument >= state->function->local_count) return false;
             if (instruction->opcode == TA_OP_LOCAL_GET)
@@ -1135,6 +1152,33 @@ static bool ta_decode_data(ta_input *section, ta_tinyscript_module *module, ta_a
     return true;
 }
 
+static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+{
+    uint32_t count = ta_unsigned(input);
+    if (count > (input->bytes.length - input->position) / 5 ||
+        count > (arena->capacity - arena->used) / sizeof(ta_global)) return false;
+    module->global_count = count;
+    module->globals = ta_allocate(arena, (size_t)count * sizeof(ta_global), _Alignof(ta_global));
+    if (count && !module->globals) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t type = ta_byte(input), writable = ta_byte(input), op = ta_byte(input);
+        if (!ta_value_type(type) || writable > 1 || op != TA_OP_I32_CONST + (TA_BOOLEAN - type)) return false;
+        ta_binary64 value = {0};
+        switch (type) {
+            case TA_BOOLEAN: value.number = ta_signed(input); break;
+            case TA_I64: value.bits = ta_signed64(input); break;
+            case TA_F32:
+                for (unsigned j = 0; j < 4; ++j) value.bits |= (uint32_t)ta_byte(input) << (j * 8);
+                break;
+            case TA_NUMBER: value.number = ta_double(input); break;
+            default: return false;
+        }
+        if (ta_byte(input) != TA_OP_END || input->failed) return false;
+        module->globals[i] = (ta_global){value, writable ? ++module->mutable_globals : 0, type};
+    }
+    return !input->failed;
+}
+
 static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -1186,6 +1230,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 }
                 break;
             }
+            case 6: if (!ta_decode_globals(&section, module, arena)) return false; break;
             case 7: if (!ta_decode_exports(&section, module)) return false; break;
             case 9: if (!ta_decode_elements(&section, module)) return false; break;
             case 10:
@@ -1306,6 +1351,15 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_module *module, ta
     if (!state->slots) return TA_TINYSCRIPT_LIMIT;
     state->slot_count = slot_count;
     for (uint32_t i = 0; i < slot_count; ++i) state->slots[i].bits = ta_tag_prefix(TA_VOID);
+    if (module->mutable_globals) {
+        if (module->mutable_globals > (arena.capacity - arena.used) / sizeof *state->globals) return TA_TINYSCRIPT_LIMIT;
+        state->globals = ta_allocate(&arena, module->mutable_globals * sizeof *state->globals, _Alignof(ta_binary64));
+        if (!state->globals) return TA_TINYSCRIPT_LIMIT;
+        for (uint32_t i = 0; i < module->global_count; ++i) {
+            const ta_global *global = &module->globals[i];
+            if (global->slot) state->globals[global->slot - 1] = global->initial;
+        }
+    }
     state->module = module;
     state->result_type = TA_VOID;
     state->status = TA_TINYSCRIPT_OK;
@@ -5406,6 +5460,11 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I64_OR: case TA_OP_I64_XOR: case TA_OP_I64_SHL: case TA_OP_I64_SHR_S:
         case TA_OP_I64_SHR_U: case TA_OP_I64_ROTL: case TA_OP_I64_ROTR:
             return ta_wide_binary(invocation, operation->opcode);
+        case TA_OP_GLOBAL_GET:
+            return ta_push_slot(invocation, operation->global_slot ? invocation->globals[operation->global_slot - 1] :
+                (ta_binary64){.bits = operation->bits});
+        case TA_OP_GLOBAL_SET:
+            invocation->globals[operation->global_slot - 1] = invocation->values[--invocation->value_count]; break;
         case TA_OP_LOCAL_GET: return ta_push_slot(invocation, frame->locals[operation->argument]);
         case TA_OP_LOCAL_TEE: frame->locals[operation->argument] = invocation->values[invocation->value_count - 1]; break;
         case TA_OP_LOCAL_SET: frame->locals[operation->argument] = invocation->values[--invocation->value_count]; break;
@@ -5822,6 +5881,12 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
         if (state->error_prototypes[i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->error_prototypes[i]));
+    if (state->module->explicit_abi && state->module->mutable_globals) {
+        for (uint32_t i = 0; i < state->module->global_count; ++i) {
+            const ta_global *g = &state->module->globals[i];
+            if (g->slot && (g->type == TA_I64 || g->type == TA_BOOLEAN)) ta_heap_root(&trace, state->globals[g->slot - 1]);
+        }
+    }
     for (uint32_t i = 0; i < state->slot_count; ++i)
         if (ta_tag_kind(state->slots[i].bits) != TA_NUMBER) ta_heap_root(&trace, state->slots[i]);
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->objects[-(ptrdiff_t)id].kept_next)
