@@ -1086,11 +1086,34 @@ static bool ta_tagged_call(const ta_operator *marker)
     return marker->kind == TA_METHOD_CALL && marker->branch_end != 0;
 }
 
+/* Whether the tag before the template at site ends an optional chain, which
+ * may not tag a template (ECMA-262 13.3.1.1). A parenthesized chain may. */
+static bool ta_optional_tag(const ta_tokens *source, uint32_t site)
+{
+    bool operand = true; /* A name or a bracketed group may end here, not only an accessor. */
+    for (uint32_t i = site; i > 0;) {
+        ta_token token = source->tokens[--i];
+        if (ta_is(token, "?.")) return true;
+        if (ta_is(token, ".")) operand = true;
+        else if (!operand) return false; /* The chain began at the name after this token. */
+        else if (ta_is(token, ")") || ta_is(token, "]")) {
+            for (uint32_t depth = 1; depth && i > 0;) {
+                ta_token inner = source->tokens[--i];
+                if (ta_is(inner, ")") || ta_is(inner, "]")) ++depth;
+                else if (ta_is(inner, "(") || ta_is(inner, "[")) --depth;
+            }
+        } else if (token.kind == TA_WORD) operand = false;
+        else return false;
+    }
+    return false;
+}
+
 /* The template at the reader's position is the call whose marker is on top: the template object
  * is its first argument, then each substitution in turn. */
 static bool ta_begin_tagged(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     uint32_t site = reader->position;
+    if (ta_optional_tag(reader->source, site)) return ta_error(reader, "an optional chain cannot tag a template");
     ta_operator *call = &expr->operators[expr->count - 1];
     call->branch_end = site + 1; /* A tagged call keeps its template's token, one-based. */
     if (!ta_template_object(reader, body, site)) return false;
