@@ -33,6 +33,11 @@ typedef struct { ta_tinyscript_bytes name; ta_tinyscript_bytes text; } ta_tinysc
 typedef ta_tinyscript_status (*ta_tinyscript_resolve_source)(void *context,
     ta_tinyscript_bytes name, ta_tinyscript_bytes *source);
 
+/* Compile a script source as a named () -> void entry point. Evaluating the
+ * export instantiates its declarations in the receiving realm. The export
+ * name is private to the embedder and introduces no guest binding. */
+typedef struct { uint32_t source; ta_tinyscript_bytes export_name; } ta_tinyscript_script;
+
 typedef struct {
     const ta_tinyscript_source *sources;
     uint32_t source_count;
@@ -41,6 +46,8 @@ typedef struct {
     ta_tinyscript_buffer workspace; /* Scratch. Contents discarded on return. */
     ta_tinyscript_resolve_source resolve; /* Optional. Called for missing named imports. */
     void *resolve_context;
+    const ta_tinyscript_script *scripts;
+    uint32_t script_count;
 } ta_tinyscript_compile_request;
 
 typedef struct {

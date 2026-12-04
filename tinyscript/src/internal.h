@@ -135,6 +135,7 @@ typedef struct {
     bool infer_result;
     bool arguments_main;
     bool generator;
+    bool script;
     ta_bytes code;
 } ta_function;
 
@@ -212,6 +213,7 @@ typedef struct {
     bool end_only;
 } ta_regex_table;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
+bool ta_valid_utf8(ta_bytes text);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_template_decode(ta_bytes text, ta_buffer *units);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);

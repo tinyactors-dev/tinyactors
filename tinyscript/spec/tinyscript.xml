@@ -248,7 +248,7 @@
     <feature name="throw" area="statements" status="partial">Ordinary functions throw arbitrary guest values through direct and indirect calls using a standard WebAssembly exception tag. Uncaught values reach the embedder by identity. Generator bodies support numeric throws.</feature>
     <feature name="try...catch" area="statements" status="partial">Ordinary try/catch preserves object identity and supports optional, mutable and captured catch bindings. The loader prepares handler ranges once. Tag matching and stack unwinding run only when an exception is raised. Ordinary and generator functions support nested try/finally and try/catch/finally. A finalizer runs for normal completion, return, throw, break and continue. Its own abrupt completion replaces the pending one. Ordinary returns keep their native WASM representation while cleanup runs, including across host requests. Catchable built-in errors remain in progress.</feature>
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
-    <feature name="var" area="statements" status="partial">Simple function-scoped names are initialized to undefined at entry. Initializers execute in source order. Repeated declarations share a binding with parameters and function declarations. Classic and for-of loops keep one shared variable across iterations. Module-level var and destructuring remain in scope.</feature>
+    <feature name="var" area="statements" status="partial">Simple function-scoped names are initialized to undefined at entry. Initializers execute in source order. Repeated declarations share a binding with parameters and function declarations. Classic and for-of loops keep one shared variable across iterations. Module var initializes once per realm. Script var and function declarations install shared global properties when that script is called. A repeated var declaration preserves the prior value. Script-level lexical declarations and destructuring remain in scope.</feature>
     <feature name="while" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="with" area="statements" status="excluded">Source modules are strict. Dynamic scope injection conflicts with statically resolved bindings.</feature>
     <feature name="Addition" area="operators" status="partial">Converts built-in operands to primitives after evaluating both expressions. Concatenates strings or adds a pair of Numbers or BigInts. Mixing numeric kinds traps. User-defined conversion hooks remain in scope.</feature>
@@ -619,7 +619,7 @@
     <function name="ta_tinyscript_compiler_init">Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</function>
     <function name="ta_tinyscript_check_syntax">Check a whole program or a single expression with the generated JS or TS grammar, selected by source extension. Return a byte offset for syntax failure. Binding and executable support are checked by the compiler.</function>
     <function name="ta_tinyscript_compile_with">Compile with a reusable compiler and separate operation scratch.</function>
-    <function name="ta_tinyscript_compile">Compile source modules into caller-owned WebAssembly bytes. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
+    <function name="ta_tinyscript_compile">Compile source modules and independently callable script sources into caller-owned WebAssembly bytes. Each script mapping names one source index and a unique UTF-8 WebAssembly export. Calling the export evaluates that script in the realm of the caller. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns.</function>
     <function name="ta_tinyscript_prepare">Validate a WebAssembly image and retain decoded immutable code in caller-owned workspace.</function>
     <function name="ta_tinyscript_start_program">Evaluate module initialization and then call the requested zero-argument export if present. An empty name evaluates initialization alone. Host effects use the same run and reply API.</function>
     <function name="ta_tinyscript_invoke">Start an exported function with explicit arguments and a caller-owned invocation region.</function>
@@ -749,6 +749,7 @@
     <signature name="text-range" arguments="i32 i64 i64" result="i32" extension="string"/>
     <signature name="text-search" arguments="i32 i64 i64" result="f64" extension="string"/>
     <signature name="four-values" arguments="i64 i64 i64 i64" result="i64" extension="object"/>
+    <signature name="named-value-write" arguments="i64 i32" result="void" extension="object"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -921,6 +922,8 @@
     <intrinsic id="167" name="host_request" type="value-pair" extension="host"/>
     <intrinsic id="168" name="number_case_index" type="key-in-array" extension="conversion"/>
     <intrinsic id="169" name="global_object" type="void-to-i32" extension="object"/>
+    <intrinsic id="170" name="global_declare" type="i32-to-void" extension="object"/>
+    <intrinsic id="171" name="global_put" type="named-value-write" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

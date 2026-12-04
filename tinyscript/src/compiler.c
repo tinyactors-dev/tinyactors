@@ -111,6 +111,7 @@ typedef struct {
     bool module;
     uint32_t flag;
     bool imported;
+    bool global; /* slot names an interned global object property. */
 } ta_binding;
 
 typedef struct ta_cleanup {
@@ -531,7 +532,7 @@ static bool ta_imports(ta_reader *reader, ta_program *program)
 static uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name)
 {
     for (uint32_t index = 0; index < program->function_count; ++index)
-        if (program->functions[index].source == source && ta_equal(program->functions[index].name, name))
+        if (!program->functions[index].script && program->functions[index].source == source && ta_equal(program->functions[index].name, name))
             return index;
     return UINT32_MAX;
 }
@@ -628,7 +629,11 @@ static bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bo
 static bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner)
 {
-    ta_include_module(program, compilation->request->entry_source);
+    const ta_tinyscript_compile_request *request = compilation->request;
+    bool entry_script = false;
+    for (uint32_t i = 0; i < request->script_count; ++i)
+        if (request->scripts[i].source == request->entry_source) entry_script = true;
+    if (!entry_script) ta_include_module(program, request->entry_source);
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
         if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[index], index})) return false;
@@ -681,6 +686,21 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
             if (program->imports[previous].source == item.source &&
                 ta_equal(program->imports[previous].name, item.name))
                 return ta_error(&reader, "duplicate import");
+    }
+    for (uint32_t i = 0; i < request->script_count; ++i) {
+        ta_tinyscript_script unit = request->scripts[i];
+        ta_reader at = {compilation, &program->sources[unit.source], unit.source, 0};
+        if (program->wanted[unit.source]) return ta_error(&at, "source is both a module and a script");
+        for (uint32_t j = 0; j < program->function_count; ++j) {
+            const ta_function *fn = &program->functions[j];
+            if (fn->exported && (fn->script || fn->source == request->entry_source) && ta_equal(fn->name, unit.export_name))
+                return ta_error(&at, "duplicate script export");
+        }
+        if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&at, "too many script entries");
+        program->wanted[unit.source] = true;
+        if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[unit.source], unit.source})) return false;
+        program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
+            .script = true, .name = unit.export_name, .end = at.source->count, .result_type = TA_VOID};
     }
     if (program->evaluate_modules) {
         if (program->function_count == TA_MAX_FUNCTIONS) return false;
@@ -2033,6 +2053,12 @@ static void ta_check_initialized(ta_body *body, uint32_t flag)
 
 static void ta_get_binding(ta_body *body, const ta_binding *b)
 {
+    if (b->global) {
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+        ta_integer(&body->writer, b->slot);
+        ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_READ_FIELD);
+        return;
+    }
     ta_check_initialized(body, b->flag);
     ta_index_instruction(&body->writer, b->module ? TA_OP_GLOBAL_GET : TA_OP_LOCAL_GET, b->slot);
     if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
@@ -2040,6 +2066,11 @@ static void ta_get_binding(ta_body *body, const ta_binding *b)
 
 static void ta_set_binding(ta_body *body, const ta_binding *b)
 {
+    if (b->global) {
+        ta_integer(&body->writer, b->slot);
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
+        return;
+    }
     ta_check_initialized(body, b->flag);
     if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
     else ta_index_instruction(&body->writer, b->module ? TA_OP_GLOBAL_SET : TA_OP_LOCAL_SET, b->slot);
@@ -2330,8 +2361,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 reader->position += 2;
                 return true;
             }
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, local->slot);
-            if (local->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
+            ta_get_binding(body, local);
             expression->types[expression->depth++] = local->type;
             expression->wants_operand = false;
         } else {
@@ -3891,6 +3921,24 @@ static bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *bi
     return true;
 }
 
+static ta_binding *ta_script_binding(ta_reader *r, ta_body *body, ta_token name)
+{
+    ta_binding *b = ta_local(body, name.text);
+    if (b && b->global) return b;
+    if (body->binding_count >= TA_MAX_LOCALS || b) {
+        ta_error(r, "global declaration conflicts with another binding or exceeds workspace");
+        return NULL;
+    }
+    uint32_t key;
+    if (!ta_intern_string(r, body, name, &key, NULL)) return NULL;
+    b = &body->bindings[body->binding_count++];
+    *b = (ta_binding){.name = name.text, .slot = key, .global = true, .declaration = UINT32_MAX,
+                      .writable = true, .type = TA_DYNAMIC};
+    ta_integer(&body->writer, key);
+    ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_DECLARE);
+    return b;
+}
+
 /* Instantiate var once per call, even when its statement never runs.
  * Uncaptured names live in tagged WASM locals. Closures share one cell
  * across blocks, redeclarations and loop iterations. */
@@ -3904,6 +3952,10 @@ static bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_b
         if (!name.function_var) continue;
         if (name.kind != TA_WORD || ta_is(name, "console"))
             return ta_error(reader, "unsupported var binding");
+        if (body->function->script) {
+            if (!ta_script_binding(reader, body, name)) return false;
+            continue;
+        }
         ta_binding *b = ta_local(body, name.text);
         if (b && b->declaration == UINT32_MAX) continue;
         bool parameter = b && b >= body->bindings + parameter_base &&
@@ -3950,8 +4002,7 @@ static bool ta_var_statement(ta_reader *reader, ta_body *body)
             uint8_t type = ta_compile_expression(reader, body);
             if (!type) return false;
             ta_box_value(body, type);
-            if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
-            else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, b->slot);
+            ta_set_binding(body, b);
         }
     } while (ta_take(reader, ","));
     return ta_end_statement(reader);
@@ -3971,6 +4022,17 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
         if (!depth && (declaration || ta_is(token, "let") || ta_is(token, "const"))) {
             ta_bytes name = declaration ? body->program->closures[token.closure - 1]->source.name :
                 reader->source->tokens[i + 1].text;
+            if (function_scope && body->function->script) {
+                if (!declaration) return ta_error(reader, "global lexical declarations require a realm lexical environment");
+                ta_token ident = {.kind = TA_WORD, .text = name};
+                ta_binding *b = ta_script_binding(reader, body, ident);
+                ta_reader at = *reader;
+                if (!b || !ta_emit_closure(&at, body, token.closure)) return false;
+                ta_box_value(body, TA_FUNCTION);
+                ta_set_binding(body, b);
+                i = body->program->closures[token.closure - 1]->after - 1;
+                continue;
+            }
             if (!declaration && function_scope) {
                 for (uint32_t j = 0; j < source->parameter_count; ++j)
                     if (ta_equal(source->parameters[j], name)) return ta_error(reader, "lexical declaration redeclares a parameter");
@@ -4002,6 +4064,7 @@ static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scop
     }
     for (uint32_t i = first; i < body->binding_count; ++i) {
         ta_binding *b = &body->bindings[i];
+        if (b->global) continue;
         ta_token head = reader->source->tokens[b->declaration - 1];
         if (head.form != TA_FORM_DECLARATION) continue;
         ta_reader at = *reader;
@@ -4276,6 +4339,7 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         return ta_end_statement(reader);
     }
     if (ta_take(reader, "return")) {
+        if (body->function->script) return ta_error(reader, "return outside a function");
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
         if (type == 0) return false;
@@ -4483,8 +4547,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (hoisted->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, hoisted->slot);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
         ta_box_value(body, value_type);
-        if (hoisted->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
-        else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, hoisted->slot);
+        ta_set_binding(body, hoisted);
     } else if (ta_captured(body, name)) {
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
         ta_box_value(body, value_type);
@@ -4969,7 +5032,14 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         }
     }
     uint32_t first = lexical ? lexical->capture_count : 0;
-    if ((!lexical || !lexical->arrow) && (body->generic_source || ta_captured(body, ta_text("this")))) {
+    if (function->script) {
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot >= TA_MAX_LOCALS) return ta_error(reader, "script this exceeds local workspace");
+        function->local_types[function->local_count++] = TA_RECORD;
+        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_OBJECT);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+        body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("this"), .slot = slot, .type = TA_RECORD};
+    } else if ((!lexical || !lexical->arrow) && (body->generic_source || ta_captured(body, ta_text("this")))) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = ta_text("this"), .type = body->generic_source ? TA_DYNAMIC : TA_VOID};
     }
@@ -5474,6 +5544,15 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         request->source_count > TA_MAX_FUNCTIONS || request->entry_source >= request->source_count ||
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return TA_TINYSCRIPT_INVALID;
+    if (request->script_count > request->source_count || (request->script_count && !request->scripts))
+        return TA_TINYSCRIPT_INVALID;
+    for (uint32_t i = 0; i < request->script_count; ++i) {
+        ta_tinyscript_script unit = request->scripts[i];
+        if (unit.source >= request->source_count || !unit.export_name.data || !unit.export_name.length ||
+            unit.export_name.length > UINT32_MAX || !ta_valid_utf8(unit.export_name) ||
+            ta_equal(unit.export_name, ta_text("tinyscript.exception")) ||
+            ta_equal(unit.export_name, ta_text("memory"))) return TA_TINYSCRIPT_INVALID;
+    }
     result->image.length = 0;
     result->diagnostic = (ta_tinyscript_diagnostic){0};
     ta_compilation compilation = {
