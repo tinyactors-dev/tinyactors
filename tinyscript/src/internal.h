@@ -26,6 +26,7 @@ enum {
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
     TA_FUNCTION = 14, /* Image-local function table identity. */
+    TA_ACCESSOR = 20, /* Private property storage, never a JS value. */
     TA_WEAK_REF = 17,
     TA_WEAK_MAP = 15,
     TA_WEAK_SET = 16,
@@ -211,6 +212,7 @@ typedef struct {
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;
     uint32_t call_arity;
+    uint32_t dispatch; /* One-based WASM function index of the guest call dispatcher. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;

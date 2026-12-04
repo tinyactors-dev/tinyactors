@@ -229,7 +229,7 @@ bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena)
 bool ta_map_define(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena)
 {
     if (map->dense) {
-        if (!pair->key.hidden && !pair->key.read_only && !pair->key.permanent)
+        if (!pair->key.hidden && !pair->key.read_only && !pair->key.permanent && ta_tag_kind(pair->value) != TA_ACCESSOR)
             return ta_map_put(map, pair, arena);
         if (!ta_materialize(map, arena)) return false;
     }

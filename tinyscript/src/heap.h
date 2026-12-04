@@ -96,7 +96,9 @@ typedef struct {
     ta_binary64 arguments[];
 } ta_bound_function;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_FREE } ta_object_kind;
+typedef struct { ta_binary64 get, set; } ta_accessor_descriptor;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
     uint8_t kind;
@@ -105,6 +107,7 @@ typedef struct {
     union {
         const ta_bigint *bigint;
         ta_record_shape *shape;
+        ta_accessor_descriptor accessor;
         ta_string_prefix string;
         ta_ordered_table *table;
         ta_array *array;

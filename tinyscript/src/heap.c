@@ -12,7 +12,7 @@ static void ta_mark_id(ta_heap_trace *trace, double candidate)
 static void ta_mark_typed(ta_heap_trace *trace, uint8_t kind, double scalar)
 {
     if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
-    else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT ||
+    else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT || kind == TA_ACCESSOR ||
              (ta_object_type(kind) && kind != TA_NATIVE)) ta_mark_id(trace, scalar);
 }
 
@@ -78,6 +78,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             for (uint32_t i = 0; i < f->count; ++i) ta_mark_word(trace, f->arguments[i].bits);
             break;
         }
+        case TA_OBJECT_ACCESSOR:
+            ta_mark_word(trace, object->value.accessor.get.bits);
+            ta_mark_word(trace, object->value.accessor.set.bits);
+            break;
         case TA_OBJECT_CELL: ta_mark_word(trace, object->value.cell); break;
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = object->value.closure;
@@ -190,7 +194,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
         }
         case TA_OBJECT_ITERATOR: return ta_span(p, obj->value.iterator, sizeof(ta_iterator), _Alignof(ta_iterator), false);
-        case TA_OBJECT_RESULT: case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: return true;
+        case TA_OBJECT_RESULT: case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: return true;
     }
     return false;
 }
@@ -296,7 +300,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
                 if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
             }
             break;
-        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: break;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_RESULT: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: break;
     }
 }
 
