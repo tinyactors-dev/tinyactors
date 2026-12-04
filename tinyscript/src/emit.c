@@ -197,6 +197,20 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_write(&module, (ta_bytes){header, sizeof header});
     ta_export_abi(&body, image);
     ta_section(&module, 0, &body);
+    if (image->table_count > TA_FIRST_GUEST_SLOT) {
+        ta_name(&body, ta_text("tinyscript.functions"));
+        ta_write_byte(&body, 1);
+        for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
+            uint32_t ref = image->table_functions[slot];
+            if (!ref) continue;
+            const ta_function *fn = &image->functions[ref - 1];
+            ta_write_unsigned(&body, slot);
+            ta_write_byte(&body, fn->callable_kind);
+            ta_write_unsigned(&body, fn->source_arity);
+            ta_write_unsigned(&body, fn->name_offset);
+        }
+        ta_section(&module, 0, &body);
+    }
     ta_import_types types = {0};
     ta_types(&body, image, &types);
     ta_section(&module, 1, &body);

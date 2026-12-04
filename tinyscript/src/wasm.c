@@ -75,6 +75,8 @@ typedef struct {
     uint32_t handler_count;
     const uint8_t *source_signature; /* result followed by parameter types */
     ta_bytes name;
+    uint32_t name_offset;
+    uint8_t callable_kind, source_arity;
     ta_instruction *instructions;
     uint32_t count;
     uint32_t local_count;
@@ -114,7 +116,7 @@ struct ta_tinyscript_module {
     bool memory_writable;
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS];
-    ta_bytes abi_records;
+    ta_bytes abi_records, callable_records;
     bool explicit_abi;
     bool scalar_abi;
     bool input_memory;
@@ -1183,8 +1185,33 @@ static bool ta_bind_abi_records(ta_tinyscript_module *module)
 
 /* Earlier Tinyscript images used a fixed import list and had no ABI
  * section. Only that layout implies the legacy boolean and input conventions. */
+static bool ta_bind_callables(ta_tinyscript_module *module)
+{
+    ta_input entries = {module->callable_records, 0, false};
+    while (entries.position < entries.bytes.length) {
+        uint32_t slot = ta_unsigned(&entries);
+        uint8_t kind = ta_byte(&entries);
+        uint32_t arity = ta_unsigned(&entries), offset = ta_unsigned(&entries);
+        if (entries.failed || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
+            slot >= module->tables[0].length || (kind != TA_JS_CALLABLE && kind != TA_JS_CONSTRUCTOR) ||
+            arity > TA_SOURCE_PARAMETERS || offset > module->data.length || module->data.length - offset < 4)
+            return false;
+        const uint8_t *p = module->data.data + offset;
+        uint32_t units = p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+        uint32_t ref = module->tables[0].slots[slot];
+        if (units > (module->data.length - offset - 4) / 2 || ref <= module->import_count ||
+            ref > module->function_count || module->functions[ref - 1].callable_kind) return false;
+        ta_prepared_function *fn = &module->functions[ref - 1];
+        fn->callable_kind = kind;
+        fn->source_arity = (uint8_t)arity;
+        fn->name_offset = offset;
+    }
+    return true;
+}
+
 static bool ta_finish_abi(ta_tinyscript_module *module)
 {
+    if (!ta_bind_callables(module)) return false;
     if (module->explicit_abi) {
         if (module->abi_records.length != 0 && !ta_bind_abi_records(module)) return false;
         module->scalar_abi = true;
@@ -1206,6 +1233,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
 {
     ta_bytes name = ta_read_name(section);
     if (section->failed) return false;
+    if (ta_equal(name, ta_text("tinyscript.functions"))) {
+        if (module->callable_records.data || ta_byte(section) != 1) return false;
+        module->callable_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed && module->callable_records.length != 0;
+    }
     if (!ta_equal(name, ta_text("tinyscript.abi"))) return true;
     uint8_t version = ta_byte(section);
     if (module->explicit_abi || (version != 1 && version != 2)) return false;
