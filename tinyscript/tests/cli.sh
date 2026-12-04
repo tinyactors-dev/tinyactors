@@ -214,6 +214,14 @@ for js in 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Objec
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
     grep -q trap "$scratch/primitive-error"
 done
+test "$("$binary" run tests/exponentiation.js)" = 0
+for ext in js ts; do
+    for expr in '-2 ** 2' '+1 ** 2' '2 ** -3 ** 1' '!true ** 2' 'typeof 2 ** 3'; do
+        printf 'export function main(){ return %s; }\n' "$expr" > "$scratch/invalid-power.$ext"
+        if "$binary" compile --out "$scratch/build/" "$scratch/invalid-power.$ext" > "$scratch/power-error" 2>&1; then exit 1; fi
+        grep -Eq "syntax|invalid source" "$scratch/power-error"
+    done
+done
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0

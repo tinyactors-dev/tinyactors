@@ -892,7 +892,7 @@ enum { TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
 static bool ta_binary(ta_token token, ta_operator *operator)
 {
     static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
-        {"*", TA_OP_F64_MUL, 10}, {"/", TA_OP_F64_DIV, 10}, {"%", TA_NUMERIC_REMAINDER, 10},
+        {"**", TA_NUMERIC_POWER, 11}, {"*", TA_OP_F64_MUL, 10}, {"/", TA_OP_F64_DIV, 10}, {"%", TA_NUMERIC_REMAINDER, 10},
         {"+", TA_OP_F64_ADD, 9}, {"-", TA_OP_F64_SUB, 9},
         {"<", TA_OP_F64_LT, 7}, {"<=", TA_OP_F64_LE, 7},
         {">", TA_OP_F64_GT, 7}, {">=", TA_OP_F64_GE, 7},
@@ -928,6 +928,7 @@ static uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
         case TA_OP_F64_MUL: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_MULTIPLY); return TA_BIGINT;
         case TA_OP_F64_DIV: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_DIVIDE); return TA_BIGINT;
         case TA_NUMERIC_REMAINDER: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_REMAINDER); return TA_BIGINT;
+        case TA_NUMERIC_POWER: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_POWER); return TA_BIGINT;
         case TA_OP_F64_NEG: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_NEGATE); return TA_BIGINT;
         default: break;
     }
@@ -1420,7 +1421,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             return true;
         }
     }
-    if (operator.kind == TA_BINARY && (operator.opcode == TA_NUMERIC_REMAINDER ||
+    if (operator.kind == TA_BINARY && (operator.opcode == TA_NUMERIC_REMAINDER || operator.opcode == TA_NUMERIC_POWER ||
         (operator.opcode >= TA_OP_F64_SUB && operator.opcode <= TA_OP_F64_DIV))) {
         uint8_t left = expression->types[expression->depth - 2], right = expression->types[expression->depth - 1];
         if (left != right || (left != TA_NUMBER && left != TA_BIGINT)) {
@@ -1486,6 +1487,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             --body->labels;
         }
     } else if (operator.opcode == TA_NUMERIC_REMAINDER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
+    else if (operator.opcode == TA_NUMERIC_POWER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_POWER);
     else ta_write_byte(&body->writer, operator.opcode);
     return true;
 }
@@ -3896,7 +3898,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     ta_error(reader, "parenthesize nullish coalescing with logical operators");
                     return 0;
                 }
-                if (top->precedence < operator.precedence) break;
+                if (top->precedence < operator.precedence ||
+                    (top->opcode == TA_NUMERIC_POWER && operator.opcode == TA_NUMERIC_POWER)) break;
                 if (!ta_reduce(reader, body, &expression)) return 0;
             }
             if (operator.kind == TA_BINARY) operator.code_start = body->writer.output->length;
@@ -4366,6 +4369,7 @@ static bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
         {"+=", TA_OP_F64_ADD},
         {"-=", TA_OP_F64_SUB},
         {"*=", TA_OP_F64_MUL},
+        {"**=", TA_NUMERIC_POWER},
         {"%=", TA_NUMERIC_REMAINDER},
         {"&=", TA_OP_I32_AND},
         {"|=", TA_OP_I32_OR},
@@ -4450,6 +4454,8 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
         ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
     } else if (opcode == TA_NUMERIC_REMAINDER) {
         ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
+    } else if (opcode == TA_NUMERIC_POWER) {
+        ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_POWER);
     } else if (opcode != 0) {
         ta_write_byte(&body->writer, opcode);
     }

@@ -161,7 +161,7 @@
     <feature name="Iterator" area="built-in" global-type="function" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
     <feature name="JSON" area="built-in" global-type="object" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. JSON.stringify serializes data properties with well-formed UTF-16 escaping, property selection, and indentation. Callable hooks remain planned.</feature>
     <feature name="Map" area="built-in" global-type="function" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
-    <feature name="Math" area="built-in" global-type="object" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, fround, sqrt, trunc, min and max lower to standard WASM. Reference arguments are converted in source order after all argument expressions run. Pure numeric prefixes fold directly. clz32, imul, round, sign and f16round are available as callable native functions. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
+    <feature name="Math" area="built-in" global-type="object" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, fround, sqrt, trunc, min and max lower to standard WASM. Reference arguments are converted in source order after all argument expressions run. Pure numeric prefixes fold directly. clz32, imul, pow, round, sign and f16round are available as callable native functions. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
     <feature name="NaN" area="built-in" global-type="number" status="partial">Global reads produce a binary64 NaN and respect local bindings. The matching own global property is non-enumerable and read-only. General descriptor APIs remain planned.</feature>
     <feature name="Number" area="built-in" global-type="function" status="partial">Decimal and binary/octal/hexadecimal source literals round to binary64. Decimal exponents and numeric separators are supported. All standard numeric constants and the four noncoercing Number predicates are implemented. Number(value) accepts Numbers, BigInts, booleans, null, undefined and UTF-16 numeric strings. Strings follow StringNumericLiteral syntax and invalid strings produce NaN. Number.parseInt and Number.parseFloat share the original global function identities. Primitive Number property reads inherit a mutable realm prototype. Exact toFixed, toPrecision, toExponential and valueOf support detached calls with a valid receiver. Boxed Number construction and radix and locale-aware formatting remain open.</feature>
     <feature name="Object" area="built-in" global-type="function" status="partial">Object.create with null or an ordinary-object prototype, getPrototypeOf, setPrototypeOf and hasOwn execute for data properties. Setting a cyclic prototype traps. Object literals share an invocation-local Object.prototype with native toString, valueOf, hasOwnProperty, isPrototypeOf and the legacy prototype accessor. Descriptor objects, additional intrinsic prototypes and exotic receivers remain in scope.</feature>
@@ -271,8 +271,8 @@
     <feature name="Division" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
     <feature name="Division_assignment" area="operators" status="partial">Number and BigInt operands of matching type use ECMAScript numeric semantics. BigInt division by zero throws RangeError.</feature>
     <feature name="Equality" area="operators" status="partial">Abstract equality supports primitive coercion, exact mixed BigInt comparisons, object identity, and supported object-to-primitive conversions.</feature>
-    <feature name="Exponentiation" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="Exponentiation_assignment" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="Exponentiation" area="operators" status="partial">Right-associative Number or BigInt exponentiation. The base of a power cannot be an unparenthesized unary expression. A negative BigInt exponent throws RangeError. Custom coercion callbacks remain planned.</feature>
+    <feature name="Exponentiation_assignment" area="operators" status="partial">Local, captured, module and global bindings support exponentiation assignment statements. Assignment expressions and property references remain planned.</feature>
     <feature name="Function_call" area="operators" status="partial">Call a named function, select one at runtime, or call a property by name or computed key. Arguments evaluate once in source order. Generic entries receive undefined for missing arguments and drop excess arguments after evaluation.</feature>
     <feature name="Greater_than" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
     <feature name="Greater_than_or_equal" area="operators" status="partial">Available for supported scalar expressions and statements.</feature>
@@ -387,6 +387,7 @@
     <member path="Math.sqrt" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.trunc" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.clz32" static-length="1" status="partial" evidence="tests/math-exact.js">Counts leading zero bits of the unsigned 32-bit conversion. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.pow" static-length="2" status="partial" evidence="tests/exponentiation.js">Converts each operand to Number in source order and uses the same binary64 power operation as the exponentiation operator. User callbacks for object coercion remain open.</member>
     <member path="Math.imul" static-length="2" status="partial" evidence="tests/math-exact.js">Multiplies two unsigned 32-bit conversions and returns the signed low word. Object arguments use the shared numeric conversion.</member>
     <member path="Math.round" static-length="1" status="partial" evidence="tests/math-exact.js">Rounds half-integers toward positive infinity while preserving negative zero. Object arguments use the shared numeric conversion.</member>
     <member path="Math.sign" static-length="1" status="partial" evidence="tests/math-exact.js">Returns the sign and preserves negative zero and NaN. Object arguments use the shared numeric conversion.</member>
@@ -621,7 +622,7 @@
     <method name="log2" implementation="planned"/>
     <method name="max" implementation="fold" opcode="f64.max"/>
     <method name="min" implementation="fold" opcode="f64.min"/>
-    <method name="pow" implementation="planned"/>
+    <method name="pow" implementation="native"/>
     <method name="random" implementation="host"/>
     <method name="round" implementation="native"/>
     <method name="sign" implementation="native"/>
@@ -654,7 +655,7 @@
     <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
     <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
-    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/collection.c src/number.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
+    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/collection.c src/number.c src/power.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
     <module path="src/source.c" layer="compiler" needs="src/internal.h src/number.h build/unicode.inc src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection, and original source locations.</module>
     <module path="spec/array-visitors.xsl" layer="tool" needs="spec/tinyscript.xml" uses="sxml">Generate ordinary TypeScript traversal bodies from each array method's iteration policy.</module>
@@ -668,11 +669,12 @@
     <module path="src/heap.c" layer="runtime" needs="src/heap.h src/common.c">Iterative tracing and in-place compaction with caller-supplied planning scratch.</module>
     <module path="src/scalar.h" layer="runtime" needs="src/internal.h">IEEE scalar lane operations.</module>
     <module path="src/scalar.c" layer="runtime" needs="src/scalar.h build/instructions.inc">Binary32 lane arithmetic and freestanding floating-point rounding.</module>
-    <module path="src/wasm.c" layer="runtime" needs="src/scalar.h src/scalar.c src/internal.h src/json.h src/json.c src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/wasm.c" layer="runtime" needs="src/scalar.h src/scalar.c src/power.c src/internal.h src/json.h src/json.c src/heap.h src/heap.c src/collection.c src/number.h src/number.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the host UTF-8 boundary. URI functions reject malformed scalar escapes. Annex B escape and unescape operate on individual code units.</module>
     <module path="src/json.h" layer="runtime" needs="src/internal.h">JSON tokens over a UTF-16 source and their decoded string sizes.</module>
     <module path="src/json.c" layer="runtime" needs="src/json.h src/common.c">Scan the JSON grammar and unescape strings into caller storage.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
+    <module path="src/power.c" layer="runtime" needs="src/number.h src/scalar.h src/scalar.c">Freestanding binary64 exponentiation shared by the operator and Math.pow, adapted from the V8 fdlibm kernel.</module>
     <module path="src/number.c" layer="runtime" needs="src/number.h build/unicode.inc">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
     <module path="src/bigint.c" layer="runtime" needs="build/instructions.inc src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
@@ -1018,6 +1020,8 @@
     <intrinsic id="180" name="script_environment" type="record-field" extension="object"/>
     <intrinsic id="181" name="initialize_lexical" type="named-value-write" extension="object"/>
     <intrinsic id="182" name="number_prototype" type="void-to-i32" extension="object"/>
+    <intrinsic id="183" name="number_power" type="numbers-to-number" extension="arithmetic"/>
+    <intrinsic id="184" name="bigint_power" type="pair-to-i32" extension="bigint"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

@@ -1853,9 +1853,15 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
     if (intrinsic == TA_INTRINSIC_BIGINT_NEGATE)
         return ta_managed_store(invocation, ta_bigint_negate(&invocation->managed, right));
     /* Resolve both handles before allocating. Values are immutable. */
-    const ta_bigint *left = ta_bigint_at(invocation, ta_pop(invocation));
+    double left_handle = ta_pop(invocation);
+    const ta_bigint *left = ta_bigint_at(invocation, left_handle);
     if (left == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_BIGINT_COMPARE) return ta_push(invocation, ta_bigint_compare(left, right));
+    if (intrinsic == TA_INTRINSIC_BIGINT_POWER) {
+        if (right->negative) return ta_language_error(invocation, TA_ERROR_RANGEERROR, "BigInt exponent must be nonnegative");
+        const ta_bigint *result = ta_bigint_power(&invocation->managed, left, right);
+        return result == left ? ta_push(invocation, left_handle) : ta_managed_store(invocation, result);
+    }
     ta_bigint_operator operator;
     switch (intrinsic) {
         case TA_INTRINSIC_BIGINT_ADD: operator = TA_BIGINT_ADD; break;
@@ -4138,7 +4144,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_math_function_opcodes[id]) return ta_invoke_math_opcode(state, ta_math_function_opcodes[id], args);
     switch (id) {
-        case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
+        case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:
             return ta_invoke_math_exact(state, id, arg, second);
         case TA_NATIVE_GLOBAL_ESCAPE: return ta_invoke_escape(state, TA_LEGACY_ESCAPE, arg);
@@ -5963,6 +5969,7 @@ static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
         case TA_OP_F64_MUL: operation = TA_INTRINSIC_BIGINT_MULTIPLY; break;
         case TA_OP_F64_DIV: operation = TA_INTRINSIC_BIGINT_DIVIDE; break;
         case TA_NUMERIC_REMAINDER: operation = TA_INTRINSIC_BIGINT_REMAINDER; break;
+        case TA_NUMERIC_POWER: operation = TA_INTRINSIC_BIGINT_POWER; break;
         default: if (!bitwise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
@@ -5979,6 +5986,7 @@ static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
         case TA_OP_F64_SUB: result = left.number - right.number; break;
         case TA_OP_F64_MUL: result = left.number * right.number; break;
         case TA_OP_F64_DIV: result = left.number / right.number; break;
+        case TA_NUMERIC_POWER: result = ta_number_power(left.number, right.number); break;
         default: result = ta_number_remainder(left.number, right.number); break;
     }
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
@@ -6361,10 +6369,10 @@ static bool ta_invoke_math_exact(ta_tinyscript_invocation *state, uint32_t metho
     double x;
     if (!ta_require_number(state, first, &x)) return false;
     switch (method) {
-        case TA_NATIVE_STATIC_MATH_IMUL: {
+        case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: {
             double y;
             if (!ta_require_number(state, second, &y)) return false;
-            x = ta_integer_value(ta_number_word(x) * ta_number_word(y));
+            x = method == TA_NATIVE_STATIC_MATH_POW ? ta_number_power(x, y) : ta_integer_value(ta_number_word(x) * ta_number_word(y));
             break;
         }
         case TA_NATIVE_STATIC_MATH_CLZ32: x = ta_integer_count(TA_OP_I32_CLZ, ta_number_word(x)); break;
@@ -6759,7 +6767,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 uint32_t intrinsic = invocation->module->imports[callee];
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
-                    intrinsic == TA_INTRINSIC_BIGINT_REMAINDER)
+                    intrinsic == TA_INTRINSIC_BIGINT_REMAINDER || intrinsic == TA_INTRINSIC_BIGINT_POWER)
                     return ta_bigint_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_VALUE_TO_NUMBER && intrinsic <= TA_INTRINSIC_VALUE_TO_BIGINT)
                     return ta_value_convert(invocation, intrinsic);
@@ -6913,10 +6921,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_VALUE_LOOSE_EQUAL) return ta_loose_equal(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TRUTH || intrinsic == TA_INTRINSIC_VALUE_EQUAL)
                     return ta_value_test(invocation, intrinsic);
-                if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER) {
+                if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER || intrinsic == TA_INTRINSIC_NUMBER_POWER) {
                     double right = ta_pop(invocation);
                     double *left = &invocation->values[invocation->value_count - 1].number;
-                    *left = ta_number_remainder(*left, right);
+                    *left = intrinsic == TA_INTRINSIC_NUMBER_POWER ? ta_number_power(*left, right) : ta_number_remainder(*left, right);
                     return true;
                 }
                 if ((intrinsic >= TA_INTRINSIC_STRING_REPEAT && intrinsic <= TA_INTRINSIC_STRING_PAD_END) ||
