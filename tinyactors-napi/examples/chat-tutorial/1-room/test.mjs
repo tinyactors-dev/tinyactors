@@ -6,8 +6,6 @@ import { run } from './main.mjs';
 // the lines between two "--" lines, as a sorted list.
 const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => phase.split('\n').filter(Boolean).sort());
 
-for (const datamodel of ['ecmascript']) {
-  test(`1-room, ${datamodel}: a post reaches every member`, async () => {
-    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })), phases(['ada sees ada: hi', 'bob sees ada: hi']));
-  });
-}
+test(`1-room: a post reaches every member`, async () => {
+  assert.deepEqual(phases(await run()), phases(['ada sees ada: hi', 'bob sees ada: hi']));
+});

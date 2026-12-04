@@ -29,5 +29,10 @@ node examples/chat-tutorial/1-room/main.mjs
 mise run examples chat-tutorial     # every step's test, under node and bun
 ```
 
-The charts use the `ecmascript` datamodel. The tests run each step on
-the native datamodel and on quickjs.
+The charts are `datamodel="ecmascript"`, portable charts that run on
+QuickJS, the host's default. Their logic is their own: the workspace's
+helpers (a chart-level `<script>`: a room's name checked, who is online)
+and the `delete`s of the user's scripts work on the charts' own `<data>`,
+and every value is plain data. They call none of the application's code,
+so nothing ties them to the host's runtime; the application's side is the
+I/O processors.
