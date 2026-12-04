@@ -27,8 +27,11 @@ static int generator(regions memory)
     static const uint8_t source[] =
         "export function* batches(start: number): number { "
         "let processed = yield start + 1; yield start - processed; return start; }";
+    static const uint8_t replacement[] =
+        "export function* batches(start: number): number { "
+        "let processed = yield start + 101; yield start + 100 - processed; return start; }";
     static const uint8_t name[] = "batches";
-    const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
+    ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
     const ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
@@ -48,22 +51,29 @@ static int generator(regions memory)
     ta_tinyscript_invocation *first;
     ta_tinyscript_invocation *second;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start first generator")) return 0;
-    invoke.workspace.data = memory.other_frames;
-    start = 20;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second generator")) return 0;
     ta_tinyscript_outcome outcome;
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
                outcome.number == 11 && outcome.request == 1, "first yield includes its arithmetic operand")) return 0;
+
+    input.text = (ta_bytes){replacement, sizeof replacement - 1};
+    compiled.image = (ta_buffer){memory.compiler, IMAGE_BYTES, 0};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile replacement while parked")) return 0;
+    prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
+    prepare.workspace = (ta_buffer){(uint8_t *)memory.compiler + IMAGE_BYTES, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare replacement while parked")) return 0;
+    invoke.workspace.data = memory.other_frames;
+    start = 20;
+    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start replacement generator")) return 0;
     if (!check(ta_tinyscript_run(second, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
-               outcome.number == 21 && outcome.request == 1, "second yield uses its independent parameter")) return 0;
+               outcome.number == 121 && outcome.request == 1, "new invocation uses the replacement image")) return 0;
     ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, 1, 5};
     if (!check(ta_tinyscript_resume(second, &next) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(second, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
-               outcome.number == 15 && outcome.request == 2, "resume second before first")) return 0;
+               outcome.number == 115 && outcome.request == 2, "resume replacement before old invocation")) return 0;
     next.number = 3;
     if (!check(ta_tinyscript_resume(first, &next) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
-               outcome.number == 7 && outcome.request == 2, "first preserves its own frame")) return 0;
+               outcome.number == 7 && outcome.request == 2, "old invocation preserves its code and frame")) return 0;
     next.request = 2;
     next.kind = TA_TINYSCRIPT_THROW;
     next.number = 40;
@@ -81,8 +91,9 @@ static int fuel(regions memory)
 {
     static const uint8_t filename[] = "loop.js";
     static const uint8_t source[] =
+        "function weight(i) { let base = i * (i + 1); if (i < 10) { return base; } return base + 10; } "
         "export function main() { let sum = 0; "
-        "for (let i = 0; i < 20; i++) { sum = sum + i * (i + 1); } return sum; }";
+        "for (let i = 0; i < 20; i++) { let term = weight(i); sum = sum + term; } return sum; }";
     static const uint8_t name[] = "main";
     const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
     const ta_tinyscript_compile_request request = {
@@ -112,7 +123,7 @@ static int fuel(regions memory)
     invoke.workspace.data = memory.other_frames;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
     ta_tinyscript_outcome whole;
-    if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2660,
+    if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2760,
                "whole loop result")) return 0;
     ta_tinyscript_outcome step;
     for (uint64_t instruction = 1; instruction <= whole.instructions; ++instruction) {

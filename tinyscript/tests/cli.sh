@@ -28,6 +28,9 @@ cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
 #   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
 test "$("$binary" run "$scratch/integer.wasm")" = 23
+# Preserve 10 below the block, and carry 23 while discarding its sibling 7.
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\026\001\024\000\101\012\002\177\101\007\101\027\101\001\015\000\032\032\101\011\013\152\013' > "$scratch/typed-block.wasm"
+test "$("$binary" run "$scratch/typed-block.wasm")" = 33
 # The same shape with i32.const 1, i32.const 0, i32.div_s.
 printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\011\001\007\000\101\001\101\000\155\013' > "$scratch/divide.wasm"
 if "$binary" run "$scratch/divide.wasm" > "$scratch/error" 2>&1; then exit 1; fi

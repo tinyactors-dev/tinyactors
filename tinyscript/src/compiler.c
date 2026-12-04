@@ -772,6 +772,86 @@ static bool ta_local_arguments(ta_bytes code, ta_arguments *arguments)
     return position == code.length;
 }
 
+/* Small scalar helpers can run in the caller's frame. Their explicit
+ * returns become branches to the end of one Wasm block with a result. */
+static bool ta_inline_branch_body(const ta_function *function)
+{
+    ta_bytes code = function->code;
+    if (function->result_type == TA_VOID || function->result_type == TA_BIGINT ||
+        code.length < 4 || code.length > 192 ||
+        code.data[code.length - 2] != TA_OP_UNREACHABLE || code.data[code.length - 1] != TA_OP_END)
+        return false;
+    size_t position = 0;
+    size_t end = code.length - 1;
+    while (position < end) {
+        uint8_t opcode = code.data[position++];
+        switch (opcode) {
+            case TA_OP_LOCAL_GET: case TA_OP_LOCAL_SET:
+                if (position == end) return false;
+                uint32_t slot = code.data[position++];
+                if (slot >= function->parameter_count + function->local_count ||
+                    (opcode == TA_OP_LOCAL_SET && slot < function->parameter_count)) return false;
+                break;
+            case TA_OP_F64_CONST: if (end - position < 8) return false; position += 8; break;
+            case TA_OP_I32_CONST: if (position == end || code.data[position++] > 1) return false; break;
+            case TA_OP_BLOCK: case TA_OP_IF:
+                if (position == end) return false;
+                uint8_t type = code.data[position++];
+                if (type != TA_VOID && type != TA_BOOLEAN && type != TA_NUMBER) return false;
+                break;
+            case TA_OP_ELSE: case TA_OP_END: case TA_OP_RETURN: case TA_OP_UNREACHABLE:
+            case TA_OP_I32_EQZ: case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_DROP: case TA_OP_F64_NEG:
+            case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
+            case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_GT:
+            case TA_OP_F64_LE: case TA_OP_F64_GE: break;
+            default: return false;
+        }
+    }
+    return true;
+}
+
+typedef struct {
+    const ta_arguments *arguments;
+    uint32_t first_local;
+    bool branch_body;
+} ta_inline_frame;
+
+static void ta_copy_inline_body(ta_writer *writer, const ta_function *callee, ta_inline_frame frame)
+{
+    uint32_t depth = 0;
+    if (frame.branch_body) {
+        ta_write_byte(writer, TA_OP_BLOCK);
+        ta_write_byte(writer, callee->result_type);
+    }
+    size_t position = 0;
+    size_t end = callee->code.length - (frame.branch_body ? 1u : 3u);
+    while (position < end) {
+        uint8_t opcode = callee->code.data[position++];
+        if (opcode == TA_OP_LOCAL_GET || opcode == TA_OP_LOCAL_SET) {
+            uint32_t slot = callee->code.data[position++];
+            uint32_t replacement = slot < callee->parameter_count ? frame.arguments->slots[slot] :
+                frame.first_local + slot - callee->parameter_count;
+            ta_index_instruction(writer, opcode, replacement);
+        } else if (opcode == TA_OP_RETURN) {
+            ta_index_instruction(writer, TA_OP_BR, depth);
+        } else {
+            ta_write_byte(writer, opcode);
+            size_t literal = 0;
+            if (opcode == TA_OP_F64_CONST) literal = 8;
+            else if (opcode == TA_OP_I32_CONST) literal = 1;
+            else if (opcode == TA_OP_BLOCK || opcode == TA_OP_IF) {
+                literal = 1;
+                ++depth;
+            } else if (opcode == TA_OP_END) {
+                --depth;
+            }
+            ta_write(writer, (ta_bytes){callee->code.data + position, literal});
+            position += literal;
+        }
+    }
+    if (frame.branch_body) ta_write_byte(writer, TA_OP_END);
+}
+
 static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
 {
     const ta_function *callee = &body->program->functions[index];
@@ -781,12 +861,14 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
     ta_arguments arguments = {.count = count};
     ta_buffer *output = body->writer.output;
     bool locals = ta_local_arguments((ta_bytes){output->data + start, output->length - start}, &arguments);
-    if (callee == caller || (!locals && count > TA_MAX_LOCALS - base) || !ta_leaf_expression(callee)) {
+    uint32_t needed = callee->local_count + (locals ? 0u : count);
+    bool leaf = ta_leaf_expression(callee);
+    if (callee == caller || needed > TA_MAX_LOCALS - base || (!leaf && !ta_inline_branch_body(callee))) {
         ta_index_instruction(&body->writer, TA_OP_CALL, index + (body->program->bigint ? TA_ALL_INTRINSICS : TA_BASE_INTRINSICS));
         return;
     }
     if (locals) {
-        /* Reading a local has no effect, and the leaf cannot change any locals. */
+        /* The helper reads but does not write parameters. */
         output->length = start;
     } else {
         for (uint32_t parameter = 0; parameter < count; ++parameter) {
@@ -796,20 +878,10 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
         for (uint32_t parameter = count; parameter != 0;)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, base + --parameter);
     }
-
-    size_t position = 0;
-    size_t end = callee->code.length - 3;
-    while (position < end) {
-        uint8_t opcode = callee->code.data[position++];
-        if (opcode == TA_OP_LOCAL_GET) {
-            ta_index_instruction(&body->writer, opcode, arguments.slots[callee->code.data[position++]]);
-        } else {
-            ta_write_byte(&body->writer, opcode);
-            size_t literal = opcode == TA_OP_F64_CONST ? 8u : opcode == TA_OP_I32_CONST ? 1u : 0u;
-            ta_write(&body->writer, (ta_bytes){callee->code.data + position, literal});
-            position += literal;
-        }
-    }
+    uint32_t first_local = caller->parameter_count + caller->local_count;
+    for (uint32_t local = 0; local < callee->local_count; ++local)
+        caller->local_types[caller->local_count++] = callee->local_types[local];
+    ta_copy_inline_body(&body->writer, callee, (ta_inline_frame){&arguments, first_local, !leaf});
 }
 
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)

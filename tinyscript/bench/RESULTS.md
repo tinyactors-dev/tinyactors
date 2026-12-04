@@ -13,15 +13,17 @@ two numeric loops and `2450000` for the reconnect policy.
 
 | Workload | Tinyscript instructions | QuickJS-ng instructions | Tinyscript change relative to QuickJS-ng |
 | --- | ---: | ---: | ---: |
-| Numeric loop | 144,301,010 | 155,584,103 | 7.3% fewer |
-| Numeric loop with a helper | 144,301,029 | 236,884,493 | 39.1% fewer |
-| Branching reconnect policy | 676,301,311 | 576,553,929 | 17.3% more |
+| Numeric loop | 148,200,891 | 155,584,103 | 4.7% fewer |
+| Numeric loop with a helper | 148,200,910 | 236,884,493 | 37.4% fewer |
+| Branching reconnect policy | 516,151,090 | 576,553,929 | 10.5% fewer |
 
 The first scalar implementation retired 178,200,819 instructions on the
 numeric loop. Resolving arithmetic operands at image preparation removed
 stack traffic from execution. The helper is eligible for inlining, so calls
-and frame setup disappear from the second loop. Resolving branch destinations
-at preparation and applying prepared conditions directly brought the
-reconnect workload from 873,701,281 to 659,501,247 instructions. The branchy
-helper still requires its own call frame. These fixtures measure scalar
-execution and leave start-up, managed objects, and SCXML unmeasured.
+and frame setup disappear from the second loop. The reconnect workload
+originally took 873,701,281 instructions. Its helper now runs in the caller's
+frame as a WASM block with a result. The prepared interpreter can move that
+result directly to the destination local, while fine-grained execution
+retains the original instructions for fuel accounting. These fixtures
+measure scalar execution and leave start-up, managed objects, and SCXML
+unmeasured.

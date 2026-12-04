@@ -33,6 +33,8 @@ typedef struct {
     uint32_t block_end;
     uint8_t opcode;
     bool starts_empty;
+    bool trims_stack;
+    bool carries_value;
 } ta_instruction;
 
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
@@ -43,6 +45,7 @@ typedef struct {
     ta_operand_reference output;
     uint32_t end;
     uint8_t count;
+    uint8_t extra_fuel;
 } ta_numeric_region;
 
 typedef struct {
@@ -333,15 +336,21 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
         return outer || current->result == TA_VOID || ta_push_type(state, current->result);
     }
     if (opcode == TA_OP_BR || opcode == TA_OP_BR_IF) {
-        if (instruction->argument >= state->control_count - 1 ||
-            (opcode == TA_OP_BR_IF && !ta_pop_type(state, TA_BOOLEAN)))
-            return false;
-        const ta_control *target = &state->control[state->control_count - 1 - instruction->argument];
-        if (target->result != TA_VOID || state->value_count != target->base ||
-            target->base != current->base)
-            return false;
-        instruction->target = target->instruction;
-        if (opcode == TA_OP_BR) current->unreachable = true;
+        if (instruction->argument >= state->control_count ||
+            (opcode == TA_OP_BR_IF && !ta_pop_type(state, TA_BOOLEAN))) return false;
+        uint32_t level = state->control_count - 1 - instruction->argument;
+        const ta_control *target = &state->control[level];
+        bool loop = level != 0 && state->instructions[target->instruction].opcode == TA_OP_LOOP;
+        uint8_t result = loop ? TA_VOID : target->result;
+        instruction->carries_value = result != TA_VOID;
+        instruction->trims_stack = state->value_count != target->base + (result != TA_VOID);
+        instruction->block_end = target->base;
+        instruction->target = level == 0 ? TA_NO_TARGET : target->instruction;
+        if (result != TA_VOID && !ta_pop_type(state, result)) return false;
+        if (opcode == TA_OP_BR_IF)
+            return result == TA_VOID || ta_push_type(state, result);
+        state->value_count = current->base;
+        current->unreachable = true;
         return true;
     }
     if (opcode == TA_OP_RETURN && state->function->type->result != TA_VOID &&
@@ -407,8 +416,7 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state)
         case TA_DOUBLE: instruction.number = ta_double(input); break;
         case TA_BLOCK:
             instruction.number = ta_byte(input);
-            if (instruction.number != TA_VOID &&
-                !(opcode == TA_OP_IF && instruction.number == TA_BOOLEAN)) return false;
+            if (instruction.number != TA_VOID && !ta_value_type((uint8_t)instruction.number)) return false;
             break;
         case TA_MEMORY: {
             uint32_t alignment = ta_unsigned(input);
@@ -469,11 +477,14 @@ static void ta_prepare_regions(ta_prepared_function *function, ta_arena *arena)
         uint32_t end = start;
         while (end < function->count && end - start < TA_REGION_INSTRUCTIONS &&
                ta_region_operand(&builder, &function->instructions[end])) ++end;
-        if (end == function->count || end - start < 3 || builder.operand_count != 1)
+        if (end == function->count || end == start || builder.operand_count != 1)
             continue;
-        uint8_t terminal = function->instructions[end].opcode;
-        if (terminal != TA_OP_LOCAL_SET && terminal != TA_OP_BR_IF && terminal != TA_OP_IF &&
-            terminal != TA_OP_RETURN)
+        const ta_instruction *terminal = &function->instructions[end];
+        bool branch_store = terminal->opcode == TA_OP_BR && terminal->carries_value &&
+            !terminal->trims_stack && function->instructions[terminal->target].opcode == TA_OP_LOCAL_SET;
+        if (!branch_store && terminal->opcode != TA_OP_LOCAL_SET &&
+            (end - start < 3 || (terminal->opcode != TA_OP_BR_IF && terminal->opcode != TA_OP_IF &&
+                               terminal->opcode != TA_OP_RETURN)))
             continue;
         if (function->regions == NULL) {
             function->regions = ta_allocate(arena, function->count * sizeof *function->regions,
@@ -486,7 +497,8 @@ static void ta_prepare_regions(ta_prepared_function *function, ta_arena *arena)
         ta_numeric_region *region = ta_allocate(arena, sizeof *region, _Alignof(ta_numeric_region));
         if (operations == NULL || region == NULL) return;
         ta_copy(operations, builder.operations, bytes);
-        *region = (ta_numeric_region){operations, builder.operands[0], end, builder.operation_count};
+        *region = (ta_numeric_region){operations, builder.operands[0], end, builder.operation_count,
+                                      branch_store ? 1 : 0};
         function->regions[start] = region;
         start = end;
     }
@@ -518,8 +530,12 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     for (uint32_t index = 0; index < state->count; ++index) {
         ta_instruction *instruction = &state->instructions[index];
         if (instruction->opcode != TA_OP_BR && instruction->opcode != TA_OP_BR_IF) continue;
-        const ta_instruction *label = &state->instructions[instruction->target];
-        instruction->target = label->opcode == TA_OP_LOOP ? instruction->target + 1 : label->block_end;
+        if (instruction->target == TA_NO_TARGET) {
+            instruction->target = state->count - 1;
+        } else {
+            const ta_instruction *label = &state->instructions[instruction->target];
+            instruction->target = label->opcode == TA_OP_LOOP ? instruction->target + 1 : label->block_end;
+        }
     }
     arena->used -= (capacity - state->count) * sizeof(ta_instruction);
     if (arena->used < mark) return false;
@@ -974,6 +990,17 @@ static uint32_t ta_integer_count(uint8_t opcode, uint32_t bits)
     return count;
 }
 
+static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
+                      const ta_instruction *operation)
+{
+    if (operation->trims_stack) {
+        uint32_t base = frame->value_base + operation->block_end;
+        if (operation->carries_value) invocation->values[base++] = ta_pop(invocation);
+        invocation->value_count = base;
+    }
+    frame->position = operation->target;
+}
+
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
@@ -1017,8 +1044,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_BLOCK: case TA_OP_LOOP: break;
         case TA_OP_IF: if (ta_pop(invocation) == 0) frame->position = operation->target; break;
         case TA_OP_ELSE: frame->position = operation->target; break;
-        case TA_OP_BR: frame->position = operation->target; break;
-        case TA_OP_BR_IF: if (ta_pop(invocation) != 0) frame->position = operation->target; break;
+        case TA_OP_BR: ta_branch(invocation, frame, operation); break;
+        case TA_OP_BR_IF: if (ta_pop(invocation) != 0) ta_branch(invocation, frame, operation); break;
         case TA_OP_END:
             if (frame->position == frame->function->count) return ta_leave_frame(invocation);
             break;
@@ -1053,6 +1080,8 @@ static double ta_read_operand(const ta_numeric_values *values, ta_operand_refere
 
 static double ta_run_numeric(const ta_frame *frame, const ta_numeric_region *region)
 {
+    if (region->count == 0)
+        return region->output.kind == TA_LOCAL ? frame->locals[region->output.index] : region->output.constant;
     ta_numeric_values values = {.frame = frame};
     for (uint32_t index = 0; index < region->count; ++index) {
         const ta_numeric_operation *operation = &region->operations[index];
@@ -1070,13 +1099,23 @@ static bool ta_run_region(ta_tinyscript_invocation *invocation, ta_frame *frame,
 {
     const ta_instruction *terminal = &frame->function->instructions[region->end];
     double value = ta_run_numeric(frame, region);
+    if (terminal->opcode == TA_OP_BR) {
+        const ta_instruction *store = &frame->function->instructions[terminal->target];
+        frame->locals[store->argument] = value;
+        frame->position = terminal->target + 1;
+        return true;
+    }
     frame->position = region->end + 1;
     if (terminal->opcode == TA_OP_LOCAL_SET) {
         frame->locals[terminal->argument] = value;
         return true;
     }
-    if (terminal->opcode == TA_OP_IF || terminal->opcode == TA_OP_BR_IF) {
-        if ((value == 0) == (terminal->opcode == TA_OP_IF)) frame->position = terminal->target;
+    if (terminal->opcode == TA_OP_IF) {
+        if (value == 0) frame->position = terminal->target;
+        return true;
+    }
+    if (terminal->opcode == TA_OP_BR_IF) {
+        if (value != 0) ta_branch(invocation, frame, terminal);
         return true;
     }
     return ta_push(invocation, value) && ta_step(invocation, frame, terminal);
@@ -1093,7 +1132,7 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
             const ta_numeric_region *region = frame->function->regions == NULL ? NULL :
                 frame->function->regions[frame->position];
             if (region != NULL) {
-                uint32_t cost = region->end - frame->position + 1;
+                uint32_t cost = region->end - frame->position + 1 + region->extra_fuel;
                 if (cost <= fuel - spent && invocation->value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
                     spent += cost;
                     if (!ta_run_region(invocation, frame, region)) break;

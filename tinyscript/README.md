@@ -122,7 +122,7 @@ answer and collects retired instructions inside each prepared invocation.
 It writes the raw profiles
 under `build/benchmark/callgrind/`. Set `VALGRIND` to use a specific executable.
 
-The compiler inlines eligible straight-line scalar helpers, removing the
-WASM call and frame setup. Preparation resolves locals, constants, and
-temporaries for straight-line scalar regions, avoiding operand stack traffic
-during execution. See [the benchmark results](bench/RESULTS.md).
+The compiler inlines eligible scalar helpers, including small helpers with
+multiple return paths. Preparation resolves locals, constants, and
+temporaries for scalar regions and can send a block result directly to
+its destination local. See [the benchmark results](bench/RESULTS.md).
