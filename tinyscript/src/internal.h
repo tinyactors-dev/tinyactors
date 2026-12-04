@@ -48,7 +48,6 @@ enum {
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
     TA_LITERAL_FIELDS = 32, /* Image layout ordinals and value lanes. */
     TA_MAX_LOCALS = 128,
-    TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
