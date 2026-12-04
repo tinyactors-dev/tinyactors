@@ -53,6 +53,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     struct { uint32_t begin, end, hole_begin, hole_end; } templates[TA_MAX_LOCALS];
     unsigned template_depth = 0;
     bool function_var = false;
+    uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0;
     uint8_t form = TA_FORM_NONE;
     for (;;) {
@@ -89,6 +90,16 @@ static bool ta_scan_one(ta_scan_operation operation)
                                  ta_equal(parent_name, ta_text("for_in_of"))) function_var = true;
             }
         }
+        if (ta_equal(name, ta_text("try_statement"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
+            if (tinyparse_tree_cursor_goto_first_child(child)) do {
+                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
+                ta_bytes clause = {kind.pointer, kind.length};
+                if (ta_equal(clause, ta_text("catch_clause"))) try_clauses |= TA_HAS_CATCH;
+                if (ta_equal(clause, ta_text("finally_clause"))) try_clauses |= TA_HAS_FINALLY;
+            } while (tinyparse_tree_cursor_goto_next_sibling(child));
+        }
         if (node) {
             form = node;
             function_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -104,7 +115,8 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
-                .function_end = function_end, .form = form, .function_var = function_var};
+                .function_end = function_end, .form = form, .function_var = function_var, .try_clauses = try_clauses};
+            try_clauses = 0;
             function_var = false;
             if (template_depth) {
                 unsigned i = template_depth - 1;

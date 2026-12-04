@@ -416,6 +416,17 @@ static int retained_realm(regions memory)
                    ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE && out.number == 100,
                    "parked calls retain their roots and request identifiers remain unique across calls")) return 0;
     }
+    if (!check(run_export(realm, "initialize", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "failAfterClock", inputs, 1, &out) == TA_TINYSCRIPT_EFFECT &&
+               check_request(out, "clock.now", (ta_wire_reply){.id = 3}) &&
+               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               reply(realm, (ta_wire_reply){3, {TA_WIRE_NUMBER, 74, {0}}}) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_THROWN &&
+               ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "observed", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 74,
+               "a parked finalizer resumes, mutates, and rethrows the pending object")) return 0;
     if (!check(run_export(realm, "failWithRecord", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&

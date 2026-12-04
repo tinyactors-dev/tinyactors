@@ -71,7 +71,8 @@ Ordinary functions use WebAssembly `throw` and `try_table`. Images that
 use either export the tag `tinyscript.exception` with one i64 carrying a
 guest value. A catch receives the same value across calls. An uncaught
 exception returns `TA_TINYSCRIPT_THROWN` to an embedder, which can read
-the result or retain it in a realm slot.
+the result or retain it in a realm slot. A pending return, throw or loop exit
+survives a host request inside a finalizer.
 
 Regular-expression literal `.test(value)` compiles to a WASM loop and a
 DFA table. Characters that have identical transitions share a table column.

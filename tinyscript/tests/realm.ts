@@ -21,3 +21,8 @@ export function offset(table: Map<number, number>) { return table.get(1); }
 export function clock() { return Date.now(); }
 export function failWithRecord() { throw {attempts: 17}; }
 export function attempts(session: any) { return session.attempts; }
+export function failAfterClock(session: any) {
+    try { throw session; }
+    finally { session.observed = Date.now(); }
+}
+export function observed(session: any) { return session.observed; }
