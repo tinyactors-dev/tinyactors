@@ -841,6 +841,32 @@ static int alternating_heap(regions memory)
 /* Two sessions of one executor that add properties key by key in turn each make layouts; the
  * executor indexes the running session's alone, again from its handles once it is swapped back in,
  * so a session finds its own layouts and makes no more of them. */
+/* A string's buffer keeps room for appending; a collection keeps only the bytes written. */
+static int string_room(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    enum { UNITS = 1100 };
+    const ta_tinyscript_value units = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = UNITS};
+    ta_tinyscript_invocation *realm = NULL;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc = {0};
+    int ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+            .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 0, &units) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "appended", 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realm, 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK;
+    /* The text is 2 * (UNITS + 1) bytes, past the 1 KiB heap; its buffer took a block of 4 KiB. */
+    ok = ok && gc.after_bytes < 2 * (UNITS + 1) + 1024;
+    if (realm) ta_tinyscript_close_realm(realm);
+    return check(ok && count.blocks == 0, "a collection gives back a string's room for appending");
+}
+
 static int layouts_across_swaps(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
@@ -1927,7 +1953,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
