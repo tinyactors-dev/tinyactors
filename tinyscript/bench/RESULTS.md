@@ -18,7 +18,7 @@ The generator collector checksum was `50035066` in both engines.
 | Numeric loop with a helper | 148,500,922 | 236,884,502 | 37.3% fewer |
 | Branching reconnect policy | 517,651,102 | 576,553,938 | 10.2% fewer |
 | Clamp remaining time to a retry interval with Math.min/max | 123,800,931 | 155,639,725 | 20.5% fewer |
-| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 10,961,467 | 24,810,932 | 55.8% fewer |
+| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 10,921,456 | 24,810,932 | 56.0% fewer |
 
 The first scalar implementation retired 178,200,819 instructions on the
 numeric loop. Resolving arithmetic operands at image preparation removed

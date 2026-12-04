@@ -819,6 +819,28 @@ static bool ta_bigint_instruction(ta_tinyscript_invocation *invocation, uint32_t
         (ta_bigint_operation){left, right, operator}));
 }
 
+static bool ta_read_string(ta_tinyscript_invocation *invocation, ta_bytes *units)
+{
+    double offset = ta_pop(invocation);
+    ta_bytes data = invocation->module->data;
+    if (offset < 0 || data.length < 4 || offset > (double)(data.length - 4))
+        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+    const uint8_t *header = data.data + (size_t)offset;
+    uint32_t count = 0;
+    for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
+    if (count > (data.length - (size_t)offset - 4) / 2)
+        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+    *units = (ta_bytes){header + 4, (size_t)count * 2};
+    return true;
+}
+
+static bool ta_string_equality(ta_tinyscript_invocation *invocation)
+{
+    ta_bytes right, left;
+    if (!ta_read_string(invocation, &right) || !ta_read_string(invocation, &left)) return false;
+    return ta_push(invocation, ta_equal(left, right));
+}
+
 static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request *request, ta_buffer *bytes)
 {
     const ta_bigint *value = ta_managed_bigint(invocation);
@@ -863,8 +885,19 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
     }
     ta_wire_request request = {.id = request_id, .method = ta_text(ta_intrinsics[intrinsic].method)};
     const ta_wire_join *join = NULL;
+    ta_buffer message = {invocation->managed.data + invocation->managed.used,
+                         invocation->managed.capacity - invocation->managed.used, 0};
     uint8_t magnitude[TA_BIGINT_BYTES];
-    if (intrinsic == TA_INTRINSIC_BIGINT_LOG) {
+    if (intrinsic == TA_INTRINSIC_STRING_LOG) {
+        ta_bytes units;
+        if (!ta_read_string(invocation, &units)) return false;
+        if (!ta_string_utf8(units, &message)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        request.argument_count = 1;
+        request.argument = (ta_wire_value){.kind = TA_WIRE_BYTES, .bytes = {message.data, message.length}};
+        message.data += message.length;
+        message.capacity -= message.length;
+        message.length = 0;
+    } else if (intrinsic == TA_INTRINSIC_BIGINT_LOG) {
         ta_buffer bytes = {magnitude, sizeof magnitude, 0};
         if (!ta_managed_log(invocation, &request, &bytes)) return false;
     } else if (intrinsic == TA_INTRINSIC_LOG_NUMBER) {
@@ -885,8 +918,6 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         };
         if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
     }
-    ta_buffer message = {invocation->managed.data + invocation->managed.used,
-                         invocation->managed.capacity - invocation->managed.used, 0};
     if (!ta_wire_write_request(&message, &request, join)) {
         invocation->status = TA_TINYSCRIPT_LIMIT;
         return false;
@@ -1161,6 +1192,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO)
                     return ta_bigint_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_STRING_EQUAL) return ta_string_equality(invocation);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
                 if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
                 return ta_effect(invocation, intrinsic);
