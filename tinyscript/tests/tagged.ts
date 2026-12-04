@@ -42,5 +42,9 @@ export function main() {
     if (!Number.isSafeInteger(pass(9007199254740991)) || Number.isSafeInteger(pass(9007199254740992))) return 18;
     set.add(pass(NaN));
     if (!set.has(pass(NaN)) || !set.delete(pass(NaN)) || set.size !== 0) return 19;
+    if (undefined !== pass(undefined) || pass(null) !== null || pass(0) === false) return 20;
+    const token = Symbol('same');
+    if (token !== pass(token) || pass(token) === Symbol('same')) return 21;
+    if (pass({}) === {} || pass(false) !== false || pass(null) === undefined) return 22;
     return 0;
 }

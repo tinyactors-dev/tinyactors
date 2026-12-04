@@ -37,6 +37,7 @@ enum {
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
+    TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 2, /* Receiver and callee on the dispatch path. */
     TA_MAX_LOCALS = 128,

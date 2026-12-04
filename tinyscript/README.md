@@ -195,7 +195,7 @@ do/while, classic for loops, single-statement bodies, break and continue, and ho
 truth conversion for the supported primitives, Maps, and Sets.
 String literals and the cooked text of untagged templates retain their UTF-16 code units in the image. Nested substitutions evaluate and convert to text in source order. Internal functions
 can accept and return strings, concatenate them, compare them, and read their length.
-String methods can slice, trim, search, read relative code units or code points, and detect or repair unpaired surrogates. The compiler selects these methods for known string receivers. A concatenation can
+String methods can slice, trim, search, read relative code units or code points, and detect or repair unpaired surrogates. Known receivers compile directly to their string operations. A dynamic receiver selects the method at runtime. Methods keep their identity when read as properties or passed to `Reflect.apply`. Indexed reads expose individual UTF-16 code units. A concatenation can
 extend existing storage while earlier string values keep their original length and contents. Passing a
 literal through a branch or function needs no heap allocation. Console output
 converts lone surrogates to the UTF-8 replacement character. Conditional branches and logical expressions evaluate only the selected path.
@@ -363,9 +363,9 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state. Guest exceptions produce error.execution events. A host glue failure still fails the fixture independently of the chart outcome.
 
-The regression target covers 169 official fixtures and three additional charts for nested foreach loops,
+The regression target covers 170 official fixtures and three additional charts for nested foreach loops,
 Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 152 of 158 mandatory fixtures and 17 of 33 optional
+It currently passes 153 of 158 mandatory fixtures and 17 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session

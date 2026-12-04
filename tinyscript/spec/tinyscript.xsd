@@ -98,7 +98,7 @@
             <xs:attribute name="id" type="xs:unsignedByte" use="required"/>
             <xs:attribute name="name" use="required"/>
             <xs:attribute name="method"/>
-            <xs:attribute name="member"/><xs:attribute name="result-kind"/>
+            <xs:attribute name="member"/><xs:attribute name="result-kind"/><xs:attribute name="function-length" type="xs:nonNegativeInteger"/>
             <xs:attribute name="type" use="required"/>
             <xs:attribute name="extension"/>
           </xs:complexType></xs:element>

@@ -2905,6 +2905,36 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     return true;
 }
 
+/* String exotic own indices name UTF-16 code units, even inside a
+ * surrogate pair. Length and indices stay virtual and allocate no cells. */
+static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 receiver,
+                               ta_binary64 name, bool own, bool write)
+{
+    if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a string primitive");
+    ta_key key;
+    ta_string_view string;
+    if (!ta_property_key(state, name, &key) || !ta_string_view_at(state, ta_unpack_scalar(receiver), &string)) return false;
+    size_t length = string.units.length / 2;
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    if (key.type == TA_NUMBER && key.value >= 0 && key.value < (double)length && (size_t)key.value == key.value) {
+        size_t offset = (size_t)key.value * 2;
+        uint32_t unit = string.units.data[offset] | ((uint32_t)string.units.data[offset + 1] << 8);
+        value = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit);
+    } else if (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"))) {
+        value = ta_pack_value(TA_NUMBER, (double)length);
+    } else if (!own && key.type == TA_STRING) {
+        ta_string_view member;
+        if (!ta_string_view_at(state, key.value, &member)) return false;
+        for (unsigned id = TA_NATIVE_ERROR_TOSTRING + 1; id < TA_NATIVE_COUNT; ++id) {
+            if (ta_equal(member.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) {
+                value = ta_pack_value(TA_NATIVE, id);
+                break;
+            }
+        }
+    }
+    return own ? ta_push(state, ta_tag_kind(value.bits) != TA_VOID) : ta_push_slot(state, value);
+}
+
 static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS;
@@ -2916,6 +2946,18 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
     ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
+        return ta_string_property(state, receiver, name, own, write);
+    if (ta_tag_kind(receiver.bits) == TA_NATIVE && !write) {
+        uint32_t id = (uint32_t)receiver.bits;
+        ta_key key;
+        if (!id || id >= TA_NATIVE_COUNT || !ta_property_key(state, name, &key)) return false;
+        bool length = key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
+        bool named = key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("name"));
+        if (has || own) return ta_push(state, length || named);
+        if (length) return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_native_methods[id].arity));
+        return ta_push_slot(state, named ? ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)id) : value);
+    }
     if (!array && !record && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_STRING || kind == TA_BIGINT || kind == TA_SYMBOL)
@@ -3043,7 +3085,7 @@ static bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 recei
         case TA_NATIVE:
             if (ref < 1 || ref >= TA_NATIVE_COUNT) return false;
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_LENGTH,
-                ta_pack_value(TA_NUMBER, ref == TA_NATIVE_HASOWNPROPERTY || ref == TA_NATIVE_ISPROTOTYPEOF).bits);
+                ta_pack_value(TA_NUMBER, ta_native_methods[(unsigned)ref].arity).bits);
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_NAME, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + ref).bits);
             break;
         case TA_WEAK_REF: return ta_object_at(state, ref, TA_OBJECT_WEAK_REF) != NULL;
@@ -3242,13 +3284,20 @@ static bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
-static bool ta_call_native(ta_tinyscript_invocation *state)
+static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
+
+static bool ta_call_native(ta_tinyscript_invocation *state, bool pair)
 {
+    ta_binary64 second = pair ? state->values[--state->value_count] : ta_pack_value(TA_VOID, 0);
     ta_binary64 arg = state->values[--state->value_count];
     ta_binary64 method = state->values[--state->value_count];
     ta_binary64 receiver = state->values[--state->value_count];
     const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
-    if (!record || ta_tag_kind(method.bits) != TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t id = (uint32_t)method.bits;
+    if (ta_tag_kind(method.bits) != TA_NATIVE || !id || id >= TA_NATIVE_COUNT)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_native_methods[id].intrinsic) return ta_invoke_text_method(state, id, receiver, arg, second);
+    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     switch ((uint32_t)method.bits) {
         case TA_NATIVE_VALUEOF: return ta_push_slot(state, receiver);
         case TA_NATIVE_ERROR_TOSTRING: case TA_NATIVE_TOSTRING:
@@ -4474,6 +4523,46 @@ static bool ta_string_character(ta_tinyscript_invocation *invocation, uint32_t i
     return ta_push(invocation, code ? (double)unit : (double)INT32_MIN + 1 + unit);
 }
 
+static bool ta_apply_text_method(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
+{
+    if (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_SUBSTRING)
+        return ta_string_position_method(invocation, intrinsic);
+    if (intrinsic >= TA_INTRINSIC_STRING_INDEX_OF && intrinsic <= TA_INTRINSIC_STRING_ENDS_WITH)
+        return ta_string_search(invocation, intrinsic);
+    if (intrinsic >= TA_INTRINSIC_STRING_TRIM && intrinsic <= TA_INTRINSIC_STRING_TRIM_END)
+        return ta_string_trim(invocation, intrinsic);
+    if (intrinsic == TA_INTRINSIC_STRING_IS_WELL_FORMED || intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED)
+        return ta_string_well_formed(invocation, intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED);
+    if (intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
+        return ta_string_character(invocation, intrinsic);
+    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+}
+
+static bool ta_invoke_text_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+                                  ta_binary64 first, ta_binary64 second)
+{
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL || kind == TA_SYMBOL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid receiver for string conversion");
+    if (kind == TA_STRING) {
+        if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
+    } else if (!ta_value_string(state, receiver)) return false;
+    uint8_t intrinsic = ta_native_methods[id].intrinsic;
+    unsigned signature = ta_intrinsics[intrinsic].type;
+    unsigned inputs = ta_signatures[signature].count;
+    if (inputs >= 2) {
+        if (ta_signatures[signature].arguments[1] == TA_NUMBER) {
+            double index;
+            if (!ta_text_number(state, first, &index) || !ta_push(state, index)) return false;
+        } else if (!ta_push_slot(state, first)) return false;
+    }
+    if (inputs >= 3 && !ta_push_slot(state, second)) return false;
+    if (!ta_apply_text_method(state, intrinsic)) return false;
+    uint8_t result = ta_native_methods[id].result;
+    if (result == TA_DYNAMIC) return true;
+    return ta_push_slot(state, ta_pack_value(result, ta_pop(state)));
+}
+
 static bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     double right_ref = ta_pop(invocation);
@@ -5470,18 +5559,22 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return !out->concat_high || ta_language_error(invocation, TA_ERROR_RANGEERROR, "Invalid array length");
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_NUMBER_SPAN) return ta_array_number_span(invocation);
-                if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
+                if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT || intrinsic == TA_INTRINSIC_DISPATCH_SLOT) {
                     ta_binary64 value = invocation->values[--invocation->value_count];
                     uint8_t kind = ta_tag_kind(value.bits);
                     uint32_t slot = (uint32_t)value.bits;
-                    if (kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) return ta_push(invocation, slot);
+                    if (kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) {
+                        if (intrinsic == TA_INTRINSIC_DISPATCH_SLOT) return ta_push(invocation, 1);
+                        if (slot <= TA_NATIVE_ERROR_TOSTRING) return ta_push(invocation, slot);
+                    }
                     if (kind == TA_FUNCTION) {
                         uint32_t target = ta_function_target(invocation, ta_unpack_scalar(value));
                         if (target) return ta_push(invocation, target);
                     }
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
-                if (intrinsic == TA_INTRINSIC_CALL_NATIVE) return ta_call_native(invocation);
+                if (intrinsic == TA_INTRINSIC_CALL_NATIVE || intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR)
+                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
@@ -5546,16 +5639,9 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     *left = ta_number_remainder(*left, right);
                     return true;
                 }
-                if (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_SUBSTRING)
-                    return ta_string_position_method(invocation, intrinsic);
-                if (intrinsic >= TA_INTRINSIC_STRING_INDEX_OF && intrinsic <= TA_INTRINSIC_STRING_ENDS_WITH)
-                    return ta_string_search(invocation, intrinsic);
-                if (intrinsic >= TA_INTRINSIC_STRING_TRIM && intrinsic <= TA_INTRINSIC_STRING_TRIM_END)
-                    return ta_string_trim(invocation, intrinsic);
-                if (intrinsic == TA_INTRINSIC_STRING_IS_WELL_FORMED || intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED)
-                    return ta_string_well_formed(invocation, intrinsic == TA_INTRINSIC_STRING_TO_WELL_FORMED);
-                if (intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
-                    return ta_string_character(invocation, intrinsic);
+                if ((intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_TO_WELL_FORMED) ||
+                    intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
+                    return ta_apply_text_method(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_STRING_CONCAT ||
                     intrinsic == TA_INTRINSIC_STRING_LENGTH) return ta_string_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
