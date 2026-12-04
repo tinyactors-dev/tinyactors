@@ -372,6 +372,36 @@ static int structured_slots(regions memory)
             ta_equal((ta_bytes){deep,sizeof deep}, (ta_bytes){copy,nested.length}), "512 nested CBOR arrays use bounded caller scratch");
 }
 
+static int module_evaluation(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/module-clock.ts");
+    ta_tinyscript_invocation *realm;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_collection gc;
+    ta_tinyscript_outcome out;
+    ta_wire_request effect;
+    if (!check(module && ta_tinyscript_open_realm(module, workspace, 0, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "read", NULL, 0, &out) == TA_TINYSCRIPT_EFFECT &&
+               ta_wire_read_request(out.message, &effect) && ta_equal(effect.method, ta_text("clock.now")) &&
+               ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
+               reply(realm, (ta_wire_reply){effect.id, {TA_WIRE_NUMBER, 100, {0}}}) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &(ta_buffer){0}, &(ta_tinyscript_value){0}) == TA_TINYSCRIPT_OK,
+               "effectful module initialization parks and resumes before the requested export")) return 0;
+    ta_tinyscript_value value;
+    if (!check(ta_tinyscript_read_result(realm, &(ta_buffer){0}, &value) == TA_TINYSCRIPT_OK && value.number == 107 &&
+               run_export(realm, "read", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &(ta_buffer){0}, &value) == TA_TINYSCRIPT_OK && value.number == 108,
+               "later calls retain the module and never repeat its effect")) return 0;
+    module = prepare_fixture(memory, "tests/module-failure.js");
+    return check(module && ta_tinyscript_open_realm(module, workspace, 1, &realm) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "main", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
+                 ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_call(realm, &(ta_tinyscript_call_request){.name = ta_text("main")}) == TA_TINYSCRIPT_THROWN,
+                 "unhandled initializer exceptions survive collection and keep exports inaccessible");
+}
+
 static int module_binding_roots(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
@@ -759,6 +789,42 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
+static int wasm_start(regions memory)
+{
+    uint8_t bytes[] = {
+        0,97,115,109,1,0,0,0,
+        0,17,14,'t','i','n','y','s','c','r','i','p','t','.','a','b','i',1,0,
+        1,8,2,96,0,0,96,0,1,124,3,3,2,0,1,
+        6,6,1,127,1,65,0,11,
+        7,8,1,4,'s','t','e','p',0,1,8,1,0,
+        10,21,2,6,0,65,40,36,0,11,12,0,35,0,65,1,106,36,0,35,0,183,11
+    };
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0};
+    ta_tinyscript_call_request call = {.name = ta_text("step")};
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_realm(module.module, workspace, 0, &realm) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(realm, 1, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1 &&
+               ta_tinyscript_run(realm, 128, &out) == TA_TINYSCRIPT_DONE && out.number == 41 &&
+               run_export(realm, "step", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42,
+               "WASM start shares fuel and runs once before the first export")) return 0;
+    /* Preserve the body size while making the initializer trap. */
+    size_t body = sizeof bytes - 18;
+    bytes[body] = 0;
+    bytes[body+1] = 65;
+    bytes[body+2] = 0;
+    bytes[body+3] = 26;
+    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(module.module, workspace, 0, &realm) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "step", NULL, 0, &out) == TA_TINYSCRIPT_TRAP &&
+                 ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_TRAP,
+                 "failed initialization cannot expose a partially initialized realm");
+}
+
 /* Two independent memories share one artifact. The second data segment
  * overwrites the first at offset 5. A rooted guest string shares the
  * invocation workspace with memory that grows across a page boundary. */
@@ -997,7 +1063,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !indirect_calls(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

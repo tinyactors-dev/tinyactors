@@ -87,6 +87,7 @@ typedef struct {
     uint32_t offset;
     uint32_t kind;
     uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
+    uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
@@ -140,14 +141,14 @@ typedef struct ta_module_binding {
     ta_bytes name;
     ta_token literal;
     uint64_t bits;
-    uint32_t source, index;
+    uint32_t source, index, begin, end, flag;
     uint8_t type;
-    bool writable, exported;
+    bool writable, exported, hoisted;
 } ta_module_binding;
 
 typedef struct {
     const ta_module_binding *bindings;
-    uint32_t binding_count;
+    uint32_t binding_count, flag_count, start_function;
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;

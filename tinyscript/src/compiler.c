@@ -47,7 +47,8 @@ typedef struct {
 
 typedef struct {
     ta_module_binding *bindings, *last_binding;
-    uint32_t binding_count;
+    uint32_t binding_count, flag_count, start_function;
+    bool evaluate_modules;
     ta_function functions[TA_MAX_FUNCTIONS];
     uint8_t assumed_results[TA_MAX_FUNCTIONS];
     ta_import imports[TA_MAX_FUNCTIONS];
@@ -91,6 +92,8 @@ typedef struct {
     uint32_t declaration; /* One-based lexical declaration token, or UINT32_MAX for var. */
     uint16_t worker; /* One-based factory id when the environment stays in this frame. */
     bool module;
+    uint32_t flag;
+    bool imported;
 } ta_binding;
 
 typedef struct ta_cleanup {
@@ -516,37 +519,43 @@ static const ta_module_binding *ta_module_name(const ta_program *p, uint32_t sou
     return NULL;
 }
 
-/* Literal initialization has no ordering effects in an import cycle. The
- * module linker gives every binding one slot, including through aliases. */
-static bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported)
+/* Keep the grammar's expression span. A graph of primitive constants can
+ * live entirely in the image. An observable initializer switches the graph
+ * to ordered evaluation, with lexical bindings uninitialized on entry. */
+static bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted)
 {
     do {
         ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
         if (!b) return ta_error(r, "module bindings exceed workspace");
-        *b = (ta_module_binding){.writable = writable, .exported = exported, .source = r->source_index, .index = p->binding_count};
+        *b = (ta_module_binding){.writable = writable, .exported = exported, .source = r->source_index,
+            .index = p->binding_count, .hoisted = hoisted};
+        uint32_t end_offset = ta_peek(r).declarator_end;
         if (!ta_identifier(r, &b->name)) return false;
         if (ta_own_binding(p, b->source, b->name) || ta_find_function(p, b->source, b->name) != UINT32_MAX)
             return ta_error(r, "duplicate module binding");
         uint8_t annotation = ta_annotation(r, 0, NULL);
         uint8_t kind = TA_VOID;
         if (ta_take(r, "=")) {
-            bool negative = ta_take(r, "-");
-            b->literal = ta_peek(r);
-            if (b->literal.kind == TA_LITERAL_NUMBER && !ta_bigint_token(b->literal)) {
+            b->begin = r->position;
+            while (r->position < r->source->count && ta_peek(r).offset < end_offset) ++r->position;
+            b->end = r->position;
+            if (b->end <= b->begin) return ta_error(r, "missing module initializer");
+            ta_token first = r->source->tokens[b->begin];
+            bool negative = b->end - b->begin == 2 && ta_is(first, "-");
+            b->literal = negative ? r->source->tokens[b->begin + 1] : first;
+            if ((negative || b->end - b->begin == 1) && b->literal.kind == TA_LITERAL_NUMBER && !ta_bigint_token(b->literal)) {
                 double n;
                 if (!ta_parse_number(b->literal.text, TA_NUMBER_SOURCE, &n)) return ta_error(r, "invalid module number");
                 b->bits = (ta_binary64){.number = negative ? -n : n}.bits;
                 kind = TA_NUMBER;
-            } else if (negative) return ta_error(r, "expected numeric module initializer");
-            else if (b->literal.kind == TA_LITERAL_STRING) kind = TA_STRING;
-            else if (ta_is(b->literal, "null")) kind = TA_NULL;
-            else if (ta_is(b->literal, "true") || ta_is(b->literal, "false")) {
+            } else if (b->end - b->begin == 1 && first.kind == TA_LITERAL_STRING) kind = TA_STRING;
+            else if (b->end - b->begin == 1 && ta_is(first, "null")) kind = TA_NULL;
+            else if (b->end - b->begin == 1 && (ta_is(first, "true") || ta_is(first, "false"))) {
                 kind = TA_BOOLEAN;
-                b->bits = ta_is(b->literal, "true");
-            } else return ta_error(r, "module initializer requires a primitive literal");
-            ++r->position;
+                b->bits = ta_is(first, "true");
+            } else { p->evaluate_modules = true; kind = TA_DYNAMIC; }
         } else if (!writable) return ta_error(r, "const requires a module initializer");
-        if (annotation && annotation != TA_DYNAMIC && annotation != kind)
+        if (annotation && annotation != TA_DYNAMIC && kind != TA_DYNAMIC && annotation != kind)
             return ta_error(r, "module initializer type mismatch");
         b->type = annotation ? annotation : (writable || kind == TA_VOID ? TA_DYNAMIC : kind);
         if (b->type == TA_VOID) b->type = TA_DYNAMIC;
@@ -575,9 +584,10 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
             }
             bool exported = ta_take(&reader, "export");
             if (ta_is(ta_peek(&reader), "let") || ta_is(ta_peek(&reader), "var") || ta_is(ta_peek(&reader), "const")) {
+                bool hoisted = ta_is(ta_peek(&reader), "var");
                 bool writable = !ta_take(&reader, "const");
                 if (writable) ++reader.position;
-                if (!ta_module_declaration(&reader, program, writable, exported)) return false;
+                if (!ta_module_declaration(&reader, program, writable, exported, hoisted)) return false;
                 continue;
             }
             if (!ta_expect(&reader, "function")) return false;
@@ -606,6 +616,17 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
             if (program->imports[previous].source == item.source &&
                 ta_equal(program->imports[previous].name, item.name))
                 return ta_error(&reader, "duplicate import");
+    }
+    if (program->evaluate_modules) {
+        if (program->function_count == TA_MAX_FUNCTIONS) return false;
+        ta_function *start = &program->functions[program->function_count++];
+        start->name = ta_text("#module.start");
+        start->result_type = TA_VOID;
+        program->start_function = program->function_count;
+        for (ta_module_binding *b = program->bindings; b; b = b->next) {
+            if (b->hoisted) b->type = TA_DYNAMIC; /* A cycle can observe undefined before the initializer. */
+            else b->flag = program->binding_count + ++program->flag_count;
+        }
     }
     return program->function_count != 0;
 }
@@ -654,34 +675,45 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     return true;
 }
 
+static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program, uint32_t owner, const ta_function *fn)
+{
+    ta_tokens *source = &program->sources[fn->source];
+    for (uint32_t i = fn->body; i < fn->end;) {
+        ta_token *head = &source->tokens[i++];
+        if (!head->form) continue;
+        ta_reader reader = {compilation, source, fn->source, i - 1};
+        if (program->definitions + program->closure_count >= TA_MAX_FUNCTIONS)
+            return ta_error(&reader, "too many nested functions");
+        ta_lexical *nested = ta_allocate(program->scratch, sizeof *nested, _Alignof(ta_lexical));
+        if (!nested) return false;
+        *nested = (ta_lexical){.owner = owner};
+        if (!ta_read_lexical(&reader, nested) || nested->after < i || nested->after > fn->end) return false;
+        uint32_t capacity = nested->source.end - nested->source.body;
+        if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
+        if (capacity) {
+            nested->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture));
+            if (!nested->captures) return false;
+        }
+        if (nested->source.parameter_count > program->arity) program->arity = nested->source.parameter_count;
+        program->closures[program->closure_count++] = nested;
+        head->closure = (uint16_t)program->closure_count;
+        i = nested->after;
+    }
+    return true;
+}
+
 static bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
 {
     program->definitions = program->function_count;
     for (uint32_t owner = 0; owner < program->definitions + program->closure_count; ++owner) {
         const ta_function *fn = owner < program->definitions ? &program->functions[owner] :
             &program->closures[owner - program->definitions]->source;
-        ta_tokens *source = &program->sources[fn->source];
-        for (uint32_t i = fn->body; i < fn->end;) {
-            ta_token *head = &source->tokens[i++];
-            if (!head->form) continue;
-            ta_reader reader = {compilation, source, fn->source, i - 1};
-            if (program->definitions + program->closure_count >= TA_MAX_FUNCTIONS)
-                return ta_error(&reader, "too many nested functions");
-            ta_lexical *nested = ta_allocate(program->scratch, sizeof *nested, _Alignof(ta_lexical));
-            if (!nested) return false;
-            *nested = (ta_lexical){.owner = owner};
-            if (!ta_read_lexical(&reader, nested) || nested->after < i || nested->after > fn->end) return false;
-            uint32_t capacity = nested->source.end - nested->source.body;
-            if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
-            if (capacity) {
-                nested->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture));
-                if (!nested->captures) return false;
+        if (owner + 1 == program->start_function) {
+            for (const ta_module_binding *b = program->bindings; b; b = b->next) {
+                ta_function fragment = {.source = b->source, .body = b->begin, .end = b->end};
+                if (!ta_inventory_nested(compilation, program, owner, &fragment)) return false;
             }
-            if (nested->source.parameter_count > program->arity) program->arity = nested->source.parameter_count;
-            program->closures[program->closure_count++] = nested;
-            head->closure = (uint16_t)program->closure_count;
-            i = nested->after;
-        }
+        } else if (!ta_inventory_nested(compilation, program, owner, fn)) return false;
     }
     return true;
 }
@@ -712,8 +744,9 @@ static ta_binding *ta_resolve_value(ta_reader *r, ta_body *body, ta_bytes name, 
     if (local) return local;
     const ta_module_binding *b = ta_module_name(body->program, r->source_index, name);
     if (!b) return NULL;
+    bool imported = b->source != r->source_index || !ta_equal(b->name, name);
     *location = (ta_binding){.name = name, .slot = b->index, .type = b->type,
-        .writable = b->writable && b->source == r->source_index && ta_equal(b->name, name), .module = true};
+        .writable = b->writable && !imported, .module = true, .flag = b->flag, .imported = imported};
     return location;
 }
 
@@ -1885,14 +1918,23 @@ static bool ta_widen_binding(ta_reader *reader, ta_body *body, const ta_binding 
     return ta_error(reader, reason);
 }
 
+static void ta_check_initialized(ta_body *body, uint32_t flag)
+{
+    if (!flag) return;
+    ta_index_instruction(&body->writer, TA_OP_GLOBAL_GET, flag - 1);
+    ta_call_intrinsic(body, TA_INTRINSIC_MODULE_INITIALIZED);
+}
+
 static void ta_get_binding(ta_body *body, const ta_binding *b)
 {
+    ta_check_initialized(body, b->flag);
     ta_index_instruction(&body->writer, b->module ? TA_OP_GLOBAL_GET : TA_OP_LOCAL_GET, b->slot);
     if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_READ);
 }
 
 static void ta_set_binding(ta_body *body, const ta_binding *b)
 {
+    ta_check_initialized(body, b->flag);
     if (b->cell) ta_call_intrinsic(body, TA_INTRINSIC_CELL_WRITE);
     else ta_index_instruction(&body->writer, b->module ? TA_OP_GLOBAL_SET : TA_OP_LOCAL_SET, b->slot);
 }
@@ -1976,6 +2018,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     if (token.identifier && !ta_local(body, token.text)) {
         const ta_module_binding *b = ta_module_name(body->program, reader->source_index, token.text);
         if (b) {
+            ta_check_initialized(body, b->flag);
             ta_index_instruction(&body->writer, TA_OP_GLOBAL_GET, b->index);
             expression->types[expression->depth++] = b->type;
             expression->wants_operand = false;
@@ -3915,7 +3958,8 @@ static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
     ta_targets targets = {0};
     if (!writable && type == TA_FUNCTION) targets = ta_initializer_targets(reader, body, start);
     if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
-    body->bindings[body->binding_count++] = (ta_binding){name, slot, type, writable, targets, false, inferred_local ? declaration : 0, 0, false};
+    body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = slot, .type = type, .writable = writable, .targets = targets,
+        .declaration = inferred_local ? declaration : 0};
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
     return ta_end_statement(reader);
 }
@@ -4013,6 +4057,7 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
         }
         if (readonly) {
+            if (!binding->imported) ta_check_initialized(body, binding->flag);
             if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only module binding"))) return false;
         } else ta_set_binding(body, binding);
         return ta_end_statement(reader);
@@ -4266,7 +4311,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     fn->local_types[fn->local_count++] = value_type;
     if (!shared) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
-        body->bindings[body->binding_count++] = (ta_binding){name, value, value_type, writable, {0}, false, 0, 0, false};
+        body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = value, .type = value_type, .writable = writable};
     }
     scope->body_bindings = body->binding_count;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
@@ -4457,7 +4502,7 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS || body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "catch binding exceeds local limit");
         function->local_types[function->local_count++] = type;
-        body->bindings[body->binding_count++] = (ta_binding){name, slot, type, true, {0}, false, 0, 0, false};
+        body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = slot, .type = type, .writable = true};
         if (ta_captured(body, name)) {
             ta_box_value(body, type);
             ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
@@ -4876,7 +4921,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
     ta_pending_body pending[TA_MAX_FUNCTIONS];
     bool active[TA_MAX_FUNCTIONS] = {false};
     for (uint32_t root = 0; root < program->function_count; ++root) {
-        if (program->functions[root].code.data != NULL) continue;
+        if (program->functions[root].code.data != NULL || root + 1 == program->start_function) continue;
         pending[0] = (ta_pending_body){root, program->functions[root].body};
         active[root] = true;
         uint32_t depth = 1;
@@ -4950,6 +4995,51 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
         }
     }
     return true;
+}
+
+/* Evaluate dependencies in source import order. Visiting an active module
+ * closes a cycle without executing its declarations twice. All expressions
+ * share a single start frame, irrespective of how many modules are linked. */
+static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
+{
+    if (!p->start_function) return true;
+    ta_function *fn = &p->functions[p->start_function - 1];
+    ta_body body = {.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, false}};
+    size_t start = p->code.length;
+    bool visited[TA_MAX_FUNCTIONS] = {false};
+    ta_pending_body stack[TA_MAX_FUNCTIONS] = {{.index = compilation->request->entry_source}};
+    visited[stack[0].index] = true;
+    uint32_t depth = 1;
+    while (depth) {
+        ta_pending_body *top = &stack[depth - 1];
+        if (top->position < p->import_count) {
+            const ta_import *item = &p->imports[top->position++];
+            if (item->source == top->index && !visited[item->target]) {
+                visited[item->target] = true;
+                stack[depth++] = (ta_pending_body){.index = item->target};
+            }
+            continue;
+        }
+        for (const ta_module_binding *b = p->bindings; b; b = b->next) {
+            if (b->source != top->index || (b->hoisted && !b->end)) continue;
+            ta_tokens span = p->sources[b->source];
+            span.count = b->end;
+            ta_reader r = {compilation, &span, b->source, b->begin};
+            uint8_t type = b->end ? ta_compile_expression(&r, &body) : TA_VOID;
+            if (!type || r.position != b->end) return ta_error(&r, "unsupported module initializer expression");
+            if (b->type == TA_DYNAMIC) ta_box_value(&body, type);
+            else if (b->type != type) return ta_error(&r, "module initializer type mismatch");
+            ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
+            if (b->flag) {
+                ta_integer(&body.writer, 1);
+                ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->flag - 1);
+            }
+        }
+        --depth;
+    }
+    ta_write_byte(&body.writer, TA_OP_END);
+    fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+    return !body.writer.failed;
 }
 
 /* Generic entries share a WASM signature. Arguments live in the WASM frame,
@@ -5130,7 +5220,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
-        if (b->literal.kind != TA_LITERAL_STRING) continue;
+        if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
         ta_reader at = {&compilation, &program->sources[b->source], b->source, 0};
         ta_body literals = {.program = program};
         uint32_t offset;
@@ -5138,7 +5228,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         b->bits |= offset;
     }
     if (!ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) ||
-        !ta_build_dispatch(&compilation, program) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
+        !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
@@ -5150,6 +5240,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     }
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
+        .flag_count = program->flag_count, .start_function = program->start_function,
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,

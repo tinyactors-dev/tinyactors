@@ -102,6 +102,7 @@ struct ta_tinyscript_module {
     ta_bytes data;
     const ta_type **tags;
     uint32_t tag_count, exception_tag; /* Exported JS tag, one-based. */
+    uint32_t start_function; /* One-based, defined () -> (). */
     uint32_t type_count;
     uint32_t function_count;
     uint32_t pages, maximum_pages;
@@ -158,6 +159,7 @@ struct ta_tinyscript_invocation {
     ta_object *objects;
     uint32_t object_count, free_head, kept_head;
     bool importing_data;
+    bool started, initializing;
     ta_ordered_table *symbols;
     ta_record *root;
     uint32_t error_prototypes[TA_ERROR_COUNT];
@@ -1232,6 +1234,14 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
             }
             case 6: if (!ta_decode_globals(&section, module, arena)) return false; break;
             case 7: if (!ta_decode_exports(&section, module)) return false; break;
+            case 8: {
+                uint32_t start = ta_unsigned(&section);
+                if (start < module->import_count || start >= module->function_count) return false;
+                const ta_type *type = module->functions[start].type;
+                if (type->count || type->result != TA_VOID) return false;
+                module->start_function = start + 1;
+                break;
+            }
             case 9: if (!ta_decode_elements(&section, module)) return false; break;
             case 10:
                 if (!ta_decode_code(&section, module, arena)) return false;
@@ -1281,6 +1291,19 @@ static bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepar
     if (function->constant_count != 0)
         ta_copy(frame->locals + function->local_count + TA_REGION_OPERATIONS, function->constants,
                 function->constant_count * sizeof(double));
+    return true;
+}
+
+/* Prepare the requested export underneath the start frame. Fuel and effect
+ * handling work normally during initialization. Its first instruction can
+ * run only after the start function has returned successfully. */
+static bool ta_enter_export(ta_tinyscript_invocation *state, const ta_prepared_function *fn)
+{
+    if (!ta_start_frame(state, fn)) return false;
+    if (state->module->start_function && !state->started) {
+        state->started = state->initializing = true;
+        return ta_start_frame(state, &state->module->functions[state->module->start_function - 1]);
+    }
     return true;
 }
 
@@ -1447,7 +1470,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
         if (function->type->arguments[index] == TA_F32) state->values[state->value_count++].bits = ta_demote_f64(value);
         else state->values[state->value_count++].number = value;
     }
-    if (!ta_start_frame(state, function)) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_enter_export(state, function)) return TA_TINYSCRIPT_LIMIT;
     *invocation = state;
     return TA_TINYSCRIPT_OK;
 }
@@ -1675,6 +1698,7 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
     if (!ta_between_calls(realm) || !request || (request->argument_count && !request->slots))
         return TA_TINYSCRIPT_INVALID;
     if (!realm->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (realm->initializing) return (ta_tinyscript_status)realm->status;
     const ta_prepared_function *function = ta_find_export(realm->module, request->name);
     if (!function || function->type->count != request->argument_count) return TA_TINYSCRIPT_INVALID;
     for (uint32_t i = 0; i < request->argument_count; ++i) {
@@ -1700,8 +1724,7 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
     realm->cli_arguments = (ta_wire_join){0};
     realm->resume_kind = TA_TINYSCRIPT_NEXT;
     realm->status = TA_TINYSCRIPT_YIELD;
-    ta_start_frame(realm, function);
-    return TA_TINYSCRIPT_OK;
+    return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }
 
 static bool ta_bigint_constant(ta_tinyscript_invocation *invocation)
@@ -5027,6 +5050,7 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
     bool has_result = frame->function->type->result != TA_VOID;
     ta_binary64 value = has_result ? invocation->values[--invocation->value_count] : (ta_binary64){0};
     invocation->value_count = frame->value_base;
+    if (invocation->frame_count == 1) invocation->initializing = false;
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
@@ -5659,6 +5683,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR);
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
+                    ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
