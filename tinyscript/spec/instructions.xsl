@@ -112,6 +112,11 @@
       <xsl:value-of select="'    { &quot;Number.' || @name || '&quot;, &quot;Number&quot;, &quot;' || @name || '&quot;, TA_NATIVE_GLOBAL_' || upper-case(@name) || ', false },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_math_function_opcodes[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="math-members/method[@implementation=('unary','fold')]">
+      <xsl:value-of select="'    [TA_NATIVE_STATIC_MATH_' || upper-case(@name) || '] = TA_OP_' || upper-case(translate(@opcode, '.', '_')) || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>enum ta_well_known_id {&#10;</xsl:text>
     <xsl:for-each select="well-known-symbols/symbol">
       <xsl:value-of select="'    TA_WELL_KNOWN_' || upper-case(@name) || ' = -' || @id || ',&#10;'"/>

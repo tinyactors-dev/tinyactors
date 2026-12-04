@@ -4,6 +4,20 @@ function observe(n) {
 }
 
 export function main() {
+  const abs = Math.abs, ceil = Math.ceil, floor = Math.floor, trunc = Math.trunc;
+  const min = Math.min, max = Math.max, sqrt = Math.sqrt, fround = Math.fround;
+  if (min.name !== "min" || min.length !== 2 || abs.length !== 1 || floor !== Math.floor ||
+      abs(-4) !== 4 || ceil(-1.75) !== -1 || floor(-1.75) !== -2 || trunc(-1.75) !== -1 ||
+      1 / abs(-0) !== Infinity || 1 / trunc(-0.25) !== -Infinity || sqrt(2) !== Math.SQRT2 ||
+      fround(16777217) !== 16777216 || !Number.isNaN(abs())) return 13;
+  if (min() !== Infinity || max() !== -Infinity || 1 / min(0,-0) !== -Infinity ||
+      1 / max(-0,0) !== Infinity || Reflect.apply(max,null,[1,7,3,4]) !== 7) return 14;
+  try {
+    min(NaN, Symbol());
+    return 15;
+  } catch(error) {
+    if (error.name !== "TypeError") return 16;
+  }
   const count = Math.clz32;
   if (count.length !== 1 || count.name !== "clz32" || count() !== 32 ||
       count("8") !== 28 || count(-1.5) !== 0 || count(Infinity) !== 32) return 1;
