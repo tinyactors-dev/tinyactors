@@ -238,6 +238,8 @@ enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4
 
 typedef enum { TA_DISCARD_UPDATE, TA_PREFIX_UPDATE, TA_POSTFIX_UPDATE } ta_update_result;
 
+typedef struct { uint32_t slots[TA_MAX_PARAMETERS]; uint32_t count; } ta_arguments;
+
 /* Small scalar helpers can run in the caller's frame. Their explicit
  * returns become branches to the end of one Wasm block with a result. */
 typedef enum { TA_NO_INLINE, TA_FALLTHROUGH, TA_RETURN_BLOCK } ta_inline_exit;
@@ -247,6 +249,7 @@ extern const uint8_t ta_host_source[];
 
 
 /* compiler.c */
+bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli);
 bool ta_match_argument(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_emit_bigint(ta_reader *reader, ta_body *body, ta_bytes literal);
 bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units);
@@ -257,14 +260,12 @@ bool ta_emit_closure(ta_reader *reader, ta_body *body, uint32_t id);
 unsigned ta_math_method(ta_token name);
 bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start);
 bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr);
+bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_field *fields, bool instance);
 ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after);
 uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after);
 bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
 bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
 const ta_lexical *ta_nonarrow_scope(const ta_body *body);
-bool ta_leaf_expression(const ta_function *function);
-ta_inline_exit ta_inline_branch_body(const ta_function *function, uint32_t first_writable);
-bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
 bool ta_read_for_write(ta_reader *reader, ta_body *body);
 bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
@@ -392,5 +393,11 @@ bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression *expr)
 bool ta_call_concat(ta_reader *reader, ta_body *body, uint32_t argc);
 bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call);
 bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, uint32_t argc);
+
+/* lower-call.c */
+bool ta_leaf_expression(const ta_function *function);
+ta_inline_exit ta_inline_branch_body(const ta_function *function, uint32_t first_writable);
+void ta_loop_iterator_value(ta_body *body, uint32_t cursor, uint32_t value);
+bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression);
 
 #endif
