@@ -318,7 +318,8 @@ async function startChrome(exe) {
   const close = async () => {
     p.kill('SIGTERM');
     await exited;
-    rmSync(profile, { recursive: true, force: true });
+    // Chrome's helper processes may still write the profile after the browser exits.
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   return { endpoint, close };
 }
