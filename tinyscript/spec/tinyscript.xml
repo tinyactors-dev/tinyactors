@@ -1740,7 +1740,7 @@
     </phase>
 
     <phase id="p1" title="Change the shape before adding features">
-      <packet id="p1-sessions-spike" status="doing" after="p0-land" decisions="d-memory">
+      <packet id="p1-sessions-spike" status="done" landed="9f3bdc94" after="p0-land" decisions="d-memory">
         <title>What a session needs, measured before the heap is frozen</title>
         <covers case="managed-heap-and-weak-reachability"/>
         <now>A realm opens only with 256 KiB of workspace, and nobody has measured what it holds.</now>
