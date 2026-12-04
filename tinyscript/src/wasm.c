@@ -3201,6 +3201,24 @@ static bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value)
     return true;
 }
 
+static bool ta_bigint_width(ta_tinyscript_invocation *state, bool signed_result)
+{
+    ta_binary64 value = state->values[--state->value_count];
+    ta_binary64 index = state->values[--state->value_count];
+    if (!ta_to_numeric(state, &index)) return false;
+    if (ta_tag_kind(index.bits) != TA_NUMBER || index.number <= -1 || index.number > 9007199254740991.0)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint64_t bits = index.number > 0 ? (uint64_t)index.number : 0;
+    if (!ta_binary_primitive(state, &value, TA_HINT_NUMBER)) return false;
+    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_BIGINT)) return false;
+    double handle = ta_pop(state);
+    const ta_bigint *integer = ta_bigint_at(state, handle);
+    if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_bigint *result = ta_bigint_narrow(&state->managed, integer, bits, signed_result);
+    return result == integer ? ta_push(state, handle) : ta_managed_store(state, result);
+}
+
 static bool ta_value_update(ta_tinyscript_invocation *state)
 {
     int32_t step = (int32_t)ta_pop(state);
@@ -3924,6 +3942,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_RELATIONAL) return ta_value_relational(invocation);
+                if (intrinsic == TA_INTRINSIC_BIGINT_AS_INT_N || intrinsic == TA_INTRINSIC_BIGINT_AS_UINT_N)
+                    return ta_bigint_width(invocation, intrinsic == TA_INTRINSIC_BIGINT_AS_INT_N);
                 if (intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC) return ta_value_arithmetic(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);

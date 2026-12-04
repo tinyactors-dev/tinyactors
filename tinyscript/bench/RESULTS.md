@@ -20,13 +20,13 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Append status lines and branch from a saved header | 1,836,684 | 2,601,207 | 3,445,453 | 29.4% |
 | Deduplicate message IDs within each batch | 34,125,823 | 35,740,038 | 93,969,293 | 4.5% |
 | Track the last offset for each of 64 partitions | 9,977,857 | 13,125,404 | 39,035,131 | 24.0% |
-| Maintain a rolling total in a 16-sample latency buffer | 7,198,327 | 8,699,925 | 15,294,250 | 17.3% |
+| Maintain a rolling total in a 16-sample latency buffer | 7,190,327 | 8,699,925 | 15,294,250 | 17.4% |
 | Sum pending counts across live partition records | 6,179,643 | 8,454,660 | 11,364,454 | 26.9% |
-| Read inherited and overridden session retry delays | 6,269,179 | 7,929,307 | 13,001,214 | 20.9% |
+| Read inherited and overridden session retry delays | 6,269,179 | 7,929,299 | 13,001,214 | 20.9% |
 | Select a delivery policy for each event | 5,408,199 | 9,702,991 | 14,758,176 | 44.3% |
 | Advance a captured high-water mark per delivered offset | 6,635,620 | 10,630,073 | 15,740,653 | 37.6% |
-| Fold delivered byte counts across telemetry batches | 3,845,346 | 4,074,794 | 4,068,815 | 5.6% |
-| Keep the latest cyclic request receipt per partition | 30,184,439 | 31,491,346 | 44,157,837 | 4.2% |
+| Fold delivered byte counts across telemetry batches | 3,796,514 | 4,074,794 | 4,068,815 | 6.8% |
+| Keep the latest cyclic request receipt per partition | 30,136,439 | 31,491,346 | 44,157,837 | 4.3% |
 
 ## Reproduce
 

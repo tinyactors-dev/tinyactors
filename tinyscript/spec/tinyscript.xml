@@ -132,7 +132,7 @@
     <feature name="AsyncGeneratorFunction" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="AsyncIterator" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Atomics" area="built-in" status="planned">Build on shared memory with explicit scheduling and replay of interleavings. Blocking and wake ordering need a host scheduling contract.</feature>
-    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. Invalid conversions currently trap. Catchable error objects, shifts, bitwise operations and exponentiation remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
+    <feature name="BigInt" area="built-in" status="partial">Decimal, hexadecimal, octal and binary literals, typed internal functions and locals, same-type addition, subtraction, multiplication, division, remainder, unary minus and comparisons are implemented. Console output preserves exact values. BigInt(value) accepts integral finite Numbers, BigInts, booleans and UTF-16 integer strings. Number(bigint) rounds once to binary64, including ties-to-even and overflow. The fixed-width asIntN and asUintN methods truncate after ToIndex and ToBigInt coercion. Invalid conversions currently trap. Catchable error objects, shifts, bitwise operations and exponentiation remain open. Relational operators compare mixed Number, BigInt and string operands.</feature>
     <feature name="BigInt64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="BigUint64Array" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Boolean" area="built-in" status="partial">Boolean(value) performs truth conversion on executable values. Boxed Boolean objects and their prototypes remain open.</feature>
@@ -359,6 +359,8 @@
     <member path="Number.Number" status="partial" evidence="tests/conversions.js">Callable conversion includes rounded binary64 results from BigInts and UTF-16 strings. Literal string arguments can be evaluated at compile time.</member>
     <member path="Boolean.Boolean" status="partial" evidence="tests/conversions.js">Callable truth conversion for all current source value kinds.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c">Reads the embedder clock through CBOR.</member>
+    <member path="BigInt.asIntN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Errors currently trap.</member>
+    <member path="BigInt.asUintN" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
     <member path="RegExp.test" status="partial" evidence="tests/regex.ts">Literal test evaluates all arguments, coerces its first argument to a string, and runs an emitted DFA. The CLI input fast path reads bytes directly for supported ASCII patterns.</member>
     <member path="Object.toString" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
     <member path="Object.valueOf" status="partial" evidence="tests/object-methods.ts">Ordinary receivers resolve and invoke this intrinsic by property lookup. Built-in function objects and exotic receivers remain partial.</member>
@@ -829,6 +831,8 @@
     <intrinsic id="134" name="weak_ref_deref" type="handle-to-value" extension="object"/>
     <intrinsic id="135" name="string_code_unit" type="pair-to-i32" extension="string"/>
     <intrinsic id="136" name="string_coerce" type="value-to-test" extension="string"/>
+    <intrinsic id="137" name="bigint_as_int_n" type="values-to-test" extension="bigint"/>
+    <intrinsic id="138" name="bigint_as_uint_n" type="values-to-test" extension="bigint"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
