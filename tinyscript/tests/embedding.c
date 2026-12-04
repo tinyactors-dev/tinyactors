@@ -420,6 +420,54 @@ static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const ch
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
 }
 
+/* Date.now and console.log read as values are effect natives (d-effect-natives): a call through
+ * the value raises the effect the direct call raises, byte for byte, and its session suspends with
+ * no native below it, so it parks while another session runs and resumes on the reply. */
+static int effect_natives(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("effects.js"), ta_text(
+        "export function clockDirect(){return Date.now()+1;}"
+        "export function clockValue(){const now=Date.now;return now()+1;}"
+        "export function logDirect(){console.log('order 7');return 3;}"
+        "export function logValue(){const log=console.log;return log('order 7','ignored')===undefined?3:0;}")});
+    if (!module) return 0;
+    static const char *const pairs[2][2] = {{"clockDirect", "clockValue"}, {"logDirect", "logValue"}};
+    for (unsigned pair = 0; pair < 2; ++pair) {
+        ta_tinyscript_invocation *realms[2];
+        ta_tinyscript_outcome out[2];
+        ta_wire_request effect[2];
+        uint8_t messages[2][64];
+        size_t lengths[2];
+        void *workspaces[2] = {memory.frames, memory.other_frames};
+        for (unsigned i = 0; i < 2; ++i) {
+            if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
+                    .workspace = {workspaces[i], RUN_BYTES, 0}, .slot_count = 0}, &realms[i]) == TA_TINYSCRIPT_OK &&
+                    run_export(realms[i], pairs[pair][i], NULL, 0, &out[i]) == TA_TINYSCRIPT_EFFECT &&
+                    ta_wire_read_request(out[i].message, &effect[i]) && out[i].message.length <= sizeof messages[i],
+                    "an effect native suspends with its effect")) return 0;
+            /* The request is the executor's until its next run: keep a copy. */
+            memcpy(messages[i], out[i].message.data, out[i].message.length);
+            lengths[i] = out[i].message.length;
+        }
+        /* Both sessions are suspended: the value's call parked while the direct call ran. */
+        if (!check(lengths[0] == lengths[1] && memcmp(messages[0], messages[1], lengths[0]) == 0 &&
+                   ta_wire_read_request((ta_bytes){messages[0], lengths[0]}, &effect[0]) &&
+                   ta_equal(effect[0].method, ta_text(pair ? "console.write" : "clock.now")),
+                   "a call through the value raises the direct call's effect, byte for byte")) return 0;
+        ta_wire_reply response = pair ? (ta_wire_reply){effect[0].id, {TA_WIRE_NULL, 0, {0}}} :
+            (ta_wire_reply){effect[0].id, {TA_WIRE_NUMBER, 1733300000000.0, {0}}};
+        double wanted = pair ? 3 : 1733300000001.0;
+        for (unsigned j = 2; j-- > 0;) {
+            ta_tinyscript_status status = reply(realms[j], response);
+            while (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(realms[j], 1000000, &out[j]);
+            if (!check(status == TA_TINYSCRIPT_DONE && out[j].number == wanted,
+                       "the parked call resumes on the reply with the direct call's result")) return 0;
+        }
+        for (unsigned i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    }
+    return 1;
+}
+
 static int script_units(regions memory)
 {
     ta_tinyscript_source sources[] = {
@@ -2139,7 +2187,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
