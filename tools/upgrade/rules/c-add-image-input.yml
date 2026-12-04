@@ -1,0 +1,17 @@
+id: c-add-image-input
+language: c
+severity: warning
+message: ta_host_add_image takes a ta_host_image_input, the image's bytes and an optional buffer for why a chart cannot attach.
+note: |
+  core 0.6.0. The fix lends no buffer (0); lend a ta_buffer to read the
+  refusal's text, which names the chart and its datamodel or the module
+  file that failed. An argument that takes an address (&input) is taken
+  for a ta_host_image_input already and left alone; the rule cannot see
+  a variable's type, so read each change.
+rule:
+  pattern: ta_host_add_image($HOST, $IMAGE, $SEGMENT)
+  not:
+    has:
+      field: arguments
+      has: { nthChild: 2, kind: pointer_expression }
+fix: ta_host_add_image($HOST, &(ta_host_image_input){$IMAGE, 0}, $SEGMENT)

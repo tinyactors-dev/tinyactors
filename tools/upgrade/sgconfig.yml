@@ -1,0 +1,8 @@
+# ast-grep's configuration for the upgrader (mise run upgrade): rules that
+# rewrite an application's code for an API change, each with a fix, in
+# rules/; their tests in tests/. Charts are XML, which ast-grep does not
+# parse: the task rewrites them itself (mise/tasks/upgrade).
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: tests

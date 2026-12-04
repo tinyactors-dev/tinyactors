@@ -1,0 +1,9 @@
+id: c-add-image-input
+valid:
+  - |
+    void boot(ta_host *host, ta_bytes image) { uint32_t segment; ta_host_add_image(host, &(ta_host_image_input){image, 0}, &segment); }
+  - |
+    void boot(ta_host *host, ta_host_image_input input) { uint32_t segment; ta_host_add_image(host, &input, &segment); }
+invalid:
+  - |
+    void boot(ta_host *host, ta_bytes image) { uint32_t segment; ta_host_add_image(host, image, &segment); }

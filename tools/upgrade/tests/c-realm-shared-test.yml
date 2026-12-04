@@ -1,0 +1,7 @@
+id: c-realm-shared
+valid:
+  - |
+    void configure(ta_datamodel_ecmascript_config *config) { config->realm = TA_DATAMODEL_ECMASCRIPT_REALM_SHARED; }
+invalid:
+  - |
+    void configure(ta_datamodel_ecmascript_config *config) { config->realm = TA_DATAMODEL_ECMASCRIPT_REALM_AUTO; }

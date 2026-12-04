@@ -1,0 +1,9 @@
+id: c-realm-shared
+language: c
+severity: warning
+message: TA_DATAMODEL_ECMASCRIPT_REALM_AUTO is TA_DATAMODEL_ECMASCRIPT_REALM_SHARED.
+note: "core 0.6.0: the realm is the enum ta_datamodel_ecmascript_realm."
+rule:
+  kind: identifier
+  regex: '\ATA_DATAMODEL_ECMASCRIPT_REALM_AUTO\z'
+fix: TA_DATAMODEL_ECMASCRIPT_REALM_SHARED
