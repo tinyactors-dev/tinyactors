@@ -156,3 +156,29 @@ for sample in entry any; do
 done
 grep '^summary:' /tmp/ts-layout/*.cg
 ```
+
+## Named record literal construction
+
+The compiler emits one construction call for an eligible literal and shares its
+ordered property layout across all instances of the module. Both binaries ran
+the same source files, compiling their own WASM images. Callgrind collected
+instructions inside `ta_tinyscript_run` with release compiler settings.
+
+| Workload | Before (426a7702) | With literal descriptors | Change | Result |
+| --- | ---: | ---: | ---: | ---: |
+| [Three fields and one read, 8,000 iterations](types/literal-layout.ts) | 36,441,643 | 23,001,266 | −36.9% | 32,004,000 |
+| [Cyclic request and receipt, 8,000 events](requests.js) | 38,631,246 | 37,769,498 | −2.2% | 31,876,120 |
+
+From the tinyscript directory, point `runner` at each revision's release
+binary and run the same fixtures.
+
+```sh
+for source in bench/types/literal-layout.ts bench/requests.js; do
+    name=$(basename "$source")
+    image="/tmp/${name%.*}.wasm"
+    "$runner" compile --out "$image" "$source"
+    valgrind --tool=callgrind --collect-atstart=no --toggle-collect=ta_tinyscript_run \
+        --callgrind-out-file="/tmp/$name.cg" "$runner" run "$image"
+    grep '^summary:' "/tmp/$name.cg"
+done
+```

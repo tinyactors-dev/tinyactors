@@ -188,6 +188,21 @@ test "$("$binary" run tests/intrinsic-constructors.js)" = 0
 test "$("$binary" run tests/error-constructors.js)" = 0
 test "$("$binary" run tests/object-prototype-exotics.js)" = 0
 test "$("$binary" run tests/same-value.js)" = 0
+# Every import arity infers its own WASM signature. Larger literals still work
+# through incremental property definitions.
+for count in 1 2 6 7 19 20 31 32 33; do
+    awk -v n="$count" 'BEGIN {
+        printf "export function main(){const row={"
+        for (i=1;i<=n;++i) printf "%sf%d:%d", i==1 ? "" : ",", i, i
+        print "};return Number(row.f" n ");}"
+    }' > "$scratch/fields.js"
+    "$binary" compile --out "$scratch/build/fields.wasm" "$scratch/fields.js"
+    test "$("$binary" run "$scratch/build/fields.wasm")" = "$count"
+    "$binary" disassemble "$scratch/build/fields.wasm" > "$scratch/fields-assembly"
+    if test "$count" -le 32; then
+        grep -Eq '^func [0-9]+ shape_literal$' "$scratch/fields-assembly"
+    elif grep -Eq '^func [0-9]+ shape_literal$' "$scratch/fields-assembly"; then exit 1; fi
+done
 for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors concat string-dispatch concise-methods object-spread; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0

@@ -30,18 +30,25 @@ static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
 }
 
 typedef struct {
-    uint8_t signatures[TA_ALL_SIGNATURES];
-    uint8_t slots[TA_ALL_SIGNATURES];
+    uint16_t signatures[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
+    uint16_t slots[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
     uint32_t count;
 } ta_import_types;
+
+/* Each literal arity has a distinct WASM type but all import the same
+ * Tinyscript operation. The descriptor and guest value lanes are typed. */
+static unsigned ta_import_signature(unsigned entry)
+{
+    return entry < TA_ALL_INTRINSICS ? ta_intrinsics[entry].type : TA_ALL_SIGNATURES + entry - TA_ALL_INTRINSICS;
+}
 
 static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *types)
 {
     for (uint32_t index = 0; index < image->import_count; ++index) {
-        uint8_t signature = ta_intrinsics[image->imports[index]].type;
+        unsigned signature = ta_import_signature(image->imports[index]);
         if (types->slots[signature] != 0) continue;
-        types->signatures[types->count++] = signature;
-        types->slots[signature] = (uint8_t)types->count;
+        types->signatures[types->count++] = (uint16_t)signature;
+        types->slots[signature] = (uint16_t)types->count;
     }
     ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag);
     uint8_t frame[TA_MAX_PARAMETERS];
@@ -51,7 +58,14 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         ta_type(writer, (ta_bytes){frame, image->call_arity + 1}, TA_DYNAMIC);
     }
     for (uint32_t index = 0; index < types->count; ++index) {
-        uint8_t signature = types->signatures[index];
+        unsigned signature = types->signatures[index];
+        if (signature >= TA_ALL_SIGNATURES) {
+            uint8_t params[TA_LITERAL_FIELDS + 1] = {TA_BOOLEAN};
+            unsigned count = 2 + signature - TA_ALL_SIGNATURES;
+            for (unsigned i = 1; i < count; ++i) params[i] = TA_DYNAMIC;
+            ta_type(writer, (ta_bytes){params, count}, TA_BOOLEAN);
+            continue;
+        }
         if (ta_signatures[signature].frame) {
             uint32_t count = image->call_arity + (ta_signatures[signature].count - 3);
             frame[count - 1] = TA_BOOLEAN;
@@ -77,10 +91,12 @@ static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import
     uint32_t count = image->import_count;
     ta_write_unsigned(writer, count);
     for (uint32_t index = 0; index < count; ++index) {
+        unsigned entry = image->imports[index];
+        unsigned intrinsic = entry < TA_ALL_INTRINSICS ? entry : TA_INTRINSIC_SHAPE_LITERAL;
         ta_name(writer, ta_text("tinyscript"));
-        ta_name(writer, ta_text(ta_intrinsics[image->imports[index]].name));
+        ta_name(writer, ta_text(ta_intrinsics[intrinsic].name));
         ta_write_byte(writer, 0);
-        ta_write_unsigned(writer, types->slots[ta_intrinsics[image->imports[index]].type] - 1u + (image->table_count != 0));
+        ta_write_unsigned(writer, types->slots[ta_import_signature(entry)] - 1u + (image->table_count != 0));
     }
 }
 
@@ -338,6 +354,18 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, (uint32_t)image->data.length);
         ta_write(&body, image->data);
         ta_section(&module, 11, &body);
+    }
+    if (image->layouts) {
+        ta_name(&body, ta_text("tinyscript.layouts"));
+        ta_write_byte(&body, 1);
+        ta_write_unsigned(&body, image->layouts->index + 1);
+        /* Linked in reverse discovery order; the decoder fills indices
+         * backwards so instructions retain their zero-based ordinals. */
+        for (const ta_image_layout *layout = image->layouts; layout; layout = layout->previous) {
+            ta_write_unsigned(&body, layout->count);
+            for (unsigned i = 0; i < layout->count; ++i) ta_write_unsigned(&body, layout->names[i]);
+        }
+        ta_section(&module, 0, &body);
     }
     if (image->debug) {
         ta_debug_sources(&module, &body, image);
