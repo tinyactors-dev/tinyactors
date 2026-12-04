@@ -189,9 +189,9 @@
                           ', TA_ALL_SIGNATURES = ' || count(wasm-signatures/signature) ||
                           ', TA_BASE_INTRINSICS = ' || count(wasm-intrinsics/intrinsic[not(@extension)]) ||
                           ', TA_ALL_INTRINSICS = ' || count(wasm-intrinsics/intrinsic) || ' };&#10;'"/>
-    <xsl:text>static const struct { const char *name; const char *method; uint8_t type, native; bool preserves_intrinsics; } ta_intrinsics[] = {&#10;</xsl:text>
+    <xsl:text>static const struct { const char *name; const char *method; uint8_t type, native; bool preserves_intrinsics; uint8_t coerce_mask, coerce_hint; } ta_intrinsics[] = {&#10;</xsl:text>
     <xsl:for-each select="wasm-intrinsics/intrinsic">
-      <xsl:value-of select="'    { &quot;' || @name || '&quot;, &quot;' || @method || '&quot;, TA_INTRINSIC_' || upper-case(translate(@type, '-', '_')) || ', ' || (if (@function-length) then 'TA_NATIVE_' || upper-case(@name) else '0') || ', ' || (if (@preserves-intrinsics='true') then 'true' else 'false') || ' },&#10;'"/>
+      <xsl:value-of select="'    { &quot;' || @name || '&quot;, &quot;' || @method || '&quot;, TA_INTRINSIC_' || upper-case(translate(@type, '-', '_')) || ', ' || (if (@function-length) then 'TA_NATIVE_' || upper-case(@name) else '0') || ', ' || (if (@preserves-intrinsics='true' and not(@coerce-hint)) then 'true' else 'false') || ', ' || (if (@coerce-hint) then @coerce-mask || ', TA_HINT_' || upper-case(@coerce-hint) else '0, 0') || ' },&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:value-of select="'enum { TA_HOST_PROTOCOL_VERSION = ' || host-protocol/@version || ' };&#10;'"/>

@@ -74,6 +74,7 @@ typedef struct {
     const ta_type *type;
     ta_handler *handlers;
     uint32_t handler_count;
+    uint32_t coercion; /* One-based, signature-checked WASM adapter for this import. */
     uint32_t return_table; /* PC of a verified constant-return br_table, or zero. */
     const uint8_t *source_signature; /* result followed by parameter types */
     ta_bytes name;
@@ -118,7 +119,7 @@ struct ta_tinyscript_module {
     bool memory_writable;
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
-    ta_bytes abi_records, callable_records, source_records, layout_records;
+    ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     uint32_t array_visitor;
@@ -1240,6 +1241,25 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
     return true;
 }
 
+static bool ta_bind_coercion_records(ta_tinyscript_module *module)
+{
+    ta_input records = {module->coercion_records, 0, false};
+    uint32_t count = ta_unsigned(&records);
+    if (!module->dispatch || count > module->import_count) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t slot = ta_unsigned(&records), target = ta_unsigned(&records);
+        if (records.failed || slot >= module->import_count || target <= module->import_count || target > module->function_count)
+            return false;
+        ta_prepared_function *import = &module->functions[slot];
+        const ta_type *type = module->functions[target - 1].type;
+        if (import->coercion || !ta_intrinsics[module->imports[slot]].coerce_mask || type->result != import->type->result ||
+            !ta_equal((ta_bytes){type->arguments, type->count}, (ta_bytes){import->type->arguments, import->type->count}))
+            return false;
+        import->coercion = target;
+    }
+    return !records.failed && records.position == records.bytes.length;
+}
+
 static bool ta_bind_abi_records(ta_tinyscript_module *module)
 {
     ta_input records = {module->abi_records, 0, false};
@@ -1349,6 +1369,7 @@ static bool ta_finish_abi(ta_tinyscript_module *module)
         if (type->result != TA_I64 || !ta_equal((ta_bytes){type->arguments, type->count},
                                                 (ta_bytes){arguments, sizeof arguments})) return false;
     }
+    if (module->coercion_records.data && !ta_bind_coercion_records(module)) return false;
     if (module->explicit_abi) {
         if (module->abi_records.length != 0 && !ta_bind_abi_records(module)) return false;
         module->scalar_abi = true;
@@ -1380,6 +1401,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     if (ta_equal(name, ta_text("tinyscript.sources"))) {
         if (module->source_records.data || ta_byte(section) != 1) return false;
         module->source_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed;
+    }
+    if (ta_equal(name, ta_text("tinyscript.coercion"))) {
+        if (module->coercion_records.data || ta_byte(section) != 1) return false;
+        module->coercion_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed;
     }
     if (ta_equal(name, ta_text("tinyscript.dispatch"))) {
@@ -3345,7 +3371,6 @@ static void ta_write_ascii_units(ta_writer *out, ta_bytes text)
 /* A native toString returns three contiguous text fragments. Retain the
  * receiver until the enclosing conversion writes the UTF-16 result once. */
 
-typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT } ta_primitive_hint;
 
 static ta_key ta_protocol_key(int id)
 {
@@ -9797,6 +9822,26 @@ static bool ta_dispatch_error(ta_tinyscript_invocation *state)
     return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
 }
 
+/* Operators enter a guest frame only when an ordinary object needs
+ * conversion. Primitive operations keep their original native kernel. */
+static bool ta_coercion_required(const ta_tinyscript_invocation *state, const ta_prepared_function *import, unsigned intrinsic)
+{
+    const ta_binary64 *args = state->values + state->value_count - import->type->count;
+    unsigned mask = ta_intrinsics[intrinsic].coerce_mask;
+    if (intrinsic == TA_INTRINSIC_PROPERTY_READ || intrinsic == TA_INTRINSIC_PROPERTY_WRITE ||
+        intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {
+        uint8_t receiver = ta_tag_kind(args[0].bits);
+        if (receiver == TA_NULL || receiver == TA_VOID) return false;
+    }
+    if (intrinsic == TA_INTRINSIC_VALUE_LOOSE_EQUAL) {
+        uint8_t a = ta_tag_kind(args[0].bits), b = ta_tag_kind(args[1].bits);
+        if (a == TA_NULL || a == TA_VOID || b == TA_NULL || b == TA_VOID || (ta_object_type(a) && ta_object_type(b)))
+            return false;
+    }
+    return ((mask & 1u) && ta_tag_kind(args[0].bits) == TA_RECORD) ||
+           ((mask & 2u) && ta_tag_kind(args[1].bits) == TA_RECORD);
+}
+
 static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const ta_instruction *operation)
 {
     switch (operation->opcode) {
@@ -9978,6 +10023,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 uint32_t intrinsic = invocation->module->imports[callee];
                 if (intrinsic == TA_INTRINSIC_SHAPE_LITERAL)
                     return ta_construct_literal(invocation, invocation->module->functions[callee].type->count - 1);
+                const ta_prepared_function *import = &invocation->module->functions[callee];
+                if (import->coercion && ta_coercion_required(invocation, import, intrinsic))
+                    return ta_start_frame(invocation, &invocation->module->functions[import->coercion - 1]) ||
+                        ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
                     intrinsic == TA_INTRINSIC_BIGINT_REMAINDER || intrinsic == TA_INTRINSIC_BIGINT_POWER)
