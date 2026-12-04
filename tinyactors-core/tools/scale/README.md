@@ -35,3 +35,15 @@ and valgrind's version to `build/scale/scale.json`. `mise run test` runs
 the fast populations, `mise run test --full` all of them. valgrind is
 pinned for Linux only (the root `mise.toml`); on macOS the test task says
 so and goes on.
+
+## Results
+
+`results/<date>.json` holds a full run on the benchmark machine (`ta-bench`,
+2 CPUs, 8 GB), with `--throughput`. On 2026-12-04 (AMD EPYC 9554P, valgrind
+3.28.0), from 2,048 to 1,048,576 actors, every operation stayed within
+x1.25 of its instructions and memory settled at 747 B an actor. Events a
+second stayed flat with a resident set of 1024 (about 2.6 million), but
+with every actor resident they fell from 2.65 million to 0.77 million at
+the same instructions: an event to an actor drawn at random from a
+population of 750 MB misses the CPU's caches. That is the limit a resident
+population meets, and what hibernating the idle ones avoids.

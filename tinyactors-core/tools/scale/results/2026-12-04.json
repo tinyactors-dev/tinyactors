@@ -1,0 +1,159 @@
+{
+  "factor": 1.35,
+  "populations": [
+    2048,
+    16384,
+    131072,
+    1048576
+  ],
+  "valgrind": "valgrind-3.28.0",
+  "machine": {
+    "cpu": "AMD EPYC 9554P 64-Core Processor",
+    "cores": 2,
+    "ramBytes": 8313253888,
+    "os": "Ubuntu 24.04.5 LTS (kernel 6.12.115)",
+    "arch": "x86_64"
+  },
+  "scenarios": {
+    "resident": {
+      "2048": {
+        "memory": 2285256,
+        "instructions": {
+          "spawn": 5389,
+          "event": 3201,
+          "event (any actor)": 3176,
+          "send_many": 3161,
+          "timer armed": 4759,
+          "actor by name": 939,
+          "locate": 105,
+          "sweep (a page)": 28,
+          "hibernate": 1633,
+          "wake": 1305,
+          "terminate": 2521
+        },
+        "throughput": 2650587
+      },
+      "16384": {
+        "memory": 12545944,
+        "instructions": {
+          "spawn": 5592,
+          "event": 3215,
+          "event (any actor)": 3213,
+          "send_many": 3177,
+          "timer armed": 4776,
+          "actor by name": 974,
+          "locate": 121,
+          "sweep (a page)": 28,
+          "hibernate": 1658,
+          "wake": 1364,
+          "terminate": 2813
+        },
+        "throughput": 1622164
+      },
+      "131072": {
+        "memory": 99307912,
+        "instructions": {
+          "spawn": 5600,
+          "event": 3216,
+          "event (any actor)": 3215,
+          "send_many": 3174,
+          "timer armed": 4777,
+          "actor by name": 997,
+          "locate": 119,
+          "sweep (a page)": 28,
+          "hibernate": 1665,
+          "wake": 1418,
+          "terminate": 2892
+        },
+        "throughput": 918222
+      },
+      "1048576": {
+        "memory": 783677144,
+        "instructions": {
+          "spawn": 5622,
+          "event": 3207,
+          "event (any actor)": 3206,
+          "send_many": 3168,
+          "timer armed": 4768,
+          "actor by name": 1017,
+          "locate": 112,
+          "sweep (a page)": 28,
+          "hibernate": 1656,
+          "wake": 1437,
+          "terminate": 2928
+        },
+        "throughput": 769955
+      }
+    },
+    "hibernated": {
+      "2048": {
+        "memory": 2301672,
+        "instructions": {
+          "spawn": 5389,
+          "event": 3201,
+          "event (any actor)": 3357,
+          "send_many": 4373,
+          "timer armed": 4758,
+          "actor by name": 924,
+          "locate": 105,
+          "sweep (a page)": 28,
+          "hibernate": 1605,
+          "wake": 1273,
+          "terminate": 2558
+        },
+        "throughput": 2775729
+      },
+      "16384": {
+        "memory": 12562360,
+        "instructions": {
+          "spawn": 5592,
+          "event": 3201,
+          "event (any actor)": 3439,
+          "send_many": 5321,
+          "timer armed": 4758,
+          "actor by name": 946,
+          "locate": 119,
+          "sweep (a page)": 28,
+          "hibernate": 1571,
+          "wake": 1258,
+          "terminate": 2786
+        },
+        "throughput": 2408072
+      },
+      "131072": {
+        "memory": 99324328,
+        "instructions": {
+          "spawn": 5600,
+          "event": 3201,
+          "event (any actor)": 3490,
+          "send_many": 5460,
+          "timer armed": 4759,
+          "actor by name": 965,
+          "locate": 120,
+          "sweep (a page)": 28,
+          "hibernate": 1559,
+          "wake": 1250,
+          "terminate": 2855
+        },
+        "throughput": 2784450
+      },
+      "1048576": {
+        "memory": 783693560,
+        "instructions": {
+          "spawn": 5622,
+          "event": 3201,
+          "event (any actor)": 3507,
+          "send_many": 5469,
+          "timer armed": 4760,
+          "actor by name": 995,
+          "locate": 111,
+          "sweep (a page)": 28,
+          "hibernate": 1557,
+          "wake": 1250,
+          "terminate": 2898
+        },
+        "throughput": 2576058
+      }
+    }
+  }
+}
