@@ -1,4 +1,3 @@
-<?xml version='1.0' encoding='utf-8'?>
 <tinyscript version="0.2">
   <design>
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
@@ -121,10 +120,10 @@
     <family name="SIMD and optional accelerators" state="planned">Use standard vector operations for suitable workloads while retaining an equivalent scalar path on hosts without SIMD.</family>
   </wasm-coverage>
   <sources>
-    <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects" />
+    <source name="MDN JavaScript built-ins" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects"/>
     <source name="MDN browser compatibility data, CC0" href="https://github.com/mdn/browser-compat-data/releases/tag/v8.1.12"/>
-    <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements" />
-    <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators" />
+    <source name="MDN JavaScript statements" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements"/>
+    <source name="MDN JavaScript operators" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators"/>
     <source name="ECMAScript Language Specification" href="https://tc39.es/ecma262/"/>
     <source name="WebAssembly Core Specification" href="https://webassembly.github.io/spec/core/"/>
     <source name="CBOR, RFC 8949" href="https://www.rfc-editor.org/rfc/rfc8949"/>
@@ -619,10 +618,10 @@
     <member area="functions" path="method_definitions" status="partial" evidence="tests/concise-methods.ts">Ordinary methods support quoted, numeric, computed and identifier names. Async methods, generators and super remain open.</member>
   </member-coverage>
   <array-visitors>
-    <species><![CDATA[function makeResult(list:any, length:number):any {
+    <species>function makeResult(list:any, length:number):any {
     if (!defaultSpecies(list)) {
         let c = list.constructor;
-        if (c !== null && (typeof c === "object" || typeof c === "function")) {
+        if (c !== null &amp;&amp; (typeof c === "object" || typeof c === "function")) {
             c = c[speciesKey];
             if (c === null) c = undefined;
         }
@@ -631,7 +630,7 @@
     const result = [];
     result.length = length;
     return result;
-}]]></species>
+}</species>
     <method name="forEach" result="void"><visit>invokeCallback(option, callback, value, index, list);</visit></method>
     <method name="map" result="dynamic"><initial>const out = speciesResult(list, length);</initial><visit>defineResult(out, index, invokeCallback(option, callback, value, index, list));</visit><finish>return out;</finish></method>
     <method name="filter" result="dynamic"><initial>const out = speciesResult(list, 0); let selected=0;</initial><visit>if (invokeCallback(option, callback, value, index, list)) defineResult(out, selected++, value);</visit><finish>return out;</finish></method>
@@ -1382,23 +1381,23 @@
     <intrinsic id="230" name="array_default_species" type="value-to-test" extension="array"/>
   </wasm-intrinsics>
   <instructions>
-    <instruction code="0" name="unreachable" operand="none" />
-    <instruction code="2" name="block" operand="block" />
-    <instruction code="3" name="loop" operand="block" />
-    <instruction code="4" name="if" operand="block" />
-    <instruction code="5" name="else" operand="none" />
-    <instruction code="8" name="throw" operand="index" />
-    <instruction code="11" name="end" operand="none" />
-    <instruction code="12" name="br" operand="index" />
-    <instruction code="13" name="br_if" operand="index" />
+    <instruction code="0" name="unreachable" operand="none"/>
+    <instruction code="2" name="block" operand="block"/>
+    <instruction code="3" name="loop" operand="block"/>
+    <instruction code="4" name="if" operand="block"/>
+    <instruction code="5" name="else" operand="none"/>
+    <instruction code="8" name="throw" operand="index"/>
+    <instruction code="11" name="end" operand="none"/>
+    <instruction code="12" name="br" operand="index"/>
+    <instruction code="13" name="br_if" operand="index"/>
     <instruction code="14" name="br_table" operand="labels"/>
-    <instruction code="15" name="return" operand="none" />
-    <instruction code="16" name="call" operand="index" />
+    <instruction code="15" name="return" operand="none"/>
+    <instruction code="16" name="call" operand="index"/>
     <instruction code="17" name="call_indirect" operand="indirect"/>
-    <instruction code="26" name="drop" operand="none" />
-    <instruction code="31" name="try_table" operand="handlers" />
-    <instruction code="32" name="local.get" operand="index" />
-    <instruction code="33" name="local.set" operand="index" />
+    <instruction code="26" name="drop" operand="none"/>
+    <instruction code="31" name="try_table" operand="handlers"/>
+    <instruction code="32" name="local.get" operand="index"/>
+    <instruction code="33" name="local.set" operand="index"/>
     <instruction code="34" name="local.tee" operand="index"/>
     <instruction code="35" name="global.get" operand="index"/>
     <instruction code="36" name="global.set" operand="index"/>
@@ -1427,11 +1426,11 @@
     <instruction code="62" name="i64.store32" operand="memory" lane="i64" align="2"/>
     <instruction code="63" name="memory.size" operand="index"/>
     <instruction code="64" name="memory.grow" operand="index"/>
-    <instruction code="65" name="i32.const" operand="signed" />
+    <instruction code="65" name="i32.const" operand="signed"/>
     <instruction code="66" name="i64.const" operand="signed64"/>
     <instruction code="67" name="f32.const" operand="single"/>
-    <instruction code="68" name="f64.const" operand="double" />
-    <instruction code="69" name="i32.eqz" operand="none" />
+    <instruction code="68" name="f64.const" operand="double"/>
+    <instruction code="69" name="i32.eqz" operand="none"/>
     <instruction code="70" name="i32.eq" operand="none"/>
     <instruction code="71" name="i32.ne" operand="none"/>
     <instruction code="72" name="i32.lt_s" operand="none"/>
@@ -1459,12 +1458,12 @@
     <instruction code="94" name="f32.gt" operand="none"/>
     <instruction code="95" name="f32.le" operand="none"/>
     <instruction code="96" name="f32.ge" operand="none"/>
-    <instruction code="97" name="f64.eq" operand="none" />
-    <instruction code="98" name="f64.ne" operand="none" />
-    <instruction code="99" name="f64.lt" operand="none" />
-    <instruction code="100" name="f64.gt" operand="none" />
-    <instruction code="101" name="f64.le" operand="none" />
-    <instruction code="102" name="f64.ge" operand="none" />
+    <instruction code="97" name="f64.eq" operand="none"/>
+    <instruction code="98" name="f64.ne" operand="none"/>
+    <instruction code="99" name="f64.lt" operand="none"/>
+    <instruction code="100" name="f64.gt" operand="none"/>
+    <instruction code="101" name="f64.le" operand="none"/>
+    <instruction code="102" name="f64.ge" operand="none"/>
     <instruction code="103" name="i32.clz" operand="none"/>
     <instruction code="104" name="i32.ctz" operand="none"/>
     <instruction code="105" name="i32.popcnt" operand="none"/>
@@ -1516,16 +1515,16 @@
     <instruction code="151" name="f32.max" operand="none"/>
     <instruction code="152" name="f32.copysign" operand="none"/>
     <instruction code="153" name="f64.abs" operand="none"/>
-    <instruction code="154" name="f64.neg" operand="none" />
+    <instruction code="154" name="f64.neg" operand="none"/>
     <instruction code="155" name="f64.ceil" operand="none"/>
     <instruction code="156" name="f64.floor" operand="none"/>
     <instruction code="157" name="f64.trunc" operand="none"/>
     <instruction code="158" name="f64.nearest" operand="none"/>
     <instruction code="159" name="f64.sqrt" operand="none"/>
-    <instruction code="160" name="f64.add" operand="none" />
-    <instruction code="161" name="f64.sub" operand="none" />
-    <instruction code="162" name="f64.mul" operand="none" />
-    <instruction code="163" name="f64.div" operand="none" />
+    <instruction code="160" name="f64.add" operand="none"/>
+    <instruction code="161" name="f64.sub" operand="none"/>
+    <instruction code="162" name="f64.mul" operand="none"/>
+    <instruction code="163" name="f64.div" operand="none"/>
     <instruction code="164" name="f64.min" operand="none"/>
     <instruction code="165" name="f64.max" operand="none"/>
     <instruction code="166" name="f64.copysign" operand="none"/>
