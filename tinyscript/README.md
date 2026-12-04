@@ -69,10 +69,16 @@ optional outer noncapturing alternation. Captures, flags, and general
 values, and logs decimal results. BigInt literals and local values stay
 exact through WASM execution and use CBOR tags 2 and 3 in `console.write`.
 The preview supports up to 8,192 bits of magnitude and keeps objects in
-the invocation workspace through completion. Its public invocation
-parameters and results still use the scalar interface. BigInt-enabled
+the invocation workspace through completion. The typed C API accepts and returns those values
+using the same magnitude encoding. BigInt-enabled
 images add private imports and export their literal memory so another
 WASM host can supply equivalent operations.
+
+A Set stores mixed JS values. Equal strings and BigInts share an entry,
+all NaN values share an entry, and two separately allocated sets have
+distinct identities. Construction, size, add, has, delete and clear are
+available. Set references can pass between guest functions and stay within
+one invocation. Iterable construction and iteration are still open.
 
 Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
 compile directly to WASM. The eight standard Math constants become binary64

@@ -47,7 +47,7 @@ return
   else if (count($signatures) != count(distinct-values($signatures/@name)) or
            exists($intrinsics[not(@type = $signatures/@name)]))
     then error((), 'Invalid intrinsic signature')
-  else if (exists($signatures[count(tokenize(@arguments, ' ')) > 2 or not(@result = ('i32', 'f64', 'void'))]))
+  else if (exists($signatures[count(tokenize(@arguments, ' ')) > 3 or not(@result = ('i32', 'f64', 'void'))]))
     then error((), 'Unsupported intrinsic signature shape')
   else if (exists($intrinsics[not(@extension)][preceding-sibling::intrinsic[@extension]]) or
            exists($signatures[not(@extension)][preceding-sibling::signature[@extension]]))

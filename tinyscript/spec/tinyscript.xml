@@ -41,7 +41,7 @@
       <constraint>Implement own keys, descriptors, prototypes, accessors, Proxy invariants, receiver binding, class brands and private slots over a shared object representation.</constraint>
       <witness>An inherited getter observes the receiver while Reflect, a proxy trap and a private field each enforce their own rules.</witness>
     </case>
-    <case name="identity-and-collections" state="planned">
+    <case name="identity-and-collections" state="partial">
       <constraint>Preserve Symbol identity, well-known protocol keys and SameValueZero without conflating them with string equality or allocation addresses.</constraint>
       <witness>Mutate Map and Set during iteration and distinguish two Symbols with the same description from a registry Symbol.</witness>
     </case>
@@ -162,7 +162,7 @@
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Reflect" area="built-in" status="planned">Expose the standard reflective operations over the same object internal methods used by Proxy.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
-    <feature name="Set" area="built-in" status="planned">Ordered SameValueZero set with mutation-visible iterators.</feature>
+    <feature name="Set" area="built-in" status="partial">Empty construction, size, add, has, delete and clear use SameValueZero. Set objects have invocation-local identity. Iterable construction, live iterators, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Mixed-type concatenation, boxed strings and other prototype methods are planned.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -394,13 +394,15 @@
     <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c ../tinyparse/grammars/std/javascript/grammar.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
     <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c ../tinyparse/grammars/std/javascript/grammar.scm ../tinyparse/grammars/std/typescript/grammar.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
-    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
+    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/collection.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
     <module path="src/source.c" layer="compiler" needs="src/internal.h src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection, and original source locations.</module>
     <module path="src/compiler.c" layer="compiler" needs="src/internal.h src/bigint.h build/instructions.inc src/source.c src/common.c src/emit.c src/regex.c src/string.c src/bigint.c">Binding, scalar types, arithmetic and structured WASM lowering.</module>
     <module path="src/regex.c" layer="compiler" needs="src/internal.h src/common.c">Compile anchored ASCII regular expressions to DFA tables.</module>
     <module path="src/emit.c" layer="compiler" needs="src/internal.h build/instructions.inc src/common.c">Standard binary sections, LEB128 and optional debug names.</module>
-    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
+    <module path="src/collection.h" layer="runtime" needs="src/internal.h">Canonical keys and insertion-ordered collection storage.</module>
+    <module path="src/collection.c" layer="runtime" needs="src/collection.h src/common.c">Hash lookup, growth and deletion for Set.</module>
+    <module path="src/wasm.c" layer="runtime" needs="src/internal.h src/collection.h src/collection.c src/bigint.h src/wire.h build/instructions.inc src/common.c src/bigint.c src/string.c src/wire.c">Decoder, structural validation, disassembly and interpreter.</module>
     <module path="src/string.c" layer="runtime" needs="src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the UTF-8 boundary.</module>
     <module path="src/bigint.c" layer="runtime" needs="src/bigint.h src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
@@ -460,6 +462,7 @@
     <signature name="number-kind-to-void" arguments="f64 i32" result="void" extension="completion"/>
     <signature name="string-index-to-number" arguments="i32 f64" result="f64" extension="string"/>
     <signature name="string-index-to-unit" arguments="i32 f64" result="i32" extension="string"/>
+    <signature name="set-key-to-i32" arguments="i32 f64 i32" result="i32" extension="set"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -485,6 +488,12 @@
     <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string"/>
     <intrinsic id="21" name="string_char_code_at" type="string-index-to-number" extension="string"/>
     <intrinsic id="22" name="string_char_at" type="string-index-to-unit" extension="string"/>
+    <intrinsic id="23" name="set_new" type="void-to-i32" extension="set"/>
+    <intrinsic id="24" name="set_size" type="i32-to-i32" extension="set"/>
+    <intrinsic id="25" name="set_add" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="26" name="set_has" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="27" name="set_delete" type="set-key-to-i32" extension="set"/>
+    <intrinsic id="28" name="set_clear" type="i32-to-void" extension="set"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
