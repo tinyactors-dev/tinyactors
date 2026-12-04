@@ -429,7 +429,7 @@
          class_member_terminator)))
 
   ; ============================================================ export
-  ; TypeScript adds `export type { … }`, `export = expr`, and
+  ; TypeScript adds `export type { … }`, `export type * [as N] from`, `export = expr`, and
   ; `export as namespace N`. Re-list the JS export with these forms.
   ; LEFT-FACTORED (W14-1): parse the `export` keyword once and branch on what
   ; follows, instead of each alternative re-matching `export` after the prior one
@@ -441,6 +441,7 @@
       (choice
         (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
         (seq kw_type export_clause (optional (seq kw_from (field source: string))) semi)
+        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
         (seq export_clause (optional (seq kw_from (field source: string))) semi)
         (seq "=" expression semi)
         (seq kw_as kw_namespace identifier semi)
