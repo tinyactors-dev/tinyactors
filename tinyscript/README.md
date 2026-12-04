@@ -471,14 +471,14 @@ the plan, so update both in one commit):
 | p2-native-coercion | todo | Library calls coerce through guest code |
 | p2-type-imports | done (7363b1db) | Type-only imports and declarations erased |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
-| p2-generators | todo | Generators complete |
+| p2-generators | done (907a65c4) | Generators complete |
 | p2-async | todo | Promises, async functions and the job queue |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | todo | Classes and errors complete |
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | todo | Map, Set, Date, Math and Number complete |
-| p2-regexp | todo | Regular expressions complete |
+| p2-regexp | done (7a729a08) | Regular expressions complete |
 | p2-web-platform | todo | The pure web-platform APIs as built-ins |
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
 | p2-complete | todo | The complete tier |
