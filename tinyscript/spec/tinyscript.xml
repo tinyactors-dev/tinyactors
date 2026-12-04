@@ -971,6 +971,7 @@
     <intrinsic id="174" name="string_pad_end" member="String.padEnd" function-length="1" result-kind="string" type="text-range" extension="string"/>
     <intrinsic id="175" name="call_native_frame" type="counted-frame" extension="object"/>
     <intrinsic id="176" name="bounded_argument_length" type="bounded-list-length" extension="object"/>
+    <intrinsic id="177" name="builtin_function" type="handle-to-value" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

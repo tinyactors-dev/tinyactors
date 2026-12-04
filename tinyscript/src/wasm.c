@@ -6103,6 +6103,15 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
                 if (intrinsic == TA_INTRINSIC_GLOBAL_DECLARE || intrinsic == TA_INTRINSIC_GLOBAL_PUT)
                     return ta_global_binding(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_BUILTIN_FUNCTION) {
+                    ta_string_view path;
+                    if (!ta_string_view_at(invocation, ta_pop(invocation), &path)) return false;
+                    for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
+                        if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
+                            return ta_push_slot(invocation, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
+                    }
+                    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                }
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);

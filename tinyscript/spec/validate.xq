@@ -52,6 +52,9 @@ return
     then error((), 'Invalid scalar memory instruction descriptor')
   else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
     then error((), 'Invalid callable global descriptor')
+  else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z]+[.][A-Za-z]+$')) or xs:integer(@static-length) gt 255])
+           or exists($root/number-members/method[@implementation='global-alias'][not(@name = $features[@native-length]/@name)]))
+    then error((), 'Invalid callable static member or alias')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')
