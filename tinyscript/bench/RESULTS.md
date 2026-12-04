@@ -116,3 +116,21 @@ chained reads use the same key across objects.
 
 These counts describe warm invocation on these workloads. Startup, cold compilation,
 collection pause times and SCXML workloads remain unmeasured.
+
+
+## Retained session records
+
+On the same x86-64 build, the embedding API retained the result of
+`sessions(count)` from [record-layouts.js](../tests/record-layouts.js) in one
+realm slot and collected the heap. Each session has four own fields. Values
+below are `ta_tinyscript_collection.after_bytes`, including the result array.
+
+| Live records | Before shared layouts (0a78d47c) | With shared layouts (df7c6a3f) |
+| ---: | ---: | ---: |
+| 128 | 80,584 B | 19,704 B |
+| 256 | 160,456 B | 38,136 B |
+
+The second batch of 128 records added 144 bytes per record to the retained
+heap, compared with 624 bytes per record before sharing layouts. This measures
+guest heap occupancy for this fixture. Process RSS also includes the runtime,
+prepared module and embedder workspaces.
