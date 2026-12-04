@@ -266,21 +266,6 @@ bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta_symbol
 bool ta_symbol_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 uint32_t ta_regex_word(const uint8_t *p);
 bool ta_invoke_escape(ta_tinyscript_invocation *state, ta_escape_operation operation, ta_binary64 argument);
-bool ta_borrowed_tag(ta_tinyscript_invocation *state, ta_binary64 receiver);
-bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 parent, ta_binary64 candidate);
-bool ta_instance_method(ta_tinyscript_invocation *state);
-bool ta_ordinary_instance(ta_tinyscript_invocation *state);
-bool ta_extensibility(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
-bool ta_integrity_level(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
-bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args);
-bool ta_legacy_set_parent(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 parent);
-bool ta_reflect_property(ta_tinyscript_invocation *state, uint32_t method, ta_native_arguments args, ta_accessor_call *call);
-bool ta_descriptors(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
-bool ta_apply_descriptor(ta_tinyscript_invocation *state, unsigned method, ta_binary64 target,
-                                ta_key key, ta_descriptor_input input);
-bool ta_define_property(ta_tinyscript_invocation *state, unsigned method, ta_native_arguments args);
-bool ta_apply_staged_properties(ta_tinyscript_invocation *state);
-bool ta_finish_descriptor(ta_tinyscript_invocation *state);
 bool ta_regexp_prototype(ta_tinyscript_invocation *state);
 bool ta_regexp_object(ta_tinyscript_invocation *state);
 bool ta_global_object(ta_tinyscript_invocation *state);
@@ -295,8 +280,6 @@ bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_a
 bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
 bool ta_parse_json(ta_tinyscript_invocation *state);
 bool ta_stringify_json(ta_tinyscript_invocation *state);
-bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
-bool ta_value_predicate(ta_tinyscript_invocation *state);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function);
@@ -471,8 +454,6 @@ bool ta_array_copy_or_at(ta_tinyscript_invocation *state, unsigned id,
 bool ta_array_search(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args);
 bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
                             ta_native_arguments args);
-bool ta_default_array_species(const ta_tinyscript_invocation *state, ta_binary64 list);
-bool ta_define_array_result(ta_tinyscript_invocation *state);
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first);
@@ -521,6 +502,27 @@ bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiver);
+
+/* builtin-object.c */
+bool ta_borrowed_tag(ta_tinyscript_invocation *state, ta_binary64 receiver);
+bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 parent, ta_binary64 candidate);
+bool ta_instance_method(ta_tinyscript_invocation *state);
+bool ta_ordinary_instance(ta_tinyscript_invocation *state);
+bool ta_extensibility(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
+bool ta_integrity_level(ta_tinyscript_invocation *state, ta_binary64 argument, uint32_t method);
+bool ta_static_operation(ta_tinyscript_invocation *state, unsigned intrinsic, ta_native_arguments args);
+bool ta_legacy_set_parent(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 parent);
+bool ta_reflect_property(ta_tinyscript_invocation *state, uint32_t method, ta_native_arguments args, ta_accessor_call *call);
+bool ta_descriptors(ta_tinyscript_invocation *state, unsigned method, ta_property_query query);
+bool ta_apply_descriptor(ta_tinyscript_invocation *state, unsigned method, ta_binary64 target,
+                                ta_key key, ta_descriptor_input input);
+bool ta_default_array_species(const ta_tinyscript_invocation *state, ta_binary64 list);
+bool ta_define_array_result(ta_tinyscript_invocation *state);
+bool ta_define_property(ta_tinyscript_invocation *state, unsigned method, ta_native_arguments args);
+bool ta_apply_staged_properties(ta_tinyscript_invocation *state);
+bool ta_finish_descriptor(ta_tinyscript_invocation *state);
+bool ta_record_operation(ta_tinyscript_invocation *state, uint32_t intrinsic);
+bool ta_value_predicate(ta_tinyscript_invocation *state);
 
 /* Small helpers the run loop and the built-ins inline. */
 
