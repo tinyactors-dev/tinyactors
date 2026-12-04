@@ -337,6 +337,8 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
     uint32_t depth = 0, function_end = 0, inferred_name = 0;
+    uint32_t class_end = 0, class_body = 0, class_element_end = 0;
+    bool class_declaration = false;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
     uint32_t type_start = 0, type_end = 0, scope_end = 0;
     bool has_types = false;
@@ -372,6 +374,21 @@ static bool ta_scan_one(ta_scan_operation operation)
                 ta_bytes kind = {parent.pointer, parent.length};
                 trivia = ta_equal(kind, ta_text("call_tail")) || ta_equal(kind, ta_text("new_expression")) || ta_equal(kind, ta_text("type_assertion"));
             }
+        }
+        if (ta_equal(name, ta_text("class_declaration")) || ta_equal(name, ta_text("class_expression"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
+            if (!tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"body", 4})) return false;
+            class_body = tinyparse_tree_cursor_start_byte(field);
+            class_end = tinyparse_tree_cursor_end_byte(cursor);
+            class_declaration = ta_equal(name, ta_text("class_declaration"));
+            inferred_name = ta_inferred_name(storage, tree, output, false);
+        }
+        if (ta_equal(name, ta_text("method_definition")) || ta_equal(name, ta_text("field_definition")) ||
+            ta_equal(name, ta_text("class_static_block"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            if (ta_parent_is((tinyparse_tree_cursor *)&direct, tree, "class_body"))
+                class_element_end = tinyparse_tree_cursor_end_byte(cursor);
         }
         uint8_t node = TA_FORM_NONE;
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
@@ -518,7 +535,8 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
-                .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+                .class_end = class_end, .class_declaration = class_declaration,
+                .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = case_colon, .declarator_end = class_end ? class_body : declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
                 has_types = has_types || type_fact == TA_TS_DECLARATION || type_fact == TA_TS_PARAMETERS;
                 if (type_fact == TA_TS_PARAMETERS) token->type_scope_end = scope_end;
@@ -532,6 +550,10 @@ static bool ta_scan_one(ta_scan_operation operation)
                 token->for_separator = ta_parent_is(owner, tree, "expression_sequence") &&
                                        ta_parent_is(owner, tree, "for_classic");
             }
+            if (output->count && output->tokens[output->count - 1].class_declaration)
+                token->lexical = TA_LEXICAL_LET;
+            class_end = class_body = class_element_end = 0;
+            class_declaration = false;
             statement_end = declarator_end = case_colon = 0;
             try_clauses = 0;
             function_var = false;

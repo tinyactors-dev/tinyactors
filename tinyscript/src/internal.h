@@ -102,15 +102,19 @@ typedef struct {
     uint32_t kind;
     uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
     uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
-    uint32_t statement_end; /* Exclusive end of a parsed statement or switch clause. */
+    union { uint32_t statement_end, class_element_end; }; /* Exclusive grammar span on a statement or class member. */
     uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
     union {
         uint32_t declarator_end; /* Byte end on a parsed variable declarator. */
+        uint32_t class_body; /* Byte start of the class body on its keyword. */
         uint32_t type_scope_end; /* Byte end of the owner on a type-parameter list. */
     };
     uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
     uint8_t type_fact;
     uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
+    uint32_t class_end, constructor_token; /* Class keyword only; explicit constructor parameters when present. */
+    uint16_t default_constructor;
+    bool class_declaration;
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */
@@ -126,7 +130,7 @@ enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
 
 enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 
-enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD };
+enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
        TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END, TA_ASSERTION, TA_OVERLOAD };
@@ -162,7 +166,7 @@ static inline uint32_t ta_type_atom_end(const ta_tokens *source, const ta_token 
     return value->source_end;
 }
 
-enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR };
+enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR, TA_JS_CLASS };
 
 typedef struct {
     ta_bytes name;
@@ -271,6 +275,7 @@ bool ta_valid_utf8(ta_bytes text);
 bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point);
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point);
 void ta_write_utf8_point(ta_writer *out, uint32_t point);
+bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_template_decode(ta_bytes text, ta_buffer *units);
 /* String iteration consumes a valid surrogate pair together. A lone

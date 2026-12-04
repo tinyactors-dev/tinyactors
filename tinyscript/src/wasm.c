@@ -1204,7 +1204,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         uint8_t kind = ta_byte(&entries);
         uint32_t arity = ta_unsigned(&entries), offset = ta_unsigned(&entries);
         if (entries.failed || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
-            slot >= module->tables[0].length || (kind != TA_JS_CALLABLE && kind != TA_JS_CONSTRUCTOR) ||
+            slot >= module->tables[0].length || (kind < TA_JS_CALLABLE || kind > TA_JS_CLASS) ||
             arity > TA_SOURCE_PARAMETERS || offset > module->data.length || module->data.length - offset < 4)
             return false;
         const uint8_t *p = module->data.data + offset;
@@ -3445,14 +3445,6 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
 }
 
-static bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii)
-{
-    if (utf16.length / 2 != ascii.length) return false;
-    for (size_t i = 0; i < ascii.length; ++i)
-        if (utf16.data[2*i] != ascii.data[i] || utf16.data[2*i + 1] != 0) return false;
-    return true;
-}
-
 /* Index lanes already use Number keys. A string aliases that lane exactly
  * when spelling the Number again returns the original string. */
 static bool ta_compute_property_key(ta_tinyscript_invocation *state, ta_binary64 value, ta_key *key)
@@ -5320,12 +5312,12 @@ static bool ta_guest_function_properties(ta_tinyscript_invocation *state, ta_bin
     record->prototype = ta_function_proto_ref();
     if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, function->source_arity), ta_pack_value(TA_STRING, function->name_offset)))
         return false;
-    if (function->callable_kind == TA_JS_CONSTRUCTOR) {
+    if (function->callable_kind >= TA_JS_CONSTRUCTOR) {
         ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = receiver->bits};
         constructor.key.hidden = true;
         if (!ta_new_record(state, state->root, &constructor)) return false;
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
-        if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, true, false), prototype)) return false;
+        if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function->callable_kind != TA_JS_CLASS, false), prototype)) return false;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);
     if (closure) closure->properties = record->identity;
@@ -5451,7 +5443,7 @@ static bool ta_require_constructor(ta_tinyscript_invocation *state, ta_binary64 
     uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
     if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
-    return fn->callable_kind == TA_JS_CONSTRUCTOR ||
+    return fn->callable_kind >= TA_JS_CONSTRUCTOR ||
            ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
 }
 
@@ -5864,6 +5856,26 @@ static bool ta_name_new_function(ta_tinyscript_invocation *state, ta_binary64 fu
         name = ta_pack_value(TA_STRING, ta_pop(state));
     }
     return ta_hidden_field(state, ta_record_at(state, (uint32_t)function.bits), ta_fixed_key(TA_FIELD_NAME), name);
+}
+
+static bool ta_define_class_method(ta_tinyscript_invocation *state)
+{
+    bool is_static = ta_pop(state) != 0;
+    ta_binary64 method = ta_pack_value(TA_FUNCTION, ta_pop(state));
+    ta_binary64 name = state->values[--state->value_count];
+    double ref = ta_pop(state);
+    ta_binary64 target = ta_pack_value(TA_FUNCTION, ref);
+    ta_key key;
+    if (!ta_property_key(state, name, &key)) return false;
+    if (is_static) {
+        if (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("prototype")))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot redefine class prototype");
+        if (!ta_function_properties(state, &target)) return false;
+    } else if (!ta_constructor_prototype(state, target, &target)) return false;
+    if (!ta_name_new_function(state, method, name) ||
+        !ta_hidden_field(state, ta_record_at(state, ta_unpack_scalar(target)), key, method)) return false;
+    ta_invalidate_fields(state);
+    return ta_push(state, ref);
 }
 
 static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -8343,6 +8355,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_MATH_ORIGINAL) return ta_math_original(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
+                if (intrinsic == TA_INTRINSIC_CLASS_METHOD) return ta_define_class_method(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SHAPE_WRITE) {
