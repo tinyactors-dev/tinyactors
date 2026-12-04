@@ -46,7 +46,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -578,6 +578,7 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             if (argument >= state->module->function_count) return false;
             if (argument < state->module->import_count) {
                 switch (state->module->imports[argument]) {
+                    case TA_INTRINSIC_NUMBER_INT32: instruction->register_opcode = TA_REG_TO_INT32; break;
                     case TA_INTRINSIC_NUMBER_CASE_INDEX: instruction->register_opcode = TA_REG_CASE_INDEX; break;
                     case TA_INTRINSIC_NUMBER_REMAINDER: instruction->register_opcode = TA_REG_REMAINDER; break;
                     case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
@@ -790,9 +791,11 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
         };
         return true;
     }
-    if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64) return builder->operand_count > 0;
-    bool unary = opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
-    bool binary = opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
+    /* i32 lanes are already represented as exact signed doubles. */
+    if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64 ||
+        opcode == TA_OP_F64_CONVERT_I32_S) return builder->operand_count > 0;
+    bool unary = opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
+    bool binary = opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
     bool write = opcode == TA_REG_ARRAY_WRITE;
@@ -920,7 +923,8 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
         ta_register_op prepared = {.opcode = op->opcode, .destination = (uint8_t)(pool->first - TA_REGION_OPERATIONS + i)};
         if (!ta_register_for(pool, op->left, &prepared.left) ||
             !ta_register_for(pool, op->right, &prepared.right)) return false;
-        if (op->opcode >= TA_REG_REMAINDER || op->opcode == TA_OP_I64_EQ) block->extended = true;
+        if (op->opcode >= TA_REG_REMAINDER || op->opcode == TA_OP_I64_EQ || op->opcode == TA_OP_I32_MUL ||
+            op->opcode == TA_OP_I32_CLZ) block->extended = true;
         if (op->opcode == TA_REG_SELECT) {
             block->selects = true;
             if (!ta_register_for(pool, op->third, &block->alternatives[block->count])) return false;
@@ -5287,8 +5291,6 @@ static bool ta_require_number(ta_tinyscript_invocation *state, ta_binary64 value
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_NUMBER) { *out = value.number; return true; }
-    if (kind == TA_SYMBOL || kind == TA_BIGINT)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol or BigInt to a Number");
     if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *out = ta_pop(state);
     return true;
@@ -6850,6 +6852,9 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
                 if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER) return false;
                 registers[op.destination] = registers[op.left];
                 continue;
+            case TA_REG_TO_INT32: registers[op.destination].number = ta_integer_value(ta_number_word(left)); continue;
+            case TA_OP_I32_CLZ: registers[op.destination].number = ta_integer_count(op.opcode, ta_integer_bits(left)); continue;
+            case TA_OP_I32_MUL: registers[op.destination].number = ta_integer_value(ta_integer_bits(left) * ta_integer_bits(right)); continue;
             case TA_REG_CASE_INDEX: registers[op.destination].number = ta_number_case_index(left, right); continue;
             case TA_REG_REMAINDER: registers[op.destination].number = ta_number_remainder(left, right); continue;
             case TA_REG_BOX_NUMBER: registers[op.destination] = ta_pack_value(TA_NUMBER, left); continue;

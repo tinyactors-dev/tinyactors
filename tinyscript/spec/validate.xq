@@ -71,8 +71,8 @@ return
            not('Symbol.' || $root/well-known-symbols/symbol[$i]/@name = $paths))
     then error((), 'Invalid well-known symbol ID or MDN member')
   else if (count($root/math-members/*) != count(distinct-values($root/math-members/*/@name)) or
-           exists($root/math-members/method[@implementation = ('fold','unary')][not(@opcode = $instructions/@name)]) or
-           (some $m in $root/math-members/method[@implementation='native'] satisfies not('Math.' || $m/@name = $claims[@static-length]/@path)) or
+           exists($root/math-members/method[@implementation = ('fold','unary','word')][not(@opcode = $instructions/@name)]) or
+           (some $m in $root/math-members/method[@implementation=('native','word')] satisfies not('Math.' || $m/@name = $claims[@static-length]/@path)) or
            exists($root/math-members/constant[not(matches(@value, '^0x1[.][0-9a-f]+p[+-][0-9]+$'))]))
     then error((), 'Invalid Math member lowering')
   else if (count($root/export-abi/type) != count(distinct-values($root/export-abi/type/@name)) or
