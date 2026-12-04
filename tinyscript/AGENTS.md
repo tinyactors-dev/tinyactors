@@ -57,7 +57,9 @@ these are the rules an agent follows.
   every commit; the packet's own checks, rerun by the coordinator; the
   feature's slice of test262 against `test262/expected-failures.txt`,
   which only shrinks; outputs against QuickJS-ng on the corpus;
-  Callgrind on every change to the interpreter, the heap or built-ins;
+  Callgrind on every change to the interpreter, the heap or built-ins
+  (an increase above 0.1 % is recorded with its cause, d-executor-cost,
+  and g-instructions against QuickJS-ng always holds);
   a fresh reviewer given the diff and the spec entries it covers.
 
 ## Building
