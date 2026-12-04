@@ -230,7 +230,7 @@ typedef struct {
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;
     uint32_t call_arity;
-    uint32_t dispatch, definition_driver; /* One-based WASM function indices of property call entries. */
+    uint32_t dispatch, definition_driver, own_value_driver; /* One-based WASM function indices of property call entries. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;
