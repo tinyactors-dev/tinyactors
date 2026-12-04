@@ -521,7 +521,10 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
     if (!realm) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_executor *executor = realm->executor;
     ta_heap_overflow overflow = {0};
-    if (executor->current == realm) {
+    /* Where its overflow blocks are listed: the executor's while it is current, its parked copy,
+     * or, at rest, its tail. Tested once: closing a current realm clears executor->current. */
+    bool current = executor->current == realm;
+    if (current) {
         overflow = executor->overflow;
         executor->current = NULL;
     } else if (realm->parked) {
@@ -530,7 +533,7 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
     }
     if (!realm->record_bytes) return TA_TINYSCRIPT_OK;
     ta_arena_spill spill = realm->spill;
-    if (executor->current != realm && !realm->parked) overflow.blocks = spill.tail;
+    if (!current && !realm->parked) overflow.blocks = spill.tail;
     ta_tinyscript_allocator allocator = executor->allocator;
     void *context = allocator.context;
     for (ta_overflow *block = overflow.blocks, *next; block; block = next) {
