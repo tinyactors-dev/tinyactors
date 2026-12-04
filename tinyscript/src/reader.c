@@ -87,30 +87,6 @@ void ta_skip_type_span(ta_reader *reader, unsigned kind)
     if (token.type_fact == kind) reader->position = ta_token_at_byte(reader, token.type_end);
 }
 
-bool ta_line_break(const ta_reader *reader)
-{
-    if (reader->position == 0 || reader->position >= reader->source->count) return false;
-    ta_token previous = reader->source->tokens[reader->position - 1];
-    size_t start = previous.source_end;
-    size_t end = ta_peek(reader).offset;
-    ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
-    return ta_has_line_break(bytes, start, end);
-}
-
-bool ta_same_line_after(const ta_reader *reader)
-{
-    ta_reader after = *reader;
-    ++after.position;
-    return !ta_line_break(&after);
-}
-
-bool ta_end_statement(ta_reader *reader)
-{
-    return ta_take(reader, ";") || ta_is(ta_peek(reader), "}") ||
-        ta_peek(reader).text.length == 0 || ta_line_break(reader) ||
-        ta_error(reader, "expected a semicolon or line break");
-}
-
 uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset)
 {
     uint32_t lo = reader->position, hi = reader->source->count;
