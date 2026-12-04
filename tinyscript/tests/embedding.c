@@ -743,6 +743,31 @@ static int indirect_calls(regions memory)
     return 1;
 }
 
+static int unicode_boundary(void)
+{
+    static const uint8_t input[] = {'a',0,0xf0,0x9f,0xaa,0xb2,0x5c,'n'};
+    static const uint8_t expected[] = {'a',0,0,0,0x3e,0xd8,0xb2,0xde,0x5c,0,'n',0};
+    static const uint8_t invalid[] = {0xed,0xa0,0x80};
+    static const uint8_t isolated[] = {0,0xd8,'z',0};
+    static const uint8_t replacement[] = {0xef,0xbf,0xbd,'z'};
+    uint8_t buffer[32];
+    ta_buffer out = {buffer, sizeof buffer, 0};
+    if (!check(ta_tinyscript_decode_utf8((ta_bytes){input,sizeof input}, &out) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){buffer,out.length}, (ta_bytes){expected,sizeof expected}) &&
+               ta_tinyscript_encode_utf8((ta_bytes){expected,sizeof expected}, &out) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){buffer,out.length}, (ta_bytes){input,sizeof input}),
+               "literal Unicode round trip preserves embedded NUL and backslash")) return 0;
+    out.capacity = 1;
+    if (!check(ta_tinyscript_decode_utf8((ta_bytes){input,sizeof input}, &out) == TA_TINYSCRIPT_LIMIT &&
+               out.length == sizeof input, "short UTF-16 destination preserves output length")) return 0;
+    out.capacity = sizeof buffer;
+    return check(ta_tinyscript_decode_utf8((ta_bytes){invalid,sizeof invalid}, &out) == TA_TINYSCRIPT_INVALID &&
+                 ta_tinyscript_encode_utf8((ta_bytes){isolated,1}, &out) == TA_TINYSCRIPT_INVALID &&
+                 ta_tinyscript_encode_utf8((ta_bytes){isolated,sizeof isolated}, &out) == TA_TINYSCRIPT_OK &&
+                 ta_equal((ta_bytes){buffer,out.length}, (ta_bytes){replacement,sizeof replacement}),
+                 "reject malformed UTF-8 and replace unpaired UTF-16 on output");
+}
+
 int main(void)
 {
     static const uint8_t filename[] = "clock.js";
@@ -820,7 +845,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

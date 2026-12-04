@@ -1,0 +1,15 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript"
+       initial="connected" name="日本🪲">
+  <datamodel><data id="seen" expr="false"/></datamodel>
+  <state id="connected">
+    <onentry><script>seen = In("connected") &amp;&amp; !In("waiting");</script><send event="切断🪲" delay="20ms"/></onentry>
+    <transition event="切断🪲" cond="_name === '日本🪲' &amp;&amp; seen &amp;&amp; _event.name === '切断🪲'" target="waiting"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <state id="waiting">
+    <transition cond="In('waiting') &amp;&amp; !In('connected') &amp;&amp; _ioprocessors.scxml.location === '#_scxml_' + _sessionid" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>
