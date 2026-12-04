@@ -421,6 +421,81 @@ void ta_compound_value(ta_body *body, uint8_t opcode)
     }
 }
 
+/* yield value (27.5.3.7): generator_yield suspends the frame and resumes with what next, return
+ * or throw sent. A throw throws it where the yield is; a return completes the body through its
+ * finally blocks, as a return statement does. */
+/* A host generator's yield parks the invocation with the operand, and the host resumes it with a
+ * number (ta_tinyscript_resume). Its return or throw ends the invocation at once (realm.c), unless
+ * the yield is guarded: then it resumes here, and the return or throw runs the finally blocks and
+ * catch clauses around it. */
+static bool ta_host_yield(ta_reader *reader, ta_body *body, ta_expression *expression, bool guarded)
+{
+    ta_writer *w = &body->writer;
+    bool tagged = expression->types[expression->depth - 1] != TA_NUMBER;
+    if (tagged) ta_box_value(body, expression->types[expression->depth - 1]);
+    --expression->depth;
+    if (!guarded) {
+        ta_call_intrinsic(body, tagged ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER);
+        expression->types[expression->depth++] = TA_NUMBER;
+        return true;
+    }
+    if (!body->host_value) {
+        uint32_t slot = ta_frame_local(body->function, TA_NUMBER);
+        if (slot == UINT32_MAX) return ta_error(reader, "generator frame exceeds local limit");
+        body->host_value = slot + 1;
+    }
+    /* The block (lower-expression.c) carries a NEXT's number out; the rest is abrupt. */
+    ta_call_intrinsic(body, tagged ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED);
+    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_index_instruction(w, TA_OP_BR_IF, 0);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, body->host_value - 1);
+    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+    ta_integer(w, TA_TINYSCRIPT_THROW);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, body->host_value - 1);
+    ta_box_value(body, TA_NUMBER);
+    body->program->exception_tag = true;
+    ta_index_instruction(w, TA_OP_THROW, 0);
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, body->host_value - 1);
+    if (!ta_return_value(reader, body, TA_NUMBER)) return false;
+    ta_write_byte(w, TA_OP_END);
+    --body->labels;
+    expression->types[expression->depth++] = TA_NUMBER;
+    return true;
+}
+
+static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression)
+{
+    ta_writer *w = &body->writer;
+    ta_box_value(body, expression->types[--expression->depth]);
+    uint32_t self = body->generator - 1, value = self + 1, kind = self + 2;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, self);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_YIELD);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
+    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_integer(w, TA_TINYSCRIPT_THROW);
+    ta_write_byte(w, TA_OP_I32_EQ);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    body->program->exception_tag = true;
+    ta_index_instruction(w, TA_OP_THROW, 0);
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    if (!ta_ordinary_return(reader, body, TA_DYNAMIC)) return false;
+    ta_close_label(body);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+    expression->types[expression->depth++] = TA_DYNAMIC;
+    return true;
+}
+
 bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
@@ -736,32 +811,14 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
         expression->types[expression->depth++] = result;
         return true;
     }
-    bool tagged_yield = operator.kind == TA_YIELD_EXPRESSION && expression->types[expression->depth - 1] != TA_NUMBER;
-    if (tagged_yield) ta_box_value(body, expression->types[expression->depth - 1]);
+    if (operator.kind == TA_YIELD_EXPRESSION)
+        return body->generator ? ta_yield(reader, body, expression) : ta_host_yield(reader, body, expression, operator.opcode);
     for (uint32_t index = 0; index < operands; ++index)
-        if (expression->types[--expression->depth] != input && !tagged_yield)
+        if (expression->types[--expression->depth] != input)
             return ta_error(reader, "operand types are outside the scalar profile");
     bool comparison = operator.opcode >= TA_OP_F64_EQ && operator.opcode <= TA_OP_F64_GE;
     expression->types[expression->depth++] = comparison ? TA_BOOLEAN : TA_NUMBER;
-    if (operator.kind == TA_YIELD_EXPRESSION) {
-        ta_cleanup *cleanup = body->cleanup;
-        if (cleanup == NULL) {
-            ta_call_intrinsic(body, tagged_yield ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER);
-        } else {
-            /* NEXT carries the resume value out of the expression block.
-             * Only a return or throw needs a pending record for cleanup. */
-            ta_call_intrinsic(body, tagged_yield ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED);
-            ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
-            ta_write_byte(&body->writer, TA_OP_I32_EQZ);
-            ta_index_instruction(&body->writer, TA_OP_BR_IF, 0);
-            ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->value);
-            ta_index_instruction(&body->writer, TA_OP_BR, body->labels - cleanup->label);
-            ta_write_byte(&body->writer, TA_OP_END);
-            --body->labels;
-        }
-    } else if (operator.opcode == TA_NUMERIC_REMAINDER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
+    if (operator.opcode == TA_NUMERIC_REMAINDER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_REMAINDER);
     else if (operator.opcode == TA_NUMERIC_POWER) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_POWER);
     else ta_write_byte(&body->writer, operator.opcode);
     return true;

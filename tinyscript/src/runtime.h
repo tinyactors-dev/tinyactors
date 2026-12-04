@@ -159,6 +159,7 @@ struct ta_tinyscript_module {
 typedef struct {
     const ta_prepared_function *function;
     uint32_t position;
+    uint32_t generator; /* The handle of the generator object whose body runs here, or 0. */
     uint32_t value_base;
     bool truth_result; /* Return conversion for bound target @@hasInstance. */
     bool return_saved; /* A setter returns the assignment value saved below its frame. */
@@ -329,6 +330,9 @@ ta_bytes ta_read_name(ta_input *input);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
+/* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */
+typedef struct { ta_binary64 receiver, value; uint32_t method; bool truth_result; } ta_generator_call;
+bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call *call);
 bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn);
 const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name);
 bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta);

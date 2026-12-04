@@ -22,8 +22,7 @@ enum {
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
-    TA_RETURN_EMPTY = TA_TINYSCRIPT_THROW + 1,
-    TA_BREAK_LOOP,
+    TA_BREAK_LOOP = TA_TINYSCRIPT_THROW + 2, /* Cleanup kinds after NEXT, RETURN and THROW. */
     TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
@@ -43,6 +42,7 @@ enum {
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
+    TA_GENERATOR = 251, /* Method owner. Generator objects carry the ordinary object value tag. */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
@@ -211,7 +211,7 @@ static inline const ta_token *ta_after_record_type(const ta_tokens *source, cons
  * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
 #define TA_UNBOUND_HOME (ta_tag_prefix(0) | UINT64_C(1))
 
-enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
+enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
 /* A formal parameter beyond a plain name: the one-based tokens of its pattern
  * and of its initializer, 0 for none. */

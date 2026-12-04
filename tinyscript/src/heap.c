@@ -100,6 +100,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             const ta_record *r = object->value.ordinary.record;
             if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
             if (object->value.ordinary.regexp & TA_REGEXP_RUNTIME) ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
+            if (object->value.ordinary.brand == TA_BRAND_GENERATOR) {
+                const ta_generator_frame *frame = ((const ta_generator_record *)r)->frame;
+                if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
+            }
             ta_mark_word(trace, r->prototype.bits);
             if (r->field_count == TA_RECORD_SHAPED) {
                 if (r->compact.shape->identity <= INT32_MAX) ta_mark_id(trace, r->compact.shape->identity);
@@ -177,6 +181,12 @@ static bool ta_table_spans(ta_move_plan *p, const ta_ordered_table *t)
         ta_span(p, t->ordinals, n * sizeof *t->ordinals, _Alignof(uint64_t), false);
 }
 
+static bool ta_generator_spans(ta_move_plan *p, const ta_generator_record *generator)
+{
+    const ta_generator_frame *frame = generator->frame;
+    return !frame || ta_span(p, frame, sizeof *frame + frame->capacity * sizeof *frame->slots, _Alignof(ta_generator_frame), false);
+}
+
 static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
 {
     switch (obj->kind) {
@@ -196,8 +206,11 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
         }
         case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record,
                 obj->value.ordinary.record->string_indices ? sizeof(ta_string_box) :
-                obj->value.ordinary.boxed ? sizeof(ta_boxed_record) : sizeof(ta_record),
-                obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) : _Alignof(ta_record), false) &&
+                obj->value.ordinary.boxed ? sizeof(ta_boxed_record) :
+                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? sizeof(ta_generator_record) : sizeof(ta_record),
+                obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
+                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record), false) &&
+            (obj->value.ordinary.brand != TA_BRAND_GENERATOR || ta_generator_spans(p, (const ta_generator_record *)obj->value.ordinary.record)) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties)) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_SHAPED ||
              obj->value.ordinary.record->compact.shape->count <= TA_SHAPE_INLINE ||
@@ -308,6 +321,10 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
         case TA_OBJECT_LAYOUT: o->value.shape = ta_moved(p, o->value.shape); break;
         case TA_OBJECT_RECORD:
             o->value.ordinary.record = ta_moved(p, o->value.ordinary.record);
+            if (o->value.ordinary.brand == TA_BRAND_GENERATOR) {
+                ta_generator_record *generator = (ta_generator_record *)o->value.ordinary.record;
+                if (generator->frame) generator->frame = ta_moved(p, generator->frame);
+            }
             if (o->value.ordinary.record->string_indices) {
                 ta_string_box *string = (ta_string_box *)o->value.ordinary.record;
                 string->units.data = ta_moved(p, string->units.data);

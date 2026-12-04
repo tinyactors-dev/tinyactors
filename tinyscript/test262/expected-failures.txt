@@ -266,7 +266,7 @@ built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/prop-desc.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 567 failing (compile-error 161, runtime-error 406); most often uncaught exception
+# built-ins/Array: 547 failing (compile-error 121, runtime-error 426); most often uncaught exception
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -3071,7 +3071,7 @@ built-ins/FinalizationRegistry/target-not-callable-throws.js
 built-ins/FinalizationRegistry/undefined-newtarget-throws.js
 built-ins/FinalizationRegistry/unnaffected-by-poisoned-cleanupCallback.js
 
-# built-ins/Function: 232 failing (compile-error 35, runtime-error 197); most often unsupported runtime operation
+# built-ins/Function: 230 failing (compile-error 31, runtime-error 199); most often unsupported runtime operation
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -3286,7 +3286,6 @@ built-ins/Function/prototype/toString/class-declaration-explicit-ctor.js
 built-ins/Function/prototype/toString/class-declaration-implicit-ctor.js
 built-ins/Function/prototype/toString/class-expression-explicit-ctor.js
 built-ins/Function/prototype/toString/class-expression-implicit-ctor.js
-built-ins/Function/prototype/toString/generator-function-declaration.js
 built-ins/Function/prototype/toString/generator-function-expression.js
 built-ins/Function/prototype/toString/generator-method.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
@@ -3329,32 +3328,18 @@ built-ins/GeneratorFunction/prototype/not-callable.js
 built-ins/GeneratorFunction/prototype/prop-desc.js
 built-ins/GeneratorFunction/prototype/prototype.js
 
-# built-ins/GeneratorPrototype: 61 failing (compile-error 61); most often test: this entry point is called only by the embedder
+# built-ins/GeneratorPrototype: 29 failing (compile-error 19, runtime-error 10); most often test: yield needs a number on the same line
 built-ins/GeneratorPrototype/Symbol.toStringTag.js
 built-ins/GeneratorPrototype/constructor.js
-built-ins/GeneratorPrototype/next/consecutive-yields.js
-built-ins/GeneratorPrototype/next/context-method-invocation.js
-built-ins/GeneratorPrototype/next/from-state-executing.js
 built-ins/GeneratorPrototype/next/length.js
-built-ins/GeneratorPrototype/next/lone-return.js
-built-ins/GeneratorPrototype/next/lone-yield.js
 built-ins/GeneratorPrototype/next/name.js
-built-ins/GeneratorPrototype/next/no-control-flow.js
 built-ins/GeneratorPrototype/next/not-a-constructor.js
 built-ins/GeneratorPrototype/next/property-descriptor.js
-built-ins/GeneratorPrototype/next/result-prototype.js
-built-ins/GeneratorPrototype/next/return-yield-expr.js
-built-ins/GeneratorPrototype/next/this-val-not-generator.js
-built-ins/GeneratorPrototype/next/this-val-not-object.js
-built-ins/GeneratorPrototype/return/from-state-completed.js
 built-ins/GeneratorPrototype/return/from-state-executing.js
-built-ins/GeneratorPrototype/return/from-state-suspended-start.js
 built-ins/GeneratorPrototype/return/length.js
 built-ins/GeneratorPrototype/return/name.js
 built-ins/GeneratorPrototype/return/not-a-constructor.js
 built-ins/GeneratorPrototype/return/property-descriptor.js
-built-ins/GeneratorPrototype/return/this-val-not-generator.js
-built-ins/GeneratorPrototype/return/this-val-not-object.js
 built-ins/GeneratorPrototype/return/try-catch-before-try.js
 built-ins/GeneratorPrototype/return/try-catch-following-catch.js
 built-ins/GeneratorPrototype/return/try-catch-within-catch.js
@@ -3369,34 +3354,16 @@ built-ins/GeneratorPrototype/return/try-finally-nested-try-catch-within-outer-tr
 built-ins/GeneratorPrototype/return/try-finally-set-property-within-try.js
 built-ins/GeneratorPrototype/return/try-finally-within-finally.js
 built-ins/GeneratorPrototype/return/try-finally-within-try.js
-built-ins/GeneratorPrototype/throw/from-state-completed.js
-built-ins/GeneratorPrototype/throw/from-state-executing.js
-built-ins/GeneratorPrototype/throw/from-state-suspended-start.js
 built-ins/GeneratorPrototype/throw/length.js
 built-ins/GeneratorPrototype/throw/name.js
 built-ins/GeneratorPrototype/throw/not-a-constructor.js
 built-ins/GeneratorPrototype/throw/property-descriptor.js
-built-ins/GeneratorPrototype/throw/this-val-not-generator.js
-built-ins/GeneratorPrototype/throw/this-val-not-object.js
-built-ins/GeneratorPrototype/throw/try-catch-before-try.js
-built-ins/GeneratorPrototype/throw/try-catch-following-catch.js
-built-ins/GeneratorPrototype/throw/try-catch-within-catch.js
-built-ins/GeneratorPrototype/throw/try-catch-within-try.js
-built-ins/GeneratorPrototype/throw/try-finally-before-try.js
-built-ins/GeneratorPrototype/throw/try-finally-following-finally.js
-built-ins/GeneratorPrototype/throw/try-finally-nested-try-catch-within-catch.js
-built-ins/GeneratorPrototype/throw/try-finally-nested-try-catch-within-finally.js
-built-ins/GeneratorPrototype/throw/try-finally-nested-try-catch-within-inner-try.js
-built-ins/GeneratorPrototype/throw/try-finally-nested-try-catch-within-outer-try-after-nested.js
-built-ins/GeneratorPrototype/throw/try-finally-nested-try-catch-within-outer-try-before-nested.js
-built-ins/GeneratorPrototype/throw/try-finally-within-finally.js
-built-ins/GeneratorPrototype/throw/try-finally-within-try.js
 
 # built-ins/Infinity: 2 failing (runtime-error 2); most often uncaught exception
 built-ins/Infinity/15.1.1.2-0.js
 built-ins/Infinity/prop-desc.js
 
-# built-ins/Iterator: 677 failing (compile-error 652, runtime-error 25); most often test: first-class access to this global is not implemented
+# built-ins/Iterator: 613 failing (compile-error 98, runtime-error 515); most often uncaught exception
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/completed-after-abrupt-completion.js
 built-ins/Iterator/concat/fresh-iterator-result.js
@@ -3443,7 +3410,6 @@ built-ins/Iterator/from/iterable-primitives.js
 built-ins/Iterator/from/iterable-to-iterator-fallback.js
 built-ins/Iterator/from/length.js
 built-ins/Iterator/from/name.js
-built-ins/Iterator/from/non-constructible.js
 built-ins/Iterator/from/primitives.js
 built-ins/Iterator/from/prop-desc.js
 built-ins/Iterator/from/proto.js
@@ -3488,7 +3454,6 @@ built-ins/Iterator/prototype/chunks/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/chunks/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/chunks/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/chunks/next-method-throws.js
-built-ins/Iterator/prototype/chunks/non-constructible.js
 built-ins/Iterator/prototype/chunks/prop-desc.js
 built-ins/Iterator/prototype/chunks/proto.js
 built-ins/Iterator/prototype/chunks/result-is-iterator.js
@@ -3525,7 +3490,6 @@ built-ins/Iterator/prototype/drop/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/drop/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/drop/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/drop/next-method-throws.js
-built-ins/Iterator/prototype/drop/non-constructible.js
 built-ins/Iterator/prototype/drop/prop-desc.js
 built-ins/Iterator/prototype/drop/proto.js
 built-ins/Iterator/prototype/drop/result-is-iterator.js
@@ -3554,7 +3518,6 @@ built-ins/Iterator/prototype/every/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/every/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/every/next-method-throws.js
 built-ins/Iterator/prototype/every/non-callable-predicate.js
-built-ins/Iterator/prototype/every/non-constructible.js
 built-ins/Iterator/prototype/every/predicate-args.js
 built-ins/Iterator/prototype/every/predicate-returns-falsey.js
 built-ins/Iterator/prototype/every/predicate-returns-non-boolean.js
@@ -3586,7 +3549,6 @@ built-ins/Iterator/prototype/filter/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/filter/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/filter/next-method-throws.js
 built-ins/Iterator/prototype/filter/non-callable-predicate.js
-built-ins/Iterator/prototype/filter/non-constructible.js
 built-ins/Iterator/prototype/filter/predicate-args.js
 built-ins/Iterator/prototype/filter/predicate-filters.js
 built-ins/Iterator/prototype/filter/predicate-returns-non-boolean.js
@@ -3621,7 +3583,6 @@ built-ins/Iterator/prototype/find/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/find/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/find/next-method-throws.js
 built-ins/Iterator/prototype/find/non-callable-predicate.js
-built-ins/Iterator/prototype/find/non-constructible.js
 built-ins/Iterator/prototype/find/predicate-args.js
 built-ins/Iterator/prototype/find/predicate-returns-falsey-then-truthy.js
 built-ins/Iterator/prototype/find/predicate-returns-falsey.js
@@ -3664,7 +3625,6 @@ built-ins/Iterator/prototype/flatMap/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/flatMap/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/flatMap/next-method-throws.js
 built-ins/Iterator/prototype/flatMap/non-callable-mapper.js
-built-ins/Iterator/prototype/flatMap/non-constructible.js
 built-ins/Iterator/prototype/flatMap/prop-desc.js
 built-ins/Iterator/prototype/flatMap/proto.js
 built-ins/Iterator/prototype/flatMap/result-is-iterator.js
@@ -3697,7 +3657,6 @@ built-ins/Iterator/prototype/forEach/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/forEach/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/forEach/next-method-throws.js
 built-ins/Iterator/prototype/forEach/non-callable-predicate.js
-built-ins/Iterator/prototype/forEach/non-constructible.js
 built-ins/Iterator/prototype/forEach/prop-desc.js
 built-ins/Iterator/prototype/forEach/proto.js
 built-ins/Iterator/prototype/forEach/result-is-undefined.js
@@ -3723,7 +3682,6 @@ built-ins/Iterator/prototype/includes/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/includes/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/includes/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/includes/next-method-throws.js
-built-ins/Iterator/prototype/includes/non-constructible.js
 built-ins/Iterator/prototype/includes/object-identity.js
 built-ins/Iterator/prototype/includes/prop-desc.js
 built-ins/Iterator/prototype/includes/proto.js
@@ -3782,7 +3740,6 @@ built-ins/Iterator/prototype/map/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/map/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/map/next-method-throws.js
 built-ins/Iterator/prototype/map/non-callable-mapper.js
-built-ins/Iterator/prototype/map/non-constructible.js
 built-ins/Iterator/prototype/map/prop-desc.js
 built-ins/Iterator/prototype/map/proto.js
 built-ins/Iterator/prototype/map/result-is-iterator.js
@@ -3813,7 +3770,6 @@ built-ins/Iterator/prototype/reduce/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/reduce/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/reduce/next-method-throws.js
 built-ins/Iterator/prototype/reduce/non-callable-reducer.js
-built-ins/Iterator/prototype/reduce/non-constructible.js
 built-ins/Iterator/prototype/reduce/prop-desc.js
 built-ins/Iterator/prototype/reduce/proto.js
 built-ins/Iterator/prototype/reduce/reducer-args-initial-value.js
@@ -3840,7 +3796,6 @@ built-ins/Iterator/prototype/some/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/some/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/some/next-method-throws.js
 built-ins/Iterator/prototype/some/non-callable-predicate.js
-built-ins/Iterator/prototype/some/non-constructible.js
 built-ins/Iterator/prototype/some/predicate-args.js
 built-ins/Iterator/prototype/some/predicate-returns-falsey-then-truthy.js
 built-ins/Iterator/prototype/some/predicate-returns-falsey.js
@@ -3875,7 +3830,6 @@ built-ins/Iterator/prototype/take/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/take/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/take/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/take/next-method-throws.js
-built-ins/Iterator/prototype/take/non-constructible.js
 built-ins/Iterator/prototype/take/prop-desc.js
 built-ins/Iterator/prototype/take/proto.js
 built-ins/Iterator/prototype/take/result-is-iterator.js
@@ -3899,7 +3853,6 @@ built-ins/Iterator/prototype/toArray/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/toArray/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/toArray/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/toArray/next-method-throws.js
-built-ins/Iterator/prototype/toArray/non-constructible.js
 built-ins/Iterator/prototype/toArray/prop-desc.js
 built-ins/Iterator/prototype/toArray/proto.js
 built-ins/Iterator/prototype/toArray/this-plain-iterator.js
@@ -3923,7 +3876,6 @@ built-ins/Iterator/prototype/windows/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/windows/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/windows/next-method-returns-throwing-value.js
 built-ins/Iterator/prototype/windows/next-method-throws.js
-built-ins/Iterator/prototype/windows/non-constructible.js
 built-ins/Iterator/prototype/windows/prop-desc.js
 built-ins/Iterator/prototype/windows/proto.js
 built-ins/Iterator/prototype/windows/result-is-iterator.js
@@ -4342,7 +4294,7 @@ built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/prototype/valueOf/S15.7.4.4_A2_T03.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 476 failing (compile-error 231, runtime-error 245); most often test: unexpected token in supported syntax
+# built-ins/Object: 421 failing (compile-error 68, runtime-error 353); most often uncaught exception
 built-ins/Object/S15.2.1.1_A3_T3.js
 built-ins/Object/S15.2.2.1_A2_T5.js
 built-ins/Object/S15.2.2.1_A6_T3.js
@@ -7304,7 +7256,7 @@ built-ins/SuppressedError/order-of-args-evaluation.js
 built-ins/SuppressedError/prop-desc.js
 built-ins/SuppressedError/proto-from-ctor-realm.js
 
-# built-ins/Symbol: 26 failing (compile-error 3, runtime-error 23); most often uncaught exception
+# built-ins/Symbol: 26 failing (compile-error 2, runtime-error 24); most often uncaught exception
 built-ins/Symbol/asyncDispose/cross-realm.js
 built-ins/Symbol/asyncIterator/cross-realm.js
 built-ins/Symbol/desc-to-string.js
@@ -17844,7 +17796,7 @@ intl402/supportedLocalesOf-test-option-localeMatcher.js
 intl402/supportedLocalesOf-throws-if-element-not-string-or-object.js
 intl402/supportedLocalesOf-unicode-extensions-ignored.js
 
-# language/arguments-object: 118 failing (compile-error 115, runtime-error 3); most often test: unsupported class method key
+# language/arguments-object: 113 failing (compile-error 110, runtime-error 3); most often test: unsupported class method key
 language/arguments-object/10.5-1-s.js
 language/arguments-object/10.5-7-b-1-s.js
 language/arguments-object/10.6-14-c-4-s.js
@@ -17948,11 +17900,6 @@ language/arguments-object/cls-expr-private-gen-meth-static-args-trailing-comma-n
 language/arguments-object/cls-expr-private-gen-meth-static-args-trailing-comma-single-args.js
 language/arguments-object/cls-expr-private-gen-meth-static-args-trailing-comma-spread-operator.js
 language/arguments-object/cls-expr-private-gen-meth-static-args-trailing-comma-undefined.js
-language/arguments-object/gen-func-decl-args-trailing-comma-multiple.js
-language/arguments-object/gen-func-decl-args-trailing-comma-null.js
-language/arguments-object/gen-func-decl-args-trailing-comma-single-args.js
-language/arguments-object/gen-func-decl-args-trailing-comma-spread-operator.js
-language/arguments-object/gen-func-decl-args-trailing-comma-undefined.js
 language/arguments-object/gen-func-expr-args-trailing-comma-multiple.js
 language/arguments-object/gen-func-expr-args-trailing-comma-null.js
 language/arguments-object/gen-func-expr-args-trailing-comma-single-args.js
@@ -18138,7 +18085,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 5360 failing (compile-error 4950, runtime-error 410); most often test: expected a supported class method
+# language/expressions: 5324 failing (compile-error 4910, runtime-error 414); most often test: expected a supported class method
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T2.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
@@ -18154,7 +18101,6 @@ language/expressions/arrow-function/dflt-params-abrupt.js
 language/expressions/arrow-function/dflt-params-ref-later.js
 language/expressions/arrow-function/dflt-params-ref-self.js
 language/expressions/arrow-function/dstr/ary-ptrn-elem-ary-elision-init.js
-language/expressions/arrow-function/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/expressions/arrow-function/dstr/ary-ptrn-elem-ary-empty-init.js
 language/expressions/arrow-function/dstr/ary-ptrn-elem-ary-empty-iter.js
 language/expressions/arrow-function/dstr/ary-ptrn-elem-ary-rest-iter.js
@@ -18174,7 +18120,6 @@ language/expressions/arrow-function/dstr/ary-ptrn-rest-ary-empty.js
 language/expressions/arrow-function/dstr/ary-ptrn-rest-id-elision-next-err.js
 language/expressions/arrow-function/dstr/ary-ptrn-rest-id-iter-step-err.js
 language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/arrow-function/dstr/dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -19107,7 +19052,6 @@ language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-
 language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-assignment-expression-logical-or.js
 language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-async-arrow-function-expression.js
 language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-await-expression.js
-language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-generator-function-declaration.js
 language/expressions/class/cpn-class-expr-accessors-computed-property-name-from-yield-expression.js
 language/expressions/class/cpn-class-expr-computed-property-name-from-assignment-expression-assignment.js
 language/expressions/class/cpn-class-expr-computed-property-name-from-assignment-expression-bitwise-or.js
@@ -19116,7 +19060,6 @@ language/expressions/class/cpn-class-expr-computed-property-name-from-assignment
 language/expressions/class/cpn-class-expr-computed-property-name-from-assignment-expression-logical-or.js
 language/expressions/class/cpn-class-expr-computed-property-name-from-async-arrow-function-expression.js
 language/expressions/class/cpn-class-expr-computed-property-name-from-await-expression.js
-language/expressions/class/cpn-class-expr-computed-property-name-from-generator-function-declaration.js
 language/expressions/class/cpn-class-expr-computed-property-name-from-yield-expression.js
 language/expressions/class/cpn-class-expr-fields-computed-property-name-from-assignment-expression-assignment.js
 language/expressions/class/cpn-class-expr-fields-computed-property-name-from-assignment-expression-bitwise-or.js
@@ -19125,8 +19068,6 @@ language/expressions/class/cpn-class-expr-fields-computed-property-name-from-ass
 language/expressions/class/cpn-class-expr-fields-computed-property-name-from-assignment-expression-logical-or.js
 language/expressions/class/cpn-class-expr-fields-computed-property-name-from-async-arrow-function-expression.js
 language/expressions/class/cpn-class-expr-fields-computed-property-name-from-await-expression.js
-language/expressions/class/cpn-class-expr-fields-computed-property-name-from-generator-function-declaration.js
-language/expressions/class/cpn-class-expr-fields-computed-property-name-from-yield-expression.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-assignment.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-bitwise-or.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-coalesce.js
@@ -19134,7 +19075,6 @@ language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-logical-or.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-async-arrow-function-expression.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-await-expression.js
-language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-generator-function-declaration.js
 language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-yield-expression.js
 language/expressions/class/decorator/syntax/class-valid/decorator-member-expr-private-identifier.js
 language/expressions/class/decorator/syntax/valid/decorator-call-expr-identifier-reference.js
@@ -20082,7 +20022,6 @@ language/expressions/class/dstr/gen-meth-static-obj-ptrn-rest-getter.js
 language/expressions/class/dstr/gen-meth-static-obj-ptrn-rest-skip-non-enumerable.js
 language/expressions/class/dstr/gen-meth-static-obj-ptrn-rest-val-obj.js
 language/expressions/class/dstr/meth-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/meth-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/meth-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/meth-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/meth-ary-ptrn-elem-ary-rest-iter.js
@@ -20102,7 +20041,6 @@ language/expressions/class/dstr/meth-ary-ptrn-rest-ary-empty.js
 language/expressions/class/dstr/meth-ary-ptrn-rest-id-elision-next-err.js
 language/expressions/class/dstr/meth-ary-ptrn-rest-id-iter-step-err.js
 language/expressions/class/dstr/meth-dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/meth-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/meth-dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/meth-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/meth-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -20133,7 +20071,6 @@ language/expressions/class/dstr/meth-obj-ptrn-id-init-fn-name-cover.js
 language/expressions/class/dstr/meth-obj-ptrn-id-init-fn-name-fn.js
 language/expressions/class/dstr/meth-obj-ptrn-id-init-fn-name-gen.js
 language/expressions/class/dstr/meth-static-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/meth-static-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/meth-static-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/meth-static-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/meth-static-ary-ptrn-elem-ary-rest-iter.js
@@ -20153,7 +20090,6 @@ language/expressions/class/dstr/meth-static-ary-ptrn-rest-ary-empty.js
 language/expressions/class/dstr/meth-static-ary-ptrn-rest-id-elision-next-err.js
 language/expressions/class/dstr/meth-static-ary-ptrn-rest-id-iter-step-err.js
 language/expressions/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -20428,7 +20364,6 @@ language/expressions/class/dstr/private-gen-meth-static-obj-ptrn-rest-getter.js
 language/expressions/class/dstr/private-gen-meth-static-obj-ptrn-rest-skip-non-enumerable.js
 language/expressions/class/dstr/private-gen-meth-static-obj-ptrn-rest-val-obj.js
 language/expressions/class/dstr/private-meth-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/private-meth-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/private-meth-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/private-meth-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/private-meth-ary-ptrn-elem-ary-rest-iter.js
@@ -20444,7 +20379,6 @@ language/expressions/class/dstr/private-meth-ary-ptrn-empty.js
 language/expressions/class/dstr/private-meth-ary-ptrn-rest-ary-elision.js
 language/expressions/class/dstr/private-meth-ary-ptrn-rest-ary-empty.js
 language/expressions/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -20471,7 +20405,6 @@ language/expressions/class/dstr/private-meth-obj-ptrn-id-init-fn-name-cover.js
 language/expressions/class/dstr/private-meth-obj-ptrn-id-init-fn-name-fn.js
 language/expressions/class/dstr/private-meth-obj-ptrn-id-init-fn-name-gen.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/private-meth-static-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-elem-ary-rest-iter.js
@@ -20487,7 +20420,6 @@ language/expressions/class/dstr/private-meth-static-ary-ptrn-empty.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-rest-ary-elision.js
 language/expressions/class/dstr/private-meth-static-ary-ptrn-rest-ary-empty.js
 language/expressions/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -22305,7 +22237,6 @@ language/expressions/function/dflt-params-abrupt.js
 language/expressions/function/dflt-params-ref-later.js
 language/expressions/function/dflt-params-ref-self.js
 language/expressions/function/dstr/ary-ptrn-elem-ary-elision-init.js
-language/expressions/function/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/expressions/function/dstr/ary-ptrn-elem-ary-empty-init.js
 language/expressions/function/dstr/ary-ptrn-elem-ary-empty-iter.js
 language/expressions/function/dstr/ary-ptrn-elem-ary-rest-iter.js
@@ -22325,7 +22256,6 @@ language/expressions/function/dstr/ary-ptrn-rest-ary-empty.js
 language/expressions/function/dstr/ary-ptrn-rest-id-elision-next-err.js
 language/expressions/function/dstr/ary-ptrn-rest-id-iter-step-err.js
 language/expressions/function/dstr/dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/function/dstr/dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/function/dstr/dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/function/dstr/dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/function/dstr/dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -22729,8 +22659,6 @@ language/expressions/object/cpn-obj-lit-computed-property-name-from-assignment-e
 language/expressions/object/cpn-obj-lit-computed-property-name-from-assignment-expression-logical-or.js
 language/expressions/object/cpn-obj-lit-computed-property-name-from-async-arrow-function-expression.js
 language/expressions/object/cpn-obj-lit-computed-property-name-from-await-expression.js
-language/expressions/object/cpn-obj-lit-computed-property-name-from-generator-function-declaration.js
-language/expressions/object/cpn-obj-lit-computed-property-name-from-yield-expression.js
 language/expressions/object/dstr/async-gen-meth-ary-init-iter-close.js
 language/expressions/object/dstr/async-gen-meth-ary-init-iter-get-err-array-prototype.js
 language/expressions/object/dstr/async-gen-meth-ary-init-iter-get-err.js
@@ -23080,7 +23008,6 @@ language/expressions/object/dstr/gen-meth-obj-ptrn-rest-getter.js
 language/expressions/object/dstr/gen-meth-obj-ptrn-rest-skip-non-enumerable.js
 language/expressions/object/dstr/gen-meth-obj-ptrn-rest-val-obj.js
 language/expressions/object/dstr/meth-ary-ptrn-elem-ary-elision-init.js
-language/expressions/object/dstr/meth-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/object/dstr/meth-ary-ptrn-elem-ary-empty-init.js
 language/expressions/object/dstr/meth-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/object/dstr/meth-ary-ptrn-elem-ary-rest-iter.js
@@ -23100,7 +23027,6 @@ language/expressions/object/dstr/meth-ary-ptrn-rest-ary-empty.js
 language/expressions/object/dstr/meth-ary-ptrn-rest-id-elision-next-err.js
 language/expressions/object/dstr/meth-ary-ptrn-rest-id-iter-step-err.js
 language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-ary-elision-init.js
-language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-ary-empty-init.js
 language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/expressions/object/dstr/meth-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -23297,7 +23223,6 @@ language/expressions/object/setter-param-arguments-strict-outside.js
 language/expressions/object/setter-param-eval-strict-outside.js
 language/expressions/optional-chaining/eval-optional-call.js
 language/expressions/optional-chaining/iteration-statement-for-await-of.js
-language/expressions/optional-chaining/iteration-statement-for-of-type-error.js
 language/expressions/optional-chaining/member-expression-async-identifier.js
 language/expressions/optional-chaining/member-expression-async-literal.js
 language/expressions/optional-chaining/member-expression-async-this.js
@@ -23440,21 +23365,10 @@ language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js
 language/expressions/void/S11.4.2_A1.js
 language/expressions/void/S11.4.2_A4_T6.js
-language/expressions/yield/arguments-object-attributes.js
-language/expressions/yield/captured-free-vars.js
-language/expressions/yield/formal-parameters-after-reassignment-strict.js
-language/expressions/yield/formal-parameters.js
-language/expressions/yield/from-catch.js
-language/expressions/yield/from-try.js
-language/expressions/yield/in-rltn-expr.js
 language/expressions/yield/iter-value-specified.js
 language/expressions/yield/iter-value-unspecified.js
-language/expressions/yield/rhs-iter.js
 language/expressions/yield/rhs-omitted.js
-language/expressions/yield/rhs-primitive.js
-language/expressions/yield/rhs-regexp.js
 language/expressions/yield/rhs-template-middle.js
-language/expressions/yield/rhs-unresolvable.js
 language/expressions/yield/rhs-yield.js
 language/expressions/yield/star-array.js
 language/expressions/yield/star-in-rltn-expr.js
@@ -23496,8 +23410,6 @@ language/expressions/yield/star-rhs-iter-thrw-violation-rtrn-invoke.js
 language/expressions/yield/star-rhs-unresolvable.js
 language/expressions/yield/star-string.js
 language/expressions/yield/star-throw-is-null.js
-language/expressions/yield/then-return.js
-language/expressions/yield/within-for.js
 
 # language/function-code: 18 failing (runtime-error 18); most often unsupported runtime operation
 language/function-code/10.4.3-1-100-s.js
@@ -23816,7 +23728,7 @@ language/literals/string/line-separator-eval.js
 language/literals/string/mongolian-vowel-separator-eval.js
 language/literals/string/paragraph-separator-eval.js
 
-# language/module-code: 316 failing (compile-error 272, runtime-error 44); most often test: unsupported expression
+# language/module-code: 312 failing (compile-error 268, runtime-error 44); most often test: unsupported expression
 language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-source-and-export.js
 language/module-code/comment-multi-line-html-close.js
 language/module-code/comment-single-line-html-close.js
@@ -23837,7 +23749,6 @@ language/module-code/eval-rqstd-order.js
 language/module-code/eval-self-once.js
 language/module-code/export-default-asyncfunction-declaration-binding.js
 language/module-code/export-default-asyncgenerator-declaration-binding.js
-language/module-code/export-default-generator-declaration-binding.js
 language/module-code/import-attributes/import-attribute-empty.js
 language/module-code/instn-iee-bndng-fun.js
 language/module-code/instn-iee-bndng-gen.js
@@ -23856,11 +23767,9 @@ language/module-code/instn-local-bndng-let.js
 language/module-code/instn-local-bndng-var.js
 language/module-code/instn-named-bndng-dflt-fun-anon.js
 language/module-code/instn-named-bndng-dflt-gen-anon.js
-language/module-code/instn-named-bndng-dflt-gen-named.js
 language/module-code/instn-named-bndng-fun.js
 language/module-code/instn-named-bndng-gen.js
 language/module-code/instn-same-global.js
-language/module-code/instn-star-props-nrml.js
 language/module-code/instn-uniq-env-rec.js
 language/module-code/invalid-private-names-call-expression-bad-reference.js
 language/module-code/invalid-private-names-call-expression-this.js
@@ -23868,7 +23777,6 @@ language/module-code/invalid-private-names-member-expression-bad-reference.js
 language/module-code/invalid-private-names-member-expression-this.js
 language/module-code/namespace/internals/define-own-property.js
 language/module-code/namespace/internals/enumerate-binding-uninit.js
-language/module-code/namespace/internals/get-nested-namespace-props-nrml.js
 language/module-code/namespace/internals/get-own-property-str-found-init.js
 language/module-code/namespace/internals/get-own-property-str-found-uninit.js
 language/module-code/namespace/internals/object-hasOwnProperty-binding-uninit.js
@@ -24196,7 +24104,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 5169 failing (compile-error 4735, runtime-error 434); most often test: async callback requires asynchronous execution
+# language/statements: 4987 failing (compile-error 4547, runtime-error 440); most often test: async callback requires asynchronous execution
 language/statements/async-function/cptn-decl.js
 language/statements/async-function/declaration-returns-promise.js
 language/statements/async-function/dflt-params-abrupt.js
@@ -24770,7 +24678,6 @@ language/statements/class/cpn-class-decl-accessors-computed-property-name-from-a
 language/statements/class/cpn-class-decl-accessors-computed-property-name-from-assignment-expression-logical-or.js
 language/statements/class/cpn-class-decl-accessors-computed-property-name-from-async-arrow-function-expression.js
 language/statements/class/cpn-class-decl-accessors-computed-property-name-from-await-expression.js
-language/statements/class/cpn-class-decl-accessors-computed-property-name-from-generator-function-declaration.js
 language/statements/class/cpn-class-decl-accessors-computed-property-name-from-yield-expression.js
 language/statements/class/cpn-class-decl-computed-property-name-from-assignment-expression-assignment.js
 language/statements/class/cpn-class-decl-computed-property-name-from-assignment-expression-bitwise-or.js
@@ -24779,7 +24686,6 @@ language/statements/class/cpn-class-decl-computed-property-name-from-assignment-
 language/statements/class/cpn-class-decl-computed-property-name-from-assignment-expression-logical-or.js
 language/statements/class/cpn-class-decl-computed-property-name-from-async-arrow-function-expression.js
 language/statements/class/cpn-class-decl-computed-property-name-from-await-expression.js
-language/statements/class/cpn-class-decl-computed-property-name-from-generator-function-declaration.js
 language/statements/class/cpn-class-decl-computed-property-name-from-yield-expression.js
 language/statements/class/cpn-class-decl-fields-computed-property-name-from-assignment-expression-assignment.js
 language/statements/class/cpn-class-decl-fields-computed-property-name-from-assignment-expression-bitwise-or.js
@@ -24788,8 +24694,6 @@ language/statements/class/cpn-class-decl-fields-computed-property-name-from-assi
 language/statements/class/cpn-class-decl-fields-computed-property-name-from-assignment-expression-logical-or.js
 language/statements/class/cpn-class-decl-fields-computed-property-name-from-async-arrow-function-expression.js
 language/statements/class/cpn-class-decl-fields-computed-property-name-from-await-expression.js
-language/statements/class/cpn-class-decl-fields-computed-property-name-from-generator-function-declaration.js
-language/statements/class/cpn-class-decl-fields-computed-property-name-from-yield-expression.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-assignment.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-bitwise-or.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-coalesce.js
@@ -24797,7 +24701,6 @@ language/statements/class/cpn-class-decl-fields-methods-computed-property-name-f
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-logical-or.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-async-arrow-function-expression.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-await-expression.js
-language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-generator-function-declaration.js
 language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-yield-expression.js
 language/statements/class/cptn-decl.js
 language/statements/class/decorator/syntax/class-valid/decorator-member-expr-private-identifier.js
@@ -25772,7 +25675,6 @@ language/statements/class/dstr/gen-meth-static-obj-ptrn-rest-getter.js
 language/statements/class/dstr/gen-meth-static-obj-ptrn-rest-skip-non-enumerable.js
 language/statements/class/dstr/gen-meth-static-obj-ptrn-rest-val-obj.js
 language/statements/class/dstr/meth-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/meth-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/meth-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/meth-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/meth-ary-ptrn-elem-ary-rest-iter.js
@@ -25792,7 +25694,6 @@ language/statements/class/dstr/meth-ary-ptrn-rest-ary-empty.js
 language/statements/class/dstr/meth-ary-ptrn-rest-id-elision-next-err.js
 language/statements/class/dstr/meth-ary-ptrn-rest-id-iter-step-err.js
 language/statements/class/dstr/meth-dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/meth-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/meth-dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/meth-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/meth-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -25823,7 +25724,6 @@ language/statements/class/dstr/meth-obj-ptrn-id-init-fn-name-cover.js
 language/statements/class/dstr/meth-obj-ptrn-id-init-fn-name-fn.js
 language/statements/class/dstr/meth-obj-ptrn-id-init-fn-name-gen.js
 language/statements/class/dstr/meth-static-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/meth-static-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/meth-static-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/meth-static-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/meth-static-ary-ptrn-elem-ary-rest-iter.js
@@ -25843,7 +25743,6 @@ language/statements/class/dstr/meth-static-ary-ptrn-rest-ary-empty.js
 language/statements/class/dstr/meth-static-ary-ptrn-rest-id-elision-next-err.js
 language/statements/class/dstr/meth-static-ary-ptrn-rest-id-iter-step-err.js
 language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -26118,7 +26017,6 @@ language/statements/class/dstr/private-gen-meth-static-obj-ptrn-rest-getter.js
 language/statements/class/dstr/private-gen-meth-static-obj-ptrn-rest-skip-non-enumerable.js
 language/statements/class/dstr/private-gen-meth-static-obj-ptrn-rest-val-obj.js
 language/statements/class/dstr/private-meth-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/private-meth-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/private-meth-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/private-meth-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/private-meth-ary-ptrn-elem-ary-rest-iter.js
@@ -26134,7 +26032,6 @@ language/statements/class/dstr/private-meth-ary-ptrn-empty.js
 language/statements/class/dstr/private-meth-ary-ptrn-rest-ary-elision.js
 language/statements/class/dstr/private-meth-ary-ptrn-rest-ary-empty.js
 language/statements/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/private-meth-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -26161,7 +26058,6 @@ language/statements/class/dstr/private-meth-obj-ptrn-id-init-fn-name-cover.js
 language/statements/class/dstr/private-meth-obj-ptrn-id-init-fn-name-fn.js
 language/statements/class/dstr/private-meth-obj-ptrn-id-init-fn-name-gen.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/private-meth-static-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-elem-ary-rest-iter.js
@@ -26177,7 +26073,6 @@ language/statements/class/dstr/private-meth-static-ary-ptrn-empty.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-rest-ary-elision.js
 language/statements/class/dstr/private-meth-static-ary-ptrn-rest-ary-empty.js
 language/statements/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-empty-iter.js
 language/statements/class/dstr/private-meth-static-dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -27357,8 +27252,6 @@ language/statements/class/subclass/class-definition-null-proto-contains-return-o
 language/statements/class/subclass/derived-class-return-override-catch-super-arrow.js
 language/statements/class/subclass/derived-class-return-override-catch-super.js
 language/statements/class/subclass/derived-class-return-override-catch.js
-language/statements/class/subclass/derived-class-return-override-for-of-arrow.js
-language/statements/class/subclass/derived-class-return-override-for-of.js
 language/statements/class/subclass/private-class-field-on-nonextensible-return-override.js
 language/statements/class/subclass/superclass-arrow-function.js
 language/statements/class/subclass/superclass-async-function.js
@@ -27368,7 +27261,6 @@ language/statements/class/syntax/class-declaration-computed-method-generator-def
 language/statements/class/syntax/escaped-static.js
 language/statements/const/cptn-value.js
 language/statements/const/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/const/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/const/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/const/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/const/dstr/ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28610,7 +28502,6 @@ language/statements/for-of/dstr/array-rest-nested-array-yield-expr.js
 language/statements/for-of/dstr/array-rest-nested-obj-yield-expr.js
 language/statements/for-of/dstr/array-rest-yield-expr.js
 language/statements/for-of/dstr/const-ary-ptrn-elem-ary-elision-init.js
-language/statements/for-of/dstr/const-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for-of/dstr/const-ary-ptrn-elem-ary-empty-init.js
 language/statements/for-of/dstr/const-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/const-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28628,7 +28519,6 @@ language/statements/for-of/dstr/const-ary-ptrn-rest-id-iter-step-err.js
 language/statements/for-of/dstr/const-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for-of/dstr/const-obj-ptrn-id-init-fn-name-gen.js
 language/statements/for-of/dstr/let-ary-ptrn-elem-ary-elision-init.js
-language/statements/for-of/dstr/let-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for-of/dstr/let-ary-ptrn-elem-ary-empty-init.js
 language/statements/for-of/dstr/let-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/let-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28658,7 +28548,6 @@ language/statements/for-of/dstr/obj-prop-elem-target-yield-expr.js
 language/statements/for-of/dstr/obj-prop-nested-array-yield-expr.js
 language/statements/for-of/dstr/obj-prop-nested-obj-yield-expr.js
 language/statements/for-of/dstr/var-ary-ptrn-elem-ary-elision-init.js
-language/statements/for-of/dstr/var-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for-of/dstr/var-ary-ptrn-elem-ary-empty-init.js
 language/statements/for-of/dstr/var-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/var-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28717,10 +28606,6 @@ language/statements/for-of/map-expand-contract.js
 language/statements/for-of/map-expand.js
 language/statements/for-of/map.js
 language/statements/for-of/nested.js
-language/statements/for-of/return-from-catch.js
-language/statements/for-of/return-from-finally.js
-language/statements/for-of/return-from-try.js
-language/statements/for-of/return.js
 language/statements/for-of/scope-body-lex-close.js
 language/statements/for-of/scope-body-lex-open.js
 language/statements/for-of/scope-body-var-none.js
@@ -28734,9 +28619,6 @@ language/statements/for-of/set.js
 language/statements/for-of/string-astral-truncated.js
 language/statements/for-of/string-astral.js
 language/statements/for-of/string-bmp.js
-language/statements/for-of/throw-from-catch.js
-language/statements/for-of/throw-from-finally.js
-language/statements/for-of/throw.js
 language/statements/for-of/typedarray-backed-by-resizable-buffer-grow-before-end.js
 language/statements/for-of/typedarray-backed-by-resizable-buffer-grow-mid-iteration.js
 language/statements/for-of/typedarray-backed-by-resizable-buffer-shrink-mid-iteration.js
@@ -28768,7 +28650,6 @@ language/statements/for/cptn-decl-expr-no-iter.js
 language/statements/for/cptn-expr-expr-iter.js
 language/statements/for/cptn-expr-expr-no-iter.js
 language/statements/for/dstr/const-ary-ptrn-elem-ary-elision-init.js
-language/statements/for/dstr/const-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for/dstr/const-ary-ptrn-elem-ary-empty-init.js
 language/statements/for/dstr/const-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for/dstr/const-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28786,7 +28667,6 @@ language/statements/for/dstr/const-ary-ptrn-rest-id-iter-step-err.js
 language/statements/for/dstr/const-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for/dstr/const-obj-ptrn-id-init-fn-name-gen.js
 language/statements/for/dstr/let-ary-ptrn-elem-ary-elision-init.js
-language/statements/for/dstr/let-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for/dstr/let-ary-ptrn-elem-ary-empty-init.js
 language/statements/for/dstr/let-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for/dstr/let-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28804,7 +28684,6 @@ language/statements/for/dstr/let-ary-ptrn-rest-id-iter-step-err.js
 language/statements/for/dstr/let-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for/dstr/let-obj-ptrn-id-init-fn-name-gen.js
 language/statements/for/dstr/var-ary-ptrn-elem-ary-elision-init.js
-language/statements/for/dstr/var-ary-ptrn-elem-ary-elision-iter.js
 language/statements/for/dstr/var-ary-ptrn-elem-ary-empty-init.js
 language/statements/for/dstr/var-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for/dstr/var-ary-ptrn-elem-id-init-fn-name-gen.js
@@ -28870,7 +28749,6 @@ language/statements/function/dflt-params-abrupt.js
 language/statements/function/dflt-params-ref-later.js
 language/statements/function/dflt-params-ref-self.js
 language/statements/function/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/function/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/function/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/function/dstr/ary-ptrn-elem-ary-empty-iter.js
 language/statements/function/dstr/ary-ptrn-elem-ary-rest-iter.js
@@ -28890,7 +28768,6 @@ language/statements/function/dstr/ary-ptrn-rest-ary-empty.js
 language/statements/function/dstr/ary-ptrn-rest-id-elision-next-err.js
 language/statements/function/dstr/ary-ptrn-rest-id-iter-step-err.js
 language/statements/function/dstr/dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/function/dstr/dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/function/dstr/dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/function/dstr/dflt-ary-ptrn-elem-ary-empty-iter.js
 language/statements/function/dstr/dflt-ary-ptrn-elem-ary-rest-iter.js
@@ -28932,212 +28809,64 @@ language/statements/function/param-eval-strict.js
 language/statements/function/scope-paramsbody-var-open.js
 language/statements/function/static-init-await-binding-valid.js
 language/statements/generators/cptn-decl.js
-language/statements/generators/declaration.js
 language/statements/generators/default-proto.js
 language/statements/generators/dflt-params-abrupt.js
-language/statements/generators/dflt-params-arg-val-not-undefined.js
-language/statements/generators/dflt-params-arg-val-undefined.js
 language/statements/generators/dflt-params-ref-later.js
-language/statements/generators/dflt-params-ref-prior.js
 language/statements/generators/dflt-params-ref-self.js
-language/statements/generators/dflt-params-trailing-comma.js
-language/statements/generators/dstr/ary-init-iter-close.js
-language/statements/generators/dstr/ary-init-iter-get-err-array-prototype.js
-language/statements/generators/dstr/ary-init-iter-get-err.js
-language/statements/generators/dstr/ary-init-iter-no-close.js
-language/statements/generators/dstr/ary-name-iter-val.js
-language/statements/generators/dstr/ary-ptrn-elem-ary-elem-init.js
-language/statements/generators/dstr/ary-ptrn-elem-ary-elem-iter.js
 language/statements/generators/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/generators/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/generators/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/generators/dstr/ary-ptrn-elem-ary-empty-iter.js
-language/statements/generators/dstr/ary-ptrn-elem-ary-rest-init.js
 language/statements/generators/dstr/ary-ptrn-elem-ary-rest-iter.js
-language/statements/generators/dstr/ary-ptrn-elem-ary-val-null.js
-language/statements/generators/dstr/ary-ptrn-elem-id-init-exhausted.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-fn-name-arrow.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-fn-name-class.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-fn-name-fn.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-fn-name-gen.js
-language/statements/generators/dstr/ary-ptrn-elem-id-init-hole.js
-language/statements/generators/dstr/ary-ptrn-elem-id-init-skipped.js
 language/statements/generators/dstr/ary-ptrn-elem-id-init-throws.js
-language/statements/generators/dstr/ary-ptrn-elem-id-init-undef.js
-language/statements/generators/dstr/ary-ptrn-elem-id-init-unresolvable.js
-language/statements/generators/dstr/ary-ptrn-elem-id-iter-complete.js
-language/statements/generators/dstr/ary-ptrn-elem-id-iter-done.js
-language/statements/generators/dstr/ary-ptrn-elem-id-iter-step-err.js
 language/statements/generators/dstr/ary-ptrn-elem-id-iter-val-array-prototype.js
-language/statements/generators/dstr/ary-ptrn-elem-id-iter-val-err.js
-language/statements/generators/dstr/ary-ptrn-elem-id-iter-val.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-id-init.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-id.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-prop-id-init.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-prop-id.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-val-null.js
-language/statements/generators/dstr/ary-ptrn-elem-obj-val-undef.js
 language/statements/generators/dstr/ary-ptrn-elision-exhausted.js
 language/statements/generators/dstr/ary-ptrn-elision-step-err.js
 language/statements/generators/dstr/ary-ptrn-elision.js
 language/statements/generators/dstr/ary-ptrn-empty.js
-language/statements/generators/dstr/ary-ptrn-rest-ary-elem.js
 language/statements/generators/dstr/ary-ptrn-rest-ary-elision.js
 language/statements/generators/dstr/ary-ptrn-rest-ary-empty.js
-language/statements/generators/dstr/ary-ptrn-rest-ary-rest.js
-language/statements/generators/dstr/ary-ptrn-rest-id-direct.js
 language/statements/generators/dstr/ary-ptrn-rest-id-elision-next-err.js
-language/statements/generators/dstr/ary-ptrn-rest-id-elision.js
-language/statements/generators/dstr/ary-ptrn-rest-id-exhausted.js
 language/statements/generators/dstr/ary-ptrn-rest-id-iter-step-err.js
-language/statements/generators/dstr/ary-ptrn-rest-id-iter-val-err.js
-language/statements/generators/dstr/ary-ptrn-rest-id.js
-language/statements/generators/dstr/ary-ptrn-rest-obj-id.js
-language/statements/generators/dstr/ary-ptrn-rest-obj-prop-id.js
-language/statements/generators/dstr/dflt-ary-init-iter-close.js
-language/statements/generators/dstr/dflt-ary-init-iter-get-err-array-prototype.js
-language/statements/generators/dstr/dflt-ary-init-iter-get-err.js
-language/statements/generators/dstr/dflt-ary-init-iter-no-close.js
-language/statements/generators/dstr/dflt-ary-name-iter-val.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-elem-init.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-elem-iter.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-elision-init.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-elision-iter.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-empty-init.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-empty-iter.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-rest-init.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-rest-iter.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-ary-val-null.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-exhausted.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-fn-name-arrow.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-fn-name-class.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-fn-name-fn.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-fn-name-gen.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-hole.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-skipped.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-throws.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-undef.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-init-unresolvable.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-complete.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-done.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-step-err.js
 language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-val-array-prototype.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-val-err.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-id-iter-val.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-id-init.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-id.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-prop-id-init.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-prop-id.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-val-null.js
-language/statements/generators/dstr/dflt-ary-ptrn-elem-obj-val-undef.js
 language/statements/generators/dstr/dflt-ary-ptrn-elision-exhausted.js
 language/statements/generators/dstr/dflt-ary-ptrn-elision-step-err.js
 language/statements/generators/dstr/dflt-ary-ptrn-elision.js
 language/statements/generators/dstr/dflt-ary-ptrn-empty.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-ary-elem.js
 language/statements/generators/dstr/dflt-ary-ptrn-rest-ary-elision.js
 language/statements/generators/dstr/dflt-ary-ptrn-rest-ary-empty.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-ary-rest.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-id-direct.js
 language/statements/generators/dstr/dflt-ary-ptrn-rest-id-elision-next-err.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-id-elision.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-id-exhausted.js
 language/statements/generators/dstr/dflt-ary-ptrn-rest-id-iter-step-err.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-id-iter-val-err.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-id.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-obj-id.js
-language/statements/generators/dstr/dflt-ary-ptrn-rest-obj-prop-id.js
-language/statements/generators/dstr/dflt-obj-init-null.js
-language/statements/generators/dstr/dflt-obj-init-undefined.js
-language/statements/generators/dstr/dflt-obj-ptrn-empty.js
-language/statements/generators/dstr/dflt-obj-ptrn-id-get-value-err.js
 language/statements/generators/dstr/dflt-obj-ptrn-id-init-fn-name-arrow.js
 language/statements/generators/dstr/dflt-obj-ptrn-id-init-fn-name-class.js
 language/statements/generators/dstr/dflt-obj-ptrn-id-init-fn-name-cover.js
 language/statements/generators/dstr/dflt-obj-ptrn-id-init-fn-name-fn.js
 language/statements/generators/dstr/dflt-obj-ptrn-id-init-fn-name-gen.js
-language/statements/generators/dstr/dflt-obj-ptrn-id-init-skipped.js
-language/statements/generators/dstr/dflt-obj-ptrn-id-init-throws.js
-language/statements/generators/dstr/dflt-obj-ptrn-id-init-unresolvable.js
-language/statements/generators/dstr/dflt-obj-ptrn-id-trailing-comma.js
-language/statements/generators/dstr/dflt-obj-ptrn-list-err.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-ary-init.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-ary-trailing-comma.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-ary-value-null.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-ary.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-eval-err.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-get-value-err.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-init-skipped.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-init-throws.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-init-unresolvable.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-init.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id-trailing-comma.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-id.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-obj-init.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-obj-value-null.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-obj-value-undef.js
-language/statements/generators/dstr/dflt-obj-ptrn-prop-obj.js
 language/statements/generators/dstr/dflt-obj-ptrn-rest-getter.js
-language/statements/generators/dstr/dflt-obj-ptrn-rest-skip-non-enumerable.js
-language/statements/generators/dstr/dflt-obj-ptrn-rest-val-obj.js
-language/statements/generators/dstr/obj-init-null.js
-language/statements/generators/dstr/obj-init-undefined.js
-language/statements/generators/dstr/obj-ptrn-empty.js
-language/statements/generators/dstr/obj-ptrn-id-get-value-err.js
 language/statements/generators/dstr/obj-ptrn-id-init-fn-name-arrow.js
 language/statements/generators/dstr/obj-ptrn-id-init-fn-name-class.js
 language/statements/generators/dstr/obj-ptrn-id-init-fn-name-cover.js
 language/statements/generators/dstr/obj-ptrn-id-init-fn-name-fn.js
 language/statements/generators/dstr/obj-ptrn-id-init-fn-name-gen.js
-language/statements/generators/dstr/obj-ptrn-id-init-skipped.js
-language/statements/generators/dstr/obj-ptrn-id-init-throws.js
-language/statements/generators/dstr/obj-ptrn-id-init-unresolvable.js
-language/statements/generators/dstr/obj-ptrn-id-trailing-comma.js
-language/statements/generators/dstr/obj-ptrn-list-err.js
-language/statements/generators/dstr/obj-ptrn-prop-ary-init.js
-language/statements/generators/dstr/obj-ptrn-prop-ary-trailing-comma.js
-language/statements/generators/dstr/obj-ptrn-prop-ary-value-null.js
-language/statements/generators/dstr/obj-ptrn-prop-ary.js
-language/statements/generators/dstr/obj-ptrn-prop-eval-err.js
-language/statements/generators/dstr/obj-ptrn-prop-id-get-value-err.js
-language/statements/generators/dstr/obj-ptrn-prop-id-init-skipped.js
-language/statements/generators/dstr/obj-ptrn-prop-id-init-throws.js
-language/statements/generators/dstr/obj-ptrn-prop-id-init-unresolvable.js
-language/statements/generators/dstr/obj-ptrn-prop-id-init.js
-language/statements/generators/dstr/obj-ptrn-prop-id-trailing-comma.js
-language/statements/generators/dstr/obj-ptrn-prop-id.js
-language/statements/generators/dstr/obj-ptrn-prop-obj-init.js
-language/statements/generators/dstr/obj-ptrn-prop-obj-value-null.js
-language/statements/generators/dstr/obj-ptrn-prop-obj-value-undef.js
-language/statements/generators/dstr/obj-ptrn-prop-obj.js
-language/statements/generators/dstr/obj-ptrn-rest-getter.js
-language/statements/generators/dstr/obj-ptrn-rest-skip-non-enumerable.js
-language/statements/generators/dstr/obj-ptrn-rest-val-obj.js
-language/statements/generators/generator-created-after-decl-inst.js
-language/statements/generators/has-instance.js
-language/statements/generators/invoke-as-constructor.js
-language/statements/generators/length-dflt.js
-language/statements/generators/length-property-descriptor.js
-language/statements/generators/name.js
-language/statements/generators/no-yield.js
-language/statements/generators/params-dflt-args-unmapped.js
-language/statements/generators/params-dflt-ref-arguments.js
-language/statements/generators/params-trailing-comma-multiple.js
-language/statements/generators/params-trailing-comma-single.js
-language/statements/generators/prototype-own-properties.js
-language/statements/generators/prototype-property-descriptor.js
 language/statements/generators/prototype-relation-to-function.js
-language/statements/generators/prototype-typeof.js
-language/statements/generators/prototype-uniqueness.js
-language/statements/generators/prototype-value.js
 language/statements/generators/restricted-properties.js
-language/statements/generators/return.js
 language/statements/generators/scope-paramsbody-var-close.js
 language/statements/generators/scope-paramsbody-var-open.js
 language/statements/generators/yield-as-literal-property-name.js
-language/statements/generators/yield-as-property-name.js
 language/statements/generators/yield-as-statement.js
 language/statements/generators/yield-as-yield-operand.js
 language/statements/generators/yield-newline.js
@@ -29164,7 +28893,6 @@ language/statements/labeled/value-await-non-module-escaped.js
 language/statements/labeled/value-await-non-module.js
 language/statements/let/cptn-value.js
 language/statements/let/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/let/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/let/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/let/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/let/dstr/ary-ptrn-elem-id-init-fn-name-gen.js
@@ -29229,7 +28957,6 @@ language/statements/try/cptn-finally-skip-catch.js
 language/statements/try/cptn-finally-wo-catch.js
 language/statements/try/cptn-try.js
 language/statements/try/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/try/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/try/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/try/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/try/dstr/ary-ptrn-elem-id-init-fn-name-gen.js
@@ -29332,7 +29059,6 @@ language/statements/variable/arguments-fn-strict-single-init.js
 language/statements/variable/arguments-fn-strict-single.js
 language/statements/variable/cptn-value.js
 language/statements/variable/dstr/ary-ptrn-elem-ary-elision-init.js
-language/statements/variable/dstr/ary-ptrn-elem-ary-elision-iter.js
 language/statements/variable/dstr/ary-ptrn-elem-ary-empty-init.js
 language/statements/variable/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/variable/dstr/ary-ptrn-elem-id-init-fn-name-gen.js

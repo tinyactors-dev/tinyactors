@@ -138,6 +138,27 @@ static inline uint64_t *ta_field_address(ta_record *r, uint32_t index)
  * prefix supports the same property and prototype operations as records. */
 typedef struct { ta_record ordinary; ta_binary64 primitive; } ta_boxed_record;
 
+/* A generator object's suspended frame (ECMA-262 27.5.3): the function, where it resumes, and its
+ * locals followed by its slice of the value stack. Its slots hold raw lanes as a frame's do, so the
+ * collector reads them as it reads a frame (ta_heap_root). */
+typedef struct {
+    uint32_t function, position, local_count, value_count, capacity;
+    ta_binary64 slots[];
+} ta_generator_frame;
+
+/* A generator object: an ordinary object, and its frame while it is suspended (NULL otherwise).
+ * depth is the frame's index on the executor's stack while it runs. */
+typedef struct {
+    ta_record ordinary;
+    ta_generator_frame *frame;
+    uint32_t state, depth;
+} ta_generator_record;
+
+enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_EXECUTING, TA_GENERATOR_COMPLETED };
+
+/* An ordinary object's brand (its builtinTag or its internal slots). */
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR };
+
 /* Index properties are views into the original UTF-16 backing. Image and
  * managed strings borrow it. Immediate characters retain up to two units. */
 typedef struct {
@@ -177,9 +198,10 @@ typedef struct {
         ta_array *array;
         ta_iterator *iterator;
         ta_symbol symbol;
-        /* raw_json is the [[IsRawJSON]] internal slot and arguments marks an arguments object
-         * (its builtinTag): hibernation and snapshots must carry both. */
-        struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json, arguments; } ordinary;
+        /* raw_json is the [[IsRawJSON]] internal slot; brand marks an arguments object (its
+         * builtinTag) or a generator, whose record is a ta_generator_record. Hibernation and
+         * snapshots must carry both. */
+        struct { ta_record *record; uint32_t regexp; bool error, boxed, raw_json; uint8_t brand; } ordinary;
         ta_closure *closure;
         ta_bound_function *bound;
         uint64_t cell;
@@ -528,6 +550,8 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
+bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done);
+bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype);
 
 /* builtin-object.c */
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver);

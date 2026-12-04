@@ -115,7 +115,8 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
     return true;
 }
 
-static bool ta_iteration_record(ta_tinyscript_executor *state, const ta_iterator *it)
+/* CreateIterResultObject (7.4.14): pushes the handle of { value, done }. */
+bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done)
 {
     const ta_record_shape *shape = ta_iterator_result_layout(state);
     if (!shape) return false;
@@ -123,10 +124,15 @@ static bool ta_iteration_record(ta_tinyscript_executor *state, const ta_iterator
     ta_record *record = ta_new_record_at(state, ta_peek(state, 0)->number);
     record->field_count = TA_RECORD_SHAPED;
     record->compact.shape = shape;
-    record->compact.values[0] = it->current;
-    record->compact.values[1] = ta_pack_value(TA_BOOLEAN, it->done).bits;
+    record->compact.values[0] = value.bits;
+    record->compact.values[1] = ta_pack_value(TA_BOOLEAN, done).bits;
     record->compact.overflow = NULL;
     return true;
+}
+
+static bool ta_iteration_record(ta_tinyscript_executor *state, const ta_iterator *it)
+{
+    return ta_iteration_result(state, (ta_binary64){.bits = it->current}, it->done);
 }
 
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)

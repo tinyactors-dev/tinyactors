@@ -142,6 +142,32 @@ static ta_record *ta_get_function_registry(ta_tinyscript_executor *state)
     return registry;
 }
 
+/* %GeneratorPrototype% (ECMA-262 27.5.1), made at its first use over %IteratorPrototype%. The
+ * function registry keeps it under index 0, which names no function: a session pays for it only
+ * once it has a generator. */
+static bool ta_generator_prototype_base(ta_tinyscript_executor *state, ta_binary64 *prototype)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(0);
+    if (ta_record_lookup(state, registry, &slot, &prototype->bits)) return true;
+    if (!ta_ensure_iterator_species(state, 0) ||
+        !ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
+    ta_record *base = ta_new_record_at(state, ta_pop(state));
+    static const unsigned methods[] = {TA_NATIVE_GENERATOR_NEXT, TA_NATIVE_GENERATOR_RETURN, TA_NATIVE_GENERATOR_THROW};
+    for (size_t i = 0; i < sizeof methods / sizeof methods[0]; ++i)
+        if (!ta_hidden_field(state, base, ta_native_key(methods[i]), ta_pack_value(TA_NATIVE, methods[i]))) return false;
+    if (!ta_ascii_value(state, ta_text("Generator"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, base, tag, ta_pop_slot(state))) return false;
+    *prototype = ta_pack_value(TA_RECORD, base->identity);
+    registry = ta_get_function_registry(state);
+    if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
 /* Ordinary closures have no spare cell. Only a source method containing a
  * lexical super property reserves one, filled once at its definition site. */
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home)
@@ -178,6 +204,14 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         if (function.callable_kind >= TA_JS_CLASS && !ta_install_home(state, *receiver, prototype)) return false;
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function.callable_kind < TA_JS_CLASS, false), prototype)) return false;
+    } else if (function.callable_kind == TA_JS_GENERATOR) {
+        /* A generator function's prototype: writable, neither enumerable nor configurable, over
+         * %GeneratorPrototype% and with no constructor (27.3.4.3). */
+        ta_binary64 base;
+        if (!ta_generator_prototype_base(state, &base) || !ta_new_record(state, ta_record_at(state, ta_unpack_scalar(base)), NULL))
+            return false;
+        ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, true, false), prototype)) return false;
     }
     ta_binary64 backing = ta_pack_value(TA_RECORD, record->identity);
     if (closure) closure->properties = record->identity;
@@ -372,6 +406,15 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     ta_record_lookup(state, ta_record_at(state, ta_unpack_scalar(new_target)), &key, &prototype->bits);
     ta_binary64 backing = *prototype;
     return ta_function_properties(state, &backing);
+}
+
+/* The prototype of a generator object a call of callee makes: callee.prototype when it is an
+ * object, else %GeneratorPrototype% (27.5.3.1, OrdinaryCreateFromConstructor). A guest function's
+ * prototype is a data property, so reading it runs no guest code. */
+bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype)
+{
+    if (!ta_constructor_prototype(state, callee, prototype)) return false;
+    return ta_object_type(ta_tag_kind(prototype->bits)) || ta_generator_prototype_base(state, prototype);
 }
 
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target)

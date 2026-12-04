@@ -249,7 +249,6 @@ typedef struct {
     const char *name;
     const generator_step *steps;
     size_t count;
-    bool returns_empty;
 } generator_case;
 
 static int run_generator_case(const ta_tinyscript_module *module, regions memory, generator_case test)
@@ -278,7 +277,7 @@ static int run_generator_case(const ta_tinyscript_module *module, regions memory
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
         for (uint32_t fuel = 0; fuel < 4096 && status == TA_TINYSCRIPT_YIELD; ++fuel)
             status = ta_tinyscript_run(invocation, 1, &outcome);
-        bool has_result = status != TA_TINYSCRIPT_EFFECT && !(status == TA_TINYSCRIPT_DONE && test.returns_empty);
+        bool has_result = status != TA_TINYSCRIPT_EFFECT; /* A bare return completes with undefined. */
         if (!check(status == step.status && (outcome.has_result != 0) == has_result &&
                    outcome.number == step.expected, test.name)) return 0;
     }
@@ -988,6 +987,58 @@ static int packed_at_park(regions memory)
     return check(ok && count.blocks == 0, "a session parked with a gap gives it back, and runs on");
 }
 
+/* Two sessions each drive a ledger generator through next (tests/generators.js). Every step logs a
+ * line from inside the generator body, so each session parks with its generator running inside
+ * next; while it waits for the reply, it is collected and the other session runs, which packs its
+ * heap. The suspended frame, its entries and the generator object survive both. A request's
+ * message lives until the executor's next run, so its id is kept. */
+static int answer_log(ta_tinyscript_invocation *realm, uint8_t id, ta_tinyscript_outcome *out)
+{
+    const uint8_t reply[] = {0x83, 1, id, 0xf6};
+    if (ta_tinyscript_reply(realm, (ta_bytes){reply, sizeof reply}) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(realm, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status == TA_TINYSCRIPT_DONE;
+}
+
+static int next_driven_generators(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generators.js");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
+    ta_buffer scratch = {memory.frames, RUN_BYTES, 0};
+    ta_tinyscript_collection gc;
+    ta_tinyscript_outcome out[2];
+    uint8_t ids[2] = {0, 0};
+    int ok = 1;
+    const ta_tinyscript_value first = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
+    for (int i = 0; i < 2 && ok; ++i)
+        ok = ta_tinyscript_write_slot(realms[i], 0, &first) == TA_TINYSCRIPT_OK &&
+            run_to_end(realms[i], "begin", 0, &out[i]) == TA_TINYSCRIPT_DONE && out[i].number == 1;
+    /* Steps 1 to 3 add an entry each; step 4 adds none and ends the ledger with the indexes' sum. */
+    for (int step = 1; step <= 4 && ok; ++step) {
+        const ta_tinyscript_value added = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = step == 4 ? 0 : step};
+        for (int i = 0; i < 2 && ok; ++i)
+            ok = ta_tinyscript_write_slot(realms[i], 0, &added) == TA_TINYSCRIPT_OK &&
+                run_to_end(realms[i], "advance", 0, &out[i]) == TA_TINYSCRIPT_EFFECT &&
+                out[i].message.length > 3 && (ids[i] = out[i].message.data[2]) < 24 &&
+                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK;
+        for (int i = 0; i < 2 && ok; ++i)
+            ok = answer_log(realms[i], ids[i], &out[i]) && out[i].number == (step == 4 ? 0 + 1 + 2 + 3 : step + 1) &&
+                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK;
+    }
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return check(ok && count.blocks == 0, "generators driven by next survive a host effect, a collection and a park");
+}
+
 /* A packed session's next parks move only its young payloads (d-pack-at-park): its ledger stays
  * pinned while entries made since refer to it and it to them, and once the pinned payloads' dead
  * bytes pass their bound, a park packs the whole heap again. */
@@ -1551,11 +1602,11 @@ static int generator_cleanup(regions memory)
         {TA_TINYSCRIPT_RETURN, 79, TA_TINYSCRIPT_SUSPENDED, 4}, {0, 0, TA_TINYSCRIPT_DONE, 79},
     };
     static const generator_case cases[] = {
-        {"choose", ternary, 4, false}, {"choose", cancel_choice, 4, false},
-        {"nested", nested, 4, false}, {"nested", replaced, 4, false}, {"override", override, 2, false},
-        {"clock", clock, 4, false}, {"loops", loops, 7, false}, {"replaceReturn", replaced_return, 1, false},
-        {"operand", operand, 4, false}, {"operand", discarded_operand, 3, false}, {"empty", empty, 2, true},
-        {"recover", recover, 4, false}, {"recover", escape_catch, 4, false}, {"ignore", ignore, 3, false},
+        {"choose", ternary, 4}, {"choose", cancel_choice, 4},
+        {"nested", nested, 4}, {"nested", replaced, 4}, {"override", override, 2},
+        {"clock", clock, 4}, {"loops", loops, 7}, {"replaceReturn", replaced_return, 1},
+        {"operand", operand, 4}, {"operand", discarded_operand, 3}, {"empty", empty, 2},
+        {"recover", recover, 4}, {"recover", escape_catch, 4}, {"ignore", ignore, 3},
     };
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index)
         if (!run_generator_case(module, memory, cases[index])) return 0;
@@ -2187,7 +2238,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !next_driven_generators(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

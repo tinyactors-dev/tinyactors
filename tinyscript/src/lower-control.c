@@ -66,7 +66,7 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_function *fn = body->function;
     scope->source = ta_frame_local(fn, TA_DYNAMIC);
     scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC)};
-    scope->guards = !fn->generator;
+    scope->guards = true;
     if (scope->guards) scope->cleanup = (ta_cleanup){.parent = body->cleanup, .value = ta_frame_local(fn, TA_DYNAMIC),
                                                     .kind = ta_frame_local(fn, TA_BOOLEAN)};
     if (scope->source == UINT32_MAX || scope->record.iterator == UINT32_MAX || scope->record.method == UINT32_MAX ||
@@ -710,35 +710,26 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         scope->try_clauses = ta_peek(reader).try_clauses;
         ++reader->position;
         if (!ta_expect(reader, "{")) return false;
-        if (!body->function->generator) {
-            body->program->exception_tag = true;
-            scope->kind = TA_SCOPE_NATIVE_TRY;
-            if (!scope->try_clauses) return ta_error(reader, "try requires catch or finally");
-            if (scope->try_clauses & TA_HAS_FINALLY) {
-                ta_function *fn = body->function;
-                uint32_t slot = fn->parameter_count + fn->local_count;
-                if (slot > TA_MAX_LOCALS - 2) return ta_error(reader, "finally exceeds local limit");
-                fn->local_types[fn->local_count++] = TA_DYNAMIC;
-                fn->local_types[fn->local_count++] = TA_BOOLEAN;
-                scope->cleanup = (ta_cleanup){.parent = body->cleanup, .label = body->labels + 1,
-                                             .value = slot, .kind = slot + 1};
-                ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
-                ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
-                ta_open_try(body);
-            }
-            if (scope->try_clauses & TA_HAS_CATCH) ta_open_try(body);
-            return true;
+        body->program->exception_tag = true;
+        scope->kind = TA_SCOPE_NATIVE_TRY;
+        if (!scope->try_clauses) return ta_error(reader, "try requires catch or finally");
+        if (scope->try_clauses & TA_HAS_FINALLY) {
+            ta_function *fn = body->function;
+            uint32_t slot = fn->parameter_count + fn->local_count;
+            if (slot > TA_MAX_LOCALS - 2) return ta_error(reader, "finally exceeds local limit");
+            fn->local_types[fn->local_count++] = TA_DYNAMIC;
+            fn->local_types[fn->local_count++] = TA_BOOLEAN;
+            scope->cleanup = (ta_cleanup){.parent = body->cleanup, .label = body->labels + 1,
+                                         .value = slot, .kind = slot + 1};
+            ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
+            ta_open_try(body);
         }
-        ta_function *function = body->function;
-        uint32_t slot = function->parameter_count + function->local_count;
-        if (slot > TA_MAX_LOCALS - 2) return ta_error(reader, "generator cleanup exceeds local limit");
-        function->local_types[function->local_count++] = TA_NUMBER;
-        function->local_types[function->local_count++] = TA_BOOLEAN;
-        scope->kind = TA_SCOPE_TRY;
-        ta_open_label(body, TA_OP_BLOCK);
-        scope->cleanup = (ta_cleanup){.parent = body->cleanup, .label = body->labels, .value = slot, .kind = slot + 1};
-        ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
+        if (scope->try_clauses & TA_HAS_CATCH) {
+            ++body->catches;
+            ta_open_try(body);
+        }
+        return true;
     } else if (ta_take(reader, "{")) {
         scope->kind = TA_SCOPE_BLOCK;
         ta_open_label(body, TA_OP_BLOCK);
@@ -843,37 +834,6 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
     return true;
 }
 
-static bool ta_start_catch(ta_reader *reader, ta_body *body, ta_scope *scope)
-{
-    /* An abrupt completion inside the catch skips its remaining statements
-     * and enters its finally. It must never enter the same catch twice. */
-    ta_open_label(body, TA_OP_BLOCK);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.kind);
-    ta_integer(&body->writer, TA_TINYSCRIPT_THROW);
-    ta_write_byte(&body->writer, TA_OP_I32_EQ);
-    ta_open_label(body, TA_OP_IF);
-    ta_integer(&body->writer, TA_TINYSCRIPT_NEXT);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, scope->cleanup.value);
-    if (!ta_catch_parameter(reader, body, TA_NUMBER)) return false;
-    scope->kind = TA_SCOPE_CATCH;
-    scope->first_returns = scope->returns;
-    scope->returns = false;
-    return ta_expect(reader, "{") && ta_scope_cells(reader, body);
-}
-
-static void ta_forward_completion(ta_body *body, const ta_cleanup *cleanup)
-{
-    if (cleanup->breaks) ta_forward_loop_exit(body, cleanup, true);
-    if (cleanup->continues) ta_forward_loop_exit(body, cleanup, false);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-    ta_open_label(body, TA_OP_IF);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->value);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-    ta_transfer_completion(body);
-    ta_close_label(body);
-}
-
 /* The end of a native cleanup region (a finally, or a for-of's
  * IteratorClose): the completion that entered it goes on, a throw rethrown,
  * a return returned, a loop exit forwarded. */
@@ -958,6 +918,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     body->binding_count = scope->binding_count;
     if (scope->kind == TA_SCOPE_NATIVE_TRY && (scope->try_clauses & TA_HAS_CATCH)) {
+        --body->catches;
         ta_enter_handler(body);
         if (!ta_expect(reader, "catch") || !ta_catch_parameter(reader, body, TA_DYNAMIC) ||
             !ta_expect(reader, "{")) return false;
@@ -988,34 +949,6 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
     }
     if (scope->kind == TA_SCOPE_NATIVE_FINALLY) {
         if (!ta_finish_native_cleanup(reader, body, &scope->cleanup)) return false;
-        scope->returns = scope->returns || scope->first_returns;
-        scope->kind = TA_SCOPE_FUNCTION;
-        return true;
-    }
-    if (scope->kind == TA_SCOPE_TRY || scope->kind == TA_SCOPE_CATCH) {
-        ta_close_label(body);
-        if (scope->kind == TA_SCOPE_TRY && ta_take(reader, "catch"))
-            return ta_start_catch(reader, body, scope);
-        if (scope->kind == TA_SCOPE_CATCH) {
-            ta_close_label(body);
-            scope->returns = scope->first_returns && scope->returns;
-        }
-        body->cleanup = scope->cleanup.parent;
-        if (scope->kind == TA_SCOPE_CATCH && !ta_is(ta_peek(reader), "finally")) {
-            ta_forward_completion(body, &scope->cleanup);
-            scope->kind = TA_SCOPE_FUNCTION;
-            return true;
-        }
-        if (!ta_expect(reader, "finally") || !ta_expect(reader, "{")) return false;
-        ta_open_label(body, TA_OP_BLOCK);
-        scope->kind = TA_SCOPE_FINALLY;
-        scope->first_returns = scope->returns;
-        scope->returns = false;
-        return ta_scope_cells(reader, body);
-    }
-    if (scope->kind == TA_SCOPE_FINALLY) {
-        ta_close_label(body);
-        ta_forward_completion(body, &scope->cleanup);
         scope->returns = scope->returns || scope->first_returns;
         scope->kind = TA_SCOPE_FUNCTION;
         return true;
@@ -1109,7 +1042,7 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
             complete = false;
             scopes[depth] = scope;
-            if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)) ||
+            if ((scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)) ||
                 (scope.closes && scope.guards))
                 body->cleanup = &scopes[depth].cleanup;
             if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
@@ -1229,6 +1162,18 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
         if (!ta_store_cell_local(reader, body, b)) return false;
     }
+    if (ta_generator_body(body) && body->generic_source) {
+        /* A guest's call returns the generator object here (27.5.3.1); next resumes with its
+         * handle. The embedder's call of the body itself drives it as a host generator: its
+         * yields park the invocation, and the host resumes it with a number. */
+        uint32_t self = ta_frame_local(function, TA_BOOLEAN);
+        if (self == UINT32_MAX || ta_frame_local(function, TA_DYNAMIC) != self + 1 || ta_frame_local(function, TA_BOOLEAN) != self + 2)
+            return ta_error(reader, "generator frame exceeds local limit");
+        body->generator = self + 1;
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, function->parameter_count - 3);
+        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_START);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, self);
+    }
     if (lexical && lexical->expression) {
         ta_tokens limited = *reader->source;
         limited.count = source->end;
@@ -1248,7 +1193,10 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
     if (function->result_type != TA_VOID) {
         if (scopes[0].returns) ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
         else if (derived) ta_get_binding(body, ta_local(body, ta_text("this")));
-        else if (function->result_type == TA_DYNAMIC) ta_box_value(body, TA_VOID);
+        else if (body->generator) {
+            ta_box_value(body, TA_VOID);
+            ta_generator_completion(body);
+        } else if (function->result_type == TA_DYNAMIC) ta_box_value(body, TA_VOID);
         else if (function->infer_result) {
             body->widen_result = true;
             return false;
