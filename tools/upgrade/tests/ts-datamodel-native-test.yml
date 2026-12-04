@@ -1,0 +1,7 @@
+id: ts-datamodel-native
+valid:
+  - "new Host(compiled, { datamodels: { node: {} } })"
+  - "new Host(compiled, { datamodel: 'quickjs' })"
+invalid:
+  - "new Host(compiled, { system: 'shop', datamodel: 'native' })"
+  - "const options = { \"datamodel\": \"native\" }"

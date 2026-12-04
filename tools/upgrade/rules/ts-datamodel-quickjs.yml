@@ -1,0 +1,42 @@
+id: ts-datamodel-quickjs
+language: typescript
+severity: warning
+message: "QuickJS is the \"ecmascript\" datamodel, registered through datamodels; its limits are that entry's options."
+note: |
+  @tinyactors/node 0.5.0. The options datamodel and quickjs are gone:
+  datamodels: {ecmascript: {maxOps, memoryLimit, stackLimit, realm}}.
+  The charts keep datamodel="ecmascript".
+rule:
+  kind: pair
+  all:
+    - has: { field: key, regex: '\A["\x27]?datamodel["\x27]?\z' }
+    - has: { field: value, regex: '\A["\x27`]quickjs["\x27`]\z' }
+    - inside:
+        kind: object
+        has:
+          kind: pair
+          all:
+            - has: { field: key, regex: '\A["\x27]?quickjs["\x27]?\z' }
+            - has: { field: value, pattern: $OPTIONS }
+fix: 'datamodels: { ecmascript: $OPTIONS }'
+---
+id: ts-datamodel-quickjs-default
+language: typescript
+severity: warning
+message: "QuickJS is the \"ecmascript\" datamodel, registered through datamodels; its limits are that entry's options."
+note: |
+  @tinyactors/node 0.5.0. The options datamodel and quickjs are gone:
+  datamodels: {ecmascript: {maxOps, memoryLimit, stackLimit, realm}}.
+  The charts keep datamodel="ecmascript".
+rule:
+  kind: pair
+  all:
+    - has: { field: key, regex: '\A["\x27]?datamodel["\x27]?\z' }
+    - has: { field: value, regex: '\A["\x27`]quickjs["\x27`]\z' }
+    - not:
+        inside:
+          kind: object
+          has:
+            kind: pair
+            has: { field: key, regex: '\A["\x27]?quickjs["\x27]?\z' }
+fix: 'datamodels: { ecmascript: {} }'

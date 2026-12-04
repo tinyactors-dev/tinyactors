@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 19 done, 0 doing, 21 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 21 done, 0 doing, 19 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -38,8 +38,8 @@ flowchart LR
     b6_cli["b6-cli"]:::done
   end
   subgraph pc["C. @tinyactors/node and @tinyactors/wasm"]
-    c1_datamodels["c1-datamodels"]:::todo
-    c2_rename["c2-rename"]:::todo
+    c1_datamodels["c1-datamodels"]:::done
+    c2_rename["c2-rename"]:::done
     c3_scripts["c3-scripts"]:::todo
     c4_modules["c4-modules"]:::todo
     c5_modules_quickjs["c5-modules-quickjs"]:::todo
@@ -168,8 +168,8 @@ A Node, Bun or browser host registers `"ecmascript"` (QuickJS) and the runtime's
 
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
-| c1-datamodels | ☐ todo | HostOptions.datamodels replaces datamodel and quickjs | `refactor(napi)!` | a5-lazy b5-attach-message |
-| c2-rename | ☐ todo | The native datamodel is "node" | `refactor(napi)!` | c1-datamodels |
+| c1-datamodels | ☑ done (da5b0007) | HostOptions.datamodels replaces datamodel and quickjs | `refactor(napi)!` | a5-lazy b5-attach-message |
+| c2-rename | ☑ done (da5b0007) | The native datamodel is "node" | `refactor(napi)!` | c1-datamodels |
 | c3-scripts | ☐ todo | A script in a "node" chart is a function body; the analysis goes | `refactor(napi)!` | c2-rename |
 | c4-modules | ☐ todo | Host modules in the "node" datamodel | `feat(napi)` | c3-scripts |
 | c5-modules-quickjs | ☐ todo | Portable modules in Node, and their refusal by "node" | `feat(napi)` | c4-modules b3-load |

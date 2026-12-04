@@ -1,0 +1,6 @@
+id: js-datamodel-quickjs-default
+valid:
+  - "new Host(compiled, { datamodel: 'quickjs', quickjs: { maxOps: 5 } })"
+  - "new Host(compiled, { datamodel: 'native' })"
+invalid:
+  - "new Host(compiled, { datamodel: 'quickjs' })"

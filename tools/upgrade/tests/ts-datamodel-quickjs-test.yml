@@ -1,0 +1,7 @@
+id: ts-datamodel-quickjs
+valid:
+  - "new Host(compiled, { datamodel: 'quickjs' })"
+  - "new Host(compiled, { datamodels: { ecmascript: { maxOps: 5 } } })"
+invalid:
+  - "new Host(compiled, { datamodel: 'quickjs', quickjs: { maxOps: 5 } })"
+  - "new Host(compiled, { quickjs: limits, datamodel: \"quickjs\" })"

@@ -36,6 +36,20 @@ abort "upgrade: no such file or directory: #{missing.join(', ')}" unless missing
 
 # ---- code: the rules -------------------------------------------------------
 
+# Read before the rules rewrite it: an application on @tinyactors/node that
+# named no datamodel, or the native one, ran its "ecmascript" charts in its
+# own engine; they run on QuickJS now.
+SCRIPTS = '**/*.{js,mjs,cjs,ts,mts,cts}'
+def node_native?(paths)
+  files = paths.flat_map { |path| path.directory? ? Pathname.glob(path.join(SCRIPTS)) : [path] }
+               .reject { |path| path.to_s.include?('/node_modules/') }
+               .select { |path| path.file? && path.extname.match?(/\A\.[cm]?[jt]s\z/) }
+  texts = files.map(&:read)
+  texts.any? { |text| text.include?('@tinyactors/node') } &&
+    texts.none? { |text| text.match?(/datamodel["']?\s*:\s*["'`]quickjs/) }
+end
+native = node_native?(paths)
+
 out, err, status = Toolchain::Tool[:ast_grep].capture('scan', '--config', CONFIG.to_s, '--json=compact',
                                                       *paths.map(&:to_s), chdir: ROOT.to_s)
 abort "upgrade: ast-grep scan failed:\n#{err}" if out.strip.empty? && !status.success?
@@ -64,6 +78,20 @@ PYTHON_SCRIPTS = <<~TEXT.tr("\n", ' ').strip
   session (def %<name>s(session, ...)), and call it from the chart as
   rules.%<name>s(...)
 TEXT
+FUNCTION = /^[ \t]*(async[ \t]+)?function[ \t*]+([A-Za-z_$][\w$]*)/
+NODE_SCRIPTS = <<~TEXT.tr("\n", ' ').strip
+  a "%<datamodel>s" script is a function body now: %<name>s is that run's
+  own, and no expression sees it. Move it to a module given to the host
+  (new Host(charts, {modules: {rules}})); in it, this is the session
+  during the call, and the chart calls rules.%<name>s(...)
+TEXT
+RAN_NATIVE = <<~TEXT.tr("\n", ' ').strip
+  this "ecmascript" chart ran in the application's own engine (Node's
+  native datamodel); it runs on QuickJS now, sandboxed, its values copied
+  at the boundary. Keep it portable (it may then declare .mjs modules), or
+  declare datamodel="node", register datamodels: {node: {}}, and move its
+  scripts' functions to host modules
+TEXT
 MODULE_IN_RUNTIME = <<~TEXT.tr("\n", ' ').strip
   a .mjs module is a portable chart's: declare the chart
   datamodel="ecmascript", or give the functions to the host as a module
@@ -78,7 +106,7 @@ def line_of(text, offset)
   text[0, offset].count("\n") + 1
 end
 
-def chart_advice(path)
+def chart_advice(path, native)
   text = path.read
   document = REXML::Document.new(text)
   root = document.root
@@ -86,18 +114,23 @@ def chart_advice(path)
 
   datamodel = root.attributes['datamodel']
   advice = []
+  advice << Advice.new(path, line_of(text, text.index('<scxml') || 0), RAN_NATIVE) if native && datamodel == 'ecmascript'
   REXML::XPath.each(root, './/*[local-name()="script"]') do |script|
     src = script.attributes['src']
     if src&.end_with?('.mjs') && %w[python node browser].include?(datamodel)
       advice << Advice.new(path, line_of(text, text.index(src) || 0), MODULE_IN_RUNTIME)
     end
-    next unless datamodel == 'python'
+    pattern, keyword, message = { 'python' => [DEF, 'def', PYTHON_SCRIPTS],
+                                  'node' => [FUNCTION, 'function', NODE_SCRIPTS],
+                                  'browser' => [FUNCTION, 'function', NODE_SCRIPTS] }[datamodel]
+    next unless pattern
+    next if src&.end_with?('.mjs')
 
     body = src ? (path.dirname.join(src).exist? ? path.dirname.join(src).read : '') : script.texts.join
-    body.scan(DEF) do
+    body.scan(pattern) do
       name = Regexp.last_match(2)
-      place = src ? text.index(src) : text.index("def #{name}")
-      advice << Advice.new(path, line_of(text, place || 0), format(PYTHON_SCRIPTS, name: name))
+      place = src ? text.index(src) : text.index(/#{keyword}[ \t*]+#{Regexp.escape(name)}/)
+      advice << Advice.new(path, line_of(text, place || 0), format(message, name: name, datamodel: datamodel))
     end
   end
   advice
@@ -105,7 +138,7 @@ rescue REXML::ParseException => e
   [Advice.new(path, 1, "not read as XML: #{e.message.lines.first.strip}")]
 end
 
-advice = charts_under(paths).flat_map { |path| chart_advice(path) }
+advice = charts_under(paths).flat_map { |path| chart_advice(path, native) }
 advice.each { |finding| puts "#{finding.path}:#{finding.line}: needs a hand: #{finding.text}" }
 
 changed = check ? 'would change' : 'changed'

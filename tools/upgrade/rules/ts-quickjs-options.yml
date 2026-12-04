@@ -1,0 +1,21 @@
+id: ts-quickjs-options
+language: typescript
+severity: warning
+message: "QuickJS's options move into datamodels.ecmascript."
+note: |
+  @tinyactors/node 0.5.0: the rule ts-datamodel-quickjs writes them
+  there, in place of the datamodel option beside this one.
+rule:
+  kind: pair
+  all:
+    - has: { field: key, regex: '\A["\x27]?quickjs["\x27]?\z' }
+    - inside:
+        kind: object
+        has:
+          kind: pair
+          all:
+            - has: { field: key, regex: '\A["\x27]?datamodel["\x27]?\z' }
+            - has: { field: value, regex: '\A["\x27`]quickjs["\x27`]\z' }
+fix:
+  template: ''
+  expandEnd: { regex: ',' }

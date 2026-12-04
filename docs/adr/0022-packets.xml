@@ -448,7 +448,7 @@
     <phase id="pc" title="C. @tinyactors/node and @tinyactors/wasm">
       <goal>A Node, Bun or browser host registers <code>"ecmascript"</code> (QuickJS) and the runtime's <code>"node"</code>/<code>"browser"</code> datamodel side by side; scripts in a runtime chart are function bodies; logic comes from host modules.</goal>
 
-      <packet id="c1-datamodels" status="todo" component="tinyactors-napi" decisions="1 15" after="a5-lazy b5-attach-message" surfaces="s-node-datamodels s-node-heap s-node-restore s-node-maps s-mcp-node" commit="refactor(napi)!">
+      <packet id="c1-datamodels" status="done" component="tinyactors-napi" decisions="1 15" after="a5-lazy b5-attach-message" surfaces="s-node-datamodels s-node-heap s-node-restore s-node-maps s-mcp-node" commit="refactor(napi)!" landed="da5b0007">
         <title>HostOptions.datamodels replaces datamodel and quickjs</title>
         <now><code>new Host(charts, {datamodel: "native" | "quickjs", quickjs: {...}})</code>; a host holds one ECMAScript datamodel, native when none is named; <code>quickjsHeapBytes</code> is <code>undefined</code> on a native host; the MCP package passes <code>datamodel</code> and <code>quickjs</code> to the copies it restores.</now>
         <then><code>new Host(charts, {datamodels: {ecmascript: {maxOps, memoryLimit, stackLimit, realm}, node: {}}})</code>: the host registers the named datamodels in the given order, each with its options; absent, it registers <code>ecmascript</code> alone, so an untrusted chart is safe by default. An unknown name is a <code>TypeError</code> naming it; <code>datamodel</code> and <code>quickjs</code> are refused, as the application layer refuses what it replaced. <code>Host.restore</code> takes the same option and refuses a snapshot whose charts need a datamodel it lacks, naming it. <code>quickjsHeapBytes</code> and <code>quickjsHeapBlocks</code> are numbers on every open host. <path>index.d.ts</path>, <path>docs/api-map.md</path>, <path>tools/parity.mjs</path> and <path>test/types</path> follow; the MCP package's copies take the given host's <code>datamodels</code> and <code>modules</code>. Every caller in <path>tinyactors-napi</path> (tests, tools, examples, README, guides) moves in the same change.</then>
@@ -467,7 +467,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c2-rename" status="todo" component="tinyactors-napi" decisions="1 2" after="c1-datamodels" surfaces="s-node-name s-node-restore" commit="refactor(napi)!">
+      <packet id="c2-rename" status="done" component="tinyactors-napi" decisions="1 2" after="c1-datamodels" surfaces="s-node-name s-node-restore" commit="refactor(napi)!" landed="da5b0007">
         <title>The native datamodel is "node"</title>
         <now>The native datamodel's vtable is named <code>"ecmascript"</code>, so a chart's <code>datamodel="ecmascript"</code> picks it on a native host; a snapshot's state is <code>{"native": ...}</code> or <code>{"quickjs": ...}</code>.</now>
         <then>The native datamodel's vtable is named <code>"node"</code>; <code>datamodel="ecmascript"</code> always means QuickJS. A snapshot packs every registered datamodel's state, <code>{"quickjs": ..., "node": ...}</code>, and a restore reads each it registers. The native datamodel's code, rules and tests say "node datamodel".</then>
