@@ -321,6 +321,151 @@ static void test_two_versions(void) {
     world_close(&w);
 }
 
+/* ---- module state is the host's, never stored ---------------------------------- */
+
+static const char KEEPER[] =
+    "<scxml xmlns='http://www.w3.org/2005/07/scxml' name='keeper' datamodel='ecmascript' "
+    "initial='s'><script src='lib/pricing.mjs'/><script src='lib/util/round.mjs'/>"
+    "<script src='lib/tax.mjs'/><datamodel><data id='kept'/></datamodel>"
+    "<state id='s'><transition event='keep'><assign location='kept' expr='pricing.total'/>"
+    "</transition></state></scxml>";
+
+/* The order's version 2: one more <data>, so another image, whose modules
+ * the host loads again under its own hash. */
+static const char ORDER_2[] =
+    "<scxml xmlns='http://www.w3.org/2005/07/scxml' name='order' datamodel='ecmascript' "
+    "initial='s'><script src='lib/pricing.mjs'/><script src='lib/util/round.mjs'/>"
+    "<script src='lib/tax.mjs'/>"
+    "<datamodel><data id='tries' expr='0'/><data id='version' expr='2'/></datamodel>"
+    "<state id='s'>"
+    "<transition event='bump'><log label='bump' expr='pricing.bump()'/></transition>"
+    "<transition event='total'>"
+    "<log label='total' expr=\"pricing.total({net: 10}) + '/' + pricing.callsSoFar()\"/>"
+    "</transition></state></scxml>";
+
+/* The image of `input`, kept for a restore. */
+typedef struct kept_image {
+    void *bytes;
+    size_t length;
+} kept_image;
+
+static kept_image add_kept(world *w, const charts *input) {
+    kept_image image = {NULL, 0};
+    image.bytes = compile_charts(input, &image.length);
+    CHECK(image.bytes != NULL);
+    uint32_t segment = 0;
+    CHECK_EQUAL(ta_host_add_image(w->host,
+                                  &(ta_host_image_input){(ta_bytes){image.bytes, image.length}, NULL},
+                                  &segment),
+                TA_OK);
+    return image;
+}
+
+/* Hibernates the session and wakes it from its blob. */
+static void hibernate_and_wake(world *w, uint64_t session) {
+    ta_bytes written = {NULL, 0};
+    CHECK_EQUAL(ta_host_hibernate(w->host, session, &written), TA_OK);
+    void *blob = malloc(written.length ? written.length : 1);
+    memcpy(blob, written.pointer, written.length);
+    size_t length = written.length;
+    ta_host_effects_ack(w->host);
+    CHECK_EQUAL(ta_host_wake(w->host, session, (ta_bytes){blob, length}), TA_OK);
+    free(blob);
+    run(w);
+}
+
+/* The host and its datamodel taken out of memory and restored from their
+ * snapshots: a new datamodel, which evaluates the modules again. */
+static void snapshot_and_restore(world *w, const kept_image *image) {
+    ta_buffer written = {NULL, 0, 0};
+    CHECK_EQUAL(ta_host_snapshot(w->host, &written), TA_ERROR_NO_MEMORY);
+    void *host_bytes = aligned_alloc(8, (written.length + 7) & ~(size_t)7);
+    written = (ta_buffer){host_bytes, written.length, 0};
+    CHECK_EQUAL(ta_host_snapshot(w->host, &written), TA_OK);
+    size_t host_length = written.length;
+    written = (ta_buffer){NULL, 0, 0};
+    CHECK_EQUAL(ta_datamodel_ecmascript_snapshot(w->ecmascript, &written), TA_ERROR_NO_MEMORY);
+    void *datamodel_bytes = malloc(written.length ? written.length : 1);
+    written = (ta_buffer){datamodel_bytes, written.length, 0};
+    CHECK_EQUAL(ta_datamodel_ecmascript_snapshot(w->ecmascript, &written), TA_OK);
+    size_t datamodel_length = written.length;
+    world_close(w);
+    w->ecmascript = ta_datamodel_ecmascript_new(NULL);
+    w->binding = ta_datamodel_ecmascript_binding(w->ecmascript);
+    test_host_config config;
+    memset(&config, 0, sizeof config);
+    config.size = sizeof config;
+    config.system_id = (ta_string_view){"h", 1};
+    config.system.size = sizeof config.system;
+    config.system.ticks_per_second = 1000;
+    config.datamodels = &w->binding;
+    config.datamodel_count = 1;
+    config.allocator = allocator.api;
+    ta_bytes images[1] = {{image->bytes, image->length}};
+    CHECK_EQUAL(test_host_restore(&config,
+                                  &(ta_host_snapshot_input){{0, 0}, {host_bytes, host_length}, images, 1, 0},
+                                  &w->host),
+                TA_OK);
+    CHECK_EQUAL(ta_datamodel_ecmascript_restore(w->ecmascript, (ta_bytes){datamodel_bytes, datamodel_length}),
+                TA_OK);
+    free(host_bytes);
+    free(datamodel_bytes);
+    run(w);
+}
+
+/* A session's <data> survives hibernation, a migration and a snapshot; the
+ * module's counter is the host's: hibernation keeps it, a new version's
+ * modules count from their start, and a restore evaluates them again. */
+static void test_module_state_is_not_stored(void) {
+    world w;
+    world_open(&w, TA_DATAMODEL_ECMASCRIPT_REALM_SHARED);
+    static const char *const texts[] = {ORDER, NULL};
+    kept_image image = add_kept(&w, &(charts){texts, FILES});
+    uint64_t order = spawn(&w, "order");
+    run(&w);
+    send(&w, order, "bump");
+    send(&w, order, "total");
+    check_log(&w, "bump:1;total:12.5/1;");
+    hibernate_and_wake(&w, order);
+    send(&w, order, "bump");
+    send(&w, order, "total");
+    check_log(&w, "bump:2;total:12.5/2;");
+    snapshot_and_restore(&w, &image);
+    send(&w, order, "bump");
+    send(&w, order, "total");
+    check_log(&w, "bump:3;total:12.5/1;");
+    static const char *const second[] = {ORDER_2, NULL};
+    kept_image version_2 = add_kept(&w, &(charts){second, FILES});
+    uint32_t migration = 0;
+    CHECK_EQUAL(ta_host_migrate(w.host, &(ta_host_migration){ta_string("order"), 0, 0, 0, 0}, &migration),
+                TA_OK);
+    run(&w);
+    send(&w, order, "bump");
+    send(&w, order, "total");
+    check_log(&w, "bump:4;total:12.5/1;");
+    world_close(&w);
+    free(image.bytes);
+    free(version_2.bytes);
+}
+
+/* A session that holds a module's function in a variable cannot be written
+ * out: hibernate refuses it, naming the variable, and it stays resident. */
+static void test_a_module_function_stays_resident(void) {
+    world w;
+    world_open(&w, TA_DATAMODEL_ECMASCRIPT_REALM_SHARED);
+    static const char *const texts[] = {KEEPER, NULL};
+    CHECK_EQUAL(add(&w, &(charts){texts, FILES}, NULL), TA_OK);
+    uint64_t keeper = spawn(&w, "keeper");
+    run(&w);
+    send(&w, keeper, "keep");
+    ta_bytes written = {NULL, 0};
+    CHECK_EQUAL(ta_host_hibernate(w.host, keeper, &written), TA_ERROR_UNSUPPORTED);
+    const char *why = ta_datamodel_ecmascript_last_error(w.ecmascript);
+    CHECK(why != NULL && strstr(why, "kept") != NULL);
+    if (why && !strstr(why, "kept")) fprintf(stderr, "  last error: %s\n", why);
+    send(&w, keeper, "keep"); /* resident: it still runs */
+    world_close(&w);
+}
 
 int main(void) {
     counting_init(&allocator);
@@ -329,6 +474,8 @@ int main(void) {
     RUN(test_refusals);
     RUN(test_refused_twice);
     RUN(test_two_versions);
+    RUN(test_module_state_is_not_stored);
+    RUN(test_a_module_function_stays_resident);
     CHECK_EQUAL(allocator.live_bytes, 0);
     TEST_MAIN_END();
 }
