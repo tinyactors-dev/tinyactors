@@ -546,7 +546,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     fn->declaration = head.form == TA_FORM_DECLARATION;
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
         return ta_error(reader, "async callback requires asynchronous execution");
-    if (!fn->arrow && !ta_expect(reader, "function")) return false;
+    if (!fn->arrow && head.form != TA_FORM_METHOD && !ta_expect(reader, "function")) return false;
     if (!fn->arrow && !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
     bool grouped = ta_take(reader, "(");
     while (!grouped || !ta_take(reader, ")")) {
@@ -3056,7 +3056,7 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
-enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_PROTO };
+enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
 
 /* The object and key stay on the WASM stack while the value is evaluated.
  * Reusing an expression marker for each member bounds workspace by nesting. */
@@ -3075,6 +3075,7 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
         ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
         marker->has_object = true;
     }
+    if (ta_take(reader, "...")) { marker->opcode = TA_LITERAL_SPREAD; return true; }
     if (ta_take(reader, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     bool proto = false;
     if (name.kind == TA_WORD || name.kind == TA_LITERAL_STRING) {
@@ -3099,7 +3100,8 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
         ta_box_value(body, TA_NUMBER);
     } else return ta_error(reader, "expected object property name");
     ++reader->position;
-    if (!ta_take(reader, ":")) {
+    if (ta_peek(reader).form == TA_FORM_METHOD) proto = false;
+    else if (!ta_take(reader, ":")) {
         if (name.kind != TA_WORD || (!ta_is(ta_peek(reader), ",") && !ta_is(ta_peek(reader), "}")))
             return ta_error(reader, "expected colon or shorthand object property");
         --reader->position; /* Evaluate the shorthand binding as the member value. */
@@ -3118,12 +3120,13 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
     uint8_t type = expr->types[--expr->depth];
     ta_box_value(body, type);
     if (marker->opcode == TA_COMPUTED_NAME) {
-        if (!ta_expect(reader, "]") || !ta_expect(reader, ":")) return false;
+        if (!ta_expect(reader, "]") || (ta_peek(reader).form != TA_FORM_METHOD && !ta_expect(reader, ":"))) return false;
         if (ta_object_type(type) || type == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
         marker->opcode = TA_LITERAL_VALUE;
     } else {
         uint8_t init = !marker->has_object ? TA_INTRINSIC_OBJECT_FROM_FIELD :
             marker->opcode == TA_LITERAL_PROTO ? TA_INTRINSIC_OBJECT_LITERAL_PROTO : TA_INTRINSIC_OBJECT_DEFINE;
+        if (marker->opcode == TA_LITERAL_SPREAD) init = TA_INTRINSIC_OBJECT_SPREAD;
         ta_call_intrinsic(body, init);
         marker->has_object = true;
         if (ta_take(reader, "}")) {

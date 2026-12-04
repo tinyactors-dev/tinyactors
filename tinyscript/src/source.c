@@ -64,6 +64,20 @@ static bool ta_scan_one(ta_scan_operation operation)
         if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
         else if (ta_equal(name, ta_text("function_expression"))) node = TA_FORM_FUNCTION;
         else if (ta_equal(name, ta_text("function_declaration"))) node = TA_FORM_DECLARATION;
+        /* A computed method name executes in the enclosing scope. Start its
+         * closure at the parameter list, after any effects or nested arrows
+         * in the property key. A method has no lexical self-name. */
+        if (ta_equal(name, ta_text("formal_parameters"))) {
+            tinyparse_tree_cursor_storage parent = storage;
+            tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
+            if (tinyparse_tree_cursor_goto_parent(owner)) {
+                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
+                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("method_definition"))) {
+                    form = TA_FORM_METHOD;
+                    function_end = tinyparse_tree_cursor_end_byte(owner);
+                }
+            }
+        }
         if (ta_equal(name, ta_text("template_string"))) {
             if (template_depth == TA_MAX_LOCALS) {
                 ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){

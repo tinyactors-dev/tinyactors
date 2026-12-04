@@ -18,8 +18,8 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Clamp a retry deadline with Math.min/max | 29,599,900 | 95,503,891 | 155,639,725 | 69.0% |
 | Resume a generator 10,000 times and cancel through a yielding finalizer | 7,182,256 | 20,179,998 | 24,810,932 | 64.4% |
 | Append status lines and branch from a saved header | 1,890,839 | 2,601,207 | 3,445,453 | 27.3% |
-| Deduplicate message IDs within each batch | 35,627,290 | 35,740,064 | 93,969,309 | 0.3% |
-| Track the last offset for each of 64 partitions | 10,231,519 | 13,125,413 | 39,035,147 | 22.0% |
+| Deduplicate message IDs within each batch | 35,627,290 | 35,740,066 | 93,969,300 | 0.3% |
+| Track the last offset for each of 64 partitions | 10,231,519 | 13,125,422 | 39,035,147 | 22.0% |
 | Maintain a rolling total in a 16-sample latency buffer | 7,231,685 | 8,699,925 | 15,294,250 | 16.9% |
 | Sum pending counts across live partition records | 6,198,137 | 8,454,669 | 11,364,454 | 26.7% |
 | Read inherited and overridden session retry delays | 6,270,258 | 7,929,299 | 13,001,224 | 20.9% |
