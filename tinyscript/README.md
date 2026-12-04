@@ -28,7 +28,10 @@ for command-line arguments. The equivalent JavaScript convention is
 `main(args)`. In this profile the arguments can be joined using a literal
 separator and passed to `console.log`.
 
-The C runtime translates the artifact's typed imports into host messages.
+A pure numeric module instantiates with `new WebAssembly.Instance(module)`
+in a standard engine. The compiler emits imports for the operations used by
+the compiled functions and exports linear memory when a host needs literal
+or input bytes. The C runtime translates effectful imports into host messages.
 A caller using another WebAssembly engine supplies the imports listed by
 the disassembler. The two byte-oriented logging imports receive an offset
 and length in the artifact's initial data. For the argument-join intrinsic,

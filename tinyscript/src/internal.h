@@ -68,7 +68,9 @@ typedef struct {
     ta_bytes data;
     bool debug;
     bool input_memory;
-    bool bigint;
+    bool export_memory;
+    const uint8_t *imports;
+    uint32_t import_count;
 } ta_image;
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);

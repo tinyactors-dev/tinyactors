@@ -8,8 +8,26 @@ test "$("$binary" run examples/cli -- hello world)" = 'hello world'
 "$binary" compile -g --entrypoint index.ts --out "$scratch/build/" examples/cli
 test "$("$binary" run "$scratch/build/index.wasm" -- hello world)" = 'hello world'
 "$binary" disassemble "$scratch/build/index.wasm" > "$scratch/assembly"
-grep -q 'func 6 main' "$scratch/assembly"
-grep -q 'call 2' "$scratch/assembly"
+grep -q 'func 0 log_arguments' "$scratch/assembly"
+grep -q 'func 1 main' "$scratch/assembly"
+grep -q 'call 0' "$scratch/assembly"
+# Later functions can introduce imports after an earlier forward call.
+# Cross the one-byte LEB boundary and exercise both branches of the linker.
+{
+    echo 'export function main() { return last(6); }'
+    number=0
+    while test "$number" -lt 128; do
+        echo "function filler$number() { return $number; }"
+        number=$((number + 1))
+    done
+    echo 'function last(n) { console.log("linked"); return n + 4; }'
+} > "$scratch/forward.js"
+"$binary" compile -g --out "$scratch/build/" "$scratch/forward.js"
+test "$("$binary" run "$scratch/build/forward.wasm")" = 'linked
+10'
+"$binary" compile --out "$scratch/build/" bench/deadline.js
+"$binary" disassemble "$scratch/build/deadline.wasm" > "$scratch/pure"
+test "$(grep '^func ' "$scratch/pure")" = 'func 0 main'
 test "$("$binary" run examples/retry)" = 16
 test "$("$binary" run examples/retry/index.js)" = 16
 cat > "$scratch/expected-bigint" <<'OUTPUT'
