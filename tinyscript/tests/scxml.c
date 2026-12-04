@@ -41,6 +41,7 @@ typedef struct {
     ta_tinyscript_buffer wasm, prepared;
     ta_tinyscript_module *module;
     char (*script_names)[32];
+    bool uses_in, uses_processors; /* The chart's code names In or _ioprocessors. */
 } chart_code;
 
 typedef struct {
@@ -110,6 +111,22 @@ static int identifier(ta_string_view s) {
         return 0;
     }
     return 1;
+}
+
+static int name_char(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '$' || c == '_' ||
+           (unsigned char)c >= 0x80;
+}
+
+/* Whether code names an identifier: any occurrence not inside a longer name, strings and comments
+ * included, so a chart that may read it always has it. */
+static bool mentions(ta_string_view code, const char *name) {
+    size_t length = strlen(name);
+    for (size_t i = 0; i + length <= code.length; ++i)
+        if (!memcmp(code.pointer + i, name, length) && (i == 0 || !name_char(code.pointer[i - 1])) &&
+            (i + length == code.length || !name_char(code.pointer[i + length])))
+            return true;
+    return false;
 }
 
 static char *read_stream(FILE *f) {
@@ -237,6 +254,8 @@ static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
             return 0;
         if (expr.kind == TA_EXPRESSION_ITEM && identifier(expr.source) && !protected_location(expr.source))
             add_variable(scripts, expr.source, false);
+        code->uses_in = code->uses_in || mentions(expr.source, "In");
+        code->uses_processors = code->uses_processors || mentions(expr.source, "_ioprocessors");
     }
     uint8_t *entries = calloc((size_t)code->expressions + 1, 1);
     if (!entries) return 0;
@@ -456,30 +475,36 @@ static int put_text(chart_instance *instance, uint32_t slot, ta_string_view s) {
     return ta_tinyscript_write_slot(instance->realm, slot, &value) == TA_TINYSCRIPT_OK;
 }
 
+/* The system variables a chart's code can read: _sessionid and _name always, _ioprocessors and In
+ * only when the code names them (else their slots stay undefined, which nothing can see). */
 static int initialize_system(chart_instance *instance, const ta_datamodel_system_variables *vars) {
     const uint32_t processor[] = {PROCESSORS, FIELD_KEY, FIELD_VALUE, EXPRESSION};
     const uint32_t membership = ACTIVE;
-    if (!vars || !put_text(instance, SESSION_ID, vars->sessionid) ||
-        !put_text(instance, CHART_NAME, vars->name) || !run(instance, "dictionary", NULL, 0) ||
-        ta_tinyscript_save_result(instance->realm, ACTIVE) != TA_TINYSCRIPT_OK ||
-        !run(instance, "dictionary", NULL, 0) ||
-        ta_tinyscript_save_result(instance->realm, PROCESSORS) != TA_TINYSCRIPT_OK)
+    if (!vars || !put_text(instance, SESSION_ID, vars->sessionid) || !put_text(instance, CHART_NAME, vars->name))
         return 0;
-    for (uint32_t i = 0; i < vars->io_processor_count; ++i) {
-        const ta_io_processor_entry *entry = &vars->io_processors[i];
-        const char *alias =
-            same(entry->type, "http://www.w3.org/TR/scxml/#SCXMLEventProcessor")       ? "scxml"
-            : same(entry->type, "http://www.w3.org/TR/scxml/#BasicHTTPEventProcessor") ? "basichttp"
-                                                                                       : "";
-        if (!put_text(instance, EXPRESSION, ta_string(alias)) ||
-            !put_text(instance, FIELD_KEY, entry->type) ||
-            !put_text(instance, FIELD_VALUE, entry->location) ||
-            !run(instance, "addProcessor", processor, 4))
+    if (instance->code->uses_processors) {
+        if (!run(instance, "dictionary", NULL, 0) ||
+            ta_tinyscript_save_result(instance->realm, PROCESSORS) != TA_TINYSCRIPT_OK)
             return 0;
+        for (uint32_t i = 0; i < vars->io_processor_count; ++i) {
+            const ta_io_processor_entry *entry = &vars->io_processors[i];
+            const char *alias =
+                same(entry->type, "http://www.w3.org/TR/scxml/#SCXMLEventProcessor")       ? "scxml"
+                : same(entry->type, "http://www.w3.org/TR/scxml/#BasicHTTPEventProcessor") ? "basichttp"
+                                                                                           : "";
+            if (!put_text(instance, EXPRESSION, ta_string(alias)) ||
+                !put_text(instance, FIELD_KEY, entry->type) ||
+                !put_text(instance, FIELD_VALUE, entry->location) ||
+                !run(instance, "addProcessor", processor, 4))
+                return 0;
+        }
     }
     /* The slots are the variables (d-session-variables); _event stays undefined until an event. */
-    return run(instance, "membership", &membership, 1) &&
-           ta_tinyscript_save_result(instance->realm, IN_FUNCTION) == TA_TINYSCRIPT_OK;
+    return !instance->code->uses_in ||
+           (run(instance, "dictionary", NULL, 0) &&
+            ta_tinyscript_save_result(instance->realm, ACTIVE) == TA_TINYSCRIPT_OK &&
+            run(instance, "membership", &membership, 1) &&
+            ta_tinyscript_save_result(instance->realm, IN_FUNCTION) == TA_TINYSCRIPT_OK);
 }
 
 static bool ensure_dom(chart_instance *instance) {
@@ -520,9 +545,9 @@ static ta_status create(void *context, const ta_datamodel_start *start, uint64_t
     }
     instance->code = start->chart_context;
     instance->has_initial_data = start->init != 0;
-    instance->membership = calloc(instance->code->states, 1);
+    if (instance->code->uses_in) instance->membership = calloc(instance->code->states, 1);
     thread_runtime *shared = runtime();
-    if (!instance->membership || !shared ||
+    if ((instance->code->uses_in && !instance->membership) || !shared ||
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
             .module = instance->code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = instance->code->slot_count,
             .executor = shared->executor}, &instance->realm) !=
@@ -549,7 +574,7 @@ static void destroy(const ta_datamodel_call *call) {
 
 static int refresh_states(chart_instance *instance, const ta_datamodel_environment *environment) {
     chart_code *code = instance->code;
-    if (!environment) return 1;
+    if (!environment || !code->uses_in) return 1;
     const uint32_t slots[] = {ACTIVE, FIELD_KEY, FIELD_VALUE};
     for (uint32_t i = 0; i < code->states; ++i) {
         uint8_t active = !!ta_datamodel_environment_in(environment, i);
