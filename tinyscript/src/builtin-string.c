@@ -664,12 +664,22 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     return ta_end_text(state, &builder);
 }
 
-/* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): RegExp's @@match runs; a
- * string pattern needs a RegExp made at run time. */
+/* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): RegExp's @@match or
+ * @@matchAll runs; a string pattern needs a RegExp made at run time. */
 static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
 {
+    uint8_t kind = ta_tag_kind(call->receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.match requires a receiver");
+    bool regexp = false;
+    uint32_t flags = 0;
+    if (all && (!ta_is_regexp(state, call->first, &regexp) || (regexp && !ta_regexp_flags(state, call->first, &flags)))) return false;
+    if (regexp && (flags & TA_REGEX_FLAGS_NULLISH))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.matchAll requires the RegExp's flags");
+    if (regexp && !(flags & TA_REGEXP_GLOBAL))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.matchAll requires a global RegExp");
     ta_pattern_method method = {call->first, all ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_MATCH,
-                                all ? 0 : TA_NATIVE_PROTO_REGEXP_MATCH, false};
+                                all ? TA_NATIVE_PROTO_REGEXP_MATCHALL : TA_NATIVE_PROTO_REGEXP_MATCH, false};
     if (!ta_pattern_protocol(state, &method)) return false;
     if (method.found)
         return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, ta_pack_value(TA_VOID, 0)});

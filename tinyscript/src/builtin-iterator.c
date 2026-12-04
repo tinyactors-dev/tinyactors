@@ -94,6 +94,8 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
             value = ta_pack_value(TA_STRING, character).bits;
             it->index = (uint32_t)(cursor / 2);
         }
+    } else if (it->source == TA_REGEXPSTRING) {
+        if (!ta_regexp_string_next(state, it, &value)) return false;
     } else {
         const ta_ordered_table *table = ta_table_at(state, it->receiver, it->source);
         uint32_t slot = ta_table_advance(table, &it->table);
@@ -160,6 +162,7 @@ unsigned ta_iterator_family(const ta_iterator *it)
     if (it->array_like || it->source == TA_ARRAY) return 0;
     if (it->source == TA_MAP) return 1;
     if (it->source == TA_SET) return 2;
+    if (it->source == TA_REGEXPSTRING) return 4;
     return 3;
 }
 
@@ -174,8 +177,8 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
         ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
     }
     if (ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) return true;
-    static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator"};
-    static const uint8_t sources[] = {TA_ARRAY, TA_MAP, TA_SET, TA_STRING};
+    static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator", "RegExp String Iterator"};
+    static const uint8_t sources[] = {TA_ARRAY, TA_MAP, TA_SET, TA_STRING, TA_REGEXPSTRING};
     if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
     ta_record *species = ta_new_record_at(state, ta_pop(state));
     if (!ta_hidden_field(state, species, ta_fixed_key(TA_FIELD_NEXT),

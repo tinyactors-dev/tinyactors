@@ -43,6 +43,7 @@ enum {
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
+    TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */

@@ -426,6 +426,7 @@
     <member path="RegExp.flags" getter-name="get flags" status="partial" evidence="tests/regexp-exec.js">The inherited getter spells every flag of the literal, in the order RegExp.prototype.flags gives (dgimsuvy). Reading the flags through the generic accessors of another object remains pending.</member>
     <member path="RegExp.@@search" prototype-length="1" status="partial" evidence="tests/regexp-string.js">A compiled regexp scans UTF-16 backwards to find the leftmost accepted start. Called as a method or through String.prototype.search, the built-in exec runs on the backtracking engine, with lastIndex set to 0 and restored when it changed; a guest exec reports UNSUPPORTED.</member>
     <member path="RegExp.@@match" prototype-length="1" status="partial" evidence="tests/regexp-string.js">Without g, RegExpExec; with g, every match's text from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine; a guest exec reports UNSUPPORTED.</member>
+    <member path="RegExp.@@matchAll" prototype-length="1" status="partial" evidence="tests/regexp-string.js">Returns a RegExp String Iterator over a matcher of the receiver's program and flags, its lastIndex the receiver's; each next is RegExpExec on the backtracking engine, an empty match advancing lastIndex by a code point under u or v, and without g one match. The species is %RegExp%, a constructor whose Symbol.species is undefined or null; another species, a getter, a guest exec, or flags other than the receiver's report UNSUPPORTED.</member>
     <member path="RegExp.@@replace" prototype-length="2" status="partial" evidence="tests/regexp-string.js">With a string replacement, GetSubstitution expands $$, $&amp;, $`, $', $n, $nn and $&lt;name&gt; for each match; without g one RegExpExec, with g every match from lastIndex 0, an empty match advancing by a code point under u or v. The built-in exec runs on the backtracking engine; a function replacement or a guest exec reports UNSUPPORTED.</member>
     <member path="RegExp.@@split" prototype-length="2" status="partial" evidence="tests/regexp-string.js">Splits at each sticky match of the receiver's program from each position, with the captures between the pieces, up to ToUint32(limit) pieces; an empty match at the last split point advances by a code point under u or v. The species is %RegExp%, a constructor whose Symbol.species is undefined or null; another species, a getter, or flags that compile differently from the receiver's (apart from g, d and y) report UNSUPPORTED.</member>
     <member path="String.search" prototype-length="1" status="partial" evidence="tests/regexp-search.js">Ordinary method lookup and the Symbol.search protocol dispatch guest methods. String patterns known during compilation use the same WASM matcher as regexp literals. A new pattern arriving at execution requires a runtime compiler.</member>
@@ -534,7 +535,7 @@
     <member path="String.replace" prototype-length="2" status="partial" evidence="tests/string-patterns.js">Replaces the first occurrence of a string pattern, expanding $$, $&amp;, $` and $' in a string replacement; a RegExp's Symbol.replace runs on the backtracking engine. Function replacers and other objects' Symbol.replace need the compiled protocol.</member>
     <member path="String.replaceAll" prototype-length="2" status="partial" evidence="tests/string-patterns.js">Replaces every occurrence of a string pattern, left to right without overlap; an empty pattern matches before every code unit and at the end. A RegExp must be global, and its Symbol.replace runs on the backtracking engine. Function replacers and other objects' Symbol.replace need the compiled protocol.</member>
     <member path="String.match" prototype-length="1" status="partial" evidence="tests/string-patterns.js">Checks its receiver; a RegExp's Symbol.match runs on the backtracking engine. A string pattern becomes a RegExp made at run time, which is pending, and another object's Symbol.match needs the compiled protocol.</member>
-    <member path="String.matchAll" prototype-length="1" status="partial" evidence="tests/string-patterns.js">Checks its receiver; a string pattern becomes a global RegExp, which is p2-regexp's, and an object's Symbol.matchAll needs the compiled protocol.</member>
+    <member path="String.matchAll" prototype-length="1" status="partial" evidence="tests/string-patterns.js">Checks its receiver; a RegExp must be global, and its Symbol.matchAll runs on the backtracking engine. A string pattern becomes a global RegExp made at run time, which is pending, and another object's Symbol.matchAll needs the compiled protocol.</member>
     <member path="String.toLowerCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">Maps each code point by Unicode's full lowercase mapping: UnicodeData's simple mapping, SpecialCasing's unconditional entries, and the final sigma; unpaired surrogates are kept.</member>
     <member path="String.toUpperCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">Maps each code point by Unicode's full uppercase mapping: UnicodeData's simple mapping and SpecialCasing's unconditional entries (ß becomes SS); unpaired surrogates are kept.</member>
     <member path="String.toLocaleLowerCase" prototype-length="0" status="implemented" evidence="tests/string-case.js">toLowerCase in the root locale: with no Intl, its arguments are ignored.</member>
@@ -1171,6 +1172,7 @@ while (true) {
     <iterator source="Map" spec="https://tc39.es/ecma262/#sec-%25mapiteratorprototype%25.next"/>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
     <iterator source="String" spec="https://tc39.es/ecma262/#sec-%25stringiteratorprototype%25.next"/>
+    <iterator source="RegExpString" spec="https://tc39.es/ecma262/#sec-%25regexpstringiteratorprototype%25.next"/>
     <intrinsic-object name="THROW_TYPE_ERROR" spec="https://tc39.es/ecma262/#sec-%throwtypeerror%"/>
   </native-methods>
   <!-- These integers are part of the compiled-image ABI. Append new entries
@@ -1404,6 +1406,7 @@ while (true) {
     <entry id="246" name="PROTO_OBJECT_TOLOCALESTRING"/>
     <entry id="353" name="PROTO_REGEXP_EXEC"/>
     <entry id="354" name="PROTO_REGEXP_MATCH"/>
+    <entry id="355" name="PROTO_REGEXP_MATCHALL"/>
     <entry id="356" name="PROTO_REGEXP_REPLACE"/>
     <entry id="357" name="PROTO_REGEXP_SPLIT"/>
     <entry id="358" name="PROTO_REGEXP_TOSTRING"/>
@@ -1416,6 +1419,7 @@ while (true) {
     <entry id="365" name="GET_REGEXP_UNICODESETS"/>
     <entry id="366" name="GET_REGEXP_STICKY"/>
     <entry id="367" name="GET_REGEXP_HASINDICES"/>
+    <entry id="368" name="REGEXPSTRING_ITERATOR_NEXT"/>
     <entry id="513" name="GLOBAL_MAP"/>
     <entry id="514" name="GLOBAL_SET"/>
     <entry id="515" name="GLOBAL_WEAKMAP"/>
