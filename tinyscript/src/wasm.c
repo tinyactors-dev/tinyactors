@@ -4284,6 +4284,66 @@ static ta_own_attributes ta_own_attributes_of(const ta_tinyscript_invocation *st
 
 typedef struct { ta_binary64 receiver, name; } ta_property_query;
 
+/* A shape is shared by all records with the same insertion history. Promote
+ * only the edited record and publish its dictionary after every surviving
+ * entry has been copied in its original order. */
+static bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, const ta_key *key)
+{
+    if (record->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = record->compact.shape;
+        ta_ordered_table table = {.mapped = true};
+        for (uint32_t i = 0; i < shape->count; ++i) {
+            if (ta_same_property(&shape->keys[i], key)) continue;
+            ta_map_pair entry = {.key = shape->keys[i], .value = ta_field_value(record, i)};
+            if (!ta_map_put(&table, &entry, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        record->properties = table;
+        record->field_count = TA_RECORD_TABLE;
+    } else if (record->field_count == TA_RECORD_TABLE) {
+        if (ta_map_delete(&record->properties, key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else {
+        for (uint32_t i = 0; i < record->field_count; ++i) {
+            if (!ta_same_property(&record->fields[i].key, key)) continue;
+            for (uint32_t j = i + 1; j < record->field_count; ++j) record->fields[j - 1] = record->fields[j];
+            --record->field_count;
+            break;
+        }
+    }
+    ta_invalidate_fields(state);
+    return true;
+}
+
+static bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const ta_key *key, bool *deleted)
+{
+    if (!ta_function_properties(state, &receiver)) return false;
+    ta_property_flags flags = {0};
+    ta_own_attributes own = ta_own_attributes_of(state, receiver, key, &flags);
+    if (own == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *deleted = own == TA_PROPERTY_ABSENT || !flags.permanent;
+    if (own == TA_PROPERTY_ABSENT || !*deleted) return true;
+    if (ta_tag_kind(receiver.bits) == TA_RECORD)
+        return ta_remove_own_record(state, ta_record_at(state, ta_unpack_scalar(receiver)), key);
+    if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
+        ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+        if (ta_map_delete(&array->elements, key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_invalidate_fields(state);
+        return true;
+    }
+    return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+}
+
+static bool ta_delete_property(ta_tinyscript_invocation *state, ta_property_query query, bool strict)
+{
+    uint8_t kind = ta_tag_kind(query.receiver.bits);
+    if (kind == TA_NULL || kind == TA_VOID)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a property of null or undefined");
+    ta_key key;
+    bool deleted;
+    if (!ta_property_key(state, query.name, &key) || !ta_delete_own(state, query.receiver, &key, &deleted)) return false;
+    if (strict && !deleted) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a non-configurable property");
+    return ta_push(state, deleted);
+}
+
 /* Object.hasOwn coerces its receiver before converting the key. Its two
  * prototype counterparts convert the key first. All three consult the same
  * own descriptor and never walk a prototype chain or iterate sparse arrays. */
@@ -4782,19 +4842,9 @@ static bool ta_array_mutate(ta_tinyscript_invocation *state, uint32_t id, ta_bin
     } else if (record && length) {
         ta_key key = ta_index_key(--length);
         ta_record_lookup(state, record, &key, &result.bits);
-        const ta_key *own = ta_own_key(record, &key);
-        if (own && own->permanent) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent property");
-        if (record->field_count == TA_RECORD_TABLE) {
-            if (ta_map_delete(&record->properties, &key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        } else if (record->field_count != TA_RECORD_SHAPED) {
-            /* Compact layouts contain named fields exclusively. */
-            for (uint32_t i = 0; i < record->field_count; ++i) {
-                if (!ta_same_property(&record->fields[i].key, &key)) continue;
-                for (uint32_t j = i + 1; j < record->field_count; ++j) record->fields[j - 1] = record->fields[j];
-                --record->field_count;
-                break;
-            }
-        }
+        bool deleted;
+        if (!ta_delete_own(state, receiver, &key, &deleted)) return false;
+        if (!deleted) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a non-configurable property");
     }
     if (record) {
         if (ta_readonly_property(state, receiver, &length_key))
@@ -4921,6 +4971,10 @@ static bool ta_reflect_property(ta_tinyscript_invocation *state, uint32_t method
     ta_binary64 key = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
     if (!ta_object_type(ta_tag_kind(target.bits)))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect target must be an object");
+    if (method == TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY) {
+        if (!ta_delete_property(state, (ta_property_query){target, key}, false)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
+    }
     if (method == TA_NATIVE_STATIC_REFLECT_GET) {
         const ta_binary64 *receiver = args.count >= 3 ? &args.values[2] : NULL;
         return ta_push_slot(state, target) && ta_push_slot(state, key) &&
@@ -4975,7 +5029,7 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
         case TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS:
             return ta_extensibility(state, arg, id);
         case TA_NATIVE_STATIC_MATH_RANDOM: return ta_effect(state, TA_INTRINSIC_RANDOM_NEXT);
-        case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS:
+        case TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY: case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS:
         case TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:
             return ta_reflect_property(state, id, args);
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR:
@@ -5674,6 +5728,12 @@ static bool ta_script_environment(ta_tinyscript_invocation *state)
     ta_record *env = ta_record_at(state, state->script_environment);
     bool declared = env && ta_record_own(env, &entry.key, &entry.value);
     bool lexical = declared && entry.value != ta_var_marker();
+    if (mode == TA_ENV_DELETE) {
+        bool deleted = false;
+        if (!lexical && !ta_delete_own(state, ta_record_ref(global), &entry.key, &deleted)) return false;
+        if (declared && deleted && !ta_remove_own_record(state, env, &entry.key)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, deleted));
+    }
     if (mode <= TA_ENV_PRESENT) {
         bool found = lexical || ta_record_lookup(state, global, &entry.key, &entry.value);
         if (mode == TA_ENV_PRESENT) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
@@ -5738,6 +5798,7 @@ static bool ta_global_binding(ta_tinyscript_invocation *state, uint32_t intrinsi
         ta_map_pair field = {.value = ta_tag_prefix(TA_VOID)};
         if (!ta_property_key(state, name, &field.key)) return false;
         if (ta_record_own(global, &field.key, &(uint64_t){0})) return true;
+        field.key.permanent = true;
         if (!ta_put_data_field(state, global, &field)) return false;
         ta_invalidate_fields(state);
         return true;
@@ -8401,6 +8462,12 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     ta_binary64 name = invocation->values[--invocation->value_count];
                     ta_binary64 receiver = invocation->values[--invocation->value_count];
                     return ta_own_test(invocation, TA_NATIVE_STATIC_OBJECT_HASOWN, (ta_property_query){receiver, name});
+                }
+                if (intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {
+                    bool strict = ta_pop(invocation) != 0;
+                    ta_binary64 name = invocation->values[--invocation->value_count];
+                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    return ta_delete_property(invocation, (ta_property_query){receiver, name}, strict);
                 }
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_NUMBER_CASE_INDEX) {

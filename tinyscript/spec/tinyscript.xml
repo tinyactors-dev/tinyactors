@@ -313,7 +313,7 @@
     <feature name="async_function*" area="operators" catalog="operators/async_generator_function" status="planned">Outside the first executable profile.</feature>
     <feature name="await" area="operators" status="planned">Outside the first executable profile.</feature>
     <feature name="class" area="operators" status="planned">Outside the first executable profile.</feature>
-    <feature name="delete" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="delete" area="operators" status="partial" evidence="tests/delete.js">Named and computed members remove own properties. Strict deletion of non-configurable properties throws. Non-reference expressions still evaluate and return true. Optional chain and Proxy behavior remain open.</feature>
     <feature name="function" area="operators" status="partial">Named and anonymous expressions create distinct function identities. A named expression can call itself through its private binding.</feature>
     <feature name="Arrow_functions" area="language" catalog="functions/arrow_functions" evidence="tests/closures.ts" status="partial">Simple and parenthesized parameters, expression or block bodies, shared lexical bindings and lexical this. Async arrows, default values, rest and destructuring remain pending.</feature>
     <feature name="function*" area="operators" catalog="operators/generator_function" status="planned">Outside the first executable profile.</feature>
@@ -429,6 +429,7 @@
     <member path="Reflect.construct" status="partial" evidence="tests/reflect-construct.js">Constructs a guest or Array with array-like data arguments and an optional distinct newTarget. Selects newTarget.prototype, preserves the target identity through nested arrows, and retains the native Array brand. First-class Reflect access, accessors and argument lists beyond the frame limit remain open.</member>
     <member path="Reflect.ownKeys" static-length="1" status="partial" evidence="tests/reflect-properties.js">Enumerates own string and symbol keys, including non-enumerable properties. Rejects primitive targets. Callable through a detached reference. Exotic property enumeration follows the corresponding object implementation.</member>
     <member path="Reflect.get" static-length="2" status="partial" evidence="tests/reflect-properties.js">Reads inherited and own data, numeric indices and symbols. Built-in prototype, RegExp and collection size accessors use the optional receiver. Guest-defined accessors and Proxy traps remain open.</member>
+    <member path="Reflect.deleteProperty" static-length="2" status="partial" evidence="tests/delete.js">Deletes a configurable own field and returns false for non-configurable fields. Inherited properties and array lengths survive element deletion. Unmaterialized exotic own properties and Proxy traps remain open.</member>
     <member path="Reflect.has" static-length="2" status="partial" evidence="tests/reflect-properties.js">Tests indexed, named and symbol properties along the ordinary or array prototype chain. Rejects primitive targets. Proxy traps remain open.</member>
     <member path="Reflect.getPrototypeOf" static-length="1" status="partial" evidence="tests/reflect-properties.js">Returns the current ordinary or array prototype, including null. Rejects primitive targets. Complete intrinsic prototype families and Proxy traps remain open.</member>
     <member path="Reflect.setPrototypeOf" static-length="2" status="partial" evidence="tests/reflect-properties.js">Changes ordinary or array prototype links and returns false for a cycle or the immutable Object.prototype. Primitive targets and invalid parent types throw. Exotic prototype families and Proxy traps remain open.</member>
@@ -938,6 +939,7 @@
     <entry id="139" name="PROTO_FUNCTION_CALL"/>
     <entry id="140" name="PROTO_FUNCTION_APPLY"/>
     <entry id="141" name="PROTO_FUNCTION_HASINSTANCE"/>
+    <entry id="142" name="STATIC_REFLECT_DELETEPROPERTY"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
@@ -1238,6 +1240,7 @@
     <intrinsic id="203" name="construct_with_target" type="value-pair" extension="object"/>
     <intrinsic id="204" name="construct_native_frame" type="counted-frame" extension="object"/>
     <intrinsic id="205" name="class_method" type="install-method" extension="object"/>
+    <intrinsic id="206" name="property_delete" type="ordered-comparison" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

@@ -364,6 +364,7 @@ static int script_units(regions memory)
         {ta_text("begin.js"), ta_text("var items=[step()]; function step(){return 4;} "
             "var read=()=>items[0]; if(false){var declared;} var owner=()=>this;")},
         {ta_text("work.js"), ta_text("var items; items[0]=read()+5; for(var i=0;i<2;++i){items[0]=items[0]+1;} "
+            "this.loose=4; if (!delete loose || 'loose' in this || !delete absent || delete items.length || delete items) throw 11; "
             "if(owner()!==this || !Object.hasOwn(this,'declared') || typeof i!=='number'){throw 12;}")},
     };
     ta_tinyscript_script scripts[] = {{1, ta_text("begin")}, {2, ta_text("work")}};
@@ -398,6 +399,9 @@ static int script_units(regions memory)
     sources[2].text = ta_text("return 3;");
     if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                "a script cannot return a value to the embedding function")) return 0;
+    sources[2].text = ta_text("'use strict'; delete unqualified;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
+               "a strict Script rejects deletion of a bare reference")) return 0;
     sources[2].text = ta_text("let hidden=3; var hidden;");
     return check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                  "reject conflicting declarations in a single script");
