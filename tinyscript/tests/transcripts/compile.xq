@@ -44,6 +44,7 @@ declare variable $imports as map(*) := map:merge((
   map:entry('vitest', resolve-uri('vitest.js', $library)),
   map:entry('tinyscript:test', resolve-uri('vitest.js', $library)),
   map:entry('node:path', resolve-uri('node-path.js', $library)),
+  map:entry('node:fs', resolve-uri('node-fs.js', $library)),
   map:entry('tinyscript:host', $host-library)
 ), map {'duplicates': 'use-first'});
 

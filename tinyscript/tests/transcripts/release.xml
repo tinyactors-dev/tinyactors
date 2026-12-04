@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="release">
+  <description>Writes a release note from a package's manifest, through the node:fs and
+    node:path shims; a missing file is a thrown ENOENT reply. "@shop/format" comes from the
+    transcript's own import map.</description>
+  <program root="release" entry="src/notes.ts" export="main">
+    <import specifier="@shop/format" to="release/shared/format.ts"/>
+  </program>
+  <request method="fs.readFile">
+    <string>/srv/storefront/packages/checkout/package.json</string>
+    <string>utf8</string>
+    <return><string>{"name": "@storefront/checkout", "version": "2.4.0", "private": true}</string></return>
+  </request>
+  <request method="fs.readFile">
+    <string>/srv/storefront/packages/checkout/NOTES.md</string>
+    <string>utf8</string>
+    <throw>
+      <map>
+        <entry key="name"><string>Error</string></entry>
+        <entry key="code"><string>ENOENT</string></entry>
+        <entry key="message"><string>ENOENT: no such file or directory, open '/srv/storefront/packages/checkout/NOTES.md'</string></entry>
+      </map>
+    </throw>
+  </request>
+  <request method="fs.exists">
+    <string>/srv/storefront/packages/checkout/dist</string>
+    <return><boolean>true</boolean></return>
+  </request>
+  <request method="fs.writeFile">
+    <string>/srv/storefront/packages/checkout/dist/RELEASE.txt</string>
+    <string>@storefront/checkout 2.4.0
+
+(no notes yet)
+</string>
+    <null/>
+    <return><undefined/></return>
+  </request>
+  <stdout>wrote RELEASE for @storefront/checkout
+</stdout>
+  <result><string>/srv/storefront/packages/checkout/dist/RELEASE.txt</string></result>
+</transcript>
