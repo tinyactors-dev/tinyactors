@@ -867,6 +867,9 @@
     <signature name="bounded-list-length" arguments="i64 i32" result="i32" extension="object"/>
     <signature name="value-to-void" arguments="i64" result="void" extension="host"/>
   </wasm-signatures>
+  <!-- preserves-intrinsics operations cannot run guest callbacks, suspend to the
+       host, or replace a realm binding or data property. Local collection storage
+       may change. Missing metadata conservatively ends a guarded region. -->
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
     <intrinsic id="1" name="log_text" method="console.write" type="bytes-to-void"/>
@@ -891,12 +894,12 @@
     <intrinsic id="20" name="string_length" type="i32-to-i32" extension="string"/>
     <intrinsic id="21" name="string_char_code_at" member="String.charCodeAt" function-length="1" result-kind="number" type="string-index-to-number" extension="string"/>
     <intrinsic id="22" name="string_char_at" member="String.charAt" function-length="1" result-kind="string" type="string-index-to-unit" extension="string"/>
-    <intrinsic id="23" name="set_new" type="void-to-i32" extension="set"/>
-    <intrinsic id="24" name="set_size" member="Set.size" result-kind="number" type="i32-to-i32" extension="set"/>
-    <intrinsic id="25" name="set_add" member="Set.add" function-length="1" result-kind="set" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="26" name="set_has" member="Set.has" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="27" name="set_delete" member="Set.delete" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set"/>
-    <intrinsic id="28" name="set_clear" member="Set.clear" function-length="0" result-kind="void" type="i32-to-void" extension="set"/>
+    <intrinsic id="23" name="set_new" type="void-to-i32" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="24" name="set_size" member="Set.size" result-kind="number" type="i32-to-i32" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="25" name="set_add" member="Set.add" function-length="1" result-kind="set" type="set-key-to-i32" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="26" name="set_has" member="Set.has" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="27" name="set_delete" member="Set.delete" function-length="1" result-kind="boolean" type="set-key-to-i32" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="28" name="set_clear" member="Set.clear" function-length="0" result-kind="void" type="i32-to-void" extension="set" preserves-intrinsics="true"/>
     <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
     <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
     <intrinsic id="31" name="bigint_from_number" type="number-to-handle" extension="conversion"/>
@@ -905,25 +908,25 @@
     <intrinsic id="34" name="string_to_number" type="handle-to-number" extension="conversion"/>
     <intrinsic id="35" name="bigint_divide" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="36" name="bigint_remainder" type="pair-to-i32" extension="bigint"/>
-    <intrinsic id="37" name="number_remainder" type="numbers-to-number" extension="arithmetic"/>
-    <intrinsic id="38" name="value_number" type="number-to-value" extension="value"/>
-    <intrinsic id="39" name="value_truth" type="value-to-test" extension="value"/>
-    <intrinsic id="40" name="value_equal" type="values-to-test" extension="value"/>
+    <intrinsic id="37" name="number_remainder" type="numbers-to-number" extension="arithmetic" preserves-intrinsics="true"/>
+    <intrinsic id="38" name="value_number" type="number-to-value" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="39" name="value_truth" type="value-to-test" extension="value" preserves-intrinsics="true"/>
+    <intrinsic id="40" name="value_equal" type="values-to-test" extension="value" preserves-intrinsics="true"/>
     <intrinsic id="41" name="value_to_number" type="tagged-to-f64" extension="value"/>
     <intrinsic id="42" name="value_numeric_plus" type="tagged-to-f64" extension="value"/>
     <intrinsic id="43" name="value_to_bigint" type="value-to-test" extension="value"/>
     <intrinsic id="44" name="value_number_predicate" type="value-predicate" extension="value"/>
-    <intrinsic id="45" name="set_add_value" type="set-value" extension="set"/>
-    <intrinsic id="46" name="set_has_value" type="set-value" extension="set"/>
-    <intrinsic id="47" name="set_delete_value" type="set-value" extension="set"/>
-    <intrinsic id="48" name="map_new" type="void-to-i32" extension="map"/>
+    <intrinsic id="45" name="set_add_value" type="set-value" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="46" name="set_has_value" type="set-value" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="47" name="set_delete_value" type="set-value" extension="set" preserves-intrinsics="true"/>
+    <intrinsic id="48" name="map_new" type="void-to-i32" extension="map" preserves-intrinsics="true"/>
     <intrinsic id="49" name="map_from_map" type="i32-to-i32" extension="map"/>
-    <intrinsic id="50" name="map_size" member="Map.size" result-kind="number" type="i32-to-i32" extension="map"/>
-    <intrinsic id="51" name="map_set" member="Map.set" function-length="2" result-kind="map" type="map-pair" extension="map"/>
-    <intrinsic id="52" name="map_get" member="Map.get" function-length="1" result-kind="dynamic" type="map-value-result" extension="map"/>
-    <intrinsic id="53" name="map_has" member="Map.has" function-length="1" result-kind="boolean" type="set-value" extension="map"/>
-    <intrinsic id="54" name="map_delete" member="Map.delete" function-length="1" result-kind="boolean" type="set-value" extension="map"/>
-    <intrinsic id="55" name="map_clear" member="Map.clear" function-length="0" result-kind="void" type="i32-to-void" extension="map"/>
+    <intrinsic id="50" name="map_size" member="Map.size" result-kind="number" type="i32-to-i32" extension="map" preserves-intrinsics="true"/>
+    <intrinsic id="51" name="map_set" member="Map.set" function-length="2" result-kind="map" type="map-pair" extension="map" preserves-intrinsics="true"/>
+    <intrinsic id="52" name="map_get" member="Map.get" function-length="1" result-kind="dynamic" type="map-value-result" extension="map" preserves-intrinsics="true"/>
+    <intrinsic id="53" name="map_has" member="Map.has" function-length="1" result-kind="boolean" type="set-value" extension="map" preserves-intrinsics="true"/>
+    <intrinsic id="54" name="map_delete" member="Map.delete" function-length="1" result-kind="boolean" type="set-value" extension="map" preserves-intrinsics="true"/>
+    <intrinsic id="55" name="map_clear" member="Map.clear" function-length="0" result-kind="void" type="i32-to-void" extension="map" preserves-intrinsics="true"/>
     <intrinsic id="56" name="value_typeof" type="value-to-test" extension="value"/>
     <intrinsic id="57" name="array_new" type="void-to-i32" extension="array"/>
     <intrinsic id="58" name="array_append" member="Array.push" function-length="1" result-kind="number" type="set-value" extension="array"/>
@@ -1024,7 +1027,7 @@
     <intrinsic id="153" name="string_trim_end" member="String.trimEnd" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
     <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" function-length="0" result-kind="boolean" type="i32-to-i32" extension="string"/>
     <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" function-length="0" result-kind="string" type="i32-to-i32" extension="string"/>
-    <intrinsic id="156" name="number_int32" type="number-to-handle" extension="conversion"/>
+    <intrinsic id="156" name="number_int32" type="number-to-handle" extension="conversion" preserves-intrinsics="true"/>
     <intrinsic id="157" name="value_bit_not" type="tagged-to-tagged" extension="arithmetic"/>
     <intrinsic id="158" name="error_new" type="record-init" extension="error"/>
     <intrinsic id="159" name="error_prototype" type="i32-to-i32" extension="error"/>
@@ -1051,7 +1054,7 @@
     <intrinsic id="180" name="script_environment" type="record-field" extension="object"/>
     <intrinsic id="181" name="initialize_lexical" type="named-value-write" extension="object"/>
     <intrinsic id="182" name="number_prototype" type="void-to-i32" extension="object"/>
-    <intrinsic id="183" name="number_power" type="numbers-to-number" extension="arithmetic"/>
+    <intrinsic id="183" name="number_power" type="numbers-to-number" extension="arithmetic" preserves-intrinsics="true"/>
     <intrinsic id="184" name="bigint_power" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="185" name="shape_read" type="shape-slot" extension="object"/>
     <intrinsic id="186" name="bigint_prototype" type="void-to-i32" extension="object"/>
