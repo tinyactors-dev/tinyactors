@@ -442,16 +442,10 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     /* A call names its target in a two-byte LEB operand, intrinsics first:
-     * the image format's limit. The runtime loads at most TA_MAX_FUNCTIONS
-     * defined functions (d-runtime-function-limit). */
+     * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {
         ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
             "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0});
-        return TA_TINYSCRIPT_LIMIT;
-    }
-    if (program->function_count > TA_MAX_FUNCTIONS) {
-        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
-            "more than 256 functions: the runtime's limit (TA_MAX_FUNCTIONS)", request->entry_source, 0});
         return TA_TINYSCRIPT_LIMIT;
     }
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
