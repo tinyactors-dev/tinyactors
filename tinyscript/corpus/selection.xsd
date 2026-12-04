@@ -1,0 +1,133 @@
+<!--
+  The corpus's selection (packet p0-corpus-upstream): which programs of the
+  pinned projects are corpus programs, by what rules, and where their
+  imports resolve.
+
+    <selection>   the rules every project shares, the shims, the projects,
+                  and the vendored dependencies.
+    <shim>        a module specifier answered by a shim of tests/lib (to is
+                  relative to corpus/).
+    <project>     one <project> of the specification's <corpus>, at its
+                  pinned commit: its own selection rules in prose, the
+                  package specifiers its files are imported by (to: the file
+                  under corpus/upstream/ID/, relative to corpus/), and its
+                  selected programs.
+    <program>     a file of the project at the pinned commit (path), copied
+                  to corpus/upstream/ID/PATH; its transcript is
+                  corpus/transcripts/NAME.xml.
+                    kind="test"     a test file, run under the vitest subset
+                                    (tests/lib/vitest.js);
+                                    globals="vitest" when it uses vitest's
+                                    globals instead of importing them.
+                    kind="example"  an example or application program,
+                                    evaluated; export names the function
+                                    the replay calls, if any.
+                    kind="entry"    a library entry point: the module is
+                                    evaluated, nothing is called.
+    <vendor>      a dependency vendored as source under
+                  corpus/vendor/NAME@VERSION/: where its files came from (an
+                  npm tarball and its integrity, or a git repository and
+                  commit), its licence and the files kept, and the
+                  specifiers it is imported by.
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:tinyscript:corpus" targetNamespace="urn:tinyscript:corpus" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace">
+
+  <xs:element name="selection">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="description" type="xs:string"/>
+        <xs:element name="rule" type="rule" maxOccurs="unbounded"/>
+        <xs:element name="shim" type="mapping" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element ref="project" maxOccurs="unbounded"/>
+        <xs:element ref="vendor" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="program-names">
+      <xs:selector xpath=".//program"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+    <xs:unique name="specifiers">
+      <xs:selector xpath="shim | .//package"/>
+      <xs:field xpath="@specifier"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:complexType name="rule">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="name" type="xs:NCName" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="mapping">
+    <xs:attribute name="specifier" type="xs:string" use="required"/>
+    <xs:attribute name="to" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:element name="project">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="rule" type="rule" maxOccurs="unbounded"/>
+        <xs:element name="package" type="mapping" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element ref="program" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:NCName" use="required"/>
+      <xs:attribute name="href" type="xs:anyURI" use="required"/>
+      <xs:attribute name="commit" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="[0-9a-f]{12,40}"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="program">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="description" type="xs:string" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:NCName" use="required"/>
+      <xs:attribute name="path" type="xs:string" use="required"/>
+      <xs:attribute name="kind" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="test"/>
+            <xs:enumeration value="example"/>
+            <xs:enumeration value="entry"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="globals">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="vitest"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="export" type="xs:NCName"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="vendor">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="source">
+          <xs:complexType>
+            <xs:attribute name="tarball" type="xs:anyURI"/>
+            <xs:attribute name="integrity" type="xs:string"/>
+            <xs:attribute name="repository" type="xs:anyURI"/>
+            <xs:attribute name="commit" type="xs:string"/>
+            <xs:attribute name="sha256" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="note" type="xs:string" minOccurs="0"/>
+        <xs:element name="package" type="mapping" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:string" use="required"/>
+      <xs:attribute name="version" type="xs:string" use="required"/>
+      <xs:attribute name="licence" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
