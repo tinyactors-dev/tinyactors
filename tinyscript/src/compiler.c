@@ -2057,28 +2057,6 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
             .kind = TA_OBJECT_CALL, .base = expression->depth, .function = method, .opcode = arity, .value_type = result};
         return true;
     }
-    if (ta_take(reader, "Symbol")) {
-        uint8_t method = TA_INTRINSIC_SYMBOL_NEW;
-        if (ta_take(reader, ".")) {
-            if (ta_take(reader, "for")) method = TA_INTRINSIC_SYMBOL_FOR;
-            else if (ta_take(reader, "keyFor")) method = TA_INTRINSIC_SYMBOL_KEY_FOR;
-            else {
-                for (int id = 1; id < TA_SYMBOL_COUNT; ++id) {
-                    if (!ta_take(reader, ta_well_known_symbols[id].member)) continue;
-                    ta_write_byte(&body->writer, TA_OP_I32_CONST);
-                    ta_write_signed(&body->writer, -id);
-                    expression->types[expression->depth++] = TA_SYMBOL;
-                    expression->wants_operand = false;
-                    return true;
-                }
-                return ta_error(reader, "unknown Symbol member");
-            }
-        }
-        if (!ta_expect(reader, "(")) return false;
-        expression->operators[expression->count++] = (ta_operator){
-            .kind = TA_CONVERSION_CALL, .base = expression->depth, .function = TA_SYMBOL, .opcode = method};
-        return true;
-    }
     if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean") || ta_is(builtin, "String")) {
         ++reader->position;
         if (ta_is(builtin, "String") && ta_take(reader, ".")) {
@@ -3308,7 +3286,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "JSON") ||
-                ta_is(token, "Reflect") || ta_is(token, "Symbol")) &&
+                ta_is(token, "Reflect")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -3678,9 +3656,6 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
     ta_writer *writer = &body->writer;
     if (call->function == TA_DYNAMIC) {
         ta_emit_box_object(body, input, call->opcode);
-    } else if (call->function == TA_SYMBOL) {
-        ta_box_value(body, input == 0 ? TA_VOID : input);
-        ta_call_intrinsic(body, call->opcode);
     } else if (call->function == TA_STRING) {
         if (input == 0) ta_integer(writer, (uint32_t)INT32_MIN);
         else if (input != TA_STRING) {
@@ -4255,7 +4230,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         expression->types[expression->depth++] = TA_BOOLEAN;
     } else if (marker.kind == TA_CONVERSION_CALL) {
         if (!ta_convert_value(reader, body, &marker)) return false;
-        expression->types[expression->depth++] = marker.function == TA_SYMBOL && marker.opcode == TA_INTRINSIC_SYMBOL_KEY_FOR ? TA_DYNAMIC : (uint8_t)marker.function;
+        expression->types[expression->depth++] = (uint8_t)marker.function;
     } else if (marker.kind == TA_NUMBER_CALL) {
         if (expression->wants_operand && marker.commas == 0) ta_integer(&body->writer, 0);
         expression->types[expression->depth++] = TA_BOOLEAN;
@@ -4960,7 +4935,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
             bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
+            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_SYMBOL || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -5028,20 +5003,6 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                         .function = TA_INTRINSIC_PROPERTY_WRITE, .base = --expression.depth};
                     expression.wants_operand = true;
                 }
-                continue;
-            }
-            if (receiver == TA_SYMBOL && ta_take(reader, "description")) {
-                ta_call_intrinsic(body, TA_INTRINSIC_SYMBOL_DESCRIPTION);
-                expression.types[expression.depth - 1] = TA_DYNAMIC;
-                continue;
-            }
-            if (receiver == TA_SYMBOL) {
-                bool text = ta_take(reader, "toString");
-                if ((!text && !ta_expect(reader, "valueOf")) || !ta_expect(reader, "(")) return 0;
-                if (text) ta_box_value(body, TA_SYMBOL);
-                expression.operators[expression.count++] = (ta_operator){.kind = TA_RECEIVER_CALL, .base = --expression.depth,
-                    .function = text ? TA_INTRINSIC_VALUE_TO_STRING : 0, .value_type = text ? TA_STRING : TA_SYMBOL};
-                expression.wants_operand = true;
                 continue;
             }
             ta_token member = ta_peek(reader);
