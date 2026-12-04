@@ -123,6 +123,64 @@
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="instructions"><xs:complexType><xs:sequence><xs:element name="instruction" maxOccurs="unbounded"><xs:complexType><xs:attribute name="code" type="xs:unsignedByte" use="required"/><xs:attribute name="name" use="required"/><xs:attribute name="lane"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="i32"/><xs:enumeration value="i64"/><xs:enumeration value="f32"/><xs:enumeration value="f64"/></xs:restriction></xs:simpleType></xs:attribute><xs:attribute name="align" type="xs:unsignedByte"/><xs:attribute name="operand" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="none"/><xs:enumeration value="index"/><xs:enumeration value="signed"/><xs:enumeration value="signed64"/><xs:enumeration value="single"/><xs:enumeration value="double"/><xs:enumeration value="block"/><xs:enumeration value="memory"/><xs:enumeration value="indirect"/><xs:enumeration value="handlers"/><xs:enumeration value="labels"/></xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        <!-- The plan: the decisions taken, the gates every packet is measured against, the
+             corpus the order of work is derived from, and the packets in phases. validate.xq
+             checks every reference: a packet's after, gates and decisions, the features and
+             architecture cases it covers. -->
+        <xs:element name="plan"><xs:complexType><xs:sequence>
+          <xs:element name="goal" type="xs:string" maxOccurs="unbounded"/>
+          <xs:element name="decision" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+            <xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="date" type="xs:date" use="required"/>
+          </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+          <xs:element name="gate" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+            <xs:attribute name="id" type="xs:ID" use="required"/>
+            <xs:attribute name="kind" use="required"><xs:simpleType><xs:restriction base="xs:string">
+              <xs:enumeration value="measure"/><xs:enumeration value="suite"/><xs:enumeration value="corpus"/>
+            </xs:restriction></xs:simpleType></xs:attribute>
+          </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+          <xs:element name="corpus"><xs:complexType><xs:sequence>
+            <xs:element name="project" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+              <xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="href" type="xs:anyURI" use="required"/>
+              <xs:attribute name="commit" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{12,40}"/></xs:restriction></xs:simpleType></xs:attribute>
+              <xs:attribute name="licence" use="required"/>
+              <xs:attribute name="role" use="required"><xs:simpleType><xs:restriction base="xs:string">
+                <xs:enumeration value="upstream"/><xs:enumeration value="dependency"/><xs:enumeration value="charts"/>
+              </xs:restriction></xs:simpleType></xs:attribute>
+            </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+            <xs:element name="finding" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+              <xs:attribute name="name" use="required"/>
+            </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+          </xs:sequence><xs:attribute name="census" use="required"/><xs:attribute name="taken" type="xs:date" use="required"/></xs:complexType></xs:element>
+          <xs:element name="phase" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+            <xs:element name="packet" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+              <xs:element name="title" type="xs:string"/>
+              <xs:element name="covers" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+                <xs:attribute name="feature"/><xs:attribute name="case"/>
+              </xs:complexType></xs:element>
+              <xs:element name="now" type="xs:string"/>
+              <xs:element name="then" type="xs:string"/>
+              <xs:element name="work"><xs:complexType><xs:sequence><xs:element name="step" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+              <xs:element name="done-when"><xs:complexType><xs:sequence>
+                <xs:element name="check" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+                  <xs:attribute name="kind" use="required"><xs:simpleType><xs:restriction base="xs:string">
+                    <xs:enumeration value="command"/><xs:enumeration value="test"/><xs:enumeration value="suite"/><xs:enumeration value="measure"/><xs:enumeration value="query"/><xs:enumeration value="corpus"/>
+                  </xs:restriction></xs:simpleType></xs:attribute>
+                </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+              </xs:sequence></xs:complexType></xs:element>
+            </xs:sequence>
+              <xs:attribute name="id" type="xs:ID" use="required"/>
+              <xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string">
+                <xs:enumeration value="todo"/><xs:enumeration value="doing"/><xs:enumeration value="done"/><xs:enumeration value="later"/>
+              </xs:restriction></xs:simpleType></xs:attribute>
+              <xs:attribute name="after" type="xs:IDREFS"/><xs:attribute name="gates" type="xs:IDREFS"/><xs:attribute name="decisions" type="xs:IDREFS"/>
+              <xs:attribute name="landed"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{8,40}"/></xs:restriction></xs:simpleType></xs:attribute>
+            </xs:complexType></xs:element>
+          </xs:sequence><xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="title" use="required"/></xs:complexType></xs:element>
+          <xs:element name="candidate" minOccurs="0" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+            <xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="needs" type="xs:IDREFS"/>
+          </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+          <xs:element name="out-of-scope" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
       </xs:sequence>
       <xs:attribute name="version" type="xs:string" use="required"/>
     </xs:complexType>

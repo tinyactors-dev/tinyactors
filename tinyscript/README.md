@@ -422,6 +422,26 @@ The call resumes at the same expression with that value. A malformed reply
 leaves the request available for retry. The CLI supplies the clock, random
 and console operations. Application-specific methods belong to the embedder.
 
+## Plan
+
+The work toward a complete engine is part of the specification: the
+`plan` element of `spec/tinyscript.xml` holds its goals, its decisions,
+the gates every packet is held to (instructions against QuickJS-ng,
+memory per session, test262 in strict mode, the W3C SCXML suite, the
+corpus), the corpus with its census, and the packets of each phase.
+`make spec` checks the plan's references and renders it in
+`build/reference.md`. `spec/plan.xq` reports where the work stands:
+
+```sh
+sxml xquery --context-item=spec/tinyscript.xml --param=action=status spec/plan.xq
+sxml xquery --context-item=spec/tinyscript.xml --param=action=next spec/plan.xq
+sxml xquery --context-item=spec/tinyscript.xml --param=action=show --param=packet=p1-sessions spec/plan.xq
+```
+
+A packet is done when its checks pass; it then names the commit that
+landed it, and `validate.xq` refuses a done packet without one or one that
+waits for an unfinished packet.
+
 ## Verify and measure
 
 ```sh
