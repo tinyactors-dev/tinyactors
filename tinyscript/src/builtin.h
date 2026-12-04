@@ -432,6 +432,11 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
                                 ta_binary64 receiver, ta_native_arguments args);
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_array_call;
 bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call);
+bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call);
+bool ta_element_get(ta_tinyscript_executor *state, ta_binary64 receiver, double index, ta_binary64 *value);
+typedef struct { ta_binary64 value; bool more; } ta_list_step;
+bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator);
+bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step);
 bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                             ta_native_arguments args);
 
@@ -501,6 +506,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_bina
 bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_define_array_result(ta_tinyscript_executor *state);
 bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_native_arguments args);
+bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
 bool ta_finish_descriptor(ta_tinyscript_executor *state);
 bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic);

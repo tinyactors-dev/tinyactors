@@ -1076,3 +1076,99 @@ bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
         default: return ta_array_search(state, call->id, receiver, args);
     }
 }
+
+/* GetIterator(iterable, sync) when the iterable's @@iterator is a built-in whose iterator
+ * advances in C: arrays, strings, Map, Set and their iterators. Any other method is guest code,
+ * UNSUPPORTED here. A missing method leaves *iterator undefined. */
+bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator)
+{
+    *iterator = ta_pack_value(TA_VOID, 0);
+    uint8_t kind = ta_tag_kind(iterable.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not iterable");
+    if (!ta_push_slot(state, iterable) || !ta_push_slot(state, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_ITERATOR)) ||
+        !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
+    ta_binary64 method = ta_pop_slot(state);
+    uint8_t method_kind = ta_tag_kind(method.bits);
+    if (method_kind == TA_VOID || method_kind == TA_NULL) return true;
+    if (!ta_callable(method)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.iterator is not a function");
+    if (method_kind != TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    uint32_t id = (uint32_t)method.bits;
+    if (id == TA_NATIVE_ARRAY_VALUES || id == TA_NATIVE_ARRAY_KEYS || id == TA_NATIVE_ARRAY_ENTRIES) {
+        uint32_t mode = id == TA_NATIVE_ARRAY_KEYS ? TA_ITER_KEYS : id == TA_NATIVE_ARRAY_ENTRIES ? TA_ITER_ENTRIES : TA_ITER_VALUES;
+        if (!ta_generic_array_iterator(state, iterable, mode)) return false;
+    } else if (id == TA_NATIVE_PROTO_ITERATOR_ITERATOR && kind == TA_ITERATOR) {
+        *iterator = iterable;
+        return true;
+    } else if (id == TA_NATIVE_PROTO_STRING_ITERATOR || id == TA_NATIVE_PROTO_MAP_ENTRIES || id == TA_NATIVE_PROTO_SET_ENTRIES ||
+               id == TA_NATIVE_PROTO_MAP_KEYS || id == TA_NATIVE_PROTO_MAP_VALUES || id == TA_NATIVE_PROTO_SET_VALUES) {
+        uint8_t owner = ta_native_methods[id].owner;
+        if (owner == TA_STRING) {
+            if (!ta_value_string(state, iterable)) return false;
+            iterable = ta_pack_value(TA_STRING, ta_pop(state));
+        } else if (owner != kind) return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection iterator receiver");
+        unsigned mode = owner == TA_STRING ? TA_ITER_DEFAULT : id == TA_NATIVE_PROTO_MAP_KEYS ? TA_ITER_KEYS :
+            id == TA_NATIVE_PROTO_SET_ENTRIES || id == TA_NATIVE_PROTO_MAP_ENTRIES ? TA_ITER_ENTRIES : TA_ITER_VALUES;
+        if (!ta_push_slot(state, iterable) || !ta_push(state, mode) || !ta_iterator_make(state)) return false;
+        if (!ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)))) return false;
+    } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    *iterator = ta_pop_slot(state);
+    return true;
+}
+
+/* IteratorStepValue on an iterator ta_native_iterator made: false in *more once it is done. */
+bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step)
+{
+    if (!ta_push(state, ta_unpack_scalar(iterator)) || !ta_iter_instruction(state, TA_INTRINSIC_ITER_STEP)) return false;
+    step->value = ta_pop_slot(state);
+    step->more = step->value.bits != ta_tag_prefix(0);
+    return true;
+}
+
+/* Array.from (23.1.2.1) with %Array% as the constructor and no mapping function: either would
+ * run guest code. */
+bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
+{
+    ta_binary64 constructor = call->receiver;
+    ta_native_arguments args = call->args;
+    ta_binary64 items = ta_argument(args, 0), mapping = ta_argument(args, 1);
+    if (ta_tag_kind(mapping.bits) != TA_VOID) {
+        if (!ta_callable(mapping)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array.from: the mapping function is not callable");
+        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    }
+    uint8_t kind = ta_tag_kind(constructor.bits);
+    if (kind == TA_FUNCTION || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
+        (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible))
+        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    ta_binary64 iterator, list;
+    if (!ta_native_iterator(state, items, &iterator) || !ta_new_list(state, &list)) return false;
+    if (ta_tag_kind(iterator.bits) != TA_VOID) {
+        double k = 0;
+        for (;;) {
+            ta_list_step step;
+            if (!ta_native_iterator_step(state, iterator, &step)) return false;
+            if (!step.more) break;
+            if (k >= 9007199254740991.0) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array.from: too many elements");
+            if (!ta_list_define(state, &(ta_list_item){.receiver = list, .index = k++, .value = step.value})) return false;
+        }
+        return ta_list_finish(state, list, k);
+    }
+    double length;
+    if (!ta_list_receiver(state, &items, &length)) return false;
+    if (length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    for (double k = 0; k < length; ++k) {
+        ta_list_item item = {.receiver = items, .index = k};
+        if (!ta_list_read(state, &item)) return false;
+        item.receiver = list;
+        if (!ta_list_define(state, &item)) return false;
+    }
+    return ta_list_finish(state, list, length);
+}
+
+/* Get(O, index) for an element: undefined when absent; an accessor is unsupported. */
+bool ta_element_get(ta_tinyscript_executor *state, ta_binary64 receiver, double index, ta_binary64 *value)
+{
+    ta_list_item item = {.receiver = receiver, .index = index};
+    if (!ta_list_read(state, &item)) return false;
+    *value = item.value;
+    return true;
+}

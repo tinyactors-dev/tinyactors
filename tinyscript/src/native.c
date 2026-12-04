@@ -125,6 +125,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_GLOBAL_OBJECT: return ta_box_object(state, arg, TA_BOX_TO_OBJECT);
         case TA_NATIVE_GLOBAL_ARRAY: return ta_array_from_arguments(state, args, true);
         case TA_NATIVE_STATIC_ARRAY_OF: return ta_array_from_arguments(state, args, false);
+        case TA_NATIVE_STATIC_ARRAY_FROM: return ta_array_from(state, &(ta_array_call){id, receiver, args});
+        case TA_NATIVE_STATIC_OBJECT_FROMENTRIES: return ta_object_from_entries(state, arg);
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));
         case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:

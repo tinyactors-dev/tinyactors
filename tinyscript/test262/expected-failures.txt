@@ -296,7 +296,7 @@ built-ins/AggregateError/prototype/message.js
 built-ins/AggregateError/prototype/name.js
 built-ins/AggregateError/prototype/prop-desc.js
 
-# built-ins/Array: 883 failing (compile-error 449, runtime-error 434); most often uncaught exception
+# built-ins/Array: 877 failing (compile-error 449, runtime-error 428); most often uncaught exception
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/Symbol.species/length.js
@@ -306,14 +306,11 @@ built-ins/Array/from/Array.from-descriptor.js
 built-ins/Array/from/Array.from-name.js
 built-ins/Array/from/Array.from_arity.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
-built-ins/Array/from/array-like-has-length-but-no-indexes-with-values.js
 built-ins/Array/from/calling-from-valid-1-onlyStrict.js
 built-ins/Array/from/calling-from-valid-2.js
 built-ins/Array/from/elements-added-after.js
 built-ins/Array/from/elements-deleted-after.js
 built-ins/Array/from/elements-updated-after.js
-built-ins/Array/from/from-array.js
-built-ins/Array/from/from-string.js
 built-ins/Array/from/get-iter-method-err.js
 built-ins/Array/from/items-is-arraybuffer.js
 built-ins/Array/from/iter-adv-err.js
@@ -332,17 +329,14 @@ built-ins/Array/from/iter-set-elem-prop.js
 built-ins/Array/from/iter-set-length-err.js
 built-ins/Array/from/iter-set-length.js
 built-ins/Array/from/mapfn-throws-exception.js
-built-ins/Array/from/not-a-constructor.js
 built-ins/Array/from/proto-from-ctor-realm.js
 built-ins/Array/from/source-array-boundary.js
 built-ins/Array/from/source-object-constructor.js
 built-ins/Array/from/source-object-iterator-1.js
 built-ins/Array/from/source-object-iterator-2.js
+built-ins/Array/from/source-object-length-set-elem-prop-err.js
 built-ins/Array/from/source-object-length-set-elem-prop-non-writable.js
-built-ins/Array/from/source-object-length.js
 built-ins/Array/from/source-object-missing.js
-built-ins/Array/from/source-object-without.js
-built-ins/Array/from/this-null.js
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -5193,7 +5187,7 @@ built-ins/Number/prototype/valueOf/name.js
 built-ins/Number/prototype/valueOf/prop-desc.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 1374 failing (compile-error 1129, runtime-error 245); most often propertyHelper.js: first-class access to this global is not implemented
+# built-ins/Object: 1364 failing (compile-error 1129, runtime-error 235); most often propertyHelper.js: first-class access to this global is not implemented
 built-ins/Object/S15.2.1.1_A1_T1.js
 built-ins/Object/S15.2.1.1_A1_T2.js
 built-ins/Object/S15.2.1.1_A1_T3.js
@@ -6168,7 +6162,6 @@ built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/freeze/proxy-with-defineProperty-handler.js
 built-ins/Object/freeze/throws-when-false.js
 built-ins/Object/freeze/typedarray-backed-by-resizable-buffer.js
-built-ins/Object/fromEntries/empty-iterable.js
 built-ins/Object/fromEntries/evaluation-order.js
 built-ins/Object/fromEntries/iterator-closed-for-null-entry.js
 built-ins/Object/fromEntries/iterator-closed-for-string-entry.js
@@ -6179,19 +6172,10 @@ built-ins/Object/fromEntries/iterator-not-closed-for-next-returning-non-object.j
 built-ins/Object/fromEntries/iterator-not-closed-for-throwing-done-accessor.js
 built-ins/Object/fromEntries/iterator-not-closed-for-throwing-next.js
 built-ins/Object/fromEntries/iterator-not-closed-for-uncallable-next.js
-built-ins/Object/fromEntries/key-order.js
 built-ins/Object/fromEntries/length.js
 built-ins/Object/fromEntries/name.js
-built-ins/Object/fromEntries/not-a-constructor.js
-built-ins/Object/fromEntries/prototype.js
-built-ins/Object/fromEntries/requires-argument.js
 built-ins/Object/fromEntries/simple-properties.js
-built-ins/Object/fromEntries/string-entry-object-succeeds.js
-built-ins/Object/fromEntries/string-entry-primitive-throws.js
-built-ins/Object/fromEntries/string-entry-string-object-succeeds.js
-built-ins/Object/fromEntries/supports-symbols.js
 built-ins/Object/fromEntries/to-property-key.js
-built-ins/Object/fromEntries/uses-define-semantics.js
 built-ins/Object/fromEntries/uses-keys-not-iterator.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-42.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-44.js
