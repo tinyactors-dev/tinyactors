@@ -2144,6 +2144,46 @@ static bool ta_record_put(ta_record *r, const ta_map_pair *pair, ta_arena *arena
     return true;
 }
 
+static bool ta_image_field(const ta_key *key)
+{
+    return key->type == TA_STRING && key->value >= 0 && !key->hidden && !key->host_owned &&
+        !key->immutable_binding && !key->read_only && !key->permanent;
+}
+
+/* Inline records already have room for two properties. Learn a shared
+ * layout at the point where a third key would require a hash table. */
+static bool ta_put_data_field(ta_tinyscript_invocation *state, ta_record *record, const ta_map_pair *pair)
+{
+    const ta_record_shape *shape = NULL;
+    if (ta_image_field(&pair->key) && !state->importing_data) {
+        if (record->field_count == TA_RECORD_SHAPED) {
+            shape = record->compact.shape;
+            uint32_t i = ta_shape_find(shape, &pair->key);
+            if (i < shape->count) { record->compact.values[i] = pair->value; return true; }
+        } else if (record->field_count == TA_INLINE_FIELDS &&
+                   ta_image_field(&record->fields[0].key) && ta_image_field(&record->fields[1].key) &&
+                   !ta_own_key(record, &pair->key)) {
+            shape = ta_extend_shape(state, NULL, &record->fields[0].key);
+            if (shape) shape = ta_extend_shape(state, shape, &record->fields[1].key);
+            if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+    }
+    if (shape && shape->count < TA_SHAPE_FIELDS) {
+        const ta_record_shape *next = ta_extend_shape(state, shape, &pair->key);
+        if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (record->field_count == TA_INLINE_FIELDS) {
+            uint64_t first = record->fields[0].value, second = record->fields[1].value;
+            record->compact.values[0] = first;
+            record->compact.values[1] = second;
+        }
+        record->compact.values[shape->count] = pair->value;
+        record->compact.shape = next;
+        record->field_count = TA_RECORD_SHAPED;
+        return true;
+    }
+    return ta_record_put(record, pair, &state->managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
 static bool ta_record_lookup(const ta_record *record, const ta_key *key, uint64_t *value)
 {
     for (; record; record = record->prototype)
@@ -3579,7 +3619,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
                 } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 return ta_push_slot(state, value);
             }
-            if (!ta_record_put(record, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_put_data_field(state, record, &pair)) return false;
             ta_invalidate_fields(state);
         } else {
             bool found = ta_record_lookup(record, &pair.key, &value.bits);
@@ -4919,15 +4959,7 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
             ta_map_pair pair = {.value = state->values[--state->value_count].bits};
             int32_t name = (int32_t)ta_pop(state);
             if (!ta_property_key(state, ta_pack_value(TA_STRING, name), &pair.key)) return false;
-            if (pair.key.type != TA_STRING || name < 0) return ta_new_record(state, state->root, &pair);
-            const ta_record_shape *shape = ta_extend_shape(state, NULL, &pair.key);
-            if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (!ta_new_record(state, state->root, NULL)) return false;
-            ta_record *obj = ta_record_at(state, state->values[state->value_count - 1].number);
-            obj->field_count = TA_RECORD_SHAPED;
-            obj->compact.shape = shape;
-            obj->compact.values[0] = pair.value;
-            return true;
+            return ta_new_record(state, state->root, &pair);
         }
         return ta_new_record(state, state->root, NULL);
     }
@@ -4952,14 +4984,7 @@ static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intri
     } else {
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
-        const ta_record_shape *shape = record->field_count == TA_RECORD_SHAPED ? record->compact.shape : NULL;
-        if (shape && shape->count < TA_SHAPE_FIELDS && pair.key.type == TA_STRING && pair.key.value >= 0 &&
-            ta_shape_find(shape, &pair.key) == shape->count) {
-            const ta_record_shape *next = ta_extend_shape(state, shape, &pair.key);
-            if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            record->compact.values[shape->count] = pair.value;
-            record->compact.shape = next;
-        } else if (!ta_record_put(record, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_put_data_field(state, record, &pair)) return false;
     }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
