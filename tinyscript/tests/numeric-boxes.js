@@ -39,6 +39,7 @@ export function storeBoxes() {
     // Drop the inputs before the embedding test collects and compacts this realm.
     globalThis.savedInteger = Object(0x123456789abcedf0123456789abcedf0123456789abcn);
     globalThis.savedNumber = new Number(-0);
+    globalThis.savedBoolean = Object(false);
     globalThis.savedString = Object("short" + 3);
     globalThis.savedChar = new String("a".charAt(0));
     globalThis.savedPoint = Object(String.fromCodePoint(0x1fab2));
@@ -51,5 +52,6 @@ export function inspectBoxes() {
     if (globalThis.savedInteger.note !== "kept" || 1 / globalThis.savedNumber.valueOf() !== -Infinity) return 2;
     if (globalThis.savedString[5] !== "3" || globalThis.savedString.valueOf() !== "short3") return 3;
     if (globalThis.savedChar[0] !== "a" || globalThis.savedPoint[1] !== "\udeb2") return 4;
+    if (globalThis.savedBoolean.valueOf() !== false || Object.getPrototypeOf(globalThis.savedBoolean) !== Boolean.prototype) return 5;
     return 0;
 }

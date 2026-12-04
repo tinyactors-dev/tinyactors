@@ -3149,7 +3149,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         return true;
     }
-    if (body->original_intrinsics && !ta_pending_construct(expression) && (ta_is(token, "Number") || ta_is(token, "BigInt") || ta_is(token, "String")) &&
+    if (body->original_intrinsics && !ta_pending_construct(expression) && (ta_is(token, "Boolean") || ta_is(token, "Number") || ta_is(token, "BigInt") || ta_is(token, "String")) &&
         reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(") &&
         !ta_local(body, token.text) && !ta_module_name(body->program, reader->source_index, token.text) &&
         ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX)
@@ -3224,7 +3224,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "JSON") ||
-                ta_is(token, "Boolean") || ta_is(token, "Reflect") || ta_is(token, "Symbol")) &&
+                ta_is(token, "Reflect") || ta_is(token, "Symbol")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -4762,7 +4762,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
             bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
+            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -6619,7 +6619,7 @@ static void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, siz
         const ta_token *t = &reader->source->tokens[i];
         if (t->closure) return;
         if (ta_is(t[1], "(")) {
-            unsigned slot = ta_is(t[0], "Number") ? TA_CTOR_NUMBER :
+            unsigned slot = ta_is(t[0], "Boolean") ? TA_CTOR_BOOLEAN : ta_is(t[0], "Number") ? TA_CTOR_NUMBER :
                 ta_is(t[0], "BigInt") ? TA_CTOR_BIGINT : ta_is(t[0], "String") ? TA_CTOR_STRING : 0;
             if (slot) { conversions[slot] = t; found = true; }
         }
