@@ -1892,6 +1892,21 @@ static bool ta_require_reference(ta_reader *reader, ta_body *body, ta_token name
     return true;
 }
 
+/* A compound assignment or update reads its reference before evaluating the
+ * RHS. After this check the ordinary binding emitter can use the global key. */
+static bool ta_global_update_target(ta_reader *reader, ta_body *body, ta_token name, ta_binding *out)
+{
+    if (!name.identifier || ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX)
+        return ta_error(reader, "unsupported update target");
+    uint32_t key;
+    if (!ta_intern_string(reader, body, name, &key, NULL)) return false;
+    ta_global_has(body, key);
+    if (!ta_require_reference(reader, body, name)) return false;
+    *out = (ta_binding){.name = name.text, .slot = key, .global = true, .writable = true,
+                        .type = TA_DYNAMIC, .declaration = UINT32_MAX};
+    return true;
+}
+
 static bool ta_global_read(ta_reader *reader, ta_body *body, ta_token name, bool required)
 {
     uint32_t offset;
@@ -2146,6 +2161,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                     return ta_error(reader, "member update is unsupported");
             }
             uint8_t opcode = ta_is(prefix ? token : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
+            if (!binding) {
+                if (!ta_global_update_target(reader, body, prefix ? next : token, &location)) return false;
+                binding = &location;
+            }
             if (!ta_update_local(reader, body, binding, opcode, prefix ? TA_PREFIX_UPDATE : TA_POSTFIX_UPDATE)) return false;
             expression->types[expression->depth++] = binding->type;
             expression->wants_operand = false;
@@ -4202,6 +4221,31 @@ static bool ta_log(ta_reader *reader, ta_body *body)
 
 typedef struct { ta_binding *binding; uint8_t opcode; } ta_assignment_operation;
 
+static bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
+{
+    if (!token.text.length || token.text.data[token.text.length - 1] != '=') return false;
+    static const struct { const char *text; uint8_t opcode; } operators[] = {
+        {"=", 0},
+        {"+=", TA_OP_F64_ADD},
+        {"-=", TA_OP_F64_SUB},
+        {"*=", TA_OP_F64_MUL},
+        {"%=", TA_NUMERIC_REMAINDER},
+        {"&=", TA_OP_I32_AND},
+        {"|=", TA_OP_I32_OR},
+        {"^=", TA_OP_I32_XOR},
+        {"<<=", TA_OP_I32_SHL},
+        {">>=", TA_OP_I32_SHR_S},
+        {">>>=", TA_OP_I32_SHR_U},
+        {"/=", TA_OP_F64_DIV},
+    };
+    for (unsigned i = 0; i < sizeof operators / sizeof operators[0]; ++i) {
+        if (!ta_is(token, operators[i].text)) continue;
+        *opcode = operators[i].opcode;
+        return true;
+    }
+    return false;
+}
+
 static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operation operation)
 {
     ta_binding *binding = operation.binding;
@@ -4392,20 +4436,16 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         ta_write_byte(&body->writer, TA_OP_DROP);
         return ta_end_statement(reader);
     }
-    if (binding != NULL && reader->position + 1 < reader->source->count) {
-        ta_token next = reader->source->tokens[reader->position + 1];
-        if (ta_is(next, "=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, 0});
-        if (ta_is(next, "+=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_ADD});
-        if (ta_is(next, "-=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_SUB});
-        if (ta_is(next, "*=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_MUL});
-        if (ta_is(next, "%=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_NUMERIC_REMAINDER});
-        if (ta_is(next, "&=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_AND});
-        if (ta_is(next, "|=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_OR});
-        if (ta_is(next, "^=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_XOR});
-        if (ta_is(next, "<<=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHL});
-        if (ta_is(next, ">>=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHR_S});
-        if (ta_is(next, ">>>=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_I32_SHR_U});
-        if (ta_is(next, "/=")) return ta_assignment(reader, body, (ta_assignment_operation){binding, TA_OP_F64_DIV});
+    if (head.identifier && reader->position + 1 < reader->source->count) {
+        uint8_t opcode;
+        if (ta_assignment_opcode(reader->source->tokens[reader->position + 1], &opcode)) {
+            if (!binding) {
+                if (!opcode) return ta_error(reader, "unsupported assignment target");
+                if (!ta_global_update_target(reader, body, head, &location)) return false;
+                binding = &location;
+            }
+            return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode});
+        }
     }
     if (reader->position + 1 < reader->source->count) {
         ta_token next = reader->source->tokens[reader->position + 1];
@@ -4415,6 +4455,10 @@ static bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if ((prefix || (binding && ta_update_token(next) && ta_same_line_after(reader))) &&
             (ta_is(ta_peek(&after), ";") || ta_is(ta_peek(&after), "}") || !ta_peek(&after).text.length)) {
             const ta_binding *target = prefix ? ta_resolve_value(reader, body, next.text, &location) : binding;
+            if (!target) {
+                if (!ta_global_update_target(reader, body, prefix ? next : head, &location)) return false;
+                target = &location;
+            }
             uint8_t opcode = ta_is(prefix ? head : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
             return ta_update_local(reader, body, target, opcode, TA_DISCARD_UPDATE) && ta_end_statement(reader);
         }

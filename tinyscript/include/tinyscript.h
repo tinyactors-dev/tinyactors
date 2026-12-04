@@ -151,6 +151,11 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_module *module
  * value and sets the slot to undefined. */
 ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, uint32_t slot,
                                               const ta_tinyscript_value *value);
+/* Install or update a host-owned, non-enumerable global between calls.
+ * The name slot holds a string. The value is copied by identity and stays
+ * rooted when its input slot is reused. Existing guest properties and
+ * standard global constants cannot be replaced by this operation. */
+ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, uint32_t name_slot, uint32_t value_slot);
 /* Exchange one definite-length CBOR data value between calls. Records use
  * text keys. Arrays, UTF-8 strings, Numbers, tagged BigInts, booleans, null
  * and undefined retain their JavaScript types. A rejected import preserves

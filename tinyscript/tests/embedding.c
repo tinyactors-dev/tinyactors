@@ -363,6 +363,30 @@ static int script_units(regions memory)
                  "diagnose script lexical declarations until realm lexical bindings are implemented");
 }
 
+static int host_globals(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/global-object.js");
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    if (!check(module && ta_tinyscript_open_realm(module, workspace, 2, &realm) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "channelName", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "channelValue", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realm, 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_bind_global(realm, 0, 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 1, NULL) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        run_export(realm, "inspectChannel", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
+        "host-owned property remains rooted, hidden and read-only after collection")) return 0;
+    return check(run_export(realm, "reservedName", NULL, 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_bind_global(realm, 0, 1) == TA_TINYSCRIPT_INVALID &&
+        ta_tinyscript_bind_global(realm, 1, 0) == TA_TINYSCRIPT_INVALID,
+        "the host cannot replace a standard global or bind a non-string key");
+}
+
 static int global_environment(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/global-object.js");
@@ -1171,7 +1195,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!unicode_boundary() || !global_environment(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!unicode_boundary() || !global_environment(memory) || !host_globals(memory) || !script_units(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

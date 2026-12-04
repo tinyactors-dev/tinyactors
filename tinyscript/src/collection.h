@@ -10,6 +10,7 @@ typedef struct {
     ta_bytes tail;
     double value;
     uint8_t type;
+    bool host_owned; /* Installed and updated only by the embedding application. */
     bool hidden; /* Non-enumerable own property. Not part of key identity. */
 } ta_key;
 
@@ -43,6 +44,7 @@ uint32_t ta_table_advance(const ta_ordered_table *table, ta_table_cursor *cursor
 bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena);
 /* -1 on allocation failure, otherwise the JavaScript deletion result. */
 int ta_map_delete(ta_ordered_table *map, const ta_key *key, ta_arena *arena);
+const ta_key *ta_stored_key(const ta_ordered_table *table, const ta_key *key);
 bool ta_map_get(const ta_ordered_table *map, const ta_key *key, uint64_t *value);
 bool ta_set_copy(ta_ordered_table *empty, const ta_ordered_table *source, ta_arena *arena);
 bool ta_set_add(ta_ordered_table *set, const ta_key *key, ta_arena *arena);

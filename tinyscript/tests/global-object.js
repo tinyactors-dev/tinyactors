@@ -30,3 +30,14 @@ function queueExists(realm) { return Object.hasOwn(realm, "queue"); }
 export function publishedSize() {
     return typeof queue === "undefined" ? 0 : Number(queue.items.length);
 }
+
+export function channelName() { return "channel"; }
+export function reservedName() { return "Infinity"; }
+export function channelValue() { return {generation: 2}; }
+export function inspectChannel() {
+    try { Object.create(globalThis).channel = 3; return 0; }
+    catch (e) { if (e.name !== "TypeError") return 0; }
+    try { channel = "changed"; return 0; }
+    catch (e) { if (e.name !== "TypeError" || Object.keys(globalThis).length !== 0) return 0; }
+    return Number(channel.generation);
+}
