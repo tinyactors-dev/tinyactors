@@ -45,9 +45,12 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
     }
     ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag);
     uint8_t frame[TA_MAX_PARAMETERS];
-    for (uint32_t i = 0; i < image->call_arity - 1; ++i) frame[i] = TA_DYNAMIC;
+    for (uint32_t i = 0; i < image->call_arity; ++i) frame[i] = TA_DYNAMIC;
+    if (image->table_count) {
+        frame[image->call_arity] = TA_BOOLEAN; /* Guest frame has a new.target lane. */
+        ta_type(writer, (ta_bytes){frame, image->call_arity + 1}, TA_DYNAMIC);
+    }
     frame[image->call_arity - 1] = TA_BOOLEAN; /* i32 count after all i64 lanes */
-    if (image->table_count) ta_type(writer, (ta_bytes){frame, image->call_arity}, TA_DYNAMIC);
     for (uint32_t index = 0; index < types->count; ++index) {
         uint8_t signature = types->signatures[index];
         if (ta_signatures[signature].frame) {

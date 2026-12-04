@@ -41,7 +41,7 @@ enum {
     TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
-    TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 3, /* Receiver, callee and actual count. */
+    TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
