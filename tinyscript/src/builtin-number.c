@@ -18,8 +18,8 @@ bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
 
 bool ta_ascii_value(ta_tinyscript_invocation *state, ta_bytes ascii)
 {
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *units = ta_allocate(&state->managed, ascii.length * 2, 1);
+    ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(&state->hot.managed, ascii.length * 2, 1);
     if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = (ta_buffer){units, ascii.length * 2, 0};
     ta_writer writer = {storage, false};
@@ -97,8 +97,8 @@ bool ta_numeric_global(ta_tinyscript_invocation *state, uint32_t id, ta_binary64
  * shared by the runtime. Only the realm's property slots are mutable. */
 bool ta_get_math_object(ta_tinyscript_invocation *state)
 {
-    if (state->math_object) return ta_push(state, state->math_object);
-    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
+    if (state->hot.well_known[TA_WELL_KNOWN_MATH]) return ta_push(state, state->hot.well_known[TA_WELL_KNOWN_MATH]);
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->hot.root, NULL)) return false;
     ta_record *math = ta_record_at(state, ta_pop(state));
     for (unsigned i = 0; i < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++i) {
         ta_key key = {.type = TA_STRING, .value = TA_MATH_NAME_REFERENCE + (int32_t)i, .read_only = true, .permanent = true};
@@ -112,7 +112,7 @@ bool ta_get_math_object(ta_tinyscript_invocation *state)
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_hidden_field(state, math, tag, ta_pack_value(TA_STRING, TA_FIELD_MATH))) return false;
-    state->math_object = math->identity;
+    state->hot.well_known[TA_WELL_KNOWN_MATH] = math->identity;
     return ta_push(state, math->identity);
 }
 
@@ -121,18 +121,18 @@ bool ta_math_original(ta_tinyscript_invocation *state)
     int32_t name = (int32_t)ta_pop(state);
     /* Even a read from a fresh array can invoke an inherited getter which
      * replaces a binding used later in this otherwise scalar kernel. */
-    if (state->has_guest_accessors) return ta_push(state, 0);
-    if (!state->global_object) return ta_push(state, 1);
+    if (state->hot.has_guest_accessors) return ta_push(state, 0);
+    if (!state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) return ta_push(state, 1);
     ta_key math = ta_fixed_key(TA_FIELD_MATH);
     uint64_t value;
-    const ta_record *env = ta_record_at(state, state->script_environment);
-    const ta_record *global = ta_record_at(state, state->global_object);
+    const ta_record *env = ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT]);
+    const ta_record *global = ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]);
     if ((env && ta_record_own(env, &math, &value) && value != ta_var_marker()) ||
-        !ta_record_own(global, &math, &value) || value != ta_pack_value(TA_RECORD, state->math_object).bits)
+        !ta_record_own(global, &math, &value) || value != ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_MATH]).bits)
         return ta_push(state, 0);
     ta_key member = {.type = TA_STRING, .value = name};
     if (!ta_make_key(state, &member)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_record_own(ta_record_at(state, state->math_object), &member, &value) ||
+    if (!ta_record_own(ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_MATH]), &member, &value) ||
         ta_tag_kind(value) != TA_NATIVE) return ta_push(state, 0);
     for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
         unsigned id = ta_math_functions[i];

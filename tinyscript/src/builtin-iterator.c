@@ -15,7 +15,7 @@ bool ta_string_iter_element(ta_tinyscript_invocation *state)
 bool ta_iterator_make(ta_tinyscript_invocation *state)
 {
     unsigned mode = (uint32_t)(int32_t)ta_pop(state);
-    ta_binary64 source = state->values[--state->value_count];
+    ta_binary64 source = state->hot.values[--state->hot.value_count];
     uint8_t kind = ta_tag_kind(source.bits);
     double ref = ta_unpack_scalar(source);
     bool empty = mode == TA_ITER_OPTIONAL && (kind == TA_VOID || kind == TA_NULL);
@@ -26,7 +26,7 @@ bool ta_iterator_make(ta_tinyscript_invocation *state)
     if (ta_collection_type(kind)) {
         ta_ordered_table *table = ta_table_at(state, ref, kind);
         if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_table_observe(table, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_table_observe(table, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else if (kind == TA_ARRAY) {
         if (!ta_array_at(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     } else if (kind == TA_STRING && mode == TA_ITER_DEFAULT) {
@@ -34,7 +34,7 @@ bool ta_iterator_make(ta_tinyscript_invocation *state)
         if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     } else if (!empty) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode == TA_ITER_DEFAULT) mode = kind == TA_MAP ? TA_ITER_ENTRIES : TA_ITER_VALUES;
-    ta_iterator *iterator = ta_allocate(&state->managed, sizeof *iterator, _Alignof(ta_iterator));
+    ta_iterator *iterator = ta_allocate(&state->hot.managed, sizeof *iterator, _Alignof(ta_iterator));
     if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *iterator = (ta_iterator){.receiver = ref, .source = kind, .mode = (uint8_t)mode, .done = empty, .current = ta_tag_prefix(TA_VOID)};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator});
@@ -42,8 +42,8 @@ bool ta_iterator_make(ta_tinyscript_invocation *state)
 
 bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint64_t value)
 {
-    ta_array *array = ta_allocate(&state->managed, sizeof *array, _Alignof(ta_array));
-    uint64_t *elements = ta_allocate(&state->managed, 2 * sizeof *elements, _Alignof(uint64_t));
+    ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
+    uint64_t *elements = ta_allocate(&state->hot.managed, 2 * sizeof *elements, _Alignof(uint64_t));
     if (!array || !elements) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     elements[0] = key;
     elements[1] = value;
@@ -119,10 +119,10 @@ static bool ta_iteration_record(ta_tinyscript_invocation *state, const ta_iterat
         if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         state->iterator_result_layout = shape->identity;
     }
-    if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
-    ta_record *record = ta_record_at(state, state->values[state->value_count - 1].number);
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->hot.root, NULL)) return false;
+    ta_record *record = ta_record_at(state, state->hot.values[state->hot.value_count - 1].number);
     record->field_count = TA_RECORD_SHAPED;
-    record->compact.shape = state->objects[-(ptrdiff_t)state->iterator_result_layout].value.shape;
+    record->compact.shape = state->hot.objects[-(ptrdiff_t)state->iterator_result_layout].value.shape;
     record->compact.values[0] = it->current;
     record->compact.values[1] = ta_pack_value(TA_BOOLEAN, it->done).bits;
     record->compact.overflow = NULL;
@@ -168,27 +168,27 @@ bool ta_iterator_properties(ta_tinyscript_invocation *state, ta_binary64 *receiv
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
     if (!it->properties) {
-        if (!state->iterator_base) {
-            if (!ta_ensure_root(state) || !ta_new_record(state, state->root, NULL)) return false;
+        if (!state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]) {
+            if (!ta_ensure_root(state) || !ta_new_record(state, state->hot.root, NULL)) return false;
             ta_record *base = ta_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, base, ta_protocol_key(TA_WELL_KNOWN_ITERATOR),
                                  ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR))) return false;
-            state->iterator_base = base->identity;
+            state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE] = base->identity;
         }
         unsigned family = ta_iterator_family(it);
-        if (!state->iterator_species[family]) {
+        if (!state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + family]) {
             static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator"};
-            if (!ta_new_record(state, ta_record_at(state, state->iterator_base), NULL)) return false;
+            if (!ta_new_record(state, ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]), NULL)) return false;
             ta_record *species = ta_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, species, ta_fixed_key(TA_FIELD_NEXT),
                                  ta_pack_value(TA_NATIVE, ta_iterator_next_id(it))) ||
                 !ta_ascii_value(state, ta_text(labels[family]))) return false;
             ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
             tag.read_only = true;
-            if (!ta_hidden_field(state, species, tag, state->values[--state->value_count])) return false;
-            state->iterator_species[family] = species->identity;
+            if (!ta_hidden_field(state, species, tag, state->hot.values[--state->hot.value_count])) return false;
+            state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + family] = species->identity;
         }
-        if (!ta_new_record(state, ta_record_at(state, state->iterator_species[family]), NULL)) return false;
+        if (!ta_new_record(state, ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + family]), NULL)) return false;
         it->properties = (uint32_t)ta_pop(state);
     }
     *receiver = ta_pack_value(TA_RECORD, it->properties);
