@@ -614,6 +614,53 @@ static void ta_string_hint(ta_writer *w)
     ta_write_byte(w, TA_OP_I32_OR);
 }
 
+/* IsRegExp (ECMA-262, 7.2.8) for the search string of includes, startsWith and endsWith, before
+ * ToString: an object whose Symbol.match is truthy is refused. */
+static bool ta_regexp_argument(ta_reader *reader, ta_body *body, uint32_t argument)
+{
+    ta_writer *w = &body->writer;
+    uint32_t matcher = ta_frame_local(body->function, TA_DYNAMIC);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, argument);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, UINT64_C(0xffffffff00000000));
+    ta_write_byte(w, TA_OP_I64_AND);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_RECORD));
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, argument);
+    ta_integer(w, (uint32_t)TA_WELL_KNOWN_MATCH);
+    ta_box_value(body, TA_SYMBOL);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, matcher);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_VOID));
+    ta_write_byte(w, TA_OP_I64_NE);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, matcher);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("The search string must not be a regular expression")))
+        return false;
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    ta_write_byte(w, TA_OP_END);
+    return true;
+}
+
+/* ToString refuses a Symbol, whether the argument was one or its conversion made one. */
+static bool ta_symbol_argument(ta_reader *reader, ta_body *body)
+{
+    ta_writer *w = &body->writer;
+    uint32_t text = ta_frame_local(body->function, TA_DYNAMIC);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, text);
+    ta_search_type(body, text, TA_NAME_SYMBOL);
+    ta_empty_block(w, TA_OP_IF);
+    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Cannot convert a Symbol to a string"))) return false;
+    ta_write_byte(w, TA_OP_END);
+    return true;
+}
+
 bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
 {
     bool needed = false;
@@ -713,8 +760,12 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
         for (unsigned i = 0; i < count; ++i) {
             ta_index_instruction(w, TA_OP_LOCAL_GET, i);
             if (!(mask & (1u << i))) continue;
-            ta_integer(w, ta_intrinsics[id].coerce_hint);
+            unsigned argument_hint = ta_intrinsics[id].coerce_hint[i];
+            if (id >= TA_INTRINSIC_STRING_INCLUDES && id <= TA_INTRINSIC_STRING_ENDS_WITH && i == 1 &&
+                !ta_regexp_argument(&reader, &body, i)) return false;
+            ta_integer(w, argument_hint);
             ta_call_definition(&body, driver);
+            if (argument_hint == TA_HINT_TEXT && !ta_symbol_argument(&reader, &body)) return false;
             if (id == TA_INTRINSIC_VALUE_ARITHMETIC && i == 0) {
                 /* ToNumeric(lhs) can throw before any coercion of rhs. */
                 unsigned number = ta_frame_local(fn, TA_DYNAMIC);

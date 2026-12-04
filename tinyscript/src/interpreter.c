@@ -828,8 +828,8 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
  * conversion. Primitive operations keep their original native kernel. */
 static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_prepared_function *import, unsigned intrinsic)
 {
-    const ta_binary64 *args = state->hot.values + state->hot.value_count - import->type->count;
-    unsigned mask = ta_intrinsics[intrinsic].coerce_mask;
+    const ta_binary64 *args = state->hot.values + state->hot.value_count - import->coercion_depth;
+    unsigned mask = import->coercion_mask;
     if (intrinsic == TA_INTRINSIC_PROPERTY_READ || intrinsic == TA_INTRINSIC_PROPERTY_WRITE ||
         intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {
         uint8_t receiver = ta_tag_kind(args[0].bits);

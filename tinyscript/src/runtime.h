@@ -78,6 +78,9 @@ typedef struct {
     ta_bytes name;
     uint32_t name_offset;
     uint8_t callable_kind, source_arity;
+    /* The adapter's arguments start coercion_depth values below the top: bit 0 of coercion_mask that
+     * value, bit 1 the next. */
+    uint8_t coercion_depth, coercion_mask;
     ta_instruction *instructions;
     uint32_t count;
     uint32_t local_count;
