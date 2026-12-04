@@ -825,6 +825,7 @@
     <signature name="record-field" arguments="i32 i32" result="i64" extension="object"/>
     <signature name="record-init" arguments="i32 i64 i64" result="i32" extension="object"/>
     <signature name="numeric-operation" arguments="i64 i64 i32" result="i64" extension="value"/>
+    <signature name="shape-slot" arguments="i64 i32 i32" result="i64" extension="object"/>
     <signature name="tagged-step" arguments="i64 i32" result="i64" extension="value"/>
     <signature name="ordered-comparison" arguments="i64 i64 i32" result="i32" extension="value"/>
     <signature name="numeric-span" arguments="i64 i64 i64" result="f64" extension="array"/>
@@ -1022,6 +1023,7 @@
     <intrinsic id="182" name="number_prototype" type="void-to-i32" extension="object"/>
     <intrinsic id="183" name="number_power" type="numbers-to-number" extension="arithmetic"/>
     <intrinsic id="184" name="bigint_power" type="pair-to-i32" extension="bigint"/>
+    <intrinsic id="185" name="shape_read" type="shape-slot" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

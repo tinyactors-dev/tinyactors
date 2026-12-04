@@ -3176,6 +3176,27 @@ static bool ta_change_parent(ta_tinyscript_invocation *state, ta_record *record,
     return true;
 }
 
+/* A source type predicts an own slot. Validate its live key before
+ * reading the value, including after dictionary promotion or reinsertion. */
+static bool ta_read_own_slot(const ta_record *record, uint32_t slot, ta_field_read *read)
+{
+    const ta_key *key;
+    uint64_t value;
+    if (record->field_count == TA_RECORD_TABLE) {
+        const ta_ordered_table *table = &record->properties;
+        if (table->dense || slot >= table->used) return false;
+        key = &table->entries[slot].key;
+        value = table->values[slot];
+    } else {
+        if (slot >= record->field_count) return false;
+        key = &record->fields[slot].key;
+        value = record->fields[slot].value;
+    }
+    if (key->type != TA_STRING || key->value != read->name || value == ta_tag_prefix(0)) return false;
+    read->value = value;
+    return true;
+}
+
 static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
 {
     ta_field_read *cached = &state->fields[(read->object ^ (uint32_t)read->name) % TA_FIELD_CACHE_SIZE];
@@ -6857,14 +6878,22 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
-                if (intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD || intrinsic == TA_INTRINSIC_VALUE_READ_FIELD) {
+                if (intrinsic == TA_INTRINSIC_SHAPE_READ || intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD || intrinsic == TA_INTRINSIC_VALUE_READ_FIELD) {
+                    bool hinted = intrinsic == TA_INTRINSIC_SHAPE_READ;
+                    bool tagged = intrinsic != TA_INTRINSIC_OBJECT_READ_FIELD;
+                    uint32_t slot = hinted ? (uint32_t)(int32_t)ta_pop(invocation) : 0;
                     int32_t name = (int32_t)ta_pop(invocation);
                     ta_binary64 receiver = invocation->values[invocation->value_count - 1];
-                    if (intrinsic == TA_INTRINSIC_VALUE_READ_FIELD && ta_tag_kind(receiver.bits) != TA_RECORD)
+                    if (tagged && ta_tag_kind(receiver.bits) != TA_RECORD)
                         return ta_push_slot(invocation, ta_pack_value(TA_STRING, name)) && ta_property_access(invocation, TA_INTRINSIC_PROPERTY_READ);
                     --invocation->value_count;
-                    uint32_t ref = intrinsic == TA_INTRINSIC_VALUE_READ_FIELD ? (uint32_t)receiver.bits : (uint32_t)(int32_t)receiver.number;
+                    uint32_t ref = tagged ? (uint32_t)receiver.bits : (uint32_t)(int32_t)receiver.number;
                     ta_field_read read = {.name = name, .object = ref};
+                    if (hinted) {
+                        const ta_record *record = ta_record_at(invocation, ref);
+                        if (record && ta_read_own_slot(record, slot, &read))
+                            return ta_push_slot(invocation, (ta_binary64){.bits = read.value});
+                    }
                     return ta_read_field(invocation, &read) ? ta_push_slot(invocation, (ta_binary64){.bits = read.value}) :
                         ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
