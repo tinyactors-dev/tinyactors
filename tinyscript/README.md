@@ -464,7 +464,7 @@ the plan, so update both in one commit):
 | p1-instructions | todo | recent and reduction ahead of QuickJS-ng |
 | p1-state | todo | A session is stored as its values |
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
-| p1-errors | todo | An uncaught exception says what and where |
+| p1-errors | done (fca4af4a) | An uncaught exception says what and where |
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
 | p2-globals | done (b25af893) | Every built-in global is a first-class value |

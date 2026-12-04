@@ -2247,12 +2247,12 @@ while (true) {
         <work>
           <step>List the behaviours the W3C suite needs in sloppy form and add the entries.</step>
           <step>Make strict mode the only mode outside those entries.</step><step>Run test262's non-module tests as script entries through a script mode of the CLI (d-test262-scripts).</step>
-        </work>
+        <step>Report a with statement as the early error strict mode makes it, not as outside the profile; and give an import the CLI cannot read a diagnostic of its own instead of a syntax error (p1-errors left both).</step></work>
         <done-when>
           <check kind="suite">g-w3c holds, and test262's strict results do not regress.</check>
         </done-when>
       </packet>
-      <packet id="p1-errors" status="todo" after="p0-land" decisions="d-thrown-reply">
+      <packet id="p1-errors" status="done" after="p0-land" decisions="d-thrown-reply" landed="fca4af4a">
         <title>An uncaught exception says what and where</title>
         <covers feature="language:exceptions"/>
         <now>The CLI reports an uncaught exception as "uncaught exception".</now>
