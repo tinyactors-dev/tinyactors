@@ -194,6 +194,8 @@ bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
     image->count = count;
     image->root = trace.heap.root;
     ta_image_read_only_keys(&image->read_only_keys, image->top, count);
+    for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i)
+        if (!image->well_known[i]) image->session_well_known[image->session_well_known_count++] = (uint8_t)i;
     arena->used = (size_t)((uint8_t *)(slots + count) - arena->data);
     return true;
 }

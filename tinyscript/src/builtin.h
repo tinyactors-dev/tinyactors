@@ -225,8 +225,9 @@ typedef struct {
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
     uint32_t image_slot_count;
-    uint32_t well_known[TA_WELL_KNOWN_COUNT];
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
+    /* The image's, swapped in with the session's own entries over them (ta_image_heap). */
+    uint32_t well_known[TA_WELL_KNOWN_COUNT];
     /* From here on, initialized by live range or cache sentinel. */
     ta_binary64 values[TA_VALUE_DEPTH];
     struct { int32_t name; ta_key key; } image_keys[TA_IMAGE_KEY_CACHE];
@@ -831,6 +832,7 @@ static inline uint32_t ta_well_known_id(const ta_tinyscript_executor *state, uin
     return ta_hot_view(state)->well_known[id];
 }
 
+/* A session sets only the ids its module's image left 0; a session's record keeps those alone. */
 static inline void ta_set_well_known(ta_tinyscript_executor *state, uint32_t id, uint32_t handle)
 {
     ta_hot(state)->well_known[id] = handle;

@@ -105,6 +105,10 @@ typedef struct {
     const ta_object *top;
     uint32_t count;
     uint32_t well_known[TA_WELL_KNOWN_COUNT];
+    /* The ids the image left 0, which a session may set (its global object, its script
+     * environment): a session keeps only these in its record (ta_tinyscript_invocation). */
+    uint8_t session_well_known[TA_WELL_KNOWN_COUNT];
+    uint32_t session_well_known_count;
     const ta_record *root;
     ta_key_filter read_only_keys; /* Every read-only key the image's records hold. */
     bool has_guest_accessors;
@@ -214,8 +218,7 @@ typedef struct ta_overflow { struct ta_overflow *next; size_t bytes; uint8_t *st
 /* A heap from the host's allocator: its main block and the overflow blocks allocations that did not
  * fit its gap took between safe points. The next safe point (ta_heap_safe_point) compacts them all
  * into one main block. Empty (no allocate) for a heap in a caller's workspace. */
-struct ta_arena_spill {
-    ta_tinyscript_allocator allocator;
+struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. */
     uint8_t *main;        /* The main block: payloads, gap, handles, then linear memory. */
     size_t main_bytes;
     ta_overflow *blocks;  /* Newest first. */
@@ -239,6 +242,7 @@ struct ta_tinyscript_invocation {
     ta_arena_spill spill;
     _Alignas(8) uint8_t hot[TA_SESSION_HOT_BYTES];
     _Alignas(8) uint8_t rest[TA_SESSION_REST_BYTES];
+    uint32_t well_known[]; /* The module's session_well_known entries, in their order. */
 };
 
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
