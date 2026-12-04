@@ -96,7 +96,11 @@ The executable profile includes scalar numbers and booleans, local bindings,
 numeric expressions, conditional expressions, statically typed nullish coalescing,
 direct function calls, named imports, if/else, while,
 classic for loops, break and continue, and host output. Conditions use JavaScript
-truth conversion for Number, boolean, BigInt, null and undefined. Conditional branches
+truth conversion for Number, boolean, BigInt, string, null and undefined.
+String literals retain their UTF-16 code units in the image. Internal functions
+can accept and return strings, compare them, and read their length. Passing a
+literal through a branch or function needs no heap allocation. Console output
+converts lone surrogates to the UTF-8 replacement character. Conditional branches
 and logical operands currently need matching representations. Only the selected
 branch runs and logical expressions preserve the selected operand. The compiler deliberately restricts argument and return
 representations, assignment, lexical shadowing, and decimal literals. The

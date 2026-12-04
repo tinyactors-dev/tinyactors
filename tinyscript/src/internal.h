@@ -18,6 +18,7 @@ enum {
     TA_BREAK_LOOP,
     TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
+    TA_STRING = 3, /* Immutable UTF-16 record in image memory. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,
@@ -28,7 +29,7 @@ enum {
 
 static inline uint8_t ta_wasm_type(uint8_t type)
 {
-    return type == TA_BIGINT || type == TA_NULL ? TA_BOOLEAN : type;
+    return type == TA_BIGINT || type == TA_NULL || type == TA_STRING ? TA_BOOLEAN : type;
 }
 
 typedef struct {
@@ -111,6 +112,8 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
 typedef struct { uint32_t transitions; uint32_t accepting; } ta_regex_table;
+bool ta_string_decode(ta_bytes literal, ta_buffer *units);
+bool ta_string_utf8(ta_bytes units, ta_buffer *output);
 bool ta_compile_regex(ta_bytes pattern, ta_buffer *data, ta_regex_table *table);
 
 #endif

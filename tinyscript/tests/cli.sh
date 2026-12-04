@@ -66,6 +66,26 @@ OUTPUT
 "$binary" compile --out "$scratch/build/" tests/math.js
 "$binary" run "$scratch/build/math.wasm" > "$scratch/actual-math"
 cmp "$scratch/expected-math" "$scratch/actual-math"
+cat > "$scratch/strings.js" <<'SOURCE'
+export function main() {
+    console.log("🪲\uD83E\uDEB2\u{1FAB2}");
+    console.log("\uD800x\uDC00");
+    console.log("\x41\u{000000000042}\q");
+    console.log("a\0b\b\v\f");
+}
+SOURCE
+printf '🪲🪲🪲\n�x�\nABq\na\000b\010\013\014\n' > "$scratch/expected-strings"
+"$binary" compile --out "$scratch/build/" "$scratch/strings.js"
+"$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
+cmp "$scratch/expected-strings" "$scratch/actual-strings"
+printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\n' > "$scratch/expected-strings"
+"$binary" compile --out "$scratch/build/" tests/strings.ts
+"$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
+cmp "$scratch/expected-strings" "$scratch/actual-strings"
+for escape in '\01' '\9' '\xGG' '\uDA' '\u{}' '\u{110000}'; do
+    printf 'export function main() { console.log("%s"); }\n' "$escape" > "$scratch/invalid-string.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-string.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
 # Every printed probe is an observable effect from a selected operand.
 cat > "$scratch/expected-choices" <<'OUTPUT'
 2
