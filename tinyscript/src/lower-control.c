@@ -15,18 +15,62 @@ typedef struct {
     bool single; /* Close when one complete statement has been emitted. */
 } ta_scope;
 
+/* The token of a for head's keyword (in or of) at the top level, before a
+ * semicolon or the closing parenthesis; UINT32_MAX when there is none. A
+ * property name (x.of) is not the keyword. */
+static uint32_t ta_head_keyword(const ta_reader *reader, const char *keyword)
+{
+    const ta_token *tokens = reader->source->tokens;
+    for (uint32_t i = reader->position, depth = 0; i < reader->source->count; ++i) {
+        if (ta_is(tokens[i], "(") || ta_is(tokens[i], "[") || ta_is(tokens[i], "{")) ++depth;
+        else if (ta_is(tokens[i], ")") || ta_is(tokens[i], "]") || ta_is(tokens[i], "}")) {
+            if (!depth) break;
+            --depth;
+        } else if (!depth && ta_is(tokens[i], ";")) break;
+        else if (!depth && i > reader->position && ta_is(tokens[i], keyword) && !ta_is(tokens[i - 1], ".") &&
+                 (tokens[i - 1].kind == TA_WORD || ta_is(tokens[i - 1], ")") || ta_is(tokens[i - 1], "]") || ta_is(tokens[i - 1], "}")))
+            return i;
+    }
+    return UINT32_MAX;
+}
+
+/* A head that is not a declaration: its target is the tokens from start
+ * to the keyword at end, and the value is in the local source. */
+typedef struct { uint32_t start, end, source; } ta_head_assignment;
+
+static bool ta_head_target(const ta_reader *reader, ta_body *body, ta_head_assignment head)
+{
+    ta_tokens tokens = *reader->source;
+    tokens.count = head.end;
+    ta_reader target = *reader;
+    target.source = &tokens;
+    target.position = head.start;
+    return ta_assign_head(&target, body, head.source);
+}
+
 /* Built-in arrays and strings have no iterator return hook. The two
  * iterator slots can live directly in the frame and survive a yield.
  * No IteratorResult objects escape this loop. */
 static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
-    bool shared = ta_take(reader, "var");
-    bool writable = shared || ta_take(reader, "let");
+    ta_head_assignment assignment = {0}; /* end is nonzero for a head that is not a declaration. */
+    ta_token first = ta_peek(reader);
+    if (!ta_is(first, "var") && !ta_is(first, "let") && !ta_is(first, "const")) {
+        assignment = (ta_head_assignment){reader->position, ta_head_keyword(reader, "of"), 0};
+        if (assignment.end == UINT32_MAX) return ta_error(reader, "expected of");
+        /* ForInOfStatement's lookahead: for (async of is not a for-of head (ECMA-262 14.7.5). */
+        if (assignment.end == reader->position + 1 && ta_is(first, "async")) return ta_error(reader, "async cannot begin a for-of head");
+        reader->position = assignment.end;
+    }
+    bool shared = !assignment.end && ta_take(reader, "var");
+    bool writable = shared || assignment.end != 0 || ta_take(reader, "let");
     if (!writable && !ta_expect(reader, "const")) return false;
     ta_bytes name = {0};
     ta_binding *hoisted = NULL;
     uint32_t pattern = 0; /* One past the pattern's opening token, or 0 for a single name. */
-    if (ta_pattern_head(ta_peek(reader))) {
+    if (assignment.end) {
+        if (!ta_expect(reader, "of")) return false;
+    } else if (ta_pattern_head(ta_peek(reader))) {
         pattern = reader->position + 1;
         reader->position = ta_pattern_close(reader->source, reader->position) + 1;
         if (!ta_expect(reader, "of")) return false;
@@ -57,7 +101,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     fn->local_types[fn->local_count++] = indexed ? type : TA_ITERATOR;
     if (indexed) fn->local_types[fn->local_count++] = TA_NUMBER;
     fn->local_types[fn->local_count++] = value_type;
-    if (!shared && !pattern) {
+    if (!shared && !pattern && !assignment.end) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = value, .type = value_type, .writable = writable};
     }
@@ -90,8 +134,8 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_write_byte(&body->writer, TA_OP_F64_ADD);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
     } else ta_loop_iterator_value(body, receiver, value);
-    if (pattern) {
-        /* Each iteration binds the pattern's names afresh from the value. */
+    if (pattern || assignment.end) {
+        /* Each iteration binds the pattern's names afresh from the value, or assigns it. */
         uint32_t source = value;
         if (value_type != TA_DYNAMIC) {
             source = ta_frame_local(fn, TA_DYNAMIC);
@@ -99,6 +143,12 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
             ta_box_value(body, value_type);
             ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
+        }
+        if (assignment.end) {
+            assignment.source = source;
+            if (!ta_head_target(reader, body, assignment)) return false;
+            ta_open_label(body, TA_OP_BLOCK);
+            return true;
         }
         uint32_t after = reader->position;
         reader->position = pattern - 1;
@@ -218,17 +268,29 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
     bool lexical = !shared && (ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const"));
     bool writable = shared || !lexical || ta_is(ta_peek(reader), "let");
     if (lexical) ++reader->position;
-    ta_bytes name;
-    if (!ta_identifier(reader, &name)) return false;
-    if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
-        return ta_error(reader, "eval and arguments cannot be bound in strict code");
+    ta_bytes name = {0};
+    ta_binding location = {0}, *target = NULL;
+    ta_head_assignment assignment = {0}; /* end is nonzero for a head that is not a declaration. */
+    uint32_t pattern = 0; /* One past a declaration pattern's opening token. */
+    if (!shared && !lexical) {
+        assignment = (ta_head_assignment){reader->position, ta_head_keyword(reader, "in"), 0};
+        if (assignment.end == UINT32_MAX) return ta_error(reader, "expected in");
+        reader->position = assignment.end;
+    } else if (ta_pattern_head(ta_peek(reader))) {
+        pattern = reader->position + 1;
+        reader->position = ta_pattern_close(reader->source, reader->position) + 1;
+    } else {
+        if (!ta_identifier(reader, &name)) return false;
+        if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
+            return ta_error(reader, "eval and arguments cannot be bound in strict code");
+        location.name = name;
+        if (shared) target = ta_var_target(reader, body, &location);
+        if ((shared && (!target || !target->writable || target->type != TA_DYNAMIC)) ||
+            (lexical && (ta_callable(body->program, reader->source_index, name) != UINT32_MAX || ta_equal(name, ta_text("console")))))
+            return ta_error(reader, "unsupported for-in binding");
+    }
     if (!ta_expect(reader, "in")) return false;
-    ta_binding location = {.name = name}, *target = NULL;
-    if (shared) target = ta_var_target(reader, body, &location);
-    else if (!lexical) target = ta_resolve_value(reader, body, name, &location);
-    if ((!lexical && (!target || !target->writable || target->type != TA_DYNAMIC)) ||
-        (lexical && (ta_callable(body->program, reader->source_index, name) != UINT32_MAX || ta_equal(name, ta_text("console")))))
-        return ta_error(reader, "unsupported for-in binding");
+    if (pattern || assignment.end) lexical = false;
     if (lexical) body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = (ta_bytes){0};
@@ -263,7 +325,17 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_open_label(body, TA_OP_BLOCK); /* stop */
     ta_open_label(body, TA_OP_LOOP); /* next */
     ta_for_in_next_key(body, &slots);
-    if (lexical) {
+    if (assignment.end) {
+        assignment.source = slots.key;
+        if (!ta_head_target(reader, body, assignment)) return false;
+    } else if (pattern) {
+        /* Each iteration binds the pattern's names afresh from the key. */
+        uint32_t after = reader->position;
+        reader->position = pattern - 1;
+        uint8_t kind = shared ? TA_PATTERN_VAR : writable ? TA_PATTERN_LET : TA_PATTERN_CONST;
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slots.key, kind})) return false;
+        reader->position = after;
+    } else if (lexical) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
         ta_binding *b = &body->bindings[body->binding_count++];
         *b = (ta_binding){.name = name, .slot = slots.key, .type = TA_DYNAMIC, .writable = writable};
@@ -288,8 +360,14 @@ static bool ta_for_in_head(const ta_reader *reader)
 {
     const ta_token *tokens = reader->source->tokens;
     uint32_t i = reader->position, count = reader->source->count;
-    if (i < count && (ta_is(tokens[i], "var") || ta_is(tokens[i], "let") || ta_is(tokens[i], "const"))) ++i;
-    if (i + 1 >= count || tokens[i].kind != TA_WORD || !ta_is(tokens[i + 1], "in")) return false;
+    bool declaration = i < count && (ta_is(tokens[i], "var") || ta_is(tokens[i], "let") || ta_is(tokens[i], "const"));
+    if (declaration) ++i;
+    if (declaration && i < count && ta_pattern_head(tokens[i])) {
+        i = ta_pattern_close(reader->source, i) + 1;
+        if (i >= count || !ta_is(tokens[i], "in")) return false;
+    } else if (declaration || ta_head_keyword(reader, "in") == UINT32_MAX) {
+        if (i + 1 >= count || tokens[i].kind != TA_WORD || !ta_is(tokens[i + 1], "in")) return false;
+    }
     for (uint32_t depth = 0; i < count; ++i) {
         if (ta_is(tokens[i], "(") || ta_is(tokens[i], "[") || ta_is(tokens[i], "{")) ++depth;
         else if (ta_is(tokens[i], ")") || ta_is(tokens[i], "]") || ta_is(tokens[i], "}")) {
@@ -304,6 +382,9 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     if (!ta_expect(reader, "(")) return false;
     if (ta_for_in_head(reader)) return ta_for_in(reader, body, scope);
+    ta_token start = ta_peek(reader);
+    if (!ta_is(start, "var") && !ta_is(start, "let") && !ta_is(start, "const") && ta_head_keyword(reader, "of") != UINT32_MAX)
+        return ta_for_of(reader, body, scope);
     if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) && reader->position + 2 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
     if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) &&

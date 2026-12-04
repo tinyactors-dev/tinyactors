@@ -167,6 +167,7 @@ test "$("$binary" run tests/destructuring-parameters.js)" = 0
 test "$("$binary" run tests/arguments-object.js)" = 0
 test "$("$binary" run tests/assignment-patterns.js)" = 0
 test "$("$binary" run tests/spread.js)" = 0
+test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
 if "$binary" disassemble "$scratch/build/block-shadowing.wasm" | grep -q cell_new; then exit 1; fi
