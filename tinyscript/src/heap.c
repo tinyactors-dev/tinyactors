@@ -74,6 +74,18 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
     }
 }
 
+/* What a branded record holds beyond its properties: a generator's suspended frame, or the
+ * cache entry of a RegExp made at run time. Out of line, so the common record pays one test. */
+static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const ta_object *object)
+{
+    if (object->value.ordinary.brand == TA_BRAND_REGEXP) {
+        ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
+        return;
+    }
+    const ta_generator_frame *frame = ((const ta_generator_record *)object->value.ordinary.record)->frame;
+    if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
+}
+
 static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
 {
     switch (object->kind) {
@@ -99,11 +111,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_RECORD: {
             const ta_record *r = object->value.ordinary.record;
             if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
-            if (object->value.ordinary.regexp & TA_REGEXP_RUNTIME) ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
-            if (object->value.ordinary.brand == TA_BRAND_GENERATOR) {
-                const ta_generator_frame *frame = ((const ta_generator_record *)r)->frame;
-                if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
-            }
+            if (__builtin_expect(object->value.ordinary.brand >= TA_BRAND_GENERATOR, 0)) ta_trace_brand(trace, object);
             ta_mark_word(trace, r->prototype.bits);
             if (r->field_count == TA_RECORD_SHAPED) {
                 if (r->compact.shape->identity <= INT32_MAX) ta_mark_id(trace, r->compact.shape->identity);
