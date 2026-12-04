@@ -610,9 +610,11 @@ static bool ta_needs_key_name(const ta_reader *reader, const ta_body *body)
 }
 
 /* get and set are also ordinary method and shorthand property names.
- * The parser accepts an accessor prefix only before a second property name. */
+ * The parser accepts an accessor prefix only before a second property name.
+ * A generator method's * is passed over: ta_read_lexical reads it from the method's text. */
 uint8_t ta_accessor_prefix(ta_reader *r)
 {
+    if (ta_take(r, "*")) return 0;
     ta_token prefix = ta_peek(r);
     if ((!ta_is(prefix, "get") && !ta_is(prefix, "set")) || r->position + 1 >= r->source->count) return 0;
     ta_token key = r->source->tokens[r->position + 1];
@@ -704,8 +706,10 @@ bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *expr)
         expr->wants_operand = false;
         return true;
     }
+    bool generator = ta_is(ta_peek(reader), "*");
     marker->accessor = ta_accessor_prefix(reader);
     ta_token name = ta_peek(reader);
+    if (generator && name.text.length && name.text.data[0] == '#') return ta_error(reader, "private name outside a class");
     if (marker->function) {
         ++reader->position;
         if (!ta_take(reader, ":")) --reader->position; /* Shorthand binding. */

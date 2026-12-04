@@ -222,9 +222,20 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     fn->method = head.form == TA_FORM_METHOD || head.form == TA_FORM_CLASS_CTOR || head.form == TA_FORM_DERIVED_CTOR;
     fn->source.callable_kind = head.form == TA_FORM_DERIVED_CTOR ? TA_JS_DERIVED : head.form == TA_FORM_CLASS_CTOR ? TA_JS_CLASS : fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn->declaration = head.form == TA_FORM_DECLARATION;
+    if (head.form == TA_FORM_METHOD) { /* static, then * before the key: a generator method (15.5). */
+        ta_reader prefix = *reader;
+        prefix.position = 0;
+        uint32_t first = ta_token_at_byte(&prefix, head.function_start);
+        if (ta_is(reader->source->tokens[first], "static") && !ta_is(reader->source->tokens[first + 1], "(")) ++first;
+        if (!ta_is(reader->source->tokens[first], "*") && ta_is(reader->source->tokens[first + 1], "*"))
+            return ta_error(reader, "async callback requires asynchronous execution"); /* async *, an async generator */
+        fn->source.generator = ta_is(reader->source->tokens[first], "*");
+    }
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
         return ta_error(reader, "async callback requires asynchronous execution");
     if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR && !ta_expect(reader, "function")) return false;
+    if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR)
+        fn->source.generator = ta_take(reader, "*");
     if (!fn->arrow && ta_peek(reader).type_fact != TA_TS_PARAMETERS &&
         !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;
     ta_skip_type_span(reader, TA_TS_PARAMETERS);

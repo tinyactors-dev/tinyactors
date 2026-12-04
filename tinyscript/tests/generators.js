@@ -62,6 +62,76 @@ export function main() {
     const generatorPrototype = Object.getPrototypeOf(prototype);
     if (typeof generatorPrototype.next !== "function" || generatorPrototype[Symbol.toStringTag] !== "Generator") return 15;
     if (orders[Symbol.iterator]() !== orders) return 16;
+    const generatorFunction = Object.getPrototypeOf(counter);
+    if (generatorFunction.prototype !== generatorPrototype || generatorPrototype.constructor !== generatorFunction ||
+        Object.getPrototypeOf(generatorFunction) !== Function.prototype) return 17;
+    return surface();
+}
+
+// The surface: function* expressions and nested declarations, generator methods, bare yield,
+// yield in assignments, and yield* forwarding next, return and throw.
+class Cart {
+    constructor() { this.lines = ["tea", "jam"]; }
+    *items() { for (const line of this.lines) yield line; }
+    static *range(count) { for (let index = 0; index < count; index++) yield index; }
+}
+const checkout = { *steps() { yield "address"; yield "payment"; } };
+
+function* shipments(log) {
+    try {
+        const note = yield* parcels(log);
+        log.push(note);
+        yield* [7, 8];
+        yield;
+    } finally {
+        log.push("shipments closed");
+    }
+}
+
+function* parcels(log) {
+    try {
+        const weight = yield 1;
+        yield weight * 2;
+        return "parcels " + weight;
+    } catch (error) {
+        log.push("caught " + error);
+        return "parcels failed";
+    } finally {
+        log.push("parcels closed");
+    }
+}
+
+function surface() {
+    const pages = function* (count) { for (let page = 1; page <= count; page++) yield page; };
+    function* pairs(values) { for (const value of values) yield [value, value * 2]; }
+    if ([...pages(3)].join() !== "1,2,3" || [...pairs([1, 2])].join(";") !== "1,2;2,4") return 20;
+    if ([...new Cart().items()].join() !== "tea,jam" || [...Cart.range(3)].join() !== "0,1,2") return 21;
+    const [first, second] = checkout.steps();
+    if (first !== "address" || second !== "payment") return 22;
+
+    const log = [];
+    const shipping = shipments(log);
+    if (shipping.next().value !== 1 || shipping.next(4).value !== 8) return 23;
+    const resumed = shipping.next();
+    if (resumed.value !== 7 || log.join() !== "parcels closed,parcels 4") return 24;
+    if (shipping.next().value !== 8) return 25;
+    const bare = shipping.next();
+    if (bare.value !== undefined || bare.done || !shipping.next().done) return 26;
+
+    const failed = [];
+    const refused = shipments(failed);
+    refused.next();
+    if (refused.throw("lost").value !== 7 || failed.join() !== "caught lost,parcels closed,parcels failed") return 27;
+    const returning = [];
+    const early = shipments(returning);
+    early.next();
+    const ended = early.return(3);
+    if (ended.value !== 3 || !ended.done || returning.join() !== "parcels closed,shipments closed") return 28;
+
+    const record = { count: 1 };
+    const assign = (function* () { record.weight = yield; record.count += yield 2; })();
+    assign.next(); assign.next(5); assign.next(10);
+    if (record.weight !== 5 || record.count !== 11) return 29;
     return 0;
 }
 

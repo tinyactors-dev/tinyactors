@@ -342,8 +342,16 @@ bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr)
     } else if (marker->has_object) ++r->position;
     if (marker->field && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
         return ta_error(r, "reserved class field name");
+    bool generator = ta_is(ta_peek(r), "*");
+    if (generator && !ta_line_break(r)) { /* A field before it needs its semicolon: `async *m() {}` is no method. */
+        ta_token previous = r->source->tokens[r->position - 1];
+        if (!ta_is(previous, ";") && !ta_is(previous, "}") && !ta_is(previous, "{") && !ta_is(previous, "static"))
+            return ta_error(r, "class field needs a semicolon before a generator method");
+    }
     marker->accessor = ta_accessor_prefix(r);
-    if (marker->accessor && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
+    if (generator && ta_peek(r).text.length && ta_peek(r).text.data[0] == '#')
+        return ta_error(r, "private generator method requires a private brand");
+    if ((marker->accessor || generator) && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
         return ta_error(r, "reserved class accessor name");
     if (ta_take(r, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     ta_token key = ta_peek(r);

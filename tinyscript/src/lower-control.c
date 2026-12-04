@@ -1174,6 +1174,14 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_START);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, self);
     }
+    if (ta_generator_body(body) && !body->generic_source && !function->exported) {
+        /* Only the embedder calls a generator's body by its own name, and only an exported one;
+         * the generic entry, which every guest call takes, is compiled and checked instead. */
+        if (!ta_address_definition(body->program, body->owner)) return ta_error(reader, "generator has no generic entry");
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        ta_close_label(body);
+        return !body->writer.failed;
+    }
     if (lexical && lexical->expression) {
         ta_tokens limited = *reader->source;
         limited.count = source->end;
