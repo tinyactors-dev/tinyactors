@@ -44,9 +44,13 @@ these are the rules an agent follows.
   read-tree HEAD`), stage your hunks into it (`git apply --cached`, or
   `git add` for a file only you edited), check that `git diff --cached
   --name-only` lists only your paths, build that tree on a clean export
-  (`git archive HEAD` with the staged files over it), and commit with the
-  same `GIT_INDEX_FILE`. Never `git add -A`. Commit after the tests of
-  your slice pass. The coordinator pushes.
+  (`git archive HEAD` with the staged files over it), and commit with
+  `git commit-tree` and `git update-ref HEAD <new> <old>`: HEAD moves
+  while you verify, and an index read from an older HEAD reverts what
+  landed since, so the guarded update refuses when HEAD is no longer the
+  one you built on; then read the index again from the new HEAD. Never
+  `git add -A`, and never reset the shared index. Commit after the tests
+  of your slice pass. The coordinator pushes.
 - **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
   `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
   needs a change there reports it, exactly (old → new).
