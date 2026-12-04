@@ -3545,9 +3545,10 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     read->value = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, record, &key, &read->value);
     if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
-    /* An inherited array element or virtual length may change through a
-     * typed array write. Cache only the receiver's own descriptors. */
-    if (ta_own_key(record, &key)) *cached = *read;
+    /* Named writes invalidate this cache regardless of which ancestor owns
+     * the property. Typed Array writes can change indices and length without
+     * a named write; always read those two forms from their backing store. */
+    if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length"))) *cached = *read;
     return true;
 }
 
@@ -3818,6 +3819,7 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     }
     if (write) {
         if (!ta_map_put(&array->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (pair.key.type == TA_STRING) ta_invalidate_fields(state);
         double n = pair.key.value;
         if (pair.key.type == TA_NUMBER && n >= array->length && n < UINT32_MAX && (uint32_t)n == n)
             array->length = (uint32_t)n + 1;
