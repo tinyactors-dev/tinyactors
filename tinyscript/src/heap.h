@@ -14,6 +14,7 @@ typedef struct {
 typedef struct {
     ta_ordered_table elements;
     uint32_t length;
+    uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
 } ta_array;
 
 typedef struct {
