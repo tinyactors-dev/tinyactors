@@ -198,7 +198,7 @@ parameter and a callback's generic entry also preserve the argument's type. Assi
 effect API, WASM loader and interpreter are implemented in freestanding C.
 `-g` emits a standard function name section. Source maps and DWARF are
 planned. Open work includes generator objects, iteration protocols, general
-objects, the full RegExp API, and an SCXML datamodel adapter.
+objects, the full RegExp API, and complete SCXML datamodel coverage.
 The standard runtime scope includes BigInt and the ECMAScript built-in
 classes. The current executable profile implements only the entries marked
 implemented or partially implemented in the specification.
@@ -333,3 +333,21 @@ actual type through calls and suspension. For example, `return ready ? 200 :
 "pending"` returns a Number on one path and a string on the other. The C
 embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
 pass and receive the concrete kinds. An embedder can open a realm and save results in slots. Passing a slot to another export preserves guest object identity across calls and collections.
+
+## SCXML host integration
+
+With TinyActors Core release libraries and the repository's converted W3C
+ECMAScript fixtures available, run `make -C tinyscript scxml-test`. Set
+`CORE_LIB` or `W3C_ECMASCRIPT` to select alternate build directories.
+This optional test links the actual SCXML processor. Core chooses transitions
+and dispatches events. Tinyscript compiles the image’s expression table,
+creates a realm for each session, and evaluates guards, assignments and
+event reads against the same captured bindings. The runner requires the
+chart to log its passing outcome and finish. A failed guard can take the
+chart to its failure state.
+
+The selected fixtures cover 28 cases including conditionals, early and late
+initialization, internal events, function-valued data, parallel states and
+targetless transitions. The adapter currently handles ASCII event names and
+log text. Arbitrary event payloads, scripts, external I/O, and the complete
+W3C suite remain open.

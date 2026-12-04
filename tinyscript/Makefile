@@ -112,3 +112,17 @@ callgrind-upstream: build/benchmark/upstream/engines
 	TA_BENCH_PEER=QuickJS sh bench/callgrind.sh $< build/benchmark/upstream/callgrind $(BENCHMARKS)
 
 -include $(wildcard build/benchmark/upstream/*.d)
+
+# Optional host integration. The standalone library and CLI do not link TinyActors.
+CORE ?= ../tinyactors-core
+CORE_LIB ?= $(CORE)/build/release/lib
+W3C_ECMASCRIPT ?= ../tinyactors-test/build/w3c/ecmascript
+W3C_CASES = 144 147 148 149 278 279 280 287 318 335 337 339 355 375 377 396 404 407 \
+            444 445 448 453 503 504 505 506 533 550
+build/scxml-test: tests/scxml.c build/libtinyscript.a
+	$(CC) -Iinclude -I$(CORE)/include -I$(CORE)/tests/support $(CFLAGS) $(WARN) $^ \
+	  -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base -o $@
+
+.PHONY: scxml-test
+scxml-test: build/scxml-test
+	./build/scxml-test $(foreach id,$(W3C_CASES),$(W3C_ECMASCRIPT)/$(id)/test$(id).scxml)
