@@ -2708,7 +2708,7 @@ return record[0];
           <check kind="suite">g-w3c holds.</check>
         </done-when>
       </packet><packet id="p1-instructions" status="done" after="p1-sessions" gates="g-instructions" landed="88fa0d93"><title>recent and reduction ahead of QuickJS-ng</title><covers case="managed-heap-and-weak-reachability"/><now>Two of the eighteen workloads fail g-instructions: recent retires 1/0.73 times QuickJS-ng's instructions, and reduction ties it (1.00x).</now><then>Both retire fewer instructions than QuickJS-ng, with identical results, and no other workload loses its lead.</then><work><step>Profile both with Callgrind's per-function counts against QuickJS-ng's, find where Tinyscript spends the difference, and remove it in the interpreter, the built-ins or the lowering.</step><step>Fuse the i64 shifts, sub, lt_u and and, and the entry of a try_table, into register blocks: a for-of over a value of unknown type pays about 315 Ir per loop entry for them (backlog +0.84 %, recorded in c0cb5756 and 47809f87).</step></work><done-when><check kind="measure">mise run callgrind shows every workload below QuickJS-ng.</check></done-when></packet>
-      <packet id="p1-state" status="todo" after="p1-sessions" gates="g-w3c" decisions="d-memory">
+      <packet id="p1-state" status="done" after="p1-sessions" gates="g-w3c" decisions="d-memory" landed="9676958a">
         <title>A session is stored as its values</title>
         <covers case="image-deployment-and-inspection"/>
         <now>The adapter cannot hibernate, export or snapshot a session.</now>
@@ -2988,7 +2988,7 @@ return record[0];
           <step>Move the adapter into a library with its own tests.</step>
           <step>Drive the job queue between events, so a session keeps pending jobs across them.</step>
           <step>Run tinyactors-test's scenarios against it.</step>
-        </work>
+        <step>Store every change a session makes to its global, not only enumerable data properties: an overwritten built-in, a non-enumerable property and a deleted one survive a wake (p1-state's read_globals keeps enumerable ones).</step><step>Give the adapter's run_status, run and http_form at most three parameters as it moves into the library.</step><step>Close the resident gap g-memory measures: p1-state's harness counted about 6.7 KB of malloc per resident session of an order chart (bench/memory gave 43.6 to 64.0 KB before p1-sessions, QuickJS 0.66 to 2.45 KB); rerun bench/memory, alone, and remove what a resident session holds beyond its values.</step></work>
         <done-when>
           <check kind="suite">tinyactors-test's scenarios and the W3C suite pass on it.</check>
           <check kind="measure">g-memory holds at 100,000 sessions under core's stress gate.</check>
