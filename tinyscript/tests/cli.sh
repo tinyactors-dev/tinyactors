@@ -82,6 +82,12 @@ for src in property-keys ordinary-objects object-literals object-methods own-key
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
+for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.stringify([1n]);'; do
+    printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/json-cycle.js"
+    if "$binary" run "$scratch/build/json-cycle.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/error"
+done
 for invalid_json in '01' '+1' '1.' '1e+' 'TRUE' 'null false' '[1,]' '{"x":1,}' '{"x" 2}' '[}' '"\\x41"' '"\\u123"' '/*comment*/ 0'; do
     printf "export function main(){ return JSON.parse('%s'); }\n" "$invalid_json" > "$scratch/json-error.js"
     "$binary" compile --out "$scratch/build/" "$scratch/json-error.js"

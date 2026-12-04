@@ -1250,9 +1250,11 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
 {
     ta_token builtin = ta_peek(reader);
     if (ta_take(reader, "JSON")) {
-        if (!ta_expect(reader, ".") || !ta_expect(reader, "parse") || !ta_expect(reader, "(")) return false;
+        if (!ta_expect(reader, ".")) return false;
+        bool stringify = ta_take(reader, "stringify");
+        if ((!stringify && !ta_expect(reader, "parse")) || !ta_expect(reader, "(")) return false;
         expression->operators[expression->count++] = (ta_operator){
-            .kind = TA_OBJECT_CALL, .base = expression->depth, .function = TA_INTRINSIC_JSON_PARSE, .opcode = 2,
+            .kind = TA_OBJECT_CALL, .base = expression->depth, .function = stringify ? TA_INTRINSIC_JSON_STRINGIFY : TA_INTRINSIC_JSON_PARSE, .opcode = stringify ? 3 : 2,
             .value_type = TA_DYNAMIC};
         return true;
     }
