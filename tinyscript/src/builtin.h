@@ -300,7 +300,8 @@ typedef struct { uint8_t callable_kind, source_arity; uint32_t name_offset; } ta
 
 /* The heap and the image (object.c, prepare.c, realm.c). */
 ta_ordered_table *ta_symbol_registry(ta_tinyscript_executor *state);
-bool *ta_native_nonextensible(ta_tinyscript_executor *state, uint32_t native);
+bool ta_native_extensible(const ta_tinyscript_executor *state, uint32_t native);
+bool ta_close_native(ta_tinyscript_executor *state, uint32_t native); /* false: LIMIT. */
 const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_executor *state);
 void ta_keep_alive(ta_tinyscript_executor *state, ta_binary64 target);
 ta_bytes ta_module_data(const ta_tinyscript_executor *state);

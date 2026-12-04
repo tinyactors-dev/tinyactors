@@ -1139,6 +1139,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     for (uint32_t i = 0; i < state->slot_count; ++i)
         if (ta_tag_kind(state->slots[i].bits) != TA_NUMBER) ta_heap_root(&trace, state->slots[i]);
     if (state->overrides) ta_heap_root(&trace, (ta_binary64){.number = state->overrides});
+    if (state->nonextensible_natives) ta_heap_root(&trace, (ta_binary64){.number = state->nonextensible_natives});
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->hot.objects[-(ptrdiff_t)id].kept_next)
         ta_heap_root(&trace, (ta_binary64){.number = id});
     for (uint32_t i = 0; i < state->frame_count; ++i) {

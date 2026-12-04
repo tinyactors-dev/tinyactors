@@ -448,6 +448,27 @@ In parentheses, the previous section's. What remains of the counter's
 its header, 1,776 B, and 4,096 B of heap blocks). The engine and the
 interpreter are unchanged, so Callgrind's workloads are too.
 
+## 2026-12-04: native functions' extensibility in a set of the session's
+
+d-native-flags-sessions: every session record held a byte per native id
+for [[Extensible]] (238 B with 237 ids, and a byte more with each new
+native). A session now holds the handle of a set of the native ids it
+made non-extensible, made in its heap at the first
+`Object.preventExtensions` of a native function: 4 B for a session that
+never does. The session record falls from 1,064 to 832 B. Same machine
+and method; 10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|
+| counter | 5,746 (5,986) | 5,746 (5,986) | 5,744 (5,984) | 2,420 (2,652) | 2,808 (3,040) | 648 | 1,015 |
+| policy | 5,762 (6,002) | 5,810 (6,050) | 5,760 (6,000) | 2,712 (2,944) | 3,286 (3,518) | 1,048 | 1,590 |
+| user | 5,743 (5,983) | 5,743 (5,983) | 5,744 (5,984) | 3,492 (3,724) | 4,476 (4,708) | 835 | 1,202 |
+| job | 9,394 (9,540) | 9,394 (9,540) | 7,985 (8,227) | 6,448 (6,680) | 6,776 (7,008) | 2,468 | 2,468 |
+
+In parentheses, the previous section's. Callgrind: 39 instructions fewer
+on every workload (a smaller record to zero at a realm's start), and at
+most 0.012 % more on backlog, reduction and requests.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

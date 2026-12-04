@@ -183,7 +183,7 @@ struct ta_tinyscript_executor {
     bool started;
     uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
-    bool native_nonextensible[TA_NATIVE_COUNT];
+    uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
     uint32_t pending_intrinsic;
     bool effect_truth_result;
     uint32_t resume_kind;
