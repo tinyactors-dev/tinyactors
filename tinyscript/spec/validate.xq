@@ -50,6 +50,8 @@ return
   else if (exists($instructions[@operand = 'memory'][not(@lane and @align) or xs:integer(@align) gt 3]) or
            exists($instructions[@operand != 'memory'][@lane or @align]))
     then error((), 'Invalid scalar memory instruction descriptor')
+  else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
+    then error((), 'Invalid callable global descriptor')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')
