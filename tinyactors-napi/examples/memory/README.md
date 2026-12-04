@@ -3,18 +3,22 @@
 This program measures what an actor, a message and a delayed send cost
 on your runtime, part by part: what the core reserves and uses, what the
 host allocates beside it, quickjs's heap, and what the process holds. It
-prints whole bytes per thing.
+prints whole bytes per thing, for both datamodels: `"node"`, whose
+variables live in your runtime's own engine, and `"ecmascript"`, the
+portable charts on QuickJS. The measured chart is a counter with no
+script, so it runs unchanged on either.
 
 ```sh
 node examples/memory/main.mjs                       # or: bun examples/memory/main.mjs
 node examples/memory/main.mjs --counts 1000000
-node examples/memory/main.mjs --datamodel ecmascript --quickjs-memory-limit 8589934592
+node examples/memory/main.mjs --datamodel ecmascript --quickjs-memory-limit 8589934592   # one of them
 node examples/memory/main.mjs --chart my-chart.scxml --data '{"text": "a longer message"}'
 ```
 
 One run of it at a million of each (2026-11-25; Intel Xeon @ 2.10GHz,
-4 CPUs, 16 GiB, Linux; node 22.23.5), on the native datamodel and on
-quickjs with an 8 GiB heap:
+4 CPUs, 16 GiB, Linux; node 22.23.5), on the `"node"` datamodel and on
+`"ecmascript"` with an 8 GiB heap for QuickJS. That run named them by
+their names then, `native` and `quickjs`, in its tables and its CSV:
 
 ```output
 node 22.23.5, datamodel native, tracing on, 1000000 of each
@@ -89,16 +93,16 @@ definitions, its own counters, or the bytes an allocator was asked for.
 - **host other** is what the host allocates beside its regions
   (`allocatedBytes` less `regionBytes` in `host.stats`): nothing per
   thing in a host sized up front.
-- **quickjs** is, on quickjs, the engine's heap and the C library's
+- **quickjs** is, on `"ecmascript"`, QuickJS's heap and the C library's
   header of 16 B beside each of its blocks (`host.quickjsHeapBytes` and
   `host.quickjsHeapBlocks`). An actor's variables and a message's data
-  are here.
+  are here. On `"node"` it is empty: they are in your engine's heap.
 - **accounted** is core reserved, host other and quickjs together.
 - **process** is what the process holds more for each thing, the host
   included: its own pages, not the code of mapped files. It is the
   machine's and the engine's reading, never exact: the gap between it and
   accounted is mostly the JavaScript engine holding the chart's data (on
-  the native datamodel, an actor's variables live in your engine's heap,
+  the `"node"` datamodel, an actor's variables live in your engine's heap,
   which no column above sees), then malloc's overhead per block and the
   fixed costs of a host and an engine spread over the count.
 - **blob** is what a hibernated actor leaves in your store.
@@ -132,7 +136,7 @@ heap does not hold a million resident actors after an event:
 | Option | Default | What it changes |
 |---|---|---|
 | `--counts N,N,...` | 100000 | how many of each it makes, one table per count |
-| `--datamodel node\|ecmascript` | `node` | the datamodel |
+| `--datamodel node,ecmascript` | both | the datamodels, each in turn |
 | `--no-tracing` | tracing on | the host's `tracing` |
 | `--chart file.scxml` | a counter | the chart of the actors it measures |
 | `--data JSON` | `{"text": "hello"}` | the data of each message and delayed send |

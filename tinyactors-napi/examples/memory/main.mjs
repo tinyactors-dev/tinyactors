@@ -1,7 +1,7 @@
 // What an actor, a message and a delayed send cost on this runtime, part
 // by part.
 //
-//   node main.mjs [--counts N,N,...] [--datamodel node|ecmascript] [--no-tracing]
+//   node main.mjs [--counts N,N,...] [--datamodel node,ecmascript] [--no-tracing]
 //                 [--chart file.scxml] [--data JSON] [--csv file.csv]
 //                 [--quickjs-memory-limit BYTES]
 //
@@ -17,18 +17,22 @@
 //   size, and the slab of instances and strings;
 // - host other: what the host allocates beside its regions
 //   (host.stats' allocatedBytes less regionBytes), over N;
-// - quickjs: on quickjs, the engine's heap and the C library's header of
-//   each of its blocks (quickjsHeapBytes, quickjsHeapBlocks), over N;
+// - quickjs: on the ecmascript datamodel, which runs on QuickJS, the
+//   engine's heap and the C library's header of each of its blocks
+//   (quickjsHeapBytes, quickjsHeapBlocks), over N; empty on node;
 // - accounted: core reserved, host other and quickjs together;
 // - process: what the process holds more (its own pages, in memory or
 //   swapped out), the host included. Never exact: the gap to accounted is
-//   mostly the JavaScript engine holding the chart's data on the native
+//   mostly the JavaScript engine holding the chart's data on the "node"
 //   datamodel, then malloc's overhead per block and the fixed costs of a
 //   host and an engine spread over N;
 // - blob: a hibernated actor's bytes in your store.
 //
-// --counts measures each count in turn (default 100000), and --csv writes
-// every row to a file, one line each, for a chart. --chart measures an
+// --datamodel measures each datamodel it lists in turn, by default both:
+// "node", whose variables live in the runtime's own engine, and
+// "ecmascript", on QuickJS. --counts measures each count in turn (default
+// 100000), and --csv writes every row to a file, one line each, for a
+// chart. --chart measures an
 // actor of your chart (its first <scxml>). --data is the data each message
 // and each delayed send carries. --quickjs-memory-limit raises quickjs's
 // heap limit (1 GiB by default) for a population that needs more. A row
@@ -365,7 +369,7 @@ const main = import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.u
 if (main) {
   const { values } = parseArgs({
     options: {
-      job: { type: 'string' }, counts: { type: 'string', default: '100000' }, datamodel: { type: 'string', default: 'node' },
+      job: { type: 'string' }, counts: { type: 'string', default: '100000' }, datamodel: { type: 'string', default: 'node,ecmascript' },
       'no-tracing': { type: 'boolean', default: false }, chart: { type: 'string' }, data: { type: 'string' },
       csv: { type: 'string' }, 'quickjs-memory-limit': { type: 'string' },
     },
@@ -374,18 +378,20 @@ if (main) {
     process.stdout.write(JSON.stringify(await measure(JSON.parse(values.job))));
   } else {
     const options = {
-      datamodel: values.datamodel, tracing: !values['no-tracing'],
+      tracing: !values['no-tracing'],
       chart: values.chart ? readFileSync(values.chart, 'utf8') : undefined,
       data: values.data ? JSON.parse(values.data) : undefined,
       quickjsMemoryLimit: values['quickjs-memory-limit'] ? Number(values['quickjs-memory-limit']) : undefined,
     };
     if (values.csv && !existsSync(values.csv)) writeFileSync(values.csv, CSV_HEADER);
     console.log(machine());
-    for (const count of values.counts.split(',').map(Number)) {
-      const results = await run({ ...options, count });
-      console.log();
-      for (const line of report(results, { ...options, count })) console.log(line);
-      if (values.csv) appendFileSync(values.csv, csv(results, { ...options, count }));
+    for (const datamodel of values.datamodel.split(',')) {
+      for (const count of values.counts.split(',').map(Number)) {
+        const results = await run({ ...options, datamodel, count });
+        console.log();
+        for (const line of report(results, { ...options, datamodel, count })) console.log(line);
+        if (values.csv) appendFileSync(values.csv, csv(results, { ...options, datamodel, count }));
+      }
     }
   }
 }
