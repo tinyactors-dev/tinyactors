@@ -209,9 +209,30 @@ static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
     return TA_ARRAY;
 }
 
+static uint8_t ta_read_annotation(ta_reader *reader, bool *arguments);
+
+/* A type the hints read gives its representation; any other annotation
+ * the grammar delimits (a type predicate, readonly T[], a literal type, a
+ * function type, an imported or generic name, ...) is erased: dynamic. */
 uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments)
 {
+    ta_token colon = ta_peek(reader);
     if (!ta_take(reader, ":")) return fallback;
+    if (colon.type_fact != TA_TS_ANNOTATION) return ta_read_annotation(reader, arguments);
+    uint32_t end = ta_token_at_byte(reader, colon.type_end);
+    ta_compilation *compilation = reader->compilation;
+    if (compilation->status != TA_TINYSCRIPT_OK) return 0;
+    uint8_t type = ta_read_annotation(reader, arguments);
+    if (type && compilation->status == TA_TINYSCRIPT_OK && reader->position == end) return type;
+    compilation->status = TA_TINYSCRIPT_OK;
+    *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
+    if (arguments) *arguments = false;
+    reader->position = end;
+    return TA_DYNAMIC;
+}
+
+static uint8_t ta_read_annotation(ta_reader *reader, bool *arguments)
+{
     uint8_t type = ta_annotation_member(reader, arguments);
     while (ta_is(ta_peek(reader), "|") || ta_is(ta_peek(reader), "&")) {
         bool intersection = ta_take(reader, "&");

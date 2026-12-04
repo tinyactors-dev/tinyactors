@@ -357,15 +357,10 @@ static bool ta_scan_one(ta_scan_operation operation)
             assertion = false;
             nonnull = false;
         }
-        bool overload = typescript && ta_equal(name, ta_text("function_signature"));
-        if (typescript && ta_equal(name, ta_text("ambient_declaration"))) {
-            tinyparse_tree_cursor_storage direct = storage;
-            tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
-            if (tinyparse_tree_cursor_goto_first_child(child)) do {
-                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
-                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("function_signature"))) { overload = true; break; }
-            } while (tinyparse_tree_cursor_goto_next_sibling(child));
-        }
+        /* An overload signature and every declare statement are erased:
+         * one token the statement readers skip. */
+        bool overload = typescript && (ta_equal(name, ta_text("function_signature")) ||
+                                       ta_equal(name, ta_text("ambient_declaration")));
         bool trivia = ta_trivia(name) || nonnull;
         /* Erase only expression position type arguments. Declaration type
          * arguments still feed annotation analysis, and relational < / >
@@ -474,8 +469,9 @@ static bool ta_scan_one(ta_scan_operation operation)
             templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
         }
+        /* An export statement's end bounds export default's expression. */
         if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")) ||
-            ta_equal(name, ta_text("lexical_declaration_noterm")))
+            ta_equal(name, ta_text("lexical_declaration_noterm")) || ta_equal(name, ta_text("export_statement")))
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
         if (ta_equal(name, ta_text("switch_case")) || ta_equal(name, ta_text("switch_default"))) {
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -485,6 +481,13 @@ static bool ta_scan_one(ta_scan_operation operation)
                 uint32_t begin = tinyparse_tree_cursor_start_byte(child), end = tinyparse_tree_cursor_end_byte(child);
                 if (end == begin + 1 && text.data[begin] == ':') { case_colon = begin; break; }
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
+        }
+        /* A type annotation's colon carries the annotation's end, so a type
+         * the hints do not read is skipped whole. */
+        if (typescript && (ta_equal(name, ta_text("type_annotation")) || ta_equal(name, ta_text("return_type_annotation")))) {
+            type_start = tinyparse_tree_cursor_start_byte(cursor);
+            type_end = tinyparse_tree_cursor_end_byte(cursor);
+            type_fact = TA_TS_ANNOTATION;
         }
         if (typescript && (ta_equal(name, ta_text("type_parameter")) || (!trivia && ta_equal(name, ta_text("type_arguments"))))) {
             type_start = tinyparse_tree_cursor_start_byte(cursor);

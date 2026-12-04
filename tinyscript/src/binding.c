@@ -2,6 +2,145 @@
  * captures and frame bindings. */
 #include "compiler-internal.h"
 
+/* export default: a function or class declaration exported as default, or
+ * the binding "default" of an expression, which names an anonymous
+ * function or class "default" (ECMA-262 16.2.3.7). The expression's span
+ * ends where the export statement does. */
+static bool ta_default_export(ta_reader *reader, ta_program *program, uint32_t statement_end, bool *declaration)
+{
+    const ta_token *tokens = reader->source->tokens;
+    ta_token head = ta_peek(reader);
+    *declaration = head.form == TA_FORM_DECLARATION || (head.class_declaration && ta_is(head, "class"));
+    if (*declaration) return true;
+    uint32_t keyword = reader->position - 1;
+    ta_token *first = &reader->source->tokens[reader->position];
+    if (!first->inferred_name && ((first->form && first->function_start == first->offset) ||
+                                  (first->class_end && ta_is(*first, "class"))))
+        first->inferred_name = keyword + 1;
+    uint32_t end = statement_end ? ta_token_at_byte(reader, statement_end) : reader->source->count;
+    if (end > reader->position && ta_is(tokens[end - 1], ";")) --end;
+    if (end <= reader->position) return ta_error(reader, "missing export default expression");
+    /* An anonymous function or class here is a declaration, not the head of
+     * an expression: `export default function () {}()` is a SyntaxError. */
+    uint32_t declared = first->form && first->function_start == first->offset ? first->function_end :
+                        first->class_end && ta_is(*first, "class") ? first->class_end : 0;
+    if (declared && ta_token_at_byte(reader, declared) < end) {
+        reader->position = ta_token_at_byte(reader, declared);
+        return ta_error(reader, "unexpected token after an export default declaration");
+    }
+    ta_module_binding *b = ta_allocate(program->scratch, sizeof *b, _Alignof(ta_module_binding));
+    if (!b) return ta_error(reader, "module bindings exceed workspace");
+    *b = (ta_module_binding){.name = ta_text("default"), .exported = true, .source = reader->source_index,
+        .index = program->binding_count, .type = TA_DYNAMIC, .begin = reader->position, .end = end};
+    if (ta_own_binding(program, b->source, b->name)) return ta_error(reader, "duplicate export default");
+    if (program->last_binding) program->last_binding->next = b;
+    else program->bindings = b;
+    program->last_binding = b;
+    ++program->binding_count;
+    program->evaluate_modules = true;
+    if (!ta_add_module_step(reader, program, b, b->begin, b->end)) return false;
+    reader->position = end;
+    return ta_end_statement(reader);
+}
+
+static bool ta_inventory_module(ta_compilation *compilation, ta_program *program,
+                                ta_tinyscript_compiler *scanner, uint32_t index)
+{
+    if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[index], index})) return false;
+    ta_reader reader = {compilation, &program->sources[index], index, 0};
+    while (reader.position < reader.source->count) {
+        if (ta_take(&reader, ";")) continue;
+        if (ta_take(&reader, "debugger")) {
+            if (!ta_end_statement(&reader)) return false;
+            continue;
+        }
+        if (ta_peek(&reader).kind == TA_OVERLOAD) { ++reader.position; continue; }
+        if (ta_take(&reader, "import")) {
+            if (!ta_imports(&reader, program)) return false;
+            continue;
+        }
+        uint32_t statement_end = ta_peek(&reader).statement_end;
+        bool exported = ta_take(&reader, "export");
+        bool default_export = false;
+        if (exported) {
+            bool handled;
+            if (!ta_exports(&reader, program, &handled)) return false;
+            if (handled) continue;
+            if (ta_peek(&reader).kind == TA_OVERLOAD || ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
+                if (!ta_exported_type(&reader, program)) return false;
+            } else if (ta_take(&reader, "default")) {
+                if (ta_is(ta_peek(&reader), "interface") && ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
+                    reader.position = ta_token_at_byte(&reader, ta_peek(&reader).type_end);
+                    continue;
+                }
+                bool declaration;
+                if (!ta_default_export(&reader, program, statement_end, &declaration)) return false;
+                if (!declaration) continue;
+                exported = false;
+                default_export = true;
+            }
+        }
+        if (ta_peek(&reader).kind == TA_OVERLOAD) { ++reader.position; continue; }
+        if (ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
+            reader.position = ta_token_at_byte(&reader, ta_peek(&reader).type_end);
+            continue;
+        }
+        if (ta_peek(&reader).class_declaration) {
+            uint32_t begin = reader.position++;
+            ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+            if (!binding) return ta_error(&reader, "class binding exceeds workspace");
+            *binding = (ta_module_binding){.writable = true, .exported = exported, .source = index,
+                .index = program->binding_count++, .type = TA_DYNAMIC, .begin = begin};
+            if (!ta_identifier(&reader, &binding->name)) return false;
+            if (ta_own_binding(program, index, binding->name) || ta_find_function(program, index, binding->name) != UINT32_MAX)
+                return ta_error(&reader, "duplicate module class");
+            binding->end = ta_token_at_byte(&reader, reader.source->tokens[begin].class_end);
+            if (program->last_binding) program->last_binding->next = binding;
+            else program->bindings = binding;
+            program->last_binding = binding;
+            program->evaluate_modules = true;
+            if (!ta_add_module_step(&reader, program, binding, begin, binding->end)) return false;
+            if (default_export && !ta_add_export(&reader, program, (ta_export_entry){.target = UINT32_MAX,
+                    .name = ta_text("default"), .local = binding->name})) return false;
+            reader.position = binding->end;
+            continue;
+        }
+        if (ta_is(ta_peek(&reader), "let") || ta_is(ta_peek(&reader), "var") || ta_is(ta_peek(&reader), "const")) {
+            bool hoisted = ta_is(ta_peek(&reader), "var");
+            bool writable = !ta_take(&reader, "const");
+            if (writable) ++reader.position;
+            if (!ta_module_declaration(&reader, program, writable, exported, hoisted)) return false;
+            continue;
+        }
+        uint32_t end_offset = ta_peek(&reader).statement_end;
+        if (!exported && !default_export && (end_offset || !ta_is(ta_peek(&reader), "function"))) {
+            uint32_t first = reader.position;
+            if (end_offset) {
+                do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
+            } else if (!ta_statement_extent(&reader) || !ta_hoist_module_vars(&reader, program, first)) return false;
+            program->evaluate_modules = true;
+            if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
+            continue;
+        }
+        if (!ta_expect(&reader, "function")) return false;
+        if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&reader, "too many functions");
+        ta_function *function = &program->functions[program->function_count];
+        function->source = index;
+        function->text_start = reader.source->tokens[reader.position - 1].offset;
+        function->exported = exported;
+        function->generator = ta_take(&reader, "*");
+        if (!ta_signature(&reader, function)) return false;
+        function->text_end = reader.source->tokens[function->end].source_end;
+        if (ta_equal(function->name, ta_text("console")) ||
+            ta_own_binding(program, index, function->name) || ta_find_function(program, index, function->name) != UINT32_MAX)
+            return ta_error(&reader, "duplicate function");
+        if (default_export && !ta_add_export(&reader, program, (ta_export_entry){.target = UINT32_MAX,
+                .name = ta_text("default"), .local = function->name})) return false;
+        ++program->function_count;
+    }
+    return true;
+}
+
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner)
 {
@@ -11,83 +150,24 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
     for (uint32_t i = 0; i < request->script_count; ++i)
         if (request->scripts[i].source == request->entry_source) entry_script = true;
     if (!entry_script) ta_include_module(program, request->entry_source);
+    /* Namespace modules are written once every other module is read. */
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[index], index})) return false;
-        ta_reader reader = {compilation, &program->sources[index], index, 0};
-        while (reader.position < reader.source->count) {
-            if (ta_take(&reader, ";")) continue;
-            if (ta_take(&reader, "debugger")) {
-                if (!ta_end_statement(&reader)) return false;
-                continue;
-            }
-            if (ta_take(&reader, "import")) {
-                if (!ta_imports(&reader, program)) return false;
-                continue;
-            }
-            bool exported = ta_take(&reader, "export");
-            if (ta_peek(&reader).kind == TA_OVERLOAD) { ++reader.position; continue; }
-            if (ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
-                reader.position = ta_token_at_byte(&reader, ta_peek(&reader).type_end);
-                continue;
-            }
-            if (ta_peek(&reader).class_declaration) {
-                uint32_t begin = reader.position++;
-                ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-                if (!binding) return ta_error(&reader, "class binding exceeds workspace");
-                *binding = (ta_module_binding){.writable = true, .exported = exported, .source = index,
-                    .index = program->binding_count++, .type = TA_DYNAMIC, .begin = begin};
-                if (!ta_identifier(&reader, &binding->name)) return false;
-                if (ta_own_binding(program, index, binding->name) || ta_find_function(program, index, binding->name) != UINT32_MAX)
-                    return ta_error(&reader, "duplicate module class");
-                binding->end = ta_token_at_byte(&reader, reader.source->tokens[begin].class_end);
-                if (program->last_binding) program->last_binding->next = binding;
-                else program->bindings = binding;
-                program->last_binding = binding;
-                program->evaluate_modules = true;
-                if (!ta_add_module_step(&reader, program, binding, begin, binding->end)) return false;
-                reader.position = binding->end;
-                continue;
-            }
-            if (ta_is(ta_peek(&reader), "let") || ta_is(ta_peek(&reader), "var") || ta_is(ta_peek(&reader), "const")) {
-                bool hoisted = ta_is(ta_peek(&reader), "var");
-                bool writable = !ta_take(&reader, "const");
-                if (writable) ++reader.position;
-                if (!ta_module_declaration(&reader, program, writable, exported, hoisted)) return false;
-                continue;
-            }
-            uint32_t end_offset = ta_peek(&reader).statement_end;
-            if (!exported && (end_offset || !ta_is(ta_peek(&reader), "function"))) {
-                uint32_t first = reader.position;
-                if (end_offset) {
-                    do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
-                } else if (!ta_statement_extent(&reader) || !ta_hoist_module_vars(&reader, program, first)) return false;
-                program->evaluate_modules = true;
-                if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
-                continue;
-            }
-            if (!ta_expect(&reader, "function")) return false;
-            if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&reader, "too many functions");
-            ta_function *function = &program->functions[program->function_count];
-            function->source = index;
-            function->text_start = reader.source->tokens[reader.position - 1].offset;
-            function->exported = exported;
-            function->generator = ta_take(&reader, "*");
-            if (!ta_signature(&reader, function)) return false;
-            function->text_end = reader.source->tokens[function->end].source_end;
-            if (ta_equal(function->name, ta_text("console")) ||
-                ta_own_binding(program, index, function->name) || ta_find_function(program, index, function->name) != UINT32_MAX)
-                return ta_error(&reader, "duplicate function");
-            ++program->function_count;
-        }
+        if (!program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
     }
+    for (uint32_t offset = 0; offset < program->module_count; ++offset) {
+        uint32_t index = program->modules[offset];
+        if (program->namespace_target[index] && !ta_namespace_text(compilation, program, index)) return false;
+    }
+    for (uint32_t offset = 0; offset < program->module_count; ++offset) {
+        uint32_t index = program->modules[offset];
+        if (program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
+    }
+    ta_reader linking = {compilation, &program->sources[request->entry_source], request->entry_source, 0};
+    if (!ta_link_exports(&linking, program)) return false;
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import item = program->imports[index];
         ta_reader reader = {compilation, &program->sources[item.source], item.source, 0};
-        uint32_t function = ta_find_function(program, item.target, item.original);
-        const ta_module_binding *b = ta_own_binding(program, item.target, item.original);
-        if (!(b && b->exported) && (function == UINT32_MAX || !program->functions[function].exported))
-            return ta_error(&reader, "import does not name an exported binding");
         if (ta_own_binding(program, item.source, item.name) || ta_find_function(program, item.source, item.name) != UINT32_MAX)
             return ta_error(&reader, "import shadows a module binding");
         for (uint32_t previous = 0; previous < index; ++previous)
@@ -359,8 +439,10 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
     if (index != UINT32_MAX) return index;
     for (uint32_t item = 0; item < program->import_count; ++item) {
         ta_import imported = program->imports[item];
-        if (imported.source == source && ta_equal(imported.name, name))
-            return ta_find_function(program, imported.target, imported.original);
+        if (imported.source == source && ta_equal(imported.name, name)) {
+            ta_resolution resolved = ta_resolve_import(program, &imported);
+            return resolved.binding ? UINT32_MAX : resolved.function;
+        }
     }
     return UINT32_MAX;
 }
