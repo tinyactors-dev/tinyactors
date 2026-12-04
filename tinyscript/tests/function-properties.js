@@ -19,3 +19,15 @@ export function main() {
     try { a.name = "new"; return 10; } catch (e) { if (e.name !== "TypeError") return 11; }
     return 0;
 }
+
+export function retained() {
+    top.tag = "static";
+    const closure = factory(10);
+    closure.prototype.payload = {value: 32};
+    return closure.prototype;
+}
+export function surviving(proto) {
+    return proto.constructor.prototype === proto && proto.constructor(proto.payload.value) === 42 &&
+           top.tag === "static" ? 1 : 0;
+}
+export function staticOnly() { return top.tag === "static" ? 1 : 0; }
