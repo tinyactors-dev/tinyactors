@@ -148,6 +148,7 @@ static const struct { uint8_t length; uint8_t units[24]; } ta_field_names[] = {
     {8, "M\0a\0t\0h"},
     {18, "l\0a\0s\0t\0I\0n\0d\0e\0x"}, {12, "s\0o\0u\0r\0c\0e"}, {10, "f\0l\0a\0g\0s"}, {8, "(\0?\0:\0)"},
     {16, "w\0r\0i\0t\0a\0b\0l\0e"}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e"}, {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e"}, {6, "g\0e\0t"}, {6, "s\0e\0t"},
+    {10, "e\0r\0r\0o\0r"}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d"},
 };
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 8 };
@@ -6759,8 +6760,14 @@ static bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_n
         prototype = ta_pack_value(TA_RECORD, state->error_prototypes[kind]);
     }
     ta_binary64 absent = ta_pack_value(TA_VOID, 0);
-    return ta_make_error(state, prototype, args.count ? args.values[0] : absent, args.count > 1 ? args.values[1] : absent) &&
-        ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+    ta_binary64 first = args.count ? args.values[0] : absent, second = args.count > 1 ? args.values[1] : absent;
+    if (kind == TA_ERROR_SUPPRESSEDERROR) {
+        if (!ta_make_error(state, prototype, args.count > 2 ? args.values[2] : absent, absent)) return false;
+        ta_record *error = ta_record_at(state, state->values[state->value_count - 1].number);
+        if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_ERROR), first) ||
+            !ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_SUPPRESSED), second)) return false;
+    } else if (!ta_make_error(state, prototype, first, second)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
 static bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
