@@ -43,7 +43,12 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         types->signatures[types->count++] = signature;
         types->slots[signature] = (uint8_t)types->count;
     }
-    ta_write_unsigned(writer, image->count + types->count);
+    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0));
+    if (image->table_count) {
+        uint8_t arguments[TA_MAX_PARAMETERS];
+        for (uint32_t i = 0; i <= image->call_arity; ++i) arguments[i] = TA_DYNAMIC;
+        ta_type(writer, (ta_bytes){arguments, image->call_arity + 1}, TA_DYNAMIC);
+    }
     for (uint32_t index = 0; index < types->count; ++index) {
         uint8_t signature = types->signatures[index];
         ta_type(writer, (ta_bytes){ta_signatures[signature].arguments, ta_signatures[signature].count},
@@ -63,7 +68,7 @@ static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import
         ta_name(writer, ta_text("tinyscript"));
         ta_name(writer, ta_text(ta_intrinsics[image->imports[index]].name));
         ta_write_byte(writer, 0);
-        ta_write_unsigned(writer, types->slots[ta_intrinsics[image->imports[index]].type] - 1u);
+        ta_write_unsigned(writer, types->slots[ta_intrinsics[image->imports[index]].type] - 1u + (image->table_count != 0));
     }
 }
 
@@ -184,8 +189,15 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     ta_write_unsigned(&body, image->count);
     for (uint32_t index = 0; index < image->count; ++index)
-        ta_write_unsigned(&body, index + types.count);
+        ta_write_unsigned(&body, index + types.count + (image->table_count != 0));
     ta_section(&module, 3, &body);
+    if (image->table_count) {
+        ta_write_byte(&body, 1);
+        ta_write_byte(&body, 0x70); /* funcref */
+        ta_write_byte(&body, 0);
+        ta_write_unsigned(&body, image->table_count);
+        ta_section(&module, 4, &body);
+    }
     if (image->export_memory || image->data.length != 0) {
         ta_write_byte(&body, 1);
         ta_write_byte(&body, 0);
@@ -195,6 +207,22 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     ta_exports(&body, image);
     ta_section(&module, 7, &body);
+    if (image->table_count) {
+        uint32_t live = 0;
+        for (uint32_t i = 0; i < image->table_count; ++i)
+            if (image->table_functions[i]) ++live;
+        ta_write_unsigned(&body, live);
+        for (uint32_t i = 0; i < image->table_count; ++i) {
+            if (!image->table_functions[i]) continue;
+            ta_write_byte(&body, 0); /* Active index segment in the default table. */
+            ta_write_byte(&body, TA_OP_I32_CONST);
+            ta_write_signed(&body, (int32_t)i);
+            ta_write_byte(&body, TA_OP_END);
+            ta_write_byte(&body, 1);
+            ta_write_unsigned(&body, image->import_count + image->table_functions[i] - 1);
+        }
+        ta_section(&module, 9, &body);
+    }
     ta_bodies(&body, image);
     ta_section(&module, 10, &body);
     if (image->data.length != 0) {

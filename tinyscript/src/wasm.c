@@ -42,7 +42,7 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ
+    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_SELECT
 };
 typedef enum { TA_CONSTANT, TA_LOCAL, TA_TEMPORARY } ta_operand_kind;
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
@@ -665,7 +665,7 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     }
     if (opcode == TA_OP_I64_REINTERPRET_F64 || opcode == TA_OP_F64_REINTERPRET_I64) return builder->operand_count > 0;
     bool unary = opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
-    bool binary = opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
+    bool binary = opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
         opcode == TA_REG_REMAINDER || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ;
     bool write = opcode == TA_REG_ARRAY_WRITE;
@@ -684,6 +684,56 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
     builder->operations[index] = (ta_numeric_operation){left, right, opcode, third};
     builder->operands[builder->operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
     return true;
+}
+
+typedef struct { uint32_t taken, skipped; } ta_choice_cost;
+
+static bool ta_choice_input(const ta_instruction *op, ta_operand_reference *operand)
+{
+    if (op->opcode == TA_OP_LOCAL_GET) {
+        *operand = (ta_operand_reference){.kind = TA_LOCAL, .index = op->argument};
+    } else if (op->opcode == TA_OP_I32_CONST || op->opcode == TA_OP_F64_CONST || op->opcode == TA_OP_I64_CONST) {
+        *operand = (ta_operand_reference){.kind = TA_CONSTANT, .constant = op->number};
+    } else return false;
+    return true;
+}
+
+/* Pure arms that differ in a single input can share the entire expression.
+ * Select the input in a register and charge the length of the executed arm. */
+static ta_choice_cost ta_region_choice(ta_region_builder *builder, const ta_prepared_function *fn, uint32_t pc)
+{
+    const ta_instruction *ops = fn->instructions;
+    if (ops[pc].opcode != TA_OP_IF || ops[pc].number == TA_VOID || builder->writes || !builder->operand_count)
+        return (ta_choice_cost){0};
+    uint32_t other = ops[pc].target;
+    if (other < pc + 3 || other >= fn->count || ops[other - 1].opcode != TA_OP_ELSE) return (ta_choice_cost){0};
+    uint32_t length = other - pc - 2, end = ops[other - 1].target;
+    if (end > fn->count || end <= other || end - other != length + 1 || length > TA_REGION_OPERATIONS ||
+        ops[end - 1].opcode != TA_OP_END || length >= TA_REGION_INSTRUCTIONS - builder->operand_count)
+        return (ta_choice_cost){0};
+    ta_region_builder merged = *builder;
+    ta_operand_reference condition = merged.operands[--merged.operand_count];
+    bool choice = false;
+    for (uint32_t i = 0; i < length; ++i) {
+        const ta_instruction *left = &ops[pc + 1 + i], *right = &ops[other + i];
+        ta_operand_reference a, b;
+        if (ta_choice_input(left, &a) && ta_choice_input(right, &b)) {
+            if (left->opcode != right->opcode || left->bits != right->bits || left->argument != right->argument) {
+                if (choice || merged.operation_count == TA_REGION_OPERATIONS) return (ta_choice_cost){0};
+                uint32_t index = merged.operation_count++;
+                merged.operations[index] = (ta_numeric_operation){.left = condition, .opcode = TA_REG_SELECT,
+                    .right = a, .third = b};
+                merged.operands[merged.operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
+                choice = true;
+                continue;
+            }
+        } else if (left->opcode != right->opcode || left->opcode < TA_OP_F64_ADD || left->opcode > TA_OP_F64_MAX)
+            return (ta_choice_cost){0};
+        if (!ta_region_operand(&merged, left)) return (ta_choice_cost){0};
+    }
+    if (merged.operand_count != builder->operand_count) return (ta_choice_cost){0};
+    *builder = merged;
+    return (ta_choice_cost){.taken = end - pc, .skipped = length + 1};
 }
 
 typedef struct {
@@ -714,6 +764,8 @@ static bool ta_register_for(ta_register_constants *pool, ta_operand_reference op
 
 typedef struct {
     ta_register_op ops[TA_BLOCK_OPERATIONS];
+    uint8_t alternatives[TA_BLOCK_OPERATIONS];
+    bool selects;
     uint32_t count;
     uint32_t linear_end;
     uint32_t next;
@@ -734,6 +786,10 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
         if (!ta_register_for(pool, op->left, &prepared.left) ||
             !ta_register_for(pool, op->right, &prepared.right)) return false;
         if (op->opcode >= TA_REG_REMAINDER || op->opcode == TA_OP_I64_EQ) block->extended = true;
+        if (op->opcode == TA_REG_SELECT) {
+            block->selects = true;
+            if (!ta_register_for(pool, op->third, &block->alternatives[block->count])) return false;
+        }
         if (op->opcode == TA_REG_ARRAY_WRITE && !ta_register_for(pool, op->third, &block->write_operand)) return false;
         block->ops[block->count++] = prepared;
     }
@@ -763,8 +819,16 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         }
         ta_region_builder expression = {0};
         uint32_t end = pc;
-        while (end < fn->count && end - pc < TA_REGION_INSTRUCTIONS &&
-               ta_region_operand(&expression, &fn->instructions[end])) ++end;
+        uint32_t skipped = 0;
+        while (end < fn->count && end - pc < TA_REGION_INSTRUCTIONS) {
+            if (ta_region_operand(&expression, &fn->instructions[end])) ++end;
+            else {
+                ta_choice_cost choice = ta_region_choice(&expression, fn, end);
+                if (!choice.taken) break;
+                end += choice.taken;
+                skipped += choice.skipped;
+            }
+        }
         if (end == fn->count || end == pc || expression.operand_count != 1) break;
         /* Guarded expressions may return to the interpreter. At entry,
          * no visible assignment or effect from this block has run. */
@@ -778,7 +842,7 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         if (!jump_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
         uint8_t result;
         if (!ta_register_expression(pool, block, &expression, &result)) return false;
-        block->cost += end - pc + 1;
+        block->cost += end - pc + 1 - skipped;
         pc = end + 1;
         if (branch) {
             block->condition = result;
@@ -837,7 +901,7 @@ static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
             continue;
         }
         size_t bytes = block.count * sizeof block.ops[0];
-        ta_numeric_block *compiled = ta_allocate(arena, sizeof *compiled + bytes, _Alignof(ta_numeric_block));
+        ta_numeric_block *compiled = ta_allocate(arena, sizeof *compiled + bytes + (block.selects ? block.count : 0), _Alignof(ta_numeric_block));
         if (compiled == NULL) { have_space = false; break; }
         compiled->next = block.next;
         compiled->taken = block.taken;
@@ -848,6 +912,7 @@ static void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         compiled->write_operand = block.write_operand;
         compiled->count = (uint8_t)block.count;
         ta_copy(compiled->operations, block.ops, bytes);
+        if (block.selects) ta_copy(compiled->operations + block.count, block.alternatives, block.count);
         fn->blocks[i] = compiled;
         if (block.linear_end > covered) covered = block.linear_end;
     }
@@ -1599,6 +1664,13 @@ static bool ta_read_symbol(const ta_tinyscript_invocation *state, double ref, ta
     return true;
 }
 
+static bool ta_user_function(const ta_tinyscript_module *module, double reference)
+{
+    if (!module->table_count || !(reference >= TA_NATIVE_COUNT && reference < module->tables[0].length))
+        return false;
+    return module->tables[0].slots[(uint32_t)reference] != 0;
+}
+
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
     uint8_t type = key->type;
@@ -1642,6 +1714,10 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
         }
         case TA_ITERATOR: case TA_ITER_RESULT:
             if (!ta_iterator_object(state, value, type)) return false;
+            key->bits = (uint32_t)value;
+            return true;
+        case TA_FUNCTION:
+            if (!ta_user_function(state->module, value)) return false;
             key->bits = (uint32_t)value;
             return true;
         case TA_NATIVE:
@@ -1952,6 +2028,11 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             if (!ta_iterator_object(state, a, type) || (comparing && !ta_iterator_object(state, b, type))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
+        case TA_FUNCTION:
+            if (!ta_user_function(state->module, a) || (comparing && !ta_user_function(state->module, b)))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
         case TA_NATIVE:
             if (!(a >= 1 && a < TA_NATIVE_COUNT) || (comparing && !(b >= 1 && b < TA_NATIVE_COUNT)))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -2242,7 +2323,7 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
     switch (kind) {
         case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
-        case TA_VOID: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
+        case TA_VOID: case TA_FUNCTION: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
         case TA_BIGINT:
             if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_push(state, scalar)) return false;
@@ -2875,6 +2956,47 @@ static bool ta_add_primitive(ta_tinyscript_invocation *state, ta_binary64 *value
     return true;
 }
 
+/* ToNumeric preserves a BigInt after ToPrimitive. Coerce in source order. */
+static bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value)
+{
+    if (ta_tag_kind(value->bits) == TA_RECORD &&
+        !ta_record_primitive(ta_record_at(state, ta_unpack_scalar(*value)), TA_HINT_NUMBER, value))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(value->bits) == TA_BIGINT || ta_tag_kind(value->bits) == TA_NUMBER) return true;
+    if (!ta_push_slot(state, *value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+    *value = ta_pack_value(TA_NUMBER, ta_pop(state));
+    return true;
+}
+
+static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
+{
+    int32_t opcode = (int32_t)ta_pop(state);
+    ta_binary64 right = state->values[--state->value_count], left = state->values[--state->value_count];
+    if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
+    if (ta_tag_kind(left.bits) != ta_tag_kind(right.bits)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint8_t operation;
+    switch (opcode) {
+        case TA_OP_F64_SUB: operation = TA_INTRINSIC_BIGINT_SUBTRACT; break;
+        case TA_OP_F64_MUL: operation = TA_INTRINSIC_BIGINT_MULTIPLY; break;
+        case TA_OP_F64_DIV: operation = TA_INTRINSIC_BIGINT_DIVIDE; break;
+        case TA_NUMERIC_REMAINDER: operation = TA_INTRINSIC_BIGINT_REMAINDER; break;
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    if (ta_tag_kind(left.bits) == TA_BIGINT) {
+        if (!ta_push(state, ta_unpack_scalar(left)) || !ta_push(state, ta_unpack_scalar(right)) ||
+            !ta_bigint_instruction(state, operation)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
+    }
+    double result;
+    switch (opcode) {
+        case TA_OP_F64_SUB: result = left.number - right.number; break;
+        case TA_OP_F64_MUL: result = left.number * right.number; break;
+        case TA_OP_F64_DIV: result = left.number / right.number; break;
+        default: result = ta_number_remainder(left.number, right.number); break;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
+}
+
 static bool ta_value_add(ta_tinyscript_invocation *state)
 {
     ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
@@ -3039,6 +3161,7 @@ static double ta_extremum(uint8_t opcode, double left, double right)
 static double ta_arithmetic(uint8_t opcode, double left, double right)
 {
     switch (opcode) {
+        case TA_OP_I32_EQ: return left == right;
         case TA_OP_F64_ADD: return left + right;
         case TA_OP_F64_SUB: return left - right;
         case TA_OP_F64_MUL: return left * right;
@@ -3359,7 +3482,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             uint32_t callee = operation->argument;
             if (operation->opcode == TA_OP_CALL_INDIRECT) {
                 const ta_funcref_table *table = &invocation->module->tables[operation->table_index];
-                uint32_t slot = (uint32_t)(int32_t)ta_pop(invocation);
+                uint32_t slot = ta_integer_bits(ta_pop(invocation));
                 if (slot >= table->length || table->slots[slot] == 0)
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 callee = table->slots[slot] - 1;
@@ -3404,6 +3527,15 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic >= TA_INTRINSIC_SYMBOL_NEW && intrinsic <= TA_INTRINSIC_SYMBOL_DESCRIPTION) return ta_symbol_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) return ta_enumerate(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
+                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    uint8_t kind = ta_tag_kind(value.bits);
+                    uint32_t slot = (uint32_t)value.bits;
+                    if ((kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) ||
+                        (kind == TA_FUNCTION && ta_user_function(invocation->module, slot)))
+                        return ta_push(invocation, slot);
+                    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                }
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE) return ta_call_native(invocation);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
@@ -3415,6 +3547,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN) return ta_property_access(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC) return ta_value_arithmetic(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
@@ -3511,6 +3644,11 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
                 bool present = ta_map_get(map, &key, &value);
                 if (op.opcode == TA_REG_MAP_HAS) registers[op.destination].number = present;
                 else registers[op.destination].bits = value;
+                continue;
+            }
+            case TA_REG_SELECT: {
+                const uint8_t *alternatives = (const uint8_t *)(block->operations + block->count);
+                registers[op.destination] = registers[left != 0 ? op.right : alternatives[i]];
                 continue;
             }
             case TA_REG_ARRAY_READ: {

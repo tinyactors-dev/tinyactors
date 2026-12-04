@@ -11,6 +11,7 @@ typedef struct { uint8_t *data; size_t capacity; size_t used; } ta_arena;
 typedef struct { ta_buffer *output; bool failed; } ta_writer;
 
 enum {
+    TA_NUMERIC_REMAINDER = 0xff, /* No floating-point remainder instruction in WASM. */
     TA_NUMBER = 0x7c,
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
@@ -21,6 +22,7 @@ enum {
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
+    TA_FUNCTION = 14, /* Image-local function table identity. */
     TA_NATIVE = 12, /* Realm built-in function identity. */
     TA_RECORD = 11, /* Ordinary object with an identity and prototype. */
     TA_SYMBOL = 10, /* Positive invocation handle or negative well-known ID. */
@@ -30,7 +32,8 @@ enum {
     TA_MAP = 6, /* Invocation-owned identity. */
     TA_DYNAMIC = 5, /* JavaScript value with a runtime type, carried in i64. */
     TA_NULL = 2, /* Known null, represented by i32 zero. */
-    TA_MAX_PARAMETERS = 16,
+    TA_SOURCE_PARAMETERS = 16,
+    TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 2, /* Receiver and callee on the dispatch path. */
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
@@ -59,7 +62,7 @@ static inline bool ta_collection_type(uint8_t kind)
 
 static inline bool ta_object_type(uint8_t kind)
 {
-    return kind == TA_NATIVE || kind == TA_RECORD || kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind);
+    return kind == TA_FUNCTION || kind == TA_NATIVE || kind == TA_RECORD || kind == TA_ARRAY || kind == TA_ITERATOR || kind == TA_ITER_RESULT || ta_collection_type(kind);
 }
 
 static inline uint8_t ta_wasm_type(uint8_t type)
@@ -112,6 +115,9 @@ typedef struct {
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;
+    const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
+    uint32_t table_count;
+    uint32_t call_arity;
     ta_bytes data;
     bool debug;
     bool input_memory;
