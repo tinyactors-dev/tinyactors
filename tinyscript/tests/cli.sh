@@ -185,6 +185,8 @@ test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
 test "$("$binary" run tests/define-property.js)" = 0
+test "$("$binary" run tests/object-assign.js)" = "writing first
+0"
 test "$("$binary" run tests/define-properties.js)" = "reading bag
 0"
 test "$("$binary" run tests/accessor-enumeration.js)" = "read first
