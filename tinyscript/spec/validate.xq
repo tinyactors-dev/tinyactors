@@ -45,7 +45,11 @@ return
            (some $m in $root/array-visitors/method satisfies not('Array.' || $m/@name = $claims/@path) or
             not($m/@result = ('array','number','boolean','dynamic','void'))))
     then error((), 'Invalid array traversal or MDN member')
+  else if (not(deep-equal(sort($root/native-methods/iterator/@source ! string(.)), ('Array','Map','Set','String'))))
+    then error((), 'Invalid built-in iterator kinds')
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
+  else if (not(deep-equal(sort($root/native-methods/iterator/@source ! string(.)), ('Array','Map','Set','String'))))
+    then error((), 'Invalid built-in iterator kinds')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
   else if (exists($instructions[@operand = 'memory'][not(@lane and @align) or xs:integer(@align) gt 3]) or

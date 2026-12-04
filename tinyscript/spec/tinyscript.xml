@@ -158,7 +158,7 @@
     <feature name="Int8Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="InternalError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Intl" area="built-in" global-type="object" status="planned">Implement ECMA-402 with pinned locale data and an explicit locale and time zone policy.</feature>
-    <feature name="Iterator" area="built-in" global-type="function" status="partial">Arrays, Sets and Maps create live built-in iterators. Explicit next calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
+    <feature name="Iterator" area="built-in" global-type="function" status="partial">Arrays, Sets and Maps create live built-in iterators. Each built-in iterator family exposes a distinct branded next method through dynamic lookup. Calls produce fresh result records with readable done and value properties. Iterator helpers, user-defined iteration, prototype dispatch and closing remain in scope.</feature>
     <feature name="JSON" area="built-in" global-type="object" status="partial">JSON.parse decodes UTF-16 text directly into guest records, arrays and primitive values. JSON.stringify serializes data properties with well-formed UTF-16 escaping, property selection, and indentation. Callable hooks remain planned.</feature>
     <feature name="Map" area="built-in" global-type="function" status="partial">Map, get, set, has, delete, clear and size share ordered SameValueZero keys with Set. Values carry their runtime JavaScript type. Copy construction preserves key and value identity. Keys, values, and entries observe updates, deletions, reinsertions and clears. The constructor consumes built-in iterables. Custom iterator hooks, callbacks and subclass dispatch remain in scope.</feature>
     <feature name="Math" area="built-in" global-type="object" status="partial">All eight standard constants and numeric calls to abs, ceil, floor, fround, sqrt, trunc, min and max lower to standard WASM. Reference arguments are converted in source order after all argument expressions run. Pure numeric prefixes fold directly. clz32, imul, pow, round, sign and f16round are available as callable native functions. Math.random requests entropy from the embedder. See the member inventory for remaining methods.</feature>
@@ -483,9 +483,9 @@
     <member path="Array.reduce" status="partial" evidence="tests/array-visitors.ts">Folds present elements from left to right with optional initial accumulator.</member>
     <member path="Array.reduceRight" status="partial" evidence="tests/array-visitors.ts">Folds present elements from right to left with optional initial accumulator.</member>
     <member path="Array.length" status="partial" evidence="tests/arrays.ts">Read length or assign an unsigned 32-bit numeric length. Truncation removes indexed properties, preserving non-index properties.</member>
-    <member path="Array.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
-    <member path="Array.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
-    <member path="Array.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
+    <member path="Array.keys" status="partial" evidence="tests/array-iterator-dispatch.js">Returns a live built-in array iterator of indices. The method is extractable and generic over array-like receivers.</member>
+    <member path="Array.values" status="partial" evidence="tests/array-iterator-dispatch.js">Returns a live built-in array iterator of values. Borrowed calls read inherited indices and UTF-16 code units.</member>
+    <member path="Array.entries" status="partial" evidence="tests/array-iterator-dispatch.js">Yields fresh index and value pairs from arrays or borrowed array-like receivers. Re-reads the current length on each advance.</member>
     <member path="Set.keys" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Set.values" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
     <member path="Set.entries" status="partial" evidence="tests/iterators.ts">Returns a live built-in iterator. Explicit next calls expose a fresh result record.</member>
@@ -750,6 +750,13 @@
     <method name="array_index_of" member="Array.indexOf" function-length="1" result-kind="number"/>
     <method name="array_last_index_of" member="Array.lastIndexOf" function-length="1" result-kind="number"/>
     <method name="array_includes" member="Array.includes" function-length="1" result-kind="boolean"/>
+    <method name="array_keys" member="Array.keys" function-length="0" result-kind="dynamic"/>
+    <method name="array_values" member="Array.values" function-length="0" result-kind="dynamic"/>
+    <method name="array_entries" member="Array.entries" function-length="0" result-kind="dynamic"/>
+    <iterator source="Array" spec="https://tc39.es/ecma262/#sec-%25arrayiteratorprototype%25.next"/>
+    <iterator source="Map" spec="https://tc39.es/ecma262/#sec-%25mapiteratorprototype%25.next"/>
+    <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
+    <iterator source="String" spec="https://tc39.es/ecma262/#sec-%25stringiteratorprototype%25.next"/>
   </native-methods>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
