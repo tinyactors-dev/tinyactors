@@ -1,4 +1,10 @@
 function envelope(id: number) { return { id, event: { type: "open", tags: ["retry"] } }; }
+function step(trace: any, id: number) {
+    trace.calls += id;
+    if (id === 4) throw id;
+    return id;
+}
+
 export function main() {
     const tag = Symbol("tag");
     const parent = {timeout: 30};
@@ -16,5 +22,12 @@ export function main() {
     if (Object.getPrototypeOf(n) !== null || n.repeated !== 2 || !Object.hasOwn(n,"repeated")) return 6;
     const nested = [{ k: true ? {a: 1} : {} }, { k: 3 }];
     if (nested[0].k.a !== 1 || nested[1].k !== 3 || {} === {}) return 7;
+    const trace = {calls: ""};
+    const ordered = {a: step(trace, 1), b: {value: step(trace, 2)}, c: step(trace, 3),};
+    if (trace.calls !== "123" || ordered.b.value !== 2) return 8;
+    try { const skipped = {a: step(trace, 3), b: step(trace, 4), c: step(trace, 5)}; return 9; }
+    catch (e) { if (e !== 4 || trace.calls !== "12334") return 10; }
+    const aliases = {"toString": 1, "ab": 2, "β": 3, "a b": 4};
+    if (Object.keys(aliases).length !== 4 || aliases["a b"] !== 4 || aliases.β !== 3) return 11;
     return 0;
 }

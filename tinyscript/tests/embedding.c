@@ -65,7 +65,8 @@ static int generator(regions memory)
     static const uint8_t filename[] = "batches.ts";
     static const uint8_t source[] =
         "export function* batches(start: number): number { "
-        "let processed = yield start + 1; yield start - processed; return start; }";
+        "const batch = {start, processed: (yield start + 1)}; "
+        "yield Number(batch.start) - Number(batch.processed); return start; }";
     static const uint8_t replacement[] =
         "export function* batches(start: number): number { "
         "let processed = yield start + 101; yield start + 100 - processed; return start; }";
@@ -112,7 +113,7 @@ static int generator(regions memory)
     next.number = 3;
     if (!check(ta_tinyscript_resume(first, &next) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
-               outcome.number == 7 && outcome.request == 2, "old invocation preserves its code and frame")) return 0;
+               outcome.number == 7 && outcome.request == 2, "old invocation preserves the earlier literal field across yield and image replacement")) return 0;
     next.request = 2;
     next.kind = TA_TINYSCRIPT_THROW;
     next.number = 40;
@@ -943,6 +944,54 @@ static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
     return 1;
 }
 
+static size_t image_pattern(ta_buffer image, ta_bytes pattern)
+{
+    for (size_t i = 0; i + pattern.length <= image.length; ++i)
+        if (ta_equal((ta_bytes){image.data + i, pattern.length}, pattern)) return i;
+    return image.length;
+}
+
+static int literal_images(regions memory)
+{
+    ta_tinyscript_source input = {ta_text("record.js"), ta_text(
+        "export function main(){const row={a:1,b:2,c:3}; return Number(row.a);}")};
+    ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile record descriptor")) return 0;
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    /* Edit specific WASM encodings in a known-good compiler-produced image. */
+    ta_bytes section = ta_text("tinyscript.layouts");
+    size_t fields = image_pattern(code.image, section) + section.length;
+    static const uint8_t signature[] = {0x60, 4, 0x7f, 0x7e, 0x7e, 0x7e, 1, 0x7f};
+    size_t type = image_pattern(code.image, (ta_bytes){signature, sizeof signature});
+    static const uint8_t first_value[] = {0x41, 0, 0x44}; /* descriptor; first f64.const */
+    size_t ordinal = image_pattern(code.image, (ta_bytes){first_value, sizeof first_value});
+    if (!check(fields + 6 <= code.image.length && type < code.image.length && ordinal < code.image.length &&
+               code.image.data[fields] == 1 && code.image.data[fields + 1] == 1 &&
+               code.image.data[fields + 2] == 3, "locate literal ABI and three named keys")) return 0;
+    struct { size_t position; uint8_t byte; } invalid[] = {
+        {type + 2, 0x7e}, {type + 5, 0x7c}, {type + 7, 0x7e},
+        {fields, 2}, {fields + 2, 0}, {fields + 2, 33}, {fields + 2, 2},
+        {fields + 4, code.image.data[fields + 3]}, {fields + 5, 127}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        uint8_t *at = code.image.data + invalid[i].position;
+        uint8_t saved = *at;
+        *at = invalid[i].byte;
+        if (!check(ta_tinyscript_prepare(&prepare, &image) != TA_TINYSCRIPT_OK, "reject malformed literal image")) return 0;
+        *at = saved;
+    }
+    code.image.data[ordinal + 1] = 1;
+    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare dynamic layout ordinal")) return 0;
+    ta_tinyscript_invoke_request call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *state;
+    ta_tinyscript_outcome outcome;
+    return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_TRAP, "reject unknown descriptor at runtime");
+}
+
 static int typed_exports(regions memory)
 {
     ta_tinyscript_source input = {ta_text("values.ts"), ta_text(
@@ -1384,7 +1433,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

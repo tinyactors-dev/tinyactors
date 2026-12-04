@@ -90,8 +90,8 @@ typedef struct {
     bool input_memory;
     bool export_memory;
     bool exception_tag;
-    uint8_t intrinsics[TA_ALL_INTRINSICS];
-    uint8_t intrinsic_slots[TA_ALL_INTRINSICS];
+    uint16_t intrinsics[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
+    uint16_t intrinsic_slots[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint32_t intrinsic_count;
     ta_call_site *calls;
     bool addressed[TA_MAX_FUNCTIONS];
@@ -101,6 +101,7 @@ typedef struct {
     uint32_t dispatch, construct, definition_driver;
     ta_arena *scratch;
     uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
+    const ta_image_layout *layouts, *layout_buckets[64];
     ta_buffer data;
     ta_buffer code;
 } ta_program;
@@ -172,6 +173,7 @@ enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_C
  * compiler, then all contributions from the fallback are discarded. */
 typedef struct {
     bool addressed[TA_MAX_FUNCTIONS];
+    const ta_image_layout *layouts;
     size_t arena_used;
     size_t code_length;
     size_t data_length;
@@ -1111,10 +1113,10 @@ static void ta_integer(ta_writer *writer, uint32_t number)
 static void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
-    if (body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
+    if (intrinsic < TA_ALL_INTRINSICS && body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
-        program->intrinsics[program->intrinsic_count++] = (uint8_t)intrinsic;
-        program->intrinsic_slots[intrinsic] = (uint8_t)program->intrinsic_count;
+        program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
+        program->intrinsic_slots[intrinsic] = (uint16_t)program->intrinsic_count;
     }
     ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
 }
@@ -1351,7 +1353,7 @@ static ta_emission_mark ta_mark_emission(const ta_body *body)
     const ta_program *program = body->program;
     ta_emission_mark mark = {
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
-        .calls = program->calls, .intrinsic_count = program->intrinsic_count,
+        .calls = program->calls, .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
@@ -1401,7 +1403,7 @@ static void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
 {
     ta_program *program = body->program;
     while (program->intrinsic_count > mark->intrinsic_count) {
-        uint8_t intrinsic = program->intrinsics[--program->intrinsic_count];
+        uint16_t intrinsic = program->intrinsics[--program->intrinsic_count];
         program->intrinsic_slots[intrinsic] = 0;
     }
     program->code.length = mark->code_length;
@@ -1417,6 +1419,11 @@ static void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     body->function->local_count = mark->local_count;
     ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
     body->argument_slot_count = mark->argument_slot_count;
+    while (program->layouts != mark->layouts) {
+        const ta_image_layout *retired = program->layouts;
+        program->layout_buckets[retired->hash % 64] = retired->bucket_next;
+        program->layouts = retired->previous;
+    }
     program->scratch->used = mark->arena_used;
 }
 
@@ -4300,8 +4307,6 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
-enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
-
 static bool ta_needs_key_name(const ta_reader *reader, const ta_body *body)
 {
     uint32_t i = reader->position;
@@ -4336,6 +4341,69 @@ static bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accesso
     if (accessor == TA_METHOD_SET && parameters != 1) return ta_error(r, "setter must have one parameter");
     return true;
 }
+
+/* A fixed own-key sequence is immutable image data. Member spans come from
+ * tinyparse, so calls, nested literals and suspended RHSs stay on the
+ * ordinary expression path. Return zero to use incremental definitions. */
+static unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor)
+{
+    const ta_tokens *source = reader->source;
+    uint32_t at = reader->position;
+    const ta_token *fields[TA_LITERAL_FIELDS];
+    unsigned count = 0;
+    while (at < source->count && !ta_is(source->tokens[at], "}")) {
+        const ta_token *field = &source->tokens[at];
+        if (count == TA_LITERAL_FIELDS || field->type_fact != TA_LITERAL_MEMBER ||
+            (field->kind != TA_WORD && field->kind != TA_LITERAL_STRING)) return 0;
+        const ta_token *after = field + 1;
+        if (!ta_is(*after, ":") && !ta_is(*after, ",") && !ta_is(*after, "}")) return 0;
+        if (ta_is(*after, ":")) {
+            ta_reader value = *reader;
+            value.position = at + 2;
+            if (ta_needs_key_name(&value, body)) return 0;
+        }
+        fields[count++] = field;
+        at = ta_token_at_byte(reader, field->type_end);
+        if (at < source->count && ta_is(source->tokens[at], ",")) ++at;
+    }
+    if (!count) return 0;
+    ta_bytes names[TA_LITERAL_FIELDS];
+    uint32_t refs[TA_LITERAL_FIELDS], hash = 2166136261u;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!ta_intern_string(reader, body, *fields[i], &refs[i], &names[i]) || !ta_image_field_name(names[i])) return 0;
+        for (unsigned j = 0; j < i; ++j) if (ta_equal(names[i], names[j])) return 0;
+        hash = (hash ^ (uint32_t)names[i].length) * 16777619u;
+        for (size_t j = 0; j < names[i].length; ++j) hash = (hash ^ names[i].data[j]) * 16777619u;
+    }
+    ta_program *program = body->program;
+    const ta_image_layout **bucket = &program->layout_buckets[hash % 64];
+    ta_bytes data = {program->data.data, program->data.length};
+    for (const ta_image_layout *layout = *bucket; layout; layout = layout->bucket_next) {
+        if (layout->hash != hash || layout->count != count) continue;
+        unsigned i = 0;
+        for (; i < count; ++i) {
+            ta_bytes previous;
+            if (layout->names[i] != refs[i] &&
+                (!ta_literal_utf16_at(data, layout->names[i], &previous) || !ta_equal(previous, names[i]))) break;
+        }
+        if (i == count) { *descriptor = layout->index; return count; }
+    }
+    size_t names_bytes = count * sizeof *refs;
+    ta_image_layout *layout = ta_allocate(program->scratch, sizeof *layout + names_bytes, _Alignof(ta_image_layout));
+    if (!layout) { ta_error(reader, "literal layout exceeds image workspace"); return 0; }
+    layout->previous = program->layouts;
+    layout->index = layout->previous ? layout->previous->index + 1 : 0;
+    layout->hash = hash;
+    layout->bucket_next = *bucket;
+    layout->count = count;
+    ta_copy(layout->names, refs, names_bytes);
+    *bucket = layout;
+    program->layouts = layout;
+    *descriptor = layout->index;
+    return count;
+}
+
+enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
 
 /* The object and key stay on the WASM stack while the value is evaluated.
  * Reusing an expression marker for each member bounds workspace by nesting. */
@@ -4407,7 +4475,8 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
 {
     ta_operator *marker = &expr->operators[expr->count - 1];
     if (ta_take(reader, "}")) {
-        if (!marker->has_object) ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
+        if (marker->function) ta_call_intrinsic(body, TA_ALL_INTRINSICS + marker->function - 1);
+        else if (!marker->has_object) ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
         expr->types[expr->depth++] = TA_RECORD;
         --expr->count;
         expr->wants_operand = false;
@@ -4415,6 +4484,12 @@ static bool ta_literal_name(ta_reader *reader, ta_body *body, ta_expression *exp
     }
     marker->accessor = ta_accessor_prefix(reader);
     ta_token name = ta_peek(reader);
+    if (marker->function) {
+        ++reader->position;
+        if (!ta_take(reader, ":")) --reader->position; /* Shorthand binding. */
+        marker->opcode = TA_LITERAL_VALUE;
+        return true;
+    }
     if (!marker->has_object && (marker->accessor || (name.kind != TA_WORD && name.kind != TA_LITERAL_STRING))) {
         ta_call_intrinsic(body, TA_INTRINSIC_OBJECT_LITERAL);
         marker->has_object = true;
@@ -4479,9 +4554,10 @@ static bool ta_literal_delimiter(ta_reader *reader, ta_body *body, ta_expression
             ta_integer(&body->writer, TA_METHOD_LITERAL | marker->accessor);
             init = TA_INTRINSIC_CLASS_METHOD;
         }
-        ta_call_intrinsic(body, init);
+        if (!marker->function) ta_call_intrinsic(body, init);
         marker->has_object = true;
         if (ta_take(reader, "}")) {
+            if (marker->function) ta_call_intrinsic(body, TA_ALL_INTRINSICS + marker->function - 1);
             expr->types[expr->depth++] = TA_RECORD;
             --expr->count;
             expr->wants_operand = false;
@@ -4671,9 +4747,13 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             continue;
         }
         if (expression.wants_operand && ta_take(reader, "{")) {
-            /* The first data property constructs the object. Its key and
-             * value are the only observable work before that allocation. */
-            expression.operators[expression.count++] = (ta_operator){.kind = TA_OBJECT_LITERAL, .base = expression.depth};
+            /* Collect known own-key names while operands still follow normal
+             * expression evaluation, including calls and suspension. */
+            uint32_t descriptor = 0;
+            unsigned fields = ta_literal_layout(reader, body, &descriptor);
+            if (reader->compilation->status != TA_TINYSCRIPT_OK) return 0;
+            if (fields) ta_integer(&body->writer, descriptor);
+            expression.operators[expression.count++] = (ta_operator){.kind = TA_OBJECT_LITERAL, .base = expression.depth, .function = fields};
             continue;
         }
         if (ta_take(reader, "[")) {
@@ -7489,7 +7569,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
         (program->dispatch && !ta_build_descriptor_driver(program)) || !ta_build_visitors(&compilation, program, compiler, capacity_sources))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS <= (1 << 14), "two-byte call index");
+    _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
         if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
@@ -7508,7 +7588,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
-        .imports = program->intrinsics, .import_count = program->intrinsic_count,
+        .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {

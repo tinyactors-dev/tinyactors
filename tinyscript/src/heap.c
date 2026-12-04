@@ -94,7 +94,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
             ta_mark_word(trace, r->prototype.bits);
             if (r->field_count == TA_RECORD_SHAPED) {
-                ta_mark_id(trace, r->compact.shape->identity);
+                if (r->compact.shape->identity <= INT32_MAX) ta_mark_id(trace, r->compact.shape->identity);
                 for (uint32_t i = 0; i < r->compact.shape->count; ++i) ta_mark_word(trace, ta_field_value(r, i));
             } else if (r->field_count == TA_RECORD_TABLE) ta_mark_table(trace, &r->properties);
             else for (uint32_t i = 0; i < r->field_count; ++i) {
@@ -117,7 +117,9 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         }
         case TA_OBJECT_SYMBOL: ta_mark_word(trace, object->value.symbol.description); break;
-        case TA_OBJECT_LAYOUT: ta_mark_id(trace, object->value.shape->parent); break;
+        case TA_OBJECT_LAYOUT:
+            if (object->value.shape->parent <= INT32_MAX) ta_mark_id(trace, object->value.shape->parent);
+            break;
         case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: break;
     }
 }

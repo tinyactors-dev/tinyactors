@@ -3,7 +3,8 @@ import {request as ask} from "tinyscript:host";
 export function main():number {
     const call = ask;
     const topic = "queue.";
-    return 40 + Number(call(topic + "read", [{queue: "jobs", after: 12n}, true]).rows[0]);
+    const reply = {base: 40, row: call(topic + "read", [{queue: "jobs", after: 12n}, true]).rows[0]};
+    return Number(reply.base) + Number(reply.row);
 }
 
 export function invalid():string {

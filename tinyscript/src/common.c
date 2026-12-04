@@ -36,6 +36,31 @@ ta_bytes ta_text(const char *text)
     return (ta_bytes){(const uint8_t *)text, length};
 }
 
+bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units)
+{
+    if (data.length < 4 || ref > data.length - 4) return false;
+    const uint8_t *header = data.data + ref;
+    uint32_t count = 0;
+    for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
+    if (count > (data.length - ref - 4) / 2) return false;
+    *units = (ta_bytes){header + 4, 2 * (size_t)count};
+    return true;
+}
+
+/* Static literal layouts describe ordinary string properties only. Numeric
+ * keys and the special literal prototype setter take the ordinary path. */
+bool ta_image_field_name(ta_bytes units)
+{
+    if (!units.length || units.length % 2) return false;
+    unsigned first = units.data[0];
+    if (!units.data[1] && ((first >= '0' && first <= '9') || first == '-' || first == '+' || first == '.')) return false;
+    static const uint8_t proto[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
+    static const uint8_t nan[] = "N\0a\0N";
+    static const uint8_t infinity[] = "I\0n\0f\0i\0n\0i\0t\0y";
+    return !ta_equal(units, (ta_bytes){proto, sizeof proto}) && !ta_equal(units, (ta_bytes){nan, sizeof nan}) &&
+        !ta_equal(units, (ta_bytes){infinity, sizeof infinity});
+}
+
 bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end)
 {
     for (size_t index = start; index < end; ++index) {

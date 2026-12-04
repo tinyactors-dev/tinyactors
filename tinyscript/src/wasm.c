@@ -8,7 +8,7 @@
 #include "json.h"
 
 enum {
-    TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + 2,
+    TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + 2,
     TA_CONTROL_DEPTH = 256,
     TA_VALUE_DEPTH = 4096,
     TA_FRAME_DEPTH = 128,
@@ -25,7 +25,7 @@ typedef struct {
 } ta_input;
 
 typedef struct {
-    uint8_t arguments[TA_MAX_PARAMETERS];
+    const uint8_t *arguments; /* Borrow the standard WASM signature bytes. */
     uint8_t count;
     uint8_t result;
 } ta_type;
@@ -104,7 +104,7 @@ struct ta_tinyscript_module {
     uint32_t global_count, mutable_globals;
     ta_funcref_table *tables;
     uint32_t table_count;
-    ta_type types[TA_MAX_TYPES];
+    ta_type *types;
     ta_prepared_function functions[TA_MAX_TYPES];
     ta_bytes data;
     const ta_type **tags;
@@ -117,8 +117,10 @@ struct ta_tinyscript_module {
     uint32_t segment_count;
     bool memory_writable;
     uint32_t import_count;
-    uint8_t imports[TA_ALL_INTRINSICS];
-    ta_bytes abi_records, callable_records, source_records;
+    uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
+    ta_bytes abi_records, callable_records, source_records, layout_records;
+    const ta_record_shape **literal_layouts;
+    uint32_t layout_count;
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver;
     bool explicit_abi;
@@ -319,20 +321,23 @@ static bool ta_value_type(uint8_t kind)
     return kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_I64 || kind == TA_F32;
 }
 
-static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
+static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     module->type_count = ta_unsigned(input);
-    if (module->type_count > TA_MAX_TYPES) return false;
+    if (module->type_count > TA_MAX_TYPES || module->type_count > (input->bytes.length - input->position) / 3) return false;
+    module->types = ta_allocate(arena, module->type_count * sizeof *module->types, _Alignof(ta_type));
+    if (module->type_count && !module->types) return false;
     for (uint32_t index = 0; index < module->type_count; ++index) {
         ta_type *type = &module->types[index];
         if (ta_byte(input) != 0x60) return false;
         uint32_t count = ta_unsigned(input);
-        if (count > TA_MAX_PARAMETERS) return false;
+        if (count > TA_LITERAL_FIELDS + 1) return false;
         type->count = (uint8_t)count;
-        for (uint32_t parameter = 0; parameter < count; ++parameter) {
-            type->arguments[parameter] = ta_byte(input);
+        ta_bytes parameters = ta_slice(input, count);
+        if (input->failed) return false;
+        type->arguments = parameters.data;
+        for (uint32_t parameter = 0; parameter < count; ++parameter)
             if (!ta_value_type(type->arguments[parameter])) return false;
-        }
         count = ta_unsigned(input);
         if (count > 1) return false;
         type->result = count ? ta_byte(input) : TA_VOID;
@@ -344,7 +349,7 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module)
 static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
 {
     module->import_count = ta_unsigned(input);
-    if (module->import_count > TA_ALL_INTRINSICS) return false;
+    if (module->import_count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return false;
     for (uint32_t index = 0; index < module->import_count; ++index) {
         if (!ta_equal(ta_read_name(input), ta_text("tinyscript"))) return false;
         ta_bytes name = ta_read_name(input);
@@ -357,8 +362,15 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
         if (type_index >= module->type_count) return false;
         const ta_type *type = &module->types[type_index];
         uint8_t expected = ta_intrinsics[intrinsic].type;
-        if (ta_signatures[expected].frame) {
-            if (type->result != TA_I64 || type->count < ta_signatures[expected].count || type->arguments[type->count - 1] != TA_BOOLEAN)
+        if (ta_signatures[expected].repeat_last) {
+            uint8_t prefix = ta_signatures[expected].count;
+            if (!prefix || type->result != ta_signatures[expected].result || type->count < prefix ||
+                !ta_equal((ta_bytes){type->arguments, prefix}, (ta_bytes){ta_signatures[expected].arguments, prefix}))
+                return false;
+            for (unsigned i = prefix; i < type->count; ++i)
+                if (type->arguments[i] != type->arguments[prefix - 1]) return false;
+        } else if (ta_signatures[expected].frame) {
+            if (type->result != TA_I64 || type->count < ta_signatures[expected].count || type->count > TA_MAX_PARAMETERS || type->arguments[type->count - 1] != TA_BOOLEAN)
                 return false;
             for (unsigned i = 0; i + 1 < type->count; ++i)
                 if (type->arguments[i] != TA_I64) return false;
@@ -381,7 +393,7 @@ static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module)
     module->function_count = count + module->import_count;
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t type = ta_unsigned(input);
-        if (type >= module->type_count) return false;
+        if (type >= module->type_count || module->types[type].count > TA_MAX_PARAMETERS) return false;
         module->functions[index].type = &module->types[type];
     }
     return true;
@@ -1347,6 +1359,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         }
         return !section->failed && module->dispatch && section->position == section->bytes.length;
     }
+    if (ta_equal(name, ta_text("tinyscript.layouts"))) {
+        if (module->layout_records.data || ta_byte(section) != 1) return false;
+        module->layout_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed && module->layout_records.length != 0;
+    }
     if (ta_equal(name, ta_text("tinyscript.functions"))) {
         if (module->callable_records.data || ta_byte(section) != 1) return false;
         module->callable_records = ta_slice(section, section->bytes.length - section->position);
@@ -1421,6 +1438,8 @@ static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_
     return !input->failed;
 }
 
+static bool ta_prepare_layouts(ta_tinyscript_module *, ta_arena *);
+
 static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -1441,7 +1460,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         if (order <= last_section) return false;
         last_section = (uint8_t)order;
         switch (kind) {
-            case 1: if (!ta_decode_types(&section, module)) return false; break;
+            case 1: if (!ta_decode_types(&section, module, arena)) return false; break;
             case 2: if (!ta_decode_imports(&section, module)) return false; break;
             case 3: if (!ta_decode_functions(&section, module)) return false; break;
             case 4: if (!ta_decode_tables(&section, module, arena)) return false; break;
@@ -1492,7 +1511,8 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         }
         if (section.failed || section.position != section.bytes.length) return false;
     }
-    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module) && ta_bind_source_text(module, arena);
+    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module) &&
+        ta_bind_source_text(module, arena) && ta_prepare_layouts(module, arena);
 }
 
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
@@ -2120,16 +2140,8 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
         *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
         return true;
     }
-    ta_bytes data = invocation->module->data;
-    if (data.length < 4 || reference > (double)(data.length - 4))
-        return false;
-    const uint8_t *header = data.data + (size_t)reference;
-    uint32_t count = 0;
-    for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
-    if (count > (data.length - (size_t)reference - 4) / 2)
-        return false;
-    *view = (ta_string_view){.units = {header + 4, (size_t)count * 2}};
-    return true;
+    *view = (ta_string_view){0};
+    return reference <= INT32_MAX && ta_literal_utf16_at(invocation->module->data, (uint32_t)reference, &view->units);
 }
 
 static bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -2743,6 +2755,15 @@ static bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intri
     return index < closure->count ? ta_push(state, closure->cells[index]) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
+static void ta_string_key_units(ta_key *key, ta_bytes units)
+{
+    if (units.length > 4) key->tail = units;
+    else {
+        key->bits = (uint64_t)units.length << 32;
+        for (size_t i = 0; i < units.length; ++i) key->bits |= (uint64_t)units.data[i] << (8 * i);
+    }
+}
+
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
     uint8_t type = key->type;
@@ -2763,12 +2784,7 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
         case TA_STRING: {
             ta_string_view view;
             if (!ta_string_view_at(state, value, &view)) return false;
-            if (view.units.length > sizeof view.single) key->tail = view.units;
-            else {
-                key->bits = (uint64_t)view.units.length << 32;
-                for (size_t i = 0; i < view.units.length; ++i)
-                    key->bits |= (uint64_t)view.units.data[i] << (8 * i);
-            }
+            ta_string_key_units(key, view.units);
             return true;
         }
         case TA_BIGINT: {
@@ -5796,14 +5812,21 @@ static bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool
     return ta_boolean_result(state);
 }
 
-static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first)
+static ta_record *ta_record_storage(ta_tinyscript_invocation *state, ta_record *proto)
 {
     ta_record *obj = ta_allocate(&state->managed, sizeof *obj, _Alignof(ta_record));
-    if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!obj) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     obj->prototype = ta_record_ref(proto);
-    obj->field_count = first != NULL;
     obj->string_indices = false;
     obj->nonextensible = false;
+    return obj;
+}
+
+static bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first)
+{
+    ta_record *obj = ta_record_storage(state, proto);
+    if (!obj) return false;
+    obj->field_count = first != NULL;
     if (first) obj->fields[0] = *first;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = obj});
 }
@@ -6936,6 +6959,69 @@ static bool ta_define_class_method(ta_tinyscript_invocation *state)
     if (!ta_apply_descriptor(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, home, key, descriptor)) return false;
     --state->value_count; /* DefineProperty returns the home. The enclosing literal retains its constructor or record. */
     return ta_push(state, ref);
+}
+
+/* Prepare each descriptor once. It borrows the same immutable UTF-16 bytes
+ * as the rest of the module and is shared by all instances and realms.
+ * The high identity bit separates image layouts from managed layout handles. */
+static bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->layout_records.data) return true;
+    ta_input input = {.bytes = module->layout_records};
+    uint32_t total = ta_unsigned(&input);
+    if (!total || total > (input.bytes.length - input.position) / 2 ||
+        total > INT32_MAX || total > (arena->capacity - arena->used) / sizeof *module->literal_layouts) return false;
+    module->literal_layouts = ta_allocate(arena, total * sizeof *module->literal_layouts, _Alignof(const ta_record_shape *));
+    if (!module->literal_layouts) return false;
+    module->layout_count = total;
+    while (total) {
+        uint32_t count = ta_unsigned(&input);
+        if (!count || count > TA_LITERAL_FIELDS) return false;
+        size_t bytes = sizeof(ta_record_shape) + count * sizeof(ta_key);
+        ta_record_shape *shape = ta_allocate(arena, bytes, _Alignof(ta_record_shape));
+        if (!shape) return false;
+        *shape = (ta_record_shape){.identity = UINT32_C(0x80000000) | --total};
+        module->literal_layouts[total] = shape;
+        for (unsigned i = 0; i < count; ++i) {
+            uint32_t ref = ta_unsigned(&input);
+            ta_bytes name;
+            if (input.failed || ref > INT32_MAX || !ta_literal_utf16_at(module->data, ref, &name) || !ta_image_field_name(name))
+                return false;
+            ta_key key = {.type = TA_STRING, .value = ref};
+            ta_string_key_units(&key, name);
+            if (ta_shape_find(shape, &key) < shape->count) return false;
+            shape->keys[shape->count++] = key;
+        }
+    }
+    return !input.failed && input.position == input.bytes.length;
+}
+
+static bool ta_construct_literal(ta_tinyscript_invocation *state, unsigned count)
+{
+    uint32_t base = state->value_count - count - 1;
+    uint32_t descriptor = (uint32_t)(int32_t)state->values[base].number;
+    if (descriptor >= state->module->layout_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_record_shape *shape = state->module->literal_layouts[descriptor];
+    if (shape->count != count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_ensure_root(state)) return false;
+    ta_record *record = ta_record_storage(state, state->root);
+    if (!record) return false;
+    if (count <= TA_INLINE_FIELDS) {
+        for (unsigned i = 0; i < count; ++i)
+            record->fields[i] = (ta_map_pair){.key = shape->keys[i], .value = state->values[base + 1 + i].bits};
+        record->field_count = (uint8_t)count;
+    } else {
+        if (count > TA_SHAPE_INLINE) {
+            size_t bytes = ta_overflow_capacity(count) * sizeof(uint64_t);
+            record->compact.overflow = ta_allocate(&state->managed, bytes, _Alignof(uint64_t));
+            if (!record->compact.overflow) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        record->compact.shape = shape;
+        for (unsigned i = 0; i < count; ++i) *ta_field_address(record, i) = state->values[base + 1 + i].bits;
+        record->field_count = TA_RECORD_SHAPED;
+    }
+    state->value_count = base;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = record});
 }
 
 static bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -9305,6 +9391,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (invocation->managed.capacity - invocation->managed.used < invocation->collect_below)
                     ta_collect_under_pressure(invocation);
                 uint32_t intrinsic = invocation->module->imports[callee];
+                if (intrinsic == TA_INTRINSIC_SHAPE_LITERAL)
+                    return ta_construct_literal(invocation, invocation->module->functions[callee].type->count - 1);
                 if ((intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE) ||
                     intrinsic == TA_INTRINSIC_BIGINT_NONZERO || intrinsic == TA_INTRINSIC_BIGINT_DIVIDE ||
                     intrinsic == TA_INTRINSIC_BIGINT_REMAINDER || intrinsic == TA_INTRINSIC_BIGINT_POWER)

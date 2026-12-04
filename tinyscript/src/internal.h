@@ -43,6 +43,7 @@ enum {
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
     TA_SOURCE_PARAMETERS = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
+    TA_LITERAL_FIELDS = 32, /* Image layout ordinals and value lanes. */
     TA_MAX_LOCALS = 128,
     TA_MAX_FUNCTIONS = 256,
     TA_PAGE_BYTES = 65536,
@@ -215,6 +216,11 @@ typedef struct ta_module_binding {
     bool writable, exported, hoisted;
 } ta_module_binding;
 
+typedef struct ta_image_layout {
+    const struct ta_image_layout *previous, *bucket_next;
+    uint32_t index, hash, count, names[];
+} ta_image_layout;
+
 typedef struct {
     const ta_module_binding *bindings;
     uint32_t binding_count, flag_count, start_function;
@@ -232,7 +238,8 @@ typedef struct {
     bool input_memory;
     bool export_memory;
     bool exception_tag;
-    const uint8_t *imports;
+    const ta_image_layout *layouts;
+    const uint16_t *imports;
     uint32_t import_count;
 } ta_image;
 
@@ -242,6 +249,8 @@ void ta_zero(void *destination, size_t length);
 ta_bytes ta_text(const char *text);
 bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end);
 bool ta_equal(ta_bytes left, ta_bytes right);
+bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units);
+bool ta_image_field_name(ta_bytes units);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 void ta_write_byte(ta_writer *writer, uint8_t value);
 void ta_write_unsigned(ta_writer *writer, uint32_t value);

@@ -28,7 +28,7 @@ typedef struct {
     bool done, array_like;
 } ta_iterator;
 
-enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = 32, TA_LAYOUT_BUCKETS = 32 };
+enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };
 
 /* Shared layouts contain only immutable image-backed string keys. The
  * object's own values and its prototype remain independent of the layout. */
