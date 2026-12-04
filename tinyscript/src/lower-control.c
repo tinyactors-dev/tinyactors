@@ -18,6 +18,8 @@ typedef struct {
     uint32_t cursor; /* i32 local: the built-in iterator; 0 before GetIterator, then -1, and -2 while the body runs (TA_ITER_PROTOCOL). */
     bool guards; /* return and throw reach IteratorClose through cleanup (not in a generator). */
     uint32_t source; /* Its value, for GetIterator. */
+    bool awaits; /* for await (14.7.5): GetIterator's async form, each result awaited. */
+    uint32_t sync; /* i32 local of a for await: its iterator came from @@iterator (CreateAsyncFromSyncIterator). */
 } ta_scope;
 
 /* The token of a for head's keyword (in or of) at the top level, before a
@@ -65,7 +67,7 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     ta_function *fn = body->function;
     scope->source = ta_frame_local(fn, TA_DYNAMIC);
-    scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC)};
+    scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC), false};
     scope->guards = true;
     if (scope->guards) scope->cleanup = (ta_cleanup){.parent = body->cleanup, .value = ta_frame_local(fn, TA_DYNAMIC),
                                                     .kind = ta_frame_local(fn, TA_BOOLEAN)};
@@ -73,11 +75,35 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
         (scope->guards && (scope->cleanup.value == UINT32_MAX || scope->cleanup.kind == UINT32_MAX)))
         return ta_error(reader, "for-of exceeds local limit");
     scope->closes = true;
+    scope->record.awaits = scope->awaits;
     ta_writer *w = &body->writer;
+    if (scope->awaits) {
+        /* A for await takes no built-in iterator: its first step runs GetIterator. */
+        scope->sync = ta_frame_local(fn, TA_BOOLEAN);
+        if (scope->sync == UINT32_MAX) return ta_error(reader, "for-of exceeds local limit");
+        ta_index_instruction(w, TA_OP_LOCAL_SET, scope->source);
+        ta_integer(w, 0);
+        return true;
+    }
     ta_index_instruction(w, TA_OP_LOCAL_TEE, scope->source);
     ta_integer(w, TA_ITER_PROTOCOL);
     ta_call_intrinsic(body, TA_INTRINSIC_ITER_MAKE);
     return true;
+}
+
+/* A for await's Await of next's result, which a sync iterator's next does not take. */
+static void ta_await_unless_sync(ta_body *body, const ta_scope *scope, uint32_t result)
+{
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, result);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, scope->sync);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, result);
+    ta_await_value(body);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, result);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, result);
 }
 
 /* One step of a for-of that may follow the protocol: IteratorStep and
@@ -106,8 +132,23 @@ static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_s
     ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.iterator);
     ta_write_byte(w, TA_OP_I32_EQZ);
     ta_empty_block(w, TA_OP_IF); /* the value is not built-in iterable: GetIterator */
+    if (cursor.awaits) {
+        /* GetIterator(obj, async) (7.4.3): @@asyncIterator, or else @@iterator's iterator, whose
+         * results the loop awaits as CreateAsyncFromSyncIterator would. */
+        ta_read_protocol_property(body, scope->source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ASYNCITERATOR);
+        ta_index_instruction(w, TA_OP_LOCAL_TEE, scope->record.method);
+        ta_dynamic_constant(w, TA_VOID);
+        ta_write_byte(w, TA_OP_I64_EQ);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, scope->record.method);
+        ta_dynamic_constant(w, TA_NULL);
+        ta_write_byte(w, TA_OP_I64_EQ);
+        ta_write_byte(w, TA_OP_I32_OR);
+        ta_index_instruction(w, TA_OP_LOCAL_TEE, scope->sync);
+        ta_empty_block(w, TA_OP_IF);
+    }
     ta_read_protocol_property(body, scope->source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
     ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.method);
+    if (cursor.awaits) ta_write_byte(w, TA_OP_END);
     ta_dispatch_no_arguments(body, scope->source, scope->record.method);
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.iterator);
@@ -119,6 +160,7 @@ static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_s
     ta_integer(w, UINT32_MAX); /* -1: an error from next, done or value leaves the iterator open. */
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.iterator);
     ta_dispatch_no_arguments(body, scope->record.iterator, scope->record.method);
+    if (cursor.awaits) ta_await_unless_sync(body, scope, cursor.method);
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
@@ -126,7 +168,16 @@ static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_s
     /* ended, loop, stop, then the try region's try_table, i64 block and block and the cleanup block, then after. */
     ta_index_instruction(w, TA_OP_BR_IF, scope->guards ? 7 : 3);
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+    if (cursor.awaits) {
+        /* The async-from-sync iterator awaits the value (27.1.6.4). */
+        ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, scope->sync);
+        ta_empty_block(w, TA_OP_IF);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.method);
+        ta_await_value(body);
+        ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
+        ta_write_byte(w, TA_OP_END);
+    } else ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
     ta_integer(w, UINT32_MAX - 1); /* -2: the body runs */
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.iterator);
     ta_write_byte(w, TA_OP_END);
@@ -143,8 +194,8 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (!ta_is(first, "var") && !ta_is(first, "let") && !ta_is(first, "const")) {
         assignment = (ta_head_assignment){reader->position, ta_head_keyword(reader, "of"), 0};
         if (assignment.end == UINT32_MAX) return ta_error(reader, "expected of");
-        /* ForInOfStatement's lookahead: for (async of is not a for-of head (ECMA-262 14.7.5). */
-        if (assignment.end == reader->position + 1 && ta_is(first, "async")) return ta_error(reader, "async cannot begin a for-of head");
+        /* ForInOfStatement's lookahead: for (async of is not a for-of head, for await (async of is (ECMA-262 14.7.5). */
+        if (!scope->awaits && assignment.end == reader->position + 1 && ta_is(first, "async")) return ta_error(reader, "async cannot begin a for-of head");
         reader->position = assignment.end;
     }
     bool shared = !assignment.end && ta_take(reader, "var");
@@ -170,11 +221,11 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = (ta_bytes){0};
     if (!ta_expect(reader, ")")) return false;
-    bool indexed = type == TA_ARRAY || type == TA_STRING;
+    bool indexed = !scope->awaits && (type == TA_ARRAY || type == TA_STRING);
     /* A dynamic value takes the built-in iterator when it is a string, an
      * array or a collection, and the iteration protocol otherwise, as an
      * object does. */
-    bool protocol = type == TA_DYNAMIC || (ta_object_type(type) && !indexed && type != TA_ITERATOR && !ta_collection_type(type));
+    bool protocol = scope->awaits || type == TA_DYNAMIC || (ta_object_type(type) && !indexed && type != TA_ITERATOR && !ta_collection_type(type));
     if (!indexed && type != TA_ITERATOR && !protocol && !ta_collection_type(type))
         return ta_error(reader, "for-of requires an iterable");
     if (protocol) ta_box_value(body, type);
@@ -187,7 +238,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     unsigned receiver = fn->parameter_count + fn->local_count;
     if (receiver > TA_MAX_LOCALS - (indexed ? 3u : 2u)) return ta_error(reader, "for-of exceeds local limit");
     unsigned index = receiver + 1, value = receiver + (indexed ? 2 : 1);
-    uint8_t value_type = type == TA_STRING ? TA_STRING : TA_DYNAMIC;
+    uint8_t value_type = indexed && type == TA_STRING ? TA_STRING : TA_DYNAMIC;
     fn->local_types[fn->local_count++] = indexed ? type : TA_ITERATOR;
     if (indexed) fn->local_types[fn->local_count++] = TA_NUMBER;
     fn->local_types[fn->local_count++] = value_type;
@@ -237,7 +288,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_write_byte(&body->writer, TA_OP_F64_ADD);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
     } else if (protocol) {
-        ta_protocol_step(body, scope, (ta_iterator_slots){receiver, value});
+        ta_protocol_step(body, scope, (ta_iterator_slots){receiver, value, scope->awaits});
     } else ta_loop_iterator_value(body, receiver, value);
     if (pattern || assignment.end) {
         /* Each iteration binds the pattern's names afresh from the value, or assigns it. */
@@ -485,7 +536,10 @@ static bool ta_for_in_head(const ta_reader *reader)
 
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
+    scope->awaits = ta_take(reader, "await");
+    if (scope->awaits && !ta_async_body(body)) return ta_early_error(reader, "for await needs an async function");
     if (!ta_expect(reader, "(")) return false;
+    if (scope->awaits) return ta_for_of(reader, body, scope);
     if (ta_for_in_head(reader)) return ta_for_in(reader, body, scope);
     ta_token start = ta_peek(reader);
     if (!ta_is(start, "var") && !ta_is(start, "let") && !ta_is(start, "const") && ta_head_keyword(reader, "of") != UINT32_MAX)
