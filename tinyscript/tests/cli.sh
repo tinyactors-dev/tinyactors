@@ -129,6 +129,15 @@ test "$("$binary" run tests/array-copy.js)" = 0
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/function-invocation.js)" = 0
+test "$("$binary" run tests/function-source.js)" = 10
+"$binary" compile -g --out "$scratch/build/" tests/function-source.js
+test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
+cat > "$scratch/source-spelling.ts" <<'EOF'
+function typed<T>(x: T): T { return x; }
+export function main() { return typed.toString() === "function typed<T>(x: T): T { return x; }" ? 0 : 1; }
+EOF
+"$binary" compile -g --out "$scratch/build/" "$scratch/source-spelling.ts"
+test "$("$binary" run "$scratch/build/source-spelling.wasm")" = 0
 test "$("$binary" run tests/function-bind.js)" = 0
 test "$("$binary" run tests/instanceof.js)" = 0
 test "$("$binary" run tests/mixed-prototypes.js)" = 0

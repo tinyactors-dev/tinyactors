@@ -118,7 +118,8 @@ struct ta_tinyscript_module {
     bool memory_writable;
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS];
-    ta_bytes abi_records, callable_records;
+    ta_bytes abi_records, callable_records, source_records;
+    ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     bool explicit_abi;
     bool scalar_abi;
     bool input_memory;
@@ -1262,6 +1263,32 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
     return true;
 }
 
+static bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->source_records.length) return true;
+    if (!module->table_count) return false;
+    const ta_funcref_table *table = &module->tables[0];
+    if (table->length > (arena->capacity - arena->used) / sizeof(ta_bytes)) return false;
+    module->source_text = ta_allocate(arena, table->length * sizeof(ta_bytes), _Alignof(ta_bytes));
+    if (!module->source_text) return false;
+    ta_zero(module->source_text, table->length * sizeof(ta_bytes));
+    ta_input entries = {module->source_records, 0, false};
+    while (entries.position < entries.bytes.length) {
+        ta_bytes source = ta_read_name(&entries);
+        uint32_t count = ta_unsigned(&entries);
+        if (!count || count > table->length) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t slot = ta_unsigned(&entries), start = ta_unsigned(&entries), end = ta_unsigned(&entries);
+            if (entries.failed || slot < TA_FIRST_GUEST_SLOT || slot >= table->length || !table->slots[slot] ||
+                !module->functions[table->slots[slot]-1].callable_kind || module->source_text[slot].data ||
+                end <= start || end > source.length || (source.data[start] & 0xc0) == 0x80 ||
+                (end < source.length && (source.data[end] & 0xc0) == 0x80)) return false;
+            module->source_text[slot] = (ta_bytes){source.data + start, end - start};
+        }
+    }
+    return !entries.failed;
+}
+
 static bool ta_finish_abi(ta_tinyscript_module *module)
 {
     if (!ta_bind_callables(module)) return false;
@@ -1286,6 +1313,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
 {
     ta_bytes name = ta_read_name(section);
     if (section->failed) return false;
+    if (ta_equal(name, ta_text("tinyscript.sources"))) {
+        if (module->source_records.data || ta_byte(section) != 1) return false;
+        module->source_records = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed;
+    }
     if (ta_equal(name, ta_text("tinyscript.functions"))) {
         if (module->callable_records.data || ta_byte(section) != 1) return false;
         module->callable_records = ta_slice(section, section->bytes.length - section->position);
@@ -1431,7 +1463,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         }
         if (section.failed || section.position != section.bytes.length) return false;
     }
-    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module);
+    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module) && ta_bind_source_text(module, arena);
 }
 
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
@@ -3346,6 +3378,31 @@ static bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 rec
     return true;
 }
 
+static bool ta_write_callable_text(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_writer *writer)
+{
+    ta_bytes name = {0};
+    if (ta_tag_kind(receiver.bits) == TA_NATIVE) {
+        uint32_t id = (uint32_t)receiver.bits;
+        if (!id || id >= TA_NATIVE_COUNT) return false;
+        name = ta_text(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE ? "[Symbol.hasInstance]" : ta_native_methods[id].name);
+    } else if (state->module->source_text && !ta_bound_at(state, receiver)) {
+        uint32_t slot = ta_function_target(state, ta_unpack_scalar(receiver));
+        ta_bytes source = state->module->source_text[slot];
+        if (source.length) {
+            ta_buffer *out = writer->output;
+            ta_buffer tail = {out->data + out->length, out->capacity - out->length, 0};
+            ta_tinyscript_status status = ta_tinyscript_decode_utf8(source, &tail);
+            if (status == TA_TINYSCRIPT_LIMIT) writer->failed = true;
+            out->length += tail.length;
+            return status != TA_TINYSCRIPT_INVALID;
+        }
+    }
+    ta_write_ascii_units(writer, ta_text("function "));
+    ta_write_ascii_units(writer, name);
+    ta_write_ascii_units(writer, ta_text("() { [native code] }"));
+    return true;
+}
+
 static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 value, ta_writer *writer)
 {
     uint8_t kind = ta_tag_kind(value.bits);
@@ -3375,12 +3432,7 @@ static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 val
             return true;
         }
         case TA_OBJECT_TAG_TEXT: return ta_write_object_tag(state, ta_pack_value(TA_RECORD, scalar), writer);
-        case TA_NATIVE:
-            if (!(scalar >= 1 && scalar < TA_NATIVE_COUNT)) return false;
-            ta_write_ascii_units(writer, ta_text("function "));
-            ta_write_ascii_units(writer, ta_text(ta_native_methods[(unsigned)scalar].name));
-            ta_write_ascii_units(writer, ta_text("() { [native code] }"));
-            return true;
+        case TA_NATIVE: case TA_FUNCTION: return ta_write_callable_text(state, value, writer);
         case TA_BIGINT:
             if (!ta_bigint_format(ta_bigint_at(state, scalar), 10, writer->output, true)) writer->failed = true;
             return true;
@@ -5309,7 +5361,6 @@ static bool ta_descriptors(ta_tinyscript_invocation *, unsigned, ta_property_que
 
 
 static bool ta_make_bound(ta_tinyscript_invocation *, ta_binary64, ta_native_arguments);
-
 static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_binary64 method,
                              ta_native_arguments args)
 {
@@ -5321,6 +5372,10 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (!id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_static_intrinsics[id]) return ta_static_operation(state, ta_static_intrinsics[id], args);
+    if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING) {
+        if (!ta_callable(receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Function.toString requires a callable");
+        return ta_value_string(state, receiver) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+    }
     if (id == TA_NATIVE_PROTO_FUNCTION_BIND) return ta_make_bound(state, receiver, args);
     if (id == TA_NATIVE_GLOBAL_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
