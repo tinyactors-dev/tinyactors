@@ -102,6 +102,11 @@
     </xsl:for-each>
     <xsl:text>    [TA_NATIVE_PROTO_FUNCTION_PROTOTYPE] = { "", 0, {0}, 0, 0, 0, TA_FUNCTION },&#10;</xsl:text>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },&#10;};&#10;</xsl:text>
+    <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="array-visitors/method">
+      <xsl:value-of select="'    [TA_NATIVE_PROTO_ARRAY_' || upper-case(@name) || '] = ' || position() || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>static const uint8_t ta_iterator_next_ids[] = {&#10;</xsl:text>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    [TA_' || upper-case(@source) || '] = TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#10;'"/>

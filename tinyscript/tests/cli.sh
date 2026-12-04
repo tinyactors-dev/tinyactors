@@ -145,6 +145,7 @@ test "$("$binary" run tests/array-copy.js)" = 0
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/function-invocation.js)" = 0
+test "$("$binary" run tests/array-visitor-identities.js)" = 0
 test "$("$binary" run tests/function-source.js)" = 10
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js
 test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
@@ -286,7 +287,7 @@ for js in '[,,].reduce((a,b)=>a+b)' '[].reduceRight((a,b)=>a+b)'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-visitor.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-visitor.js"
     if "$binary" run "$scratch/build/invalid-visitor.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/error"
+    grep -q "uncaught exception" "$scratch/error"
 done
 echo 'function note(){ console.log(17); } function use(v:any){ return v.map(note()); } export function main(){ return use(3); }' > "$scratch/missing-method.ts"
 if "$binary" run "$scratch/missing-method.ts" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

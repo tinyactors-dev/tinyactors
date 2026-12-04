@@ -248,6 +248,7 @@ typedef struct {
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;
+    uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;
     uint32_t call_arity;
