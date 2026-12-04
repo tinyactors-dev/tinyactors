@@ -1678,7 +1678,7 @@
           <check kind="command">QuickJS-ng runs every selected program to a recorded output.</check>
         </done-when>
       </packet>
-      <packet id="p0-transcripts" status="doing" after="p0-land" decisions="d-transcripts">
+      <packet id="p0-transcripts" status="done" after="p0-land" decisions="d-transcripts" landed="0f35b030">
         <title>Canned answers in XML, replayed by one driver</title>
         <covers case="realm-and-host-policies"/>
         <now>Tests are CLI scripts and a C embedding test; host replies are written in C for each case.</now>
@@ -1720,7 +1720,7 @@
           <check kind="suite">Every chart of the corpus reaches its expected outcome, or is listed with its reason.</check>
         </done-when>
       </packet>
-      <packet id="p0-test262" status="doing" after="p0-census" decisions="d-test262 d-strict">
+      <packet id="p0-test262" status="done" after="p0-census" decisions="d-test262 d-strict" landed="af41fc2b">
         <title>test262 in strict mode, per feature</title>
         <now>No test262 runner exists; conformance is shown by local tests and the W3C suite.</now>
         <then>test262 is pinned at one commit. A runner compiles each test in strict mode (noStrict tests skipped unless a sloppy exception covers them), maps its features tag to specification features, and writes pass rates per feature and per tier against a checked-in list of expected failures, each with its reason.</then>
@@ -1855,7 +1855,7 @@
         <work>
           <step>Carry the throw site's source position with the exception.</step>
           <step>Format it in the CLI and expose it in the C API.</step>
-        </work>
+        <step>Distinguish, in the compiler's diagnostic, a construct outside the supported profile from a syntax error, so test262's negative parse tests pass only for the right reason.</step></work>
         <done-when>
           <check kind="test">An uncaught TypeError from a missing method prints its name, message, file, line and column.</check>
         </done-when>
@@ -1876,7 +1876,7 @@
     </phase>
 
     <phase id="p2" title="The everyday surface, in census order">
-      <packet id="p2-type-imports" status="todo" after="p1-split p0-census" gates="g-test262">
+      <packet id="p2-scripts" status="todo" after="p1-split" gates="g-test262"><title>Scripts: statements at top level, and for...in</title><covers feature="statements:for...in"/><covers case="lexical-goals-and-early-errors"/><now>A script's top-level if, for, while, try, switch and blocks are refused (9,192 test262 failures), and for...in is refused, which breaks test262's propertyHelper.js and about 5,000 tests that include it.</now><then>Every statement compiles at a script's and a module's top level as inside a function, and for...in enumerates as specified; test262's harness files compile.</then><work><step>Lower top-level statements through the same paths as function bodies, keeping script-scope bindings.</step><step>Implement for...in over own and inherited enumerable string keys, in the specified order.</step></work><done-when><check kind="suite">test262's expected-failure list shrinks by every test these block, and no test fails anew.</check></done-when></packet><packet id="p2-type-imports" status="todo" after="p2-scripts p0-census" gates="g-test262">
         <title>Type-only imports and declarations erased</title>
         <covers feature="TypeScript:Type-only imports and declarations"/>
         <covers case="modules-and-dynamic-code"/>
@@ -1979,7 +1979,7 @@
       <packet id="p2-control" status="todo" after="p2-classes" gates="g-test262 g-instructions g-corpus">
         <title>Iteration and exceptions complete</title>
         <covers feature="statements:for...of"/>
-        <covers feature="statements:for...in"/>
+        
         <covers feature="statements:try...catch"/>
         <covers feature="language:iteration"/>
         <covers case="iterator-acquisition-and-close"/>
@@ -2054,7 +2054,7 @@
         <work>
           <step>Keep the variables of a function that contains a direct eval in environment records.</step>
           <step>Write tinyscript:compiler over the run-time compiler and tinyparse's tree.</step>
-        </work>
+        <step>Give test262's runner a minimal $262 (evalScript, createRealm, detachArrayBuffer, gc) once eval and realms allow it.</step></work>
         <done-when>
           <check kind="suite">test262's eval and Function tests pass in strict mode, except listed failures.</check>
           <check kind="test">tinyscript:compiler's syntax tree of every test262 parse test matches its ESTree shape.</check>

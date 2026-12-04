@@ -13,6 +13,9 @@ JAVASCRIPT_GRAMMAR := grammar/javascript.scm
 TYPESCRIPT_GRAMMAR := grammar/typescript-base.scm
 PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 
+# Headers the sources include, made before any object (-MMD records the rest).
+GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc
+
 .PHONY: all clean test spec
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
@@ -34,8 +37,6 @@ $(BUILD)/reference.md: spec/tinyscript.xml spec/reference.xsl | $(BUILD)/spec.va
 $(BUILD)/unicode.inc: grammar/unicode.xml spec/unicode.xsl | $(BUILD)
 	$(SXML) transform --force --output=$@ spec/unicode.xsl $<
 
-$(BUILD)/source.o $(BUILD)/number.o: $(BUILD)/unicode.inc
-
 $(BUILD)/parse/%.o: ../tinyparse/src/%.c | $(BUILD)/parse
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
@@ -53,11 +54,9 @@ $(BUILD)/typescript-parser.c: $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) gramma
 $(BUILD)/%-parser.o: $(BUILD)/%-parser.c
 	$(CC) -I../tinyparse/src $(CPPFLAGS) $(CFLAGS) -std=c11 -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
-$(BUILD)/%.o: src/%.c | $(BUILD)
+$(BUILD)/%.o: src/%.c | $(BUILD) $(GENERATED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
-$(BUILD)/compiler.o: $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
-$(BUILD)/bigint.o $(BUILD)/wasm.o $(BUILD)/scalar.o $(BUILD)/emit.o $(BUILD)/wire.o $(BUILD)/string.o: $(BUILD)/instructions.inc
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	$(AR) rcs $@ $^
 
@@ -95,6 +94,16 @@ $(BUILD)/benchmark/%.o: $(QUICKJS)/%.c | $(BUILD)/benchmark
 
 $(BUILD)/benchmark/engines: bench/engines.c $(BUILD)/libtinyscript.a $(QUICKJS_OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -I$(QUICKJS) $^ -lm -pthread -o $@
+
+.PHONY: transcripts
+$(BUILD)/replay: tests/replay.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) -Itests $(CFLAGS) $(WARN) tests/replay.c tests/transcripts/replay-data.c $(BUILD)/libtinyscript.a -lm -o $@
+
+$(BUILD)/replay-quickjs: tests/replay-quickjs.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h $(QUICKJS_OBJ)
+	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -I$(QUICKJS) -Itests tests/replay-quickjs.c tests/transcripts/replay-data.c $(QUICKJS_OBJ) -lm -pthread -o $@
+
+transcripts: $(BUILD)/replay $(BUILD)/replay-quickjs
+	SXML=$(SXML) OUT=$(BUILD)/transcripts sh tests/transcripts/run.sh ./$(BUILD)/replay ./$(BUILD)/replay-quickjs
 
 .PHONY: callgrind
 callgrind: $(BUILD)/benchmark/engines
