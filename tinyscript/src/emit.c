@@ -189,6 +189,35 @@ static void ta_export_abi(ta_writer *body, const ta_image *image)
     }
 }
 
+/* Group ranges by source. An arrow nested inside a class method reuses the
+ * same source bytes as the method and class; the release image omits all. */
+static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image *image)
+{
+    if (!image->debug || image->table_count <= TA_FIRST_GUEST_SLOT) return;
+    ta_name(body, ta_text("tinyscript.sources"));
+    ta_write_byte(body, 1);
+    for (uint32_t source = 0; source < image->source_count; ++source) {
+        uint32_t count = 0;
+        for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
+            uint32_t ref = image->table_functions[slot];
+            if (ref && image->functions[ref - 1].source == source && image->functions[ref - 1].text_end) ++count;
+        }
+        if (!count) continue;
+        ta_name(body, image->sources[source].text);
+        ta_write_unsigned(body, count);
+        for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
+            uint32_t ref = image->table_functions[slot];
+            if (!ref) continue;
+            const ta_function *fn = &image->functions[ref - 1];
+            if (fn->source != source || !fn->text_end) continue;
+            ta_write_unsigned(body, slot);
+            ta_write_unsigned(body, fn->text_start);
+            ta_write_unsigned(body, fn->text_end);
+        }
+    }
+    ta_section(module, 0, body);
+}
+
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -304,6 +333,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_section(&module, 11, &body);
     }
     if (image->debug) {
+        ta_debug_sources(&module, &body, image);
         uint8_t *names = ta_allocate(arena, capacity, 1);
         if (names == NULL) return false;
         ta_buffer scratch = {names, capacity, 0};

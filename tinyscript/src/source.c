@@ -336,7 +336,7 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint8_t lexical = TA_LEXICAL_NONE;
     uint32_t declarator_end = 0, statement_end = 0, case_colon = 0;
     uint8_t try_clauses = 0;
-    uint32_t depth = 0, function_end = 0, inferred_name = 0;
+    uint32_t depth = 0, function_start = 0, function_end = 0, inferred_name = 0;
     uint32_t class_end = 0, class_body = 0, class_element_end = 0;
     bool class_declaration = false;
     uint8_t form = TA_FORM_NONE, type_fact = TA_TS_NONE;
@@ -418,7 +418,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
             if (tinyparse_tree_cursor_goto_parent(owner)) {
                 tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
-                uint32_t owner_end = tinyparse_tree_cursor_end_byte(owner);
+                uint32_t owner_end = tinyparse_tree_cursor_end_byte(owner), owner_start = tinyparse_tree_cursor_start_byte(owner);
                 if (type_parameters) {
                     type_start = tinyparse_tree_cursor_start_byte(cursor);
                     type_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -429,6 +429,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                     (type_parameters || !tinyparse_tree_cursor_goto_first_child_by_field(owner, (tinyparse_string){(const uint8_t *)"type_parameters", 15}))) {
                     inferred_name = ta_inferred_name(storage, tree, output, true);
                     form = TA_FORM_METHOD;
+                    function_start = owner_start;
                     function_end = owner_end;
                 }
             }
@@ -519,6 +520,7 @@ static bool ta_scan_one(ta_scan_operation operation)
         if (node) {
             inferred_name = node == TA_FORM_DECLARATION ? 0 : ta_inferred_name(storage, tree, output, false);
             form = node;
+            function_start = tinyparse_tree_cursor_start_byte(cursor);
             function_end = tinyparse_tree_cursor_end_byte(cursor);
         }
         if (!trivia && !assertion && !overload && tinyparse_tree_cursor_goto_first_child(cursor)) {
@@ -536,7 +538,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .class_end = class_end, .class_declaration = class_declaration,
-                .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = case_colon, .declarator_end = class_end ? class_body : declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
+                .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = case_colon, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
                 has_types = has_types || type_fact == TA_TS_DECLARATION || type_fact == TA_TS_PARAMETERS;
                 if (type_fact == TA_TS_PARAMETERS) token->type_scope_end = scope_end;
@@ -572,7 +574,7 @@ static bool ta_scan_one(ta_scan_operation operation)
                 }
             }
             form = TA_FORM_NONE;
-            function_end = inferred_name = 0;
+            function_start = function_end = inferred_name = 0;
             ++output->count;
         }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {

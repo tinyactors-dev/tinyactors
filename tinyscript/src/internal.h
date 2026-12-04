@@ -100,7 +100,7 @@ typedef struct {
     ta_bytes text;
     uint32_t offset;
     uint32_t kind;
-    uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
+    uint32_t function_start, function_end; /* Exclusive source byte offset from the syntax tree. */
     uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
     union { uint32_t statement_end, class_element_end; }; /* Exclusive grammar span on a statement or class member. */
     uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
@@ -188,6 +188,7 @@ typedef struct {
     bool script;
     uint8_t callable_kind, source_arity;
     uint32_t name_offset, inferred_name;
+    uint32_t text_start, text_end;
     ta_bytes code;
 } ta_function;
 
@@ -211,6 +212,8 @@ typedef struct {
     uint32_t table_count;
     uint32_t call_arity;
     ta_bytes data;
+    const ta_tinyscript_source *sources;
+    uint32_t source_count;
     bool debug;
     bool input_memory;
     bool export_memory;

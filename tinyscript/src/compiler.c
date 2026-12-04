@@ -840,9 +840,11 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
             if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&reader, "too many functions");
             ta_function *function = &program->functions[program->function_count];
             function->source = index;
+            function->text_start = reader.source->tokens[reader.position - 1].offset;
             function->exported = exported;
             function->generator = ta_take(&reader, "*");
             if (!ta_signature(&reader, function)) return false;
+            function->text_end = reader.source->tokens[function->end].source_end;
             if (ta_equal(function->name, ta_text("console")) ||
                 ta_own_binding(program, index, function->name) || ta_find_function(program, index, function->name) != UINT32_MAX)
                 return ta_error(&reader, "duplicate function");
@@ -898,6 +900,13 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
 {
     ta_token head = ta_peek(reader);
     fn->source.inferred_name = head.inferred_name;
+    fn->source.text_start = head.function_start;
+    fn->source.text_end = head.function_end;
+    if (head.form == TA_FORM_CLASS_CTOR || head.form == TA_FORM_DERIVED_CTOR) {
+        ta_reader prefix = *reader;
+        prefix.position = 0;
+        fn->source.text_end = reader->source->tokens[ta_token_at_byte(&prefix, head.function_start)].class_end;
+    }
     fn->arrow = head.form == TA_FORM_ARROW;
     fn->source.callable_kind = head.form == TA_FORM_DERIVED_CTOR ? TA_JS_DERIVED : head.form == TA_FORM_CLASS_CTOR ? TA_JS_CLASS : fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn->declaration = head.form == TA_FORM_DECLARATION;
@@ -971,6 +980,17 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
             head->constructor_token = i + 1;
             tokens[i + 1].form = derived ? TA_FORM_DERIVED_CTOR : TA_FORM_CLASS_CTOR;
             tokens[i + 1].inferred_name = name;
+            tokens[i + 1].function_start = head->offset;
+        }
+        /* The static modifier belongs to the class element; the underlying
+         * MethodDefinition starts at its property name. */
+        if (ta_is(tokens[i], "static") && i + 1 < after && !ta_is(tokens[i + 1], "(")) {
+            for (uint32_t j = i + 1; j < after; ++j) {
+                if (tokens[j].form == TA_FORM_METHOD && tokens[j].function_end == tokens[i].class_element_end) {
+                    tokens[j].function_start = tokens[i + 1].offset;
+                    break;
+                }
+            }
         }
         i = after;
     }
@@ -979,7 +999,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
         ta_lexical *fn = ta_allocate(p->scratch, sizeof *fn, _Alignof(ta_lexical));
         if (!fn) return ta_error(r, "default constructor exceeds workspace");
         *fn = (ta_lexical){.owner = owner, .after = end, .implicit_derived = derived, .source = {.source = r->source_index,
-            .body = end - 1, .end = end - 1, .result_type = TA_DYNAMIC,
+            .body = end - 1, .end = end - 1, .text_start = head->offset, .text_end = head->class_end, .result_type = TA_DYNAMIC,
             .callable_kind = derived ? TA_JS_DERIVED : TA_JS_CLASS, .inferred_name = name}};
         p->closures[p->closure_count++] = fn;
         head->default_constructor = (uint16_t)p->closure_count;
@@ -6726,6 +6746,8 @@ static bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_func
 {
     entry->callable_kind = source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
     entry->source_arity = (uint8_t)source->parameter_count;
+    entry->text_start = source->text_start;
+    entry->text_end = source->text_end;
     ta_token name = {.kind = TA_WORD, .text = source->name};
     if (!name.text.length && source->inferred_name && source->inferred_name != UINT32_MAX)
         name = body->program->sources[source->source].tokens[source->inferred_name - 1];
@@ -7288,6 +7310,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .flag_count = program->flag_count, .start_function = program->start_function,
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
+        .sources = compilation.sources, .source_count = compilation.source_count,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count,
