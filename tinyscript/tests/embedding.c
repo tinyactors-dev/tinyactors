@@ -292,6 +292,30 @@ static const ta_tinyscript_module *prepare_fixture(regions memory, const char *p
     return prepared.module;
 }
 
+static int aggregate_effects(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/aggregate-error.js");
+    if (!module) return 0;
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *state;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection stats;
+    ta_buffer scratch = {memory.other_frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_invoke(module, &request, &state) == TA_TINYSCRIPT_OK, "invoke aggregate protocol")) return 0;
+    for (unsigned phase = 1; phase <= 4; ++phase) {
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        for (unsigned steps = 0; steps < 10000 && status == TA_TINYSCRIPT_YIELD; ++steps) {
+            status = ta_tinyscript_run(state, 1, &out);
+            if (!check(ta_tinyscript_collect(state, scratch, &stats) == TA_TINYSCRIPT_OK, "retain a partially filled errors list")) return 0;
+        }
+        if (phase == 4) return check(status == TA_TINYSCRIPT_DONE && out.number == 6, "finish the resumed errors list");
+        if (!check(status == TA_TINYSCRIPT_EFFECT && check_request(out, "clock.now", (ta_wire_reply){.id=phase}) &&
+                   reply(state, (ta_wire_reply){phase, {TA_WIRE_NUMBER, phase, {0}}}) == TA_TINYSCRIPT_OK,
+                   "resume the cause getter and both iterator values")) return 0;
+    }
+    return 0;
+}
+
 static int collection(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/heap.ts");
@@ -1433,7 +1457,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

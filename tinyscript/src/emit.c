@@ -249,10 +249,11 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_section(&module, 0, &body);
     if (image->dispatch) {
         ta_name(&body, ta_text("tinyscript.dispatch"));
-        ta_write_byte(&body, 3);
+        ta_write_byte(&body, 4);
         ta_write_unsigned(&body, image->dispatch);
         ta_write_unsigned(&body, image->definition_driver);
         ta_write_unsigned(&body, image->own_value_driver);
+        ta_write_unsigned(&body, image->iterable_driver);
         ta_section(&module, 0, &body);
     }
     if (image->table_count > TA_FIRST_GUEST_SLOT) {
