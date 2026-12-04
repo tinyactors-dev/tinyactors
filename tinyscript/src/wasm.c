@@ -4078,12 +4078,48 @@ static bool ta_value_relational(ta_tinyscript_invocation *state)
     }
 }
 
+static uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
+
+/* ToUint32 truncates before reducing modulo 2^32. Extract the low bits
+ * directly so non-finite and out-of-range Numbers never reach a C cast. */
+static uint32_t ta_number_word(double number)
+{
+    uint64_t bits = (ta_binary64){.number = number}.bits;
+    int exponent = (int)((bits >> 52) & 2047) - 1023;
+    if (exponent < 0 || exponent >= 84) return 0;
+    uint64_t mantissa = (bits & UINT64_C(0xfffffffffffff)) | (UINT64_C(1) << 52);
+    uint32_t word = exponent < 52 ? (uint32_t)(mantissa >> (52 - exponent)) : (uint32_t)mantissa << (exponent - 52);
+    return bits >> 63 ? 0u - word : word;
+}
+
+static bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary64 right, uint8_t opcode)
+{
+    bool complement = opcode == TA_BITWISE_NOT;
+    if (ta_tag_kind(left.bits) == TA_BIGINT) {
+        if (opcode == TA_OP_I32_SHR_U) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        const ta_bigint *a = ta_bigint_at(state, ta_unpack_scalar(left));
+        const ta_bigint *b = complement ? a : ta_bigint_at(state, ta_unpack_scalar(right));
+        if (!a || !b) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        const ta_bigint *result = ta_bigint_bits(&state->managed, a, b, opcode);
+        if (result == a) return ta_push_slot(state, left);
+        if (!ta_managed_store(state, result)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
+    }
+    uint32_t a = ta_number_word(left.number);
+    uint32_t bits = complement ? ~a : ta_integer_binary(opcode, a, ta_number_word(right.number));
+    double result = bits;
+    if (opcode != TA_OP_I32_SHR_U && bits > INT32_MAX) result -= 4294967296.0;
+    return ta_push(state, result);
+}
+
 static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
 {
     int32_t opcode = (int32_t)ta_pop(state);
     ta_binary64 right = state->values[--state->value_count], left = state->values[--state->value_count];
     if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
     if (ta_tag_kind(left.bits) != ta_tag_kind(right.bits)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U)
+        return ta_value_bits(state, left, right, (uint8_t)opcode);
     uint8_t operation;
     switch (opcode) {
         case TA_OP_F64_SUB: operation = TA_INTRINSIC_BIGINT_SUBTRACT; break;
@@ -4804,6 +4840,11 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN || intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) return ta_property_access(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_NUMBER_INT32) return ta_push(invocation, (int32_t)ta_number_word(ta_pop(invocation)));
+                if (intrinsic == TA_INTRINSIC_VALUE_BIT_NOT) {
+                    ta_binary64 operand = invocation->values[--invocation->value_count];
+                    return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, operand, operand, TA_BITWISE_NOT);
+                }
                 if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_RELATIONAL) return ta_value_relational(invocation);
                 if (intrinsic == TA_INTRINSIC_BIGINT_AS_INT_N || intrinsic == TA_INTRINSIC_BIGINT_AS_UINT_N)

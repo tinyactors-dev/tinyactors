@@ -50,7 +50,7 @@ build/%.o: src/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
 build/compiler.o: build/instructions.inc build/array-visitors.inc
-build/wasm.o build/scalar.o build/emit.o build/wire.o build/string.o: build/instructions.inc
+build/bigint.o build/wasm.o build/scalar.o build/emit.o build/wire.o build/string.o: build/instructions.inc
 build/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	$(AR) rcs $@ $^
 
@@ -122,7 +122,7 @@ W3C_CASES = 144 147 148 149 150 151 152 153 155 158 159 172 173 174 175 183 185 
             239 242 247 252 253 278 279 280 287 310 318 319 321 322 323 324 325 326 329 332 \
             333 335 336 337 338 339 342 346 347 348 349 350 351 352 355 364 372 375 376 377 \
             378 387 388 396 399 403 404 405 406 407 409 411 412 413 416 417 419 421 422 423 \
-            436 444 445 448 449 451 453 456 457 495 496 500 501 503 504 505 506 521 533 550 \
+            436 444 445 448 449 451 453 456 457 459 495 496 500 501 503 504 505 506 521 533 550 \
             551 552 558 569 570 576 579 580
 build/scxml-test: tests/scxml.c build/libtinyscript.a
 	$(CC) -Iinclude -I$(CORE)/include -I$(CORE)/tests/support $(CFLAGS) $(WARN) $^ \

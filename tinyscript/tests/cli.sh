@@ -92,6 +92,13 @@ if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/
 test ! -s "$scratch/output"
 grep -q trap "$scratch/error"
 test "$("$binary" run tests/var.js)" = 0
+test "$("$binary" run tests/bits.js)" = 0
+for expr in '1n | later()' 'Symbol() & later()' '2n >>> BigInt(later())' '~Symbol(later())'; do
+    printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/bit-error.js"
+    if "$binary" run "$scratch/bit-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q trap "$scratch/error"
+done
 cp tests/var.js "$scratch/vars.ts"
 test "$("$binary" run "$scratch/vars.ts")" = 0
 for declarations in 'let x=1; var x;' 'var x; let x=2;' 'let x; if(false){var x;}' '{var x; let x;}' 'const x;'; do
