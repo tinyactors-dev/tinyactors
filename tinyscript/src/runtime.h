@@ -60,8 +60,8 @@ enum { TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128 };
  * expressions before it have assigned their locals, as the instructions would have. */
 typedef struct { uint32_t position; uint32_t cost; uint32_t first; } ta_block_resume;
 
-/* The operations, then a SELECT's alternatives (one byte an operation) when it selects, then the
- * resume records. */
+/* The operations, then their third operands (one byte an operation: a SELECT's alternative, an
+ * element write's value) when one has a third, then the resume records. */
 typedef struct {
     uint32_t next;
     uint32_t taken;
@@ -70,15 +70,14 @@ typedef struct {
     uint8_t count;
     bool branch_on_zero;
     bool extended;
-    uint8_t write_operand;
     uint8_t resume_count;
-    bool selects;
+    bool thirds;
     ta_register_op operations[];
 } ta_numeric_block;
 
 static inline const ta_block_resume *ta_block_resumes(const ta_numeric_block *block)
 {
-    uintptr_t at = (uintptr_t)(block->operations + block->count) + (block->selects ? block->count : 0u), align = _Alignof(ta_block_resume) - 1u;
+    uintptr_t at = (uintptr_t)(block->operations + block->count) + (block->thirds ? block->count : 0u), align = _Alignof(ta_block_resume) - 1u;
     return (const ta_block_resume *)((at + align) & ~align);
 }
 
