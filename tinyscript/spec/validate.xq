@@ -8,6 +8,7 @@ let $root := /tinyscript
 let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
+let $builtin-methods := ($intrinsics[@member], $root/native-methods/method)
 let $methods := $root/host-protocol/method/@name
 let $catalog := doc(string($root/member-coverage/@catalog))/inventory
 let $paths := $catalog/area[@name = 'builtins']/item/@path
@@ -93,8 +94,9 @@ return
     (xs:integer($intrinsics[$index]/@id) != $index - 1 or
      not(matches($intrinsics[$index]/@name, '^[a-z][a-z0-9_]*$'))))
     then error((), 'Invalid intrinsic identifier')
-  else if (exists($intrinsics[@member][not(@member = $claims/@path) or not(@result-kind = ('map','set','weak_map','weak_set','void','boolean','number','dynamic','string'))]) or
-           count($intrinsics/@member) != count(distinct-values($intrinsics/@member)))
+  else if (exists($builtin-methods[not(@member = $claims/@path) or not(@result-kind = ('map','set','weak_map','weak_set','void','boolean','number','dynamic','string'))]) or
+           count($builtin-methods) != count(distinct-values($builtin-methods/@member)) or
+           count($builtin-methods) != count(distinct-values($builtin-methods/@name)))
     then error((), 'Built-in method lacks a unique documented member or result kind')
   else if (count($intrinsics) != count(distinct-values($intrinsics/@name)))
     then error((), 'Duplicate intrinsic')
