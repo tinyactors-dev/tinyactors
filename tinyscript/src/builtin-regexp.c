@@ -551,13 +551,20 @@ typedef struct {
     bool sticky;
 } ta_regexp_attempt;
 
+/* The end of the engine's workspace: the log's entries go below it, the last one lowest. */
+static uint32_t *ta_journal_top(ta_tinyscript_executor *state, uint32_t *words)
+{
+    uint32_t *workspace = ta_regexp_workspace(state, words);
+    return workspace + *words;
+}
+
 void ta_native_journal_begin(ta_tinyscript_executor *state)
 {
     ta_native_journal *journal = ta_native_journal_of(state);
     journal->pausable = true;
     if (journal->replaying) return;
     journal->overflowed = false;
-    journal->count = journal->next = 0;
+    journal->count = journal->next = journal->words = 0;
     journal->resumed = UINT32_MAX;
     journal->aside = ta_pack_value(TA_VOID, 0).bits;
 }
@@ -584,8 +591,10 @@ static bool ta_regexp_pause(ta_tinyscript_executor *state, const ta_regexp_state
 {
     ta_native_journal *journal = ta_native_journal_of(state);
     uint32_t header[TA_PAUSED_HEADER] = {paused->pc, paused->position, paused->start, paused->phase, slot_count, paused->stack_count};
+    uint32_t words;
+    const uint32_t *log = ta_journal_top(state, &words) - journal->words;
     ta_text_builder builder;
-    if (!ta_regexp_words(state, journal->log, journal->words) || !ta_begin_text(state, &builder)) return false;
+    if (!ta_regexp_words(state, log, journal->words) || !ta_begin_text(state, &builder)) return false;
     do {
         ta_write(&builder.writer, (ta_bytes){(const uint8_t *)header, sizeof header});
         ta_write(&builder.writer, (ta_bytes){(const uint8_t *)paused->slots, slot_count * sizeof *paused->slots});
@@ -611,6 +620,7 @@ bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *cal
     fields[TA_PENDING_ARGUMENT] = call->call.argument.bits;
     fields[TA_PENDING_SECOND] = call->call.second.bits;
     fields[TA_PENDING_TRUTH] = ta_pack_value(TA_BOOLEAN, call->truth_result).bits;
+    ta_hot(state)->pending_error = TA_ERROR_PAUSED; /* The run ends; the next one finishes the call. */
     return false;
 }
 
@@ -619,14 +629,17 @@ bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call)
     const uint64_t *fields = ta_array_at(state, ta_hot(state)->pending)->elements.values;
     ta_native_journal *journal = ta_native_journal_of(state);
     ta_string_view log;
+    uint32_t words;
+    uint32_t *top = ta_journal_top(state, &words);
     if (fields[TA_PENDING_KIND] != ta_pack_value(TA_NUMBER, TA_PENDING_REGEXP).bits ||
         !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_LOG]}), &log) ||
-        log.units.length > sizeof journal->log) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        log.units.length % sizeof *top || log.units.length / sizeof *top > words / 2)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     *call = (ta_pending_call){{(uint32_t)ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_NATIVE]}),
         {.bits = fields[TA_PENDING_RECEIVER]}, {.bits = fields[TA_PENDING_ARGUMENT]}, {.bits = fields[TA_PENDING_SECOND]}},
         fields[TA_PENDING_TRUTH] == ta_pack_value(TA_BOOLEAN, 1).bits};
-    ta_copy(journal->log, log.units.data, log.units.length);
-    journal->words = (uint32_t)(log.units.length / sizeof *journal->log);
+    journal->words = (uint32_t)(log.units.length / sizeof *top);
+    ta_copy(top - journal->words, log.units.data, log.units.length);
     journal->count = journal->resumed = (uint32_t)ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_COUNT]});
     journal->next = 0;
     journal->overflowed = false;
@@ -660,30 +673,42 @@ static bool ta_regexp_resume(ta_tinyscript_executor *state, ta_regexp_state *res
 
 /* One engine run in a kernel that may pause: taken from the log on a replay, else run on the run's
  * fuel and logged; its fuel out, it pauses. Elsewhere it runs on ta_regexp_steps. A logged run is
- * its outcome and its captures' slots; a kernel's runs share one program. */
+ * its outcome and its captures' slots, below the last logged run at the top of the workspace; a
+ * kernel's runs share one program. The run's backtrack stack stops below the log; one that reaches
+ * it takes the log's words and the call no longer pauses. */
 static bool ta_regexp_journaled(ta_tinyscript_executor *state, const ta_regexp_match *match, ta_regexp_state *run, bool *matched)
 {
     ta_native_journal *journal = ta_native_journal_of(state);
     uint32_t captured = 2 * match->program->captures, width = 1 + captured;
-    uint32_t slot_count = captured + match->program->registers;
+    uint32_t slot_count = captured + match->program->registers, words;
+    uint32_t *top = ta_journal_top(state, &words);
     if (journal->next < journal->count) {
-        const uint32_t *entry = journal->log + (size_t)journal->next++ * width;
-        if ((size_t)journal->next * width > journal->words) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if ((size_t)(journal->next + 1) * width > journal->words) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        const uint32_t *entry = top - (size_t)++journal->next * width;
         *matched = entry[0] != 0;
         ta_copy(run->slots, entry + 1, captured * sizeof *run->slots);
         return true;
     }
+    if (journal->overflowed) journal->words = 0;
+    run->stack_capacity -= journal->words;
     if (journal->next == journal->resumed && !ta_regexp_resume(state, run, slot_count)) return false;
-    uint64_t budget = journal->overflowed ? ta_regexp_steps : journal->fuel, fuel = budget;
+    uint64_t fuel = journal->overflowed ? ta_regexp_steps : journal->fuel;
     ta_regexp_status status = ta_regexp_run(match, run, &fuel);
-    journal->fuel = journal->overflowed ? journal->fuel : fuel;
+    if (status == TA_REGEXP_SHORT && journal->words) {
+        run->stack_capacity += journal->words; /* The stack takes the log's words: no pause from here. */
+        if (!journal->overflowed) fuel += ta_regexp_steps - journal->fuel;
+        journal->overflowed = true;
+        journal->words = 0;
+        status = ta_regexp_run(match, run, &fuel);
+    }
+    if (!journal->overflowed) journal->fuel = fuel;
     if (status == TA_REGEXP_PAUSED && !journal->overflowed) return ta_regexp_pause(state, run, slot_count);
     if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *matched = status == TA_REGEXP_MATCHED;
-    if ((size_t)(journal->next + 1) * width > TA_NATIVE_LOG_WORDS) journal->overflowed = true;
+    if ((size_t)slot_count + journal->words + width > words / 2) journal->overflowed = true;
     if (!journal->overflowed) {
-        uint32_t *entry = journal->log + (size_t)journal->next * width;
+        uint32_t *entry = top - (size_t)(journal->next + 1) * width;
         entry[0] = *matched;
         ta_copy(entry + 1, run->slots, captured * sizeof *run->slots);
         journal->count = ++journal->next;
