@@ -166,7 +166,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -1423,6 +1423,15 @@ static void ta_compound_value(ta_body *body, uint8_t opcode)
 static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_operator operator = expression->operators[--expression->count];
+    if (operator.kind == TA_DELETE_EXPRESSION) {
+        if (expression->depth != operator.base + 1) return ta_error(reader, "expected delete operand");
+        if (!operator.function) { /* GetValue completed on a non-reference. */
+            if (expression->types[operator.base] != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+            ta_integer(&body->writer, 1);
+        }
+        expression->types[operator.base] = TA_BOOLEAN;
+        return true;
+    }
     if (operator.kind == TA_ARRAY_WRITE) {
         if (expression->depth != operator.base + 1) return ta_error(reader, "expected array assignment value");
         if (operator.function == TA_INTRINSIC_ARRAY_SET_LENGTH) {
@@ -2713,9 +2722,91 @@ static bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr)
     return true;
 }
 
+/* Parentheses preserve a reference. A following property, call, or update
+ * consumes it, so only the last member of the delete operand is removed. */
+static ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after)
+{
+    while (count && expr->operators[count - 1].kind == TA_GROUP) {
+        if (after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) return NULL;
+        --count;
+        ++after;
+    }
+    if (!count || expr->operators[count - 1].kind != TA_DELETE_EXPRESSION) return NULL;
+    if (after < reader->source->count) {
+        ta_token next = reader->source->tokens[after];
+        if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.") ||
+            ta_update_token(next) || next.kind == TA_TEMPLATE_BEGIN) return NULL;
+    }
+    return &expr->operators[count - 1];
+}
+
+/* Modules are strict. Scripts and their nested functions inherit a strict
+ * directive from any enclosing body, including a Script containing arrows. */
+static bool ta_strict_delete(const ta_reader *reader, const ta_body *body)
+{
+    const ta_program *p = body->program;
+    if (!p->script_entries) return true;
+    uint32_t owner = body->owner;
+    while (owner < p->definitions + p->closure_count) {
+        const ta_lexical *child = owner < p->definitions ? NULL : p->closures[owner - p->definitions];
+        const ta_function *fn = child ? &child->source : &p->functions[owner];
+        const ta_tokens *source = &p->sources[fn->source];
+        if (!child || !child->expression) {
+            for (uint32_t i = fn->body; i < fn->end && source->tokens[i].kind == TA_LITERAL_STRING; ++i) {
+                ta_token directive = source->tokens[i];
+                ta_reader end = {reader->compilation, source, fn->source, i + 1};
+                bool semi = i + 1 < fn->end && ta_is(source->tokens[i + 1], ";");
+                if (!semi && i + 1 < fn->end && !ta_line_break(&end)) break;
+                if (ta_is(directive, "\"use strict\"") || ta_is(directive, "'use strict'")) return true;
+                if (semi) ++i;
+            }
+        }
+        if (!child) return !fn->script;
+        owner = child->owner;
+    }
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
+    if (ta_is(token, "delete")) {
+        ++reader->position;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_DELETE_EXPRESSION, .precedence = 11,
+            .base = expression->depth, .opcode = ta_strict_delete(reader, body)};
+        return true;
+    }
+    bool identifier = token.identifier || ta_is(token, "undefined") || ta_is(token, "NaN") || ta_is(token, "Infinity");
+    /* Some builtin members have direct value lowerings. Deletion requires
+     * the property reference on the live global object instead. */
+    if (reader->position + 2 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ".") &&
+        ta_delete_subject(reader, expression, expression->count, reader->position + 3) &&
+        token.identifier && !ta_local(body, token.text) &&
+        !ta_module_name(body->program, reader->source_index, token.text) &&
+        ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
+        if (!ta_global_read(reader, body, token, true)) return false;
+        ++reader->position;
+        expression->types[expression->depth++] = TA_DYNAMIC;
+        expression->wants_operand = false;
+        return true;
+    }
+    ta_operator *deletion = identifier ? ta_delete_subject(reader, expression, expression->count, reader->position + 1) : NULL;
+    if (deletion) {
+        if (deletion->opcode) return ta_error(reader, "cannot delete an unqualified identifier in strict code");
+        const ta_binding *binding = ta_local(body, token.text);
+        if (binding && !binding->global) ta_integer(&body->writer, 0);
+        else {
+            uint32_t name;
+            if (!ta_intern_string(reader, body, token, &name, NULL)) return false;
+            ta_environment_op(body, name, TA_ENV_DELETE);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
+        }
+        deletion->function = 1;
+        ++reader->position;
+        expression->types[expression->depth++] = TA_BOOLEAN;
+        expression->wants_operand = false;
+        return true;
+    }
     if (ta_is_new_target(reader->source->tokens, reader->position, reader->source->count)) {
         const ta_binding *target = ta_local(body, ta_text("new.target"));
         if (!target) return ta_error(reader, "new.target requires an enclosing function");
@@ -4014,7 +4105,8 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
         bool call = !construct && ta_is(follow, "(");
         uint8_t opcode = 0;
         bool assignment = ta_assignment_opcode(follow, &opcode);
-        bool indexed = !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
+        ta_operator *deletion = ta_delete_subject(reader, expr, expr->count - 1, reader->position + 1);
+        bool indexed = !deletion && !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
             if (!ta_box_prior_arm(body, marker.code_start, marker.value_type)) return ta_error(reader, "property access exceeds workspace");
@@ -4043,8 +4135,15 @@ static bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *
             reader->position += 2;
             return true;
         }
-        ta_call_intrinsic(body, indexed ? TA_INTRINSIC_ARRAY_READ : TA_INTRINSIC_PROPERTY_READ);
-        expr->types[expr->depth - 1] = TA_DYNAMIC;
+        if (deletion) {
+            ta_integer(&body->writer, deletion->opcode);
+            ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_DELETE);
+            deletion->function = 1;
+            expr->types[expr->depth - 1] = TA_BOOLEAN;
+        } else {
+            ta_call_intrinsic(body, indexed ? TA_INTRINSIC_ARRAY_READ : TA_INTRINSIC_PROPERTY_READ);
+            expr->types[expr->depth - 1] = TA_DYNAMIC;
+        }
     } else {
         if (!expr->wants_operand) {
             if (expr->depth != marker.base + 1) return ta_error(reader, "invalid array element");
@@ -4436,6 +4535,18 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             expression.wants_operand = true;
         } else if (ta_take(reader, ".")) {
             uint8_t receiver = expression.depth ? expression.types[expression.depth - 1] : 0;
+            ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
+            if (deletion) {
+                ta_box_value(body, receiver);
+                if (!ta_emit_string(reader, body, ta_peek(reader))) return 0;
+                ta_box_value(body, TA_STRING);
+                ta_integer(&body->writer, deletion->opcode);
+                ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_DELETE);
+                deletion->function = 1;
+                ++reader->position;
+                expression.types[expression.depth - 1] = TA_BOOLEAN;
+                continue;
+            }
             if (!new_target && (receiver == TA_ARRAY || receiver == TA_DYNAMIC) && reader->position + 1 < reader->source->count &&
                 ta_is(reader->source->tokens[reader->position + 1], "(")) {
                 ta_token field = ta_peek(reader);
