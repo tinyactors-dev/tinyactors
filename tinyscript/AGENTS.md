@@ -49,8 +49,16 @@ these are the rules an agent follows.
   while you verify, and an index read from an older HEAD reverts what
   landed since, so the guarded update refuses when HEAD is no longer the
   one you built on; then read the index again from the new HEAD. Never
-  `git add -A`, and never reset the shared index. Commit after the tests
-  of your slice pass. The coordinator pushes.
+  `git add -A`, and never reset the shared index.
+- **Commit and push every working increment yourself** (d-push-often):
+  as soon as `make test` and the transcripts pass on a clean export of
+  the commit's tree, commit it and push it at once with `git push origin
+  <commit>:refs/heads/tinyscript` (retry a network error with backoff).
+  A container can be reclaimed at any time, and work that is only in the
+  shared tree or a local commit is lost with it, so prefer several small
+  commits to one large one. The coordinator's heavier checks (sanitizers,
+  W3C, the full test262 run, Callgrind) run after the push; what they find
+  is fixed forward by a commit on top. Never force-push.
 - **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
   `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
   needs a change there reports it, exactly (old → new).
