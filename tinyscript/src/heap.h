@@ -50,7 +50,7 @@ typedef struct ta_record {
 typedef struct { uint64_t description; bool registered; } ta_symbol;
 
 typedef struct {
-    uint32_t function, capacity, count;
+    uint32_t function, capacity, count, properties;
     uint32_t cells[];
 } ta_closure;
 

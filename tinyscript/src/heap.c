@@ -67,6 +67,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         case TA_OBJECT_CELL: ta_mark_word(trace, object->value.cell); break;
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = object->value.closure;
+            if (c->properties) ta_mark_id(trace, c->properties);
             for (uint32_t i = 0; i < c->count; ++i) ta_mark_id(trace, c->cells[i]);
             break;
         }
