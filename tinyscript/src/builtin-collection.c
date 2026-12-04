@@ -344,3 +344,29 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_
     if (!ok || result == TA_DYNAMIC) return ok;
     return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
 }
+
+/* Map.prototype.getOrInsert (key, value): the stored value of key, -0 read as +0, or value, inserted. */
+bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
+{
+    if (ta_tag_kind(receiver.bits) != TA_MAP)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
+    ta_binary64 key = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    ta_map_pair pair = {.key = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)},
+                        .value = args.count > 1 ? args.values[1].bits : ta_tag_prefix(TA_VOID)};
+    ta_ordered_table *map = ta_table_at(state, ta_unpack_scalar(receiver), TA_MAP);
+    if (!map || !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint64_t stored;
+    if (ta_map_get(map, &pair.key, &stored)) return ta_push_slot(state, (ta_binary64){.bits = stored});
+    if (!ta_map_put(map, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_push_slot(state, (ta_binary64){.bits = pair.value});
+}
+
+/* The size getters of Map.prototype and Set.prototype: a receiver of the getter's own kind only. */
+bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
+{
+    uint8_t kind = id == TA_NATIVE_GET_MAP_SIZE ? TA_MAP : TA_SET;
+    if (ta_tag_kind(receiver.bits) != kind) return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection size receiver");
+    const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(receiver), kind);
+    if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, table->size));
+}

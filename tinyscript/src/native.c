@@ -106,6 +106,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
         case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: case TA_NATIVE_GET_PROMISE_SPECIES:
+        case TA_NATIVE_GET_MAP_SPECIES: case TA_NATIVE_GET_SET_SPECIES:
             return ta_push_slot(state, receiver);
         case TA_NATIVE_GLOBAL_PROMISE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise constructor requires new");
         case TA_NATIVE_GLOBAL_REGEXP:
@@ -154,7 +155,13 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_THROW_TYPE_ERROR: /* %ThrowTypeError%: the callee of a strict function's arguments object. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "'callee' may not be accessed on the arguments object of a strict function");
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY: case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
+        case TA_NATIVE_PROTO_MAP_FOREACH: case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_FOREACH:
+        case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION: case TA_NATIVE_PROTO_SET_DIFFERENCE:
+        case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF: case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
+        case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Only the wider visitor runs these. */
+        case TA_NATIVE_PROTO_MAP_GETORINSERT: return ta_map_get_or_insert(state, receiver, args);
+        case TA_NATIVE_GET_MAP_SIZE: case TA_NATIVE_GET_SET_SIZE: return ta_collection_size(state, id, receiver);
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));
         case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:

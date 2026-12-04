@@ -218,6 +218,7 @@ printf '%s\n' 'export function main(){ debugger return 1; }' > "$scratch/invalid
 if "$binary" compile --out "$scratch/build/" "$scratch/invalid-debugger.js" > "$scratch/error" 2>&1; then exit 1; fi
 test "$("$binary" run tests/heap.ts)" = 45
 test "$("$binary" run tests/sets.js)" = 0
+test "$("$binary" run tests/map-set-members.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts
 test "$("$binary" run "$scratch/build/maps.wasm")" = 0
 test "$("$binary" run tests/type-names.ts)" = 0

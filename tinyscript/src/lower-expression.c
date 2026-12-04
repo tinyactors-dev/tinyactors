@@ -1479,7 +1479,10 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool iterator_field = receiver == TA_ITERATOR || (ta_collection_type(receiver) &&
                 (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_SYMBOL || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || iterator_field || (builtin_field && !next_call) ||
+            /* A collection's member with no intrinsic (forEach, union) is an ordinary method call. */
+            bool collection_method = next_call && (ta_collection_type(receiver) || ta_weak_collection_type(receiver)) &&
+                !ta_is(ta_peek(reader), "size") && !ta_builtin_member_known(receiver, ta_peek(reader));
+            if (opcode || collection_method || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_SYMBOL || receiver == TA_BOOLEAN || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || iterator_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {

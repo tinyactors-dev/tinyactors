@@ -457,6 +457,19 @@
     <member path="Object.fromEntries" static-length="1" status="partial" evidence="tests/object-from-entries.js">Makes an ordinary object of the key and value of each entry of an iterable whose Symbol.iterator is built in. A guest iterator, an accessor element and a key that needs ToPrimitive are unsupported (d-native-reentry).</member>
     <member path="Object.groupBy" static-length="2" status="partial" evidence="tests/object-group-by.js">Walks the iterable on a resumable guest loop, closing it when the callback throws, and groups the values by the property key the callback returns into arrays of an object with a null prototype.</member>
     <member path="Map.groupBy" static-length="2" status="partial" evidence="tests/global-values.js">Walks the iterable on a resumable guest loop, closing it when the callback throws, and groups the values into arrays of a new Map keyed by what the callback returns, -0 as +0.</member>
+    <member path="Map.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each entry live, in insertion order, on a resumable guest loop, with the value, the key and the Map; entries added during the walk are visited and deleted ones are not.</member>
+    <member path="Map.getOrInsert" prototype-length="2" status="implemented" evidence="tests/map-set-members.js">Returns the value of the key, -0 read as +0, or inserts the given value and returns it.</member>
+    <member path="Map.getOrInsertComputed" prototype-length="2" status="partial" evidence="tests/map-set-members.js">Checks the callback before anything else; for a missing key calls it with the key on a guest body and stores what it returns, overwriting an entry the callback inserted.</member>
+    <member path="Map.@@species" getter-name="get [Symbol.species]" status="implemented" evidence="tests/map-set-members.js">A configurable own accessor on the intrinsic Map constructor returns its receiver.</member>
+    <member path="Set.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each value live, in insertion order, on a resumable guest loop, passing it as value and key with the Set.</member>
+    <member path="Set.union" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Reads the argument as a set-like record (size, has, keys, in that order) and returns a new Set of the receiver's values followed by the values its keys iterator gives.</member>
+    <member path="Set.intersection" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Returns a new Set of the values in both: the receiver's values the argument's has accepts when the receiver is not larger, else the values of the argument's keys the receiver holds.</member>
+    <member path="Set.difference" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Returns a new Set of the receiver's values without those the argument's has accepts when the receiver is not larger, or without the values its keys iterator gives.</member>
+    <member path="Set.symmetricDifference" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Returns a new Set of the values in exactly one of the two, walking the argument's keys iterator once.</member>
+    <member path="Set.isSubsetOf" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Answers false at once for a larger receiver, else asks the argument's has for each value.</member>
+    <member path="Set.isSupersetOf" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Answers false at once for a smaller receiver, else walks the argument's keys iterator and closes it at the first value the receiver lacks.</member>
+    <member path="Set.isDisjointFrom" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Asks the argument's has for each value when the receiver is not larger, else walks its keys iterator and closes it at the first shared value.</member>
+    <member path="Set.@@species" getter-name="get [Symbol.species]" status="implemented" evidence="tests/map-set-members.js">A configurable own accessor on the intrinsic Set constructor returns its receiver.</member>
     <member path="Object.toLocaleString" prototype-length="0" status="partial" evidence="tests/object-group-by.js">Invokes the receiver's toString with the receiver, a primitive unboxed, on a guest frame. Compiled only into programs that name toLocaleString; elsewhere a call is unsupported.</member>
     <member path="Object.getOwnPropertyNames" static-length="1" static-intrinsic="object_names" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" static-length="1" static-intrinsic="object_symbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
@@ -621,7 +634,7 @@
     <member path="Set.clear" status="partial" evidence="tests/sets.js">Empties the receiver while retaining its identity.</member>
     <member path="Set.delete" status="partial" evidence="tests/sets.js">Returns whether a matching entry was removed.</member>
     <member path="Set.has" status="partial" evidence="tests/sets.js">Queries SameValueZero membership.</member>
-    <member path="Set.size" status="partial" evidence="tests/sets.js">Reads the live entry count.</member>
+    <member path="Set.size" status="partial" evidence="tests/sets.js" getter-name="get size">Reads the live entry count. Set.prototype holds the size accessor, a configurable getter that refuses a receiver other than a Set.</member>
     <member path="Set.key_equality_for_zeros" status="implemented" evidence="tests/sets.js">Signed zeros occupy the same entry.</member>
     <member path="Map.Map" status="partial" evidence="tests/maps.ts">Construct an empty Map, copy another built-in Map, or consume an array of entries.</member>
     <member path="Map.Map.iterable_allowed" status="partial" evidence="tests/maps.ts">Consume arrays, Maps, Sets of entries, and explicit built-in iterators. User-defined iterator hooks remain open.</member>
@@ -631,7 +644,7 @@
     <member path="Map.has" status="partial" evidence="tests/maps.ts">Distinguish a missing key from a stored undefined.</member>
     <member path="Map.delete" status="partial" evidence="tests/maps.ts">Remove the matching key and return its previous membership.</member>
     <member path="Map.clear" status="partial" evidence="tests/maps.ts">Drop all keys while retaining the receiver.</member>
-    <member path="Map.size" status="partial" evidence="tests/maps.ts">Count live keys.</member>
+    <member path="Map.size" status="partial" evidence="tests/maps.ts" getter-name="get size">Counts live keys. Map.prototype holds the size accessor, a configurable getter that refuses a receiver other than a Map.</member>
     <member path="Map.key_equality_for_zeros" status="implemented" evidence="tests/maps.ts">A key inserted as negative zero can be read with positive zero.</member>
     <member path="Set.Set.null_allowed" status="implemented" evidence="tests/sets.js">A null initializer produces an empty Set.</member>
     <member path="Set.Set.iterable_allowed" status="partial" evidence="tests/iterators.ts">Supports the built-in iterables and iterators. Custom iteration remains open.</member>
@@ -949,6 +962,183 @@ while (true) {
   let group = result.get(key);
   if (group === undefined) { group = []; result.set(key, group); }
   defineResult(group, group.length, item); at++;
+}</body></method>
+    <method name="mapForEach" path="Map.forEach" native="PROTO_MAP_FOREACH" result="dynamic" direct="false"><body>requireCallable(callback);
+for (const entry of list) invokeCallback(option, callback, entry[1], entry[0], list);
+return undefined;</body></method>
+    <method name="mapGetOrInsertComputed" path="Map.getOrInsertComputed" native="PROTO_MAP_GETORINSERTCOMPUTED" result="dynamic" direct="false"><body>requireCallable(option);
+let key = callback;
+if (key === 0) key = 0;
+if (list.has(key)) return list.get(key);
+const value = invokeCallback(undefined, option, key);
+list.set(key, value);
+return value;</body></method>
+    <method name="setForEach" path="Set.forEach" native="PROTO_SET_FOREACH" result="dynamic" direct="false"><body>requireCallable(callback);
+for (const item of list) invokeCallback(option, callback, item, item, list);
+return undefined;</body></method>
+    <method name="setUnion" path="Set.union" native="PROTO_SET_UNION" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+const result = new Set&lt;any&gt;();
+for (const item of list) result.add(item);
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return result;
+  let value = step.value;
+  if (value === 0) value = 0;
+  result.add(value);
+}</body></method>
+    <method name="setIntersection" path="Set.intersection" native="PROTO_SET_INTERSECTION" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+const result = new Set&lt;any&gt;();
+if (list.size &lt;= otherSize) {
+  for (const item of list) if (invokeCallback(other, has, item)) result.add(item);
+  return result;
+}
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return result;
+  let value = step.value;
+  if (value === 0) value = 0;
+  if (list.has(value)) result.add(value);
+}</body></method>
+    <method name="setDifference" path="Set.difference" native="PROTO_SET_DIFFERENCE" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+const result = new Set&lt;any&gt;();
+for (const item of list) result.add(item);
+if (list.size &lt;= otherSize) {
+  for (const item of result) if (invokeCallback(other, has, item)) result.delete(item);
+  return result;
+}
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return result;
+  let value = step.value;
+  if (value === 0) value = 0;
+  result.delete(value);
+}</body></method>
+    <method name="setSymmetricDifference" path="Set.symmetricDifference" native="PROTO_SET_SYMMETRICDIFFERENCE" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+const result = new Set&lt;any&gt;();
+for (const item of list) result.add(item);
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return result;
+  let value = step.value;
+  if (value === 0) value = 0;
+  const present = result.has(value);
+  if (list.has(value)) { if (present) result.delete(value); }
+  else if (!present) result.add(value);
+}</body></method>
+    <method name="setIsSubsetOf" path="Set.isSubsetOf" native="PROTO_SET_ISSUBSETOF" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+if (list.size &gt; otherSize) return false;
+for (const item of list) if (!invokeCallback(other, has, item)) return false;
+return true;</body></method>
+    <method name="setIsSupersetOf" path="Set.isSupersetOf" native="PROTO_SET_ISSUPERSETOF" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+if (list.size &lt; otherSize) return false;
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return true;
+  if (!list.has(step.value)) {
+    const close = iterator.return;
+    if (close !== undefined &amp;&amp; close !== null) {
+      const closed = invokeCallback(iterator, close);
+      if ((typeof closed !== "object" || closed === null) &amp;&amp; typeof closed !== "function") throw new TypeError("The iterator result is not an object");
+    }
+    return false;
+  }
+}</body></method>
+    <method name="setIsDisjointFrom" path="Set.isDisjointFrom" native="PROTO_SET_ISDISJOINTFROM" result="dynamic" direct="false"><body>const other = callback;
+if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
+const rawSize = other.size;
+const numSize = +rawSize;
+if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
+const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
+if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
+const has = other.has; requireCallable(has);
+const keys = other.keys; requireCallable(keys);
+if (list.size &lt;= otherSize) {
+  for (const item of list) if (invokeCallback(other, has, item)) return false;
+  return true;
+}
+const iterator = invokeCallback(other, keys);
+if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
+const next = iterator.next;
+while (true) {
+  const step = invokeCallback(iterator, next);
+  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
+  if (step.done) return true;
+  if (list.has(step.value)) {
+    const close = iterator.return;
+    if (close !== undefined &amp;&amp; close !== null) {
+      const closed = invokeCallback(iterator, close);
+      if ((typeof closed !== "object" || closed === null) &amp;&amp; typeof closed !== "function") throw new TypeError("The iterator result is not an object");
+    }
+    return false;
+  }
 }</body></method>
     <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>return `${list}`.charCodeAt(+callback);</body></method>
     <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>return `${list}`.charAt(+callback);</body></method>
@@ -1942,6 +2132,21 @@ return record[0];
     <entry id="587" name="PROMISE_WITH_RESOLVERS"/>
     <entry id="588" name="PROMISE_TRY"/>
     <entry id="589" name="GET_PROMISE_SPECIES"/>
+    <entry id="673" name="PROTO_MAP_FOREACH"/>
+    <entry id="674" name="PROTO_MAP_GETORINSERT"/>
+    <entry id="675" name="PROTO_MAP_GETORINSERTCOMPUTED"/>
+    <entry id="676" name="PROTO_SET_FOREACH"/>
+    <entry id="677" name="PROTO_SET_UNION"/>
+    <entry id="678" name="PROTO_SET_INTERSECTION"/>
+    <entry id="679" name="PROTO_SET_DIFFERENCE"/>
+    <entry id="680" name="PROTO_SET_SYMMETRICDIFFERENCE"/>
+    <entry id="681" name="PROTO_SET_ISSUBSETOF"/>
+    <entry id="682" name="PROTO_SET_ISSUPERSETOF"/>
+    <entry id="683" name="PROTO_SET_ISDISJOINTFROM"/>
+    <entry id="684" name="GET_MAP_SIZE"/>
+    <entry id="685" name="GET_SET_SIZE"/>
+    <entry id="686" name="GET_MAP_SPECIES"/>
+    <entry id="687" name="GET_SET_SPECIES"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
