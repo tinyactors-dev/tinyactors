@@ -238,11 +238,12 @@ module Core
   # libSystem's malloc_size on macOS), strings and numbers, the clock and
   # local time for Date, stdio for its debugging dumps, and the math
   # library, which glibc keeps in libm: a program links -lm (ADR 0001,
-  # decision 20).
+  # decision 20). The datamodel itself adds strncmp: a module's name
+  # against the hash of the image it loads from.
   ECMASCRIPT_LIBC = %w[abort acos acosh asin asinh atan atan2 atanh calloc cbrt ceil clock_gettime cos cosh exp expm1
                        floor fmod fprintf fputc free frexp fwrite gettimeofday hypot localtime_r log log10 log1p log2
                        malloc memchr memmove modf pow printf realloc round scalbn sin sinh snprintf sscanf strchr
-                       strcmp strlen strrchr strstr strtod tan tanh trunc vsnprintf].freeze
+                       strcmp strlen strncmp strrchr strstr strtod tan tanh trunc vsnprintf].freeze
   PROGRAMS = [
     unit('test_base', 'base'),
     unit('test_status', 'base'),
