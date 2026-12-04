@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+#MISE description="Where the plan stands: status (default), next, or show PACKET"
+#USAGE arg "[action]" default="status"
+#USAGE arg "[packet]"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+action = ARGV[0] || 'status'
+packet = ARGV[1]
+arguments = ["--context-item=#{Tinyscript::ROOT.join('spec/tinyscript.xml')}", "--param=action=#{action}"]
+arguments << "--param=packet=#{packet}" if packet
+system(Tinyscript.sxml, 'xquery', *arguments, Tinyscript::ROOT.join('spec/plan.xq').to_s) || exit(1)

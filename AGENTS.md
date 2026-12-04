@@ -138,6 +138,7 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   | `tinyactors-cpython`                | cpython, napi (napi's remote-python example runs it) |
   | `tinyxml`                           | tinyxml, napi (the native datamodel compiles txml) |
   | `tinyparse`                         | tinyparse                                |
+  | `tinyscript`                        | tinyscript (on its branch: `mise run test`, and `scxml-test` for the adapter) |
   | `staticjs`                          | staticjs                                 |
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |
   | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree) |

@@ -1,0 +1,79 @@
+# AGENTS.md: tinyscript
+
+Tinyscript compiles strict JavaScript and erasable TypeScript to
+WebAssembly and runs it on its own freestanding C interpreter. The
+repository root's `AGENTS.md` applies too; this file adds the project's
+rules and how its plan is executed.
+
+## Where the work is
+
+- **Branch.** Tinyscript lives on the `tinyscript` branch. Commit and push
+  there (`git push origin HEAD:tinyscript`), small and often: the
+  maintainer follows progress in this README's Plan table. Merging onto
+  `main` is the maintainer's decision, later.
+- **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
+  goals, decisions, gates, corpus, and packets. `mise run plan` prints
+  where it stands, `mise run plan next` the packets that can start,
+  `mise run plan show <packet>` one packet's brief. A packet is done when
+  its checks pass; mark it `status="done" landed="<commit>"` in a commit
+  after the one that landed it, and update the README's table in the same
+  commit (`validate.xq` refuses a table that differs from the plan).
+- **Decisions are not reopened.** A packet that cannot meet its checks as
+  written, two rules that conflict, or a gate that looks wrong goes to the
+  maintainer as a short numbered question with a recommendation.
+
+## Executing the plan in one checkout
+
+The design section "Execution" of the specification is the summary;
+these are the rules an agent follows.
+
+- **One checkout, no worktrees.** Agents share it, so each owns the files
+  its brief names and touches nothing else.
+- **Build into your own directory:** `mise run test --build build/<name>`
+  (or `make BUILD=build/<name> ...`). Never build into another agent's.
+- **Commit only your paths:** `git commit -m "..." -- <paths>`, never
+  `git add -A`; retry on an index lock. Commit after the tests of your
+  slice pass. The coordinator pushes.
+- **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
+  `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
+  needs a change there reports it, exactly (old → new).
+- **Numbered tables** (native-abi ids, opcodes, intrinsic ids) are
+  assigned in the block the brief reserves; an unused id stays a gap.
+- **CPU:** at most three building agents at once on a four-CPU machine;
+  readers run beside them; the memory gate runs alone.
+- **Verification**, cheapest first: `validate.xq` and the test task on
+  every commit; the packet's own checks, rerun by the coordinator; the
+  feature's slice of test262 against `test262/expected-failures.txt`,
+  which only shrinks; outputs against QuickJS-ng on the corpus;
+  Callgrind on every change to the interpreter, the heap or built-ins;
+  a fresh reviewer given the diff and the spec entries it covers.
+
+## Building
+
+- `mise run build | test | spec | scxml-test | bench | callgrind`, each
+  with `--build DIR`. The tasks run the Makefile with the root's pinned
+  clang 22 and llvm-ar (`Toolchain::Target.host`), never `cc` from PATH.
+  `SXML` names the sxml binary.
+- The library is freestanding C11 under `-Wall -Wextra -Werror
+  -Wconversion -Wshadow -Wpedantic`.
+- Generated files (`build/*.inc`, the parsers) come from the
+  specification and the grammars; edit their sources, not them.
+
+## C rules
+
+- **At most three parameters** per function, public or static; group the
+  rest in a struct passed by pointer, called with designated
+  initializers. Change a function in place; no `_ex` or `_v2` beside it.
+- Public names start with `ta_tinyscript_`; internal ones with `ta_`.
+- The library allocates nothing: memory comes from caller buffers
+  (`ta_tinyscript_buffer`), and a short buffer is a status, never a
+  truncation.
+- Constants are enums or `static const`, never `#define`.
+- Strict mode is the default; a sloppy behaviour exists only as an
+  SCXML exception that names its W3C test.
+
+## Commits
+
+Scope `tinyscript`: `feat(tinyscript): ...`, `fix(tinyscript): ...`,
+`test(tinyscript): ...`, `docs(tinyscript): ...`; `!` for a breaking
+change to the public API, with a body that says what a caller changes.
