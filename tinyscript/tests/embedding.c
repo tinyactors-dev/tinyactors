@@ -962,6 +962,45 @@ static int pinned_and_young(regions memory)
     return check(ok && count.blocks == 0, "a packed session's young payloads move at its parks, its pinned ones stay");
 }
 
+/* A collection roots only the well-known slots a session keeps: the image fills the others with its
+ * own objects. The global object and the function registry are slots the image leaves empty, which a
+ * session fills when it names globalThis or gives a function a property; Math's property is a copy
+ * of an image object. Each survives the collection of a packed session's park, and an explicit one. */
+static int kept_well_known_roots(regions memory)
+{
+    static const char source[] =
+        "function audit() { return 0; }\n"
+        "export function fill(unused) { globalThis.kept = {n: 1}; audit.extra = {n: 2}; Math.kept = {n: 3}; return 0; }\n"
+        "export function churn(unused) { const rows = []; for (let i = 0; i < 3000; i++) rows.push({i}); return rows.length; }\n"
+        "export function read(unused) { return globalThis.kept.n + audit.extra.n + Math.kept.n; }\n"
+        "export function idle(unused) { return 0; }\n";
+    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("kept-roots.js"), {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return check(0, "kept well-known roots: prepare");
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    const ta_tinyscript_value zero = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK ||
+            ta_tinyscript_write_slot(realms[i], 0, &zero) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection gc;
+    /* Session 0 fills the slots, then drops 3000 rows: parked while session 1 runs, it is packed. */
+    int ok = run_to_end(realms[0], "fill", 0, &out) == TA_TINYSCRIPT_DONE &&
+        run_to_end(realms[0], "churn", 0, &out) == TA_TINYSCRIPT_DONE;
+    size_t unpacked = count.bytes;
+    ok = ok && run_to_end(realms[1], "idle", 0, &out) == TA_TINYSCRIPT_DONE && count.bytes < unpacked &&
+        run_to_end(realms[0], "read", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 6 &&
+        run_to_end(realms[0], "churn", 0, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_collect(realms[0], (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        run_to_end(realms[0], "read", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 6;
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return check(ok && count.blocks == 0, "the well-known slots a session keeps survive its collections");
+}
+
 static int layouts_across_swaps(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
@@ -2048,7 +2087,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !pinned_and_young(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
