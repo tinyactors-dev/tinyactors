@@ -121,6 +121,28 @@ The standard runtime scope includes BigInt and the ECMAScript built-in
 classes. The current executable profile implements only the entries marked
 implemented or partially implemented in the specification.
 
+## Query language coverage
+
+The reference catalog records MDN JavaScript feature paths, including constructor
+cases, prototype methods, well-known symbols and individual language features.
+The coverage query joins a built-in or member to the Tinyscript specification
+and points to evidence where available. From `tinyscript/`:
+
+```sh
+sxml xquery --context-item=spec/tinyscript.xml --param=prefix=Set spec/coverage.xq
+sxml xquery --context-item=spec/tinyscript.xml --param=prefix=Number.isSafeInteger spec/coverage.xq
+```
+
+A reviewed built-in lists its outstanding direct standard members as planned.
+Unassessed identifies a compatibility case or extension awaiting a specific
+review. The catalog also records deprecated and nonstandard entries. The
+pinned input is the CC0 `data.json` in `@mdn/browser-compat-data@8.1.12`.
+Ordinary builds use the checked-in XML and work offline. To regenerate it:
+
+```sh
+sxml xquery --param=data=/path/to/data.json --force --output=spec/mdn-surface.xml spec/import-mdn.xq
+```
+
 ## Embed
 
 See [the public C header](include/tinyscript.h). The compiler consumes
