@@ -64,7 +64,10 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
             if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
             for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k) /* Array.from, Object.groupBy */
-                if (ta_is(member, ta_wide_visitor_names[k])) body->program->extended_visitors = true;
+                if (ta_is(member, ta_wide_visitor_names[k])) {
+                    body->program->extended_visitors = true;
+                    body->program->wide_named |= UINT64_C(1) << k;
+                }
             /* Date.now( lowers to the clock intrinsic and Reflect.apply( to the apply call; read as
              * values they are their natives. */
             bool lowered = ta_static_functions[i].direct_lowering || (ta_is(builtin, "Date") && ta_is(member, "now")) ||

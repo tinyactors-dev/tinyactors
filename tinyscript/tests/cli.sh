@@ -178,6 +178,7 @@ test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/regexp-search.js)" = 0
 test "$("$binary" run tests/regexp-exec.js)" = 0
 test "$("$binary" run tests/regexp-string.js)" = 0
+test "$("$binary" run tests/regexp-guest.js)" = 0
 test "$("$binary" run tests/regexp-resume.js)" = 0
 test "$("$binary" run tests/regexp-property.js)" = 0
 test "$("$binary" run tests/unicode-identifiers.js)" = 27

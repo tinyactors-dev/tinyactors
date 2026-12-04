@@ -1219,6 +1219,34 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
     call->list = receiver;
     call->callback = first;
     call->option = second;
+    switch (call->id) {
+        case TA_NATIVE_GLOBAL_STRING: /* String(value): ToString of an object; a Symbol stays with the native. */
+            call->route = call->count && ta_object_type(ta_tag_kind(first.bits));
+            call->list = first;
+            return true;
+        case TA_NATIVE_PROTO_STRING_CONCAT: case TA_NATIVE_STATIC_STRING_FROMCHARCODE:
+        case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: case TA_NATIVE_STATIC_STRING_RAW: {
+            /* Each argument is converted in order (ToString, or ToNumber for the code points); the guest
+             * body takes them as one array. raw's template is its own argument: Get on it can call a getter. */
+            bool raw = call->id == TA_NATIVE_STATIC_STRING_RAW, concat = call->id == TA_NATIVE_PROTO_STRING_CONCAT;
+            uint8_t kind = ta_tag_kind(receiver.bits);
+            call->route = (concat && (kind == TA_SYMBOL || ta_object_type(kind))) ||
+                (raw && call->count && ta_object_type(ta_tag_kind(first.bits)));
+            for (uint32_t i = 0; i < call->count && !call->route; ++i) {
+                kind = ta_tag_kind(call->frame[2 + i].bits);
+                call->route = kind == TA_SYMBOL || ta_object_type(kind);
+            }
+            if (!call->route) return true;
+            uint32_t skip = raw && call->count ? 1 : 0;
+            if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2 + skip, call->count - skip}, false)) return false;
+            ta_binary64 rest = ta_pop_slot(state);
+            if (raw) call->list = first;
+            if (raw || concat) call->callback = rest;
+            else call->list = rest;
+            return true;
+        }
+        default: break;
+    }
     if (ta_native_methods[call->id].owner == TA_STRING) {
         /* A String method converts its receiver and arguments in guest code only when one of
          * them is an object or a Symbol (ToPrimitive can call a guest method; ToString(Symbol)
@@ -1230,6 +1258,21 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         return true;
     }
     switch (call->id) {
+        case TA_NATIVE_PROTO_REGEXP_MATCH: case TA_NATIVE_PROTO_REGEXP_REPLACE: {
+            /* RegExp's @@match and @@replace run in guest code when they would call a guest
+             * function: an exec that is not the built-in one (or a getter of it), a replacement
+             * function, or ToString of an object argument. */
+            ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+            uint64_t method;
+            call->route = ta_object_type(ta_tag_kind(receiver.bits)) &&
+                ((ta_chain_lookup(state, receiver, &key, &method, NULL) &&
+                  method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
+                  (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR)) ||
+                 ta_tag_kind(first.bits) == TA_SYMBOL || ta_object_type(ta_tag_kind(first.bits)) ||
+                 (call->id == TA_NATIVE_PROTO_REGEXP_REPLACE &&
+                  (ta_tag_kind(second.bits) == TA_SYMBOL || ta_object_type(ta_tag_kind(second.bits)))));
+            return true;
+        }
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
             call->list = first;

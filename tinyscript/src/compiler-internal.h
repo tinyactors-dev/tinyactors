@@ -173,6 +173,9 @@ typedef struct {
     uint32_t definitions, closure_count, array_visitor, species_result, promise_driver;
     bool uses_promise; /* The program names Promise: it links the promise driver. */
     uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
+    uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
+    uint64_t wide_named; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
+    bool names_string; /* The program names the String global. */
     bool dynamic_visitors;
     bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;
