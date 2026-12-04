@@ -320,7 +320,7 @@
     <feature name="import" area="operators" status="planned">Dynamic import uses the explicit module loading policy.</feature>
     <feature name="import.meta" area="operators" catalog="operators/import_meta" status="planned">Expose stable metadata from the embedding module loader.</feature>
     <feature name="in" area="operators" status="partial">Membership checks own array indices, named keys and length, and traverses ordinary-object prototypes. Built-in prototype members remain in scope.</feature>
-    <feature name="instanceof" area="operators" status="planned">Outside the first executable profile.</feature>
+    <feature name="instanceof" area="operators" status="partial">Evaluates the right operand’s Symbol.hasInstance method with the original receiver and converts its result to Boolean. The ordinary fallback checks the callable’s current prototype against the left operand’s ancestry. Bound functions and remaining exotic prototype chains are in scope.</feature>
     <feature name="new" area="operators" evidence="tests/weak-collections.ts" status="partial">Construct Array, Map, Set, WeakMap, WeakSet, WeakRef and the supported Error classes. User-defined constructors and new.target remain open.</feature>
     <feature name="new.target" area="operators" catalog="operators/new_target" status="planned">Outside the first executable profile.</feature>
     <feature name="null" area="operators" evidence="tests/conditionals.js" status="implemented">The null literal yields the primitive null value, with its own tag.</feature>
@@ -1050,6 +1050,8 @@
     <intrinsic id="188" name="string_prototype" type="void-to-i32" extension="object"/>
     <intrinsic id="189" name="log_value" method="console.write" type="value-to-void" extension="host"/>
     <intrinsic id="190" name="builtin_override" type="tagged-step" extension="object"/>
+    <intrinsic id="191" name="instance_method" type="tagged-to-tagged" extension="object"/>
+    <intrinsic id="192" name="ordinary_instance" type="values-to-test" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

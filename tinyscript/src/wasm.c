@@ -4277,6 +4277,35 @@ static bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 paren
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
 }
 
+static bool ta_instance_method(ta_tinyscript_invocation *state)
+{
+    ta_binary64 constructor = state->values[state->value_count - 1];
+    if (!ta_object_type(ta_tag_kind(constructor.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Right operand of instanceof must be an object");
+    if (!ta_push_slot(state, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_HASINSTANCE)) ||
+        !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
+    ta_binary64 *method = &state->values[state->value_count - 1];
+    if (ta_tag_kind(method->bits) == TA_NULL) *method = ta_pack_value(TA_VOID, 0);
+    return true;
+}
+
+static bool ta_ordinary_instance(ta_tinyscript_invocation *state)
+{
+    ta_binary64 constructor = state->values[--state->value_count];
+    ta_binary64 candidate = state->values[--state->value_count];
+    uint8_t kind = ta_tag_kind(constructor.bits);
+    if (kind != TA_NATIVE && kind != TA_FUNCTION)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Right operand of instanceof is not callable");
+    if (!ta_object_type(ta_tag_kind(candidate.bits))) return ta_push(state, 0);
+    if (!ta_push_slot(state, constructor) || !ta_push_slot(state, ta_pack_value(TA_STRING, TA_FIELD_PROTOTYPE)) ||
+        !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
+    ta_binary64 prototype = state->values[--state->value_count];
+    if (!ta_object_type(ta_tag_kind(prototype.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor prototype must be an object");
+    if (!ta_prototype_test(state, prototype, candidate)) return false;
+    return ta_push(state, ta_unpack_scalar(state->values[--state->value_count]));
+}
+
 typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_arguments;
 
 static bool ta_generic_array_iterator(ta_tinyscript_invocation *state, ta_binary64 receiver, uint32_t mode)
@@ -7490,6 +7519,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_box_object(invocation, invocation->values[--invocation->value_count], mode);
                 }
                 if (intrinsic == TA_INTRINSIC_STRING_PROTOTYPE) return ta_get_primitive_prototype(invocation, TA_STRING);
+                if (intrinsic == TA_INTRINSIC_INSTANCE_METHOD) return ta_instance_method(invocation);
+                if (intrinsic == TA_INTRINSIC_ORDINARY_INSTANCE) return ta_ordinary_instance(invocation);
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
