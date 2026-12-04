@@ -6,9 +6,9 @@
  * words from independently produced WASM take the usual trap path. */
 bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    ta_binary64 right = state->values[--state->value_count];
+    ta_binary64 right = state->hot.values[--state->hot.value_count];
     bool comparing = intrinsic == TA_INTRINSIC_VALUE_EQUAL;
-    ta_binary64 left = comparing ? state->values[--state->value_count] : right;
+    ta_binary64 left = comparing ? state->hot.values[--state->hot.value_count] : right;
     uint8_t type = ta_tag_kind(left.bits);
     if (comparing && type != ta_tag_kind(right.bits)) return ta_push(state, 0);
     double a = ta_unpack_scalar(left);
@@ -55,7 +55,7 @@ bool ta_boolean_result(ta_tinyscript_invocation *state)
 
 bool ta_tagged_yield(const ta_tinyscript_invocation *state)
 {
-    return state->status == TA_TINYSCRIPT_SUSPENDED &&
+    return state->hot.status == TA_TINYSCRIPT_SUSPENDED &&
         (state->pending_intrinsic == TA_INTRINSIC_YIELD_VALUE || state->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE);
 }
 
@@ -185,7 +185,7 @@ bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 receiver, 
             const ta_object *object = ta_iterator_object(state, ref);
             if (!object) return false;
             const ta_iterator *it = object->value.iterator;
-            uint32_t record = it->properties ? it->properties : state->iterator_species[ta_iterator_family(it)];
+            uint32_t record = it->properties ? it->properties : state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + ta_iterator_family(it)];
             if (record) {
                 ta_record_lookup(state, ta_record_at(state, record), &key, &custom);
                 name = "Object";
@@ -198,11 +198,11 @@ bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 receiver, 
         case TA_VOID: name = "Undefined"; break;
         case TA_NULL: name = "Null"; break;
         case TA_BOOLEAN: case TA_NUMBER: case TA_STRING: case TA_BIGINT: case TA_SYMBOL: {
-            uint32_t prototype = kind == TA_BOOLEAN ? state->boolean_prototype : kind == TA_NUMBER ? state->number_prototype :
-                kind == TA_STRING ? state->string_prototype : kind == TA_BIGINT ? state->bigint_prototype : state->symbol_prototype;
+            uint32_t prototype = kind == TA_BOOLEAN ? state->hot.well_known[TA_WELL_KNOWN_BOOLEAN_PROTOTYPE] : kind == TA_NUMBER ? state->hot.well_known[TA_WELL_KNOWN_NUMBER_PROTOTYPE] :
+                kind == TA_STRING ? state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE] : kind == TA_BIGINT ? state->hot.well_known[TA_WELL_KNOWN_BIGINT_PROTOTYPE] : state->hot.well_known[TA_WELL_KNOWN_SYMBOL_PROTOTYPE];
             bool named_by_tag = kind == TA_BIGINT || kind == TA_SYMBOL;
             if (prototype || !named_by_tag)
-                ta_record_lookup(state, prototype ? ta_record_at(state, prototype) : state->root, &key, &custom);
+                ta_record_lookup(state, prototype ? ta_record_at(state, prototype) : state->hot.root, &key, &custom);
             name = kind == TA_BOOLEAN ? "Boolean" : kind == TA_NUMBER ? "Number" : kind == TA_STRING ? "String" :
                 prototype ? "Object" : kind == TA_SYMBOL ? "Symbol" : "BigInt";
             break;
@@ -213,7 +213,7 @@ bool ta_write_object_tag(ta_tinyscript_invocation *state, ta_binary64 receiver, 
         case TA_WEAK_MAP: name = "WeakMap"; break;
         case TA_WEAK_SET: name = "WeakSet"; break;
         default:
-            ta_record_lookup(state, state->root, &key, &custom);
+            ta_record_lookup(state, state->hot.root, &key, &custom);
             switch (kind) {
                 case TA_NATIVE: case TA_FUNCTION: name = "Function"; break;
                 default: return false;
@@ -316,11 +316,11 @@ bool ta_finish_string(ta_tinyscript_invocation *state, ta_buffer *storage, size_
     if (storage->length <= 2) {
         double ref = INT32_MIN;
         if (storage->length) ref += 1u + storage->data[0] + ((uint32_t)storage->data[1] << 8);
-        state->managed.used = before;
+        state->hot.managed.used = before;
         return ta_push(state, ref);
     }
     if (storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->managed.used += storage->length;
+    state->hot.managed.used += storage->length;
     storage->capacity = storage->length;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
 }
@@ -330,7 +330,7 @@ bool ta_finish_string(ta_tinyscript_invocation *state, ta_buffer *storage, size_
 bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) == TA_STRING) return ta_push(state, ta_unpack_scalar(value));
-    ta_arena *arena = &state->managed;
+    ta_arena *arena = &state->hot.managed;
     size_t before = arena->used;
     ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -413,7 +413,7 @@ bool ta_numeric_type_error(ta_tinyscript_invocation *state, ta_binary64 value, c
 
 bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    ta_binary64 value = state->values[--state->value_count];
+    ta_binary64 value = state->hot.values[--state->hot.value_count];
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
     if (kind == TA_RECORD) {
@@ -493,7 +493,7 @@ bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value)
 
 bool ta_value_negate(ta_tinyscript_invocation *state)
 {
-    ta_binary64 value = state->values[--state->value_count];
+    ta_binary64 value = state->hot.values[--state->hot.value_count];
     if (!ta_to_numeric(state, &value)) return false;
     if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_push_slot(state, ta_pack_value(TA_NUMBER, -value.number));
     if (!ta_push(state, ta_unpack_scalar(value)) || !ta_bigint_instruction(state, TA_INTRINSIC_BIGINT_NEGATE)) return false;
@@ -503,7 +503,7 @@ bool ta_value_negate(ta_tinyscript_invocation *state)
 bool ta_value_update(ta_tinyscript_invocation *state)
 {
     int32_t step = (int32_t)ta_pop(state);
-    ta_binary64 value = state->values[--state->value_count];
+    ta_binary64 value = state->hot.values[--state->hot.value_count];
     if (step < -1 || step > 1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_to_numeric(state, &value)) return false;
     if (!step) return ta_push_slot(state, value);
@@ -515,7 +515,7 @@ bool ta_value_update(ta_tinyscript_invocation *state)
     ta_arena temporary = {.data = bytes, .capacity = sizeof bytes};
     ta_bigint *unit;
     if (ta_bigint_from_number(&temporary, step, &unit) != TA_TINYSCRIPT_OK ||
-        !ta_managed_store(state, ta_bigint_calculate(&state->managed, (ta_bigint_operation){old, unit, TA_BIGINT_ADD})))
+        !ta_managed_store(state, ta_bigint_calculate(&state->hot.managed, (ta_bigint_operation){old, unit, TA_BIGINT_ADD})))
         return false;
     return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
 }
@@ -546,7 +546,7 @@ static bool ta_compare_integer(ta_tinyscript_invocation *state, const ta_bigint 
         return true;
     }
     ta_bigint *b;
-    ta_arena scratch = state->managed;
+    ta_arena scratch = state->hot.managed;
     ta_tinyscript_status status;
     int fraction = 0;
     if (kind == TA_STRING) {
@@ -575,7 +575,7 @@ static bool ta_compare_integer(ta_tinyscript_invocation *state, const ta_bigint 
 
 bool ta_loose_equal(ta_tinyscript_invocation *state)
 {
-    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    ta_binary64 b = state->hot.values[--state->hot.value_count], a = state->hot.values[--state->hot.value_count];
     for (;;) {
         uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits);
         if (left == right)
@@ -608,7 +608,7 @@ bool ta_loose_equal(ta_tinyscript_invocation *state)
 bool ta_value_relational(ta_tinyscript_invocation *state)
 {
     int32_t op = (int32_t)ta_pop(state);
-    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    ta_binary64 b = state->hot.values[--state->hot.value_count], a = state->hot.values[--state->hot.value_count];
     if (!ta_binary_primitive(state, &a, TA_HINT_NUMBER) || !ta_binary_primitive(state, &b, TA_HINT_NUMBER)) return false;
     uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits);
     int order;
@@ -646,7 +646,7 @@ bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary6
         const ta_bigint *b = complement ? a : ta_bigint_at(state, ta_unpack_scalar(right));
         if (!a || !b) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (opcode == TA_OP_I32_SHR_U) return ta_language_error(state, TA_ERROR_TYPEERROR, "BigInt has no unsigned right shift");
-        const ta_bigint *result = ta_bigint_bits(&state->managed, a, b, opcode);
+        const ta_bigint *result = ta_bigint_bits(&state->hot.managed, a, b, opcode);
         if (result == a) return ta_push_slot(state, left);
         if (!ta_managed_store(state, result)) return false;
         return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
@@ -661,7 +661,7 @@ bool ta_value_bits(ta_tinyscript_invocation *state, ta_binary64 left, ta_binary6
 bool ta_value_arithmetic(ta_tinyscript_invocation *state)
 {
     int32_t opcode = (int32_t)ta_pop(state);
-    ta_binary64 right = state->values[--state->value_count], left = state->values[--state->value_count];
+    ta_binary64 right = state->hot.values[--state->hot.value_count], left = state->hot.values[--state->hot.value_count];
     bool bitwise = opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U;
     uint32_t operation = 0;
     switch (opcode) {
@@ -694,7 +694,7 @@ bool ta_value_arithmetic(ta_tinyscript_invocation *state)
 
 bool ta_value_add(ta_tinyscript_invocation *state)
 {
-    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    ta_binary64 b = state->hot.values[--state->hot.value_count], a = state->hot.values[--state->hot.value_count];
     if (!ta_binary_primitive(state, &a, TA_HINT_DEFAULT) || !ta_binary_primitive(state, &b, TA_HINT_DEFAULT)) return false;
     uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits), kind;
     if (left == TA_SYMBOL || right == TA_SYMBOL)
@@ -717,7 +717,7 @@ bool ta_value_add(ta_tinyscript_invocation *state)
         double y = right == TA_VOID ? ta_binary64_nan() : ta_unpack_scalar(b);
         return ta_push_slot(state, ta_pack_value(TA_NUMBER, x + y));
     }
-    ta_binary64 *top = &state->values[state->value_count - 1];
+    ta_binary64 *top = &state->hot.values[state->hot.value_count - 1];
     *top = ta_pack_value(kind, top->number);
     return true;
 }

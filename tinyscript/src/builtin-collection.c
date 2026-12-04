@@ -39,7 +39,7 @@ bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, 
     if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (table->weak && !ta_can_be_held_weakly(state, &pair.key))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
-    bool ok = table->mapped ? ta_map_put(table, &pair, &state->managed) : ta_set_add(table, &pair.key, &state->managed);
+    bool ok = table->mapped ? ta_map_put(table, &pair, &state->hot.managed) : ta_set_add(table, &pair.key, &state->hot.managed);
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
@@ -68,7 +68,7 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_invocation *state, 
                                          uint32_t first, uint32_t *indices)
 {
     size_t count = 0;
-    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, state->array_prototype);
+    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
     for (; ta_tag_kind(parent.bits) != TA_NULL; parent = ta_parent_ref(state, parent)) {
         uint32_t ref = (uint32_t)parent.bits;
         if (!ref) continue; /* Virtual intrinsic prototypes have no indexed properties. */
@@ -115,7 +115,7 @@ static bool ta_array_into_table(ta_tinyscript_invocation *state, ta_ordered_tabl
     if (elements->dense && !inherited) return ta_table_consume(state, table, hole);
     size_t own = elements->dense ? 0 : elements->size;
     /* Borrow scratch space at the far end of the invocation arena. */
-    ta_arena *arena = &state->managed;
+    ta_arena *arena = &state->hot.managed;
     size_t capacity = arena->capacity;
     if (inherited > UINT32_MAX - own || own + inherited > (capacity - arena->used) / sizeof(uint32_t))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -152,7 +152,7 @@ static bool ta_array_into_table(ta_tinyscript_invocation *state, ta_ordered_tabl
 
 bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
-    ta_ordered_table *set = ta_allocate(&state->managed, sizeof *set, _Alignof(ta_ordered_table));
+    ta_ordered_table *set = ta_allocate(&state->hot.managed, sizeof *set, _Alignof(ta_ordered_table));
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bool map = intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY;
     bool weak = intrinsic == TA_INTRINSIC_WEAK_MAP_NEW || intrinsic == TA_INTRINSIC_WEAK_SET_NEW;
@@ -161,7 +161,7 @@ bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_MAP_FROM_MAP) {
         const ta_ordered_table *source = ta_table_at(state, ta_pop(state), map ? TA_MAP : TA_SET);
         if (source == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_set_copy(set, source, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_set_copy(set, source, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else if (intrinsic == TA_INTRINSIC_SET_FROM_ARRAY || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY) {
         const ta_array *array = ta_array_at(state, ta_pop(state));
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -174,7 +174,7 @@ bool ta_construct_table(ta_tinyscript_invocation *state, uint32_t intrinsic)
             double element = (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor);
             ta_key key = {.type = TA_STRING, .value = element};
             if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_set_add(set, &key, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
@@ -200,7 +200,7 @@ bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
         return ta_construct_table(state, intrinsic);
     ta_key key;
     if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE) {
-        ta_binary64 value = state->values[--state->value_count];
+        ta_binary64 value = state->hot.values[--state->hot.value_count];
         key = (ta_key){.type = ta_tag_kind(value.bits), .value = ta_unpack_scalar(value)};
         if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         intrinsic = TA_INTRINSIC_SET_ADD + (intrinsic - TA_INTRINSIC_SET_ADD_VALUE);
@@ -214,11 +214,11 @@ bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     switch (intrinsic) {
         case TA_INTRINSIC_SET_ADD:
-            if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_set_add(set, &key, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             return ta_push(state, receiver);
         case TA_INTRINSIC_SET_HAS: return ta_push(state, ta_set_has(set, &key));
         case TA_INTRINSIC_SET_DELETE: {
-            int removed = ta_map_delete(set, &key, &state->managed);
+            int removed = ta_map_delete(set, &key, &state->hot.managed);
             return removed < 0 ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_push(state, removed);
         }
         case TA_INTRINSIC_SET_SIZE: return ta_push(state, set->size);
@@ -231,9 +231,9 @@ bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP)
         return ta_construct_table(state, intrinsic);
     ta_map_pair pair = {0};
-    if (intrinsic == TA_INTRINSIC_MAP_SET) pair.value = state->values[--state->value_count].bits;
+    if (intrinsic == TA_INTRINSIC_MAP_SET) pair.value = state->hot.values[--state->hot.value_count].bits;
     if (intrinsic >= TA_INTRINSIC_MAP_SET && intrinsic <= TA_INTRINSIC_MAP_DELETE) {
-        ta_binary64 word = state->values[--state->value_count];
+        ta_binary64 word = state->hot.values[--state->hot.value_count];
         pair.key = (ta_key){.type = ta_tag_kind(word.bits), .value = ta_unpack_scalar(word)};
         if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
@@ -244,7 +244,7 @@ bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
         case TA_INTRINSIC_MAP_SIZE: return ta_push(state, map->size);
         case TA_INTRINSIC_MAP_CLEAR: ta_set_clear(map); return true;
         case TA_INTRINSIC_MAP_SET:
-            if (!ta_map_put(map, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_map_put(map, &pair, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             return ta_push(state, handle);
         case TA_INTRINSIC_MAP_GET: {
             uint64_t value = ta_tag_prefix(TA_VOID);
@@ -253,7 +253,7 @@ bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
         }
         case TA_INTRINSIC_MAP_HAS: return ta_push(state, ta_set_has(map, &pair.key));
         default: {
-            int removed = ta_map_delete(map, &pair.key, &state->managed);
+            int removed = ta_map_delete(map, &pair.key, &state->hot.managed);
             return removed < 0 ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_push(state, removed);
         }
     }
@@ -266,7 +266,7 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
     bool make = intrinsic == TA_INTRINSIC_WEAK_REF_NEW;
     ta_binary64 target;
     if (make) {
-        target = state->values[--state->value_count];
+        target = state->hot.values[--state->hot.value_count];
         ta_key key = {.type = ta_tag_kind(target.bits), .value = ta_unpack_scalar(target)};
         if (!ta_can_be_held_weakly(state, &key)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid WeakRef target");
         if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -276,8 +276,8 @@ bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic
         target.bits = ref->value.weak_target;
     }
     uint32_t id = ta_weak_id(ta_tag_kind(target.bits), (int32_t)(uint32_t)target.bits);
-    if (id && !state->objects[-(ptrdiff_t)id].kept_next) {
-        state->objects[-(ptrdiff_t)id].kept_next = state->kept_head ? state->kept_head : UINT32_MAX;
+    if (id && !state->hot.objects[-(ptrdiff_t)id].kept_next) {
+        state->hot.objects[-(ptrdiff_t)id].kept_next = state->kept_head ? state->kept_head : UINT32_MAX;
         state->kept_head = id;
     }
     return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_target = target.bits}) :
@@ -290,8 +290,8 @@ bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     bool map = intrinsic <= TA_INTRINSIC_WEAK_MAP_DELETE || intrinsic == TA_INTRINSIC_WEAK_MAP_CONSUME;
     bool insert = intrinsic == TA_INTRINSIC_WEAK_MAP_SET || intrinsic == TA_INTRINSIC_WEAK_SET_ADD;
     ta_map_pair pair = {0};
-    if (intrinsic == TA_INTRINSIC_WEAK_MAP_SET) pair.value = state->values[--state->value_count].bits;
-    ta_binary64 arg = state->values[--state->value_count];
+    if (intrinsic == TA_INTRINSIC_WEAK_MAP_SET) pair.value = state->hot.values[--state->hot.value_count].bits;
+    ta_binary64 arg = state->hot.values[--state->hot.value_count];
     double receiver = ta_pop(state);
     ta_ordered_table *table = ta_table_at(state, receiver, map ? TA_WEAK_MAP : TA_WEAK_SET);
     if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -302,7 +302,7 @@ bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
     if (eligible && !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (insert) {
         if (!eligible) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
-        bool ok = map ? ta_map_put(table, &pair, &state->managed) : ta_set_add(table, &pair.key, &state->managed);
+        bool ok = map ? ta_map_put(table, &pair, &state->hot.managed) : ta_set_add(table, &pair.key, &state->hot.managed);
         return ok ? ta_push(state, receiver) : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     if (intrinsic == TA_INTRINSIC_WEAK_MAP_GET) {

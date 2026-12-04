@@ -6,31 +6,31 @@
  * directly, including an immediate surrogate pair produced by fromCodePoint. */
 bool ta_join_text_parts(ta_tinyscript_invocation *state, uint32_t first)
 {
-    uint32_t count = state->value_count - first;
+    uint32_t count = state->hot.value_count - first;
     if (count < 2) {
         double reference = count ? ta_pop(state) : (double)INT32_MIN;
         return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
     }
-    ta_arena *arena = &state->managed;
+    ta_arena *arena = &state->hot.managed;
     size_t before = arena->used;
     ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
     ta_writer output = {storage, false};
-    for (uint32_t i = first; i < state->value_count; ++i) {
+    for (uint32_t i = first; i < state->hot.value_count; ++i) {
         ta_string_view text;
-        if (!ta_string_view_at(state, state->values[i].number, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_string_view_at(state, state->hot.values[i].number, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_write(&output, text.units);
     }
     if (output.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->value_count = first;
+    state->hot.value_count = first;
     if (!ta_finish_string(state, storage, before)) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
 bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, bool points)
 {
-    uint32_t first = state->value_count;
+    uint32_t first = state->hot.value_count;
     for (uint32_t i = 0; i < args.count; ++i) {
         double number;
         if (!ta_require_number(state, args.values[i], &number)) return false;
@@ -47,7 +47,7 @@ bool ta_string_codes(ta_tinyscript_invocation *state, ta_native_arguments args, 
 
 bool ta_string_concat_arguments(ta_tinyscript_invocation *state, ta_binary64 receiver, ta_native_arguments args)
 {
-    uint32_t first = state->value_count;
+    uint32_t first = state->hot.value_count;
     if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "String.concat requires a receiver");
     for (uint32_t i = 0; i <= args.count; ++i) {
@@ -68,7 +68,7 @@ static bool ta_string_concat(ta_tinyscript_invocation *invocation, ta_string_vie
     /* Only the newest prefix may append to a backing buffer. Older aliases
      * retain their lengths, even if a different branch later appends to them. */
     if (storage == NULL || left.units.length != storage->length || length > storage->capacity) {
-        ta_arena *arena = &invocation->managed;
+        ta_arena *arena = &invocation->hot.managed;
         storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         if (storage == NULL) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
         size_t available = arena->capacity - arena->used;
@@ -124,8 +124,8 @@ static bool ta_string_position_method(ta_tinyscript_invocation *state, uint32_t 
 {
     bool at = method == TA_INTRINSIC_STRING_AT;
     bool single = at || method == TA_INTRINSIC_STRING_CODE_POINT_AT;
-    ta_binary64 end = single ? ta_pack_value(TA_VOID, 0) : state->values[--state->value_count];
-    ta_binary64 start = state->values[--state->value_count];
+    ta_binary64 end = single ? ta_pack_value(TA_VOID, 0) : state->hot.values[--state->hot.value_count];
+    ta_binary64 start = state->hot.values[--state->hot.value_count];
     double ref = ta_pop(state);
     ta_string_view view;
     if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -158,8 +158,8 @@ static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
 
 static bool ta_string_search(ta_tinyscript_invocation *state, uint32_t method)
 {
-    ta_binary64 offset = state->values[--state->value_count];
-    ta_binary64 needle = state->values[--state->value_count];
+    ta_binary64 offset = state->hot.values[--state->hot.value_count];
+    ta_binary64 needle = state->hot.values[--state->hot.value_count];
     ta_string_view haystack, search;
     if (!ta_string_view_at(state, ta_pop(state), &haystack)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     bool numeric = method == TA_INTRINSIC_STRING_INDEX_OF || method == TA_INTRINSIC_STRING_LAST_INDEX_OF;
@@ -227,8 +227,8 @@ static bool ta_string_well_formed(ta_tinyscript_invocation *state, bool repair)
         if (!repair) return ta_push(state, 0);
         if (!copy) {
             if (view.units.length == 2) return ta_push(state, (double)INT32_MIN + 1 + 0xfffd);
-            copy = ta_allocate(&state->managed, sizeof *copy, _Alignof(ta_buffer));
-            uint8_t *units = ta_allocate(&state->managed, view.units.length, 1);
+            copy = ta_allocate(&state->hot.managed, sizeof *copy, _Alignof(ta_buffer));
+            uint8_t *units = ta_allocate(&state->hot.managed, view.units.length, 1);
             if (!units || !copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             ta_copy(units, view.units.data, view.units.length);
             *copy = (ta_buffer){units, view.units.length, view.units.length};
@@ -251,8 +251,8 @@ typedef struct {
 static bool ta_filled_string(ta_tinyscript_invocation *state, ta_bytes fixed, ta_text_fill fill)
 {
     size_t length = fixed.length + fill.bytes;
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *output = ta_allocate(&state->managed, length, 1);
+    ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *output = ta_allocate(&state->hot.managed, length, 1);
     if (!storage || !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_copy(output + (fill.before ? fill.bytes : 0), fixed.data, fixed.length);
     uint8_t *start = output + (fill.before ? 0 : fixed.length);
@@ -270,7 +270,7 @@ static bool ta_filled_string(ta_tinyscript_invocation *state, ta_bytes fixed, ta
 
 static bool ta_string_repeat(ta_tinyscript_invocation *state)
 {
-    ta_binary64 argument = state->values[--state->value_count];
+    ta_binary64 argument = state->hot.values[--state->hot.value_count];
     double ref = ta_pop(state), count;
     ta_string_view text;
     if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -286,7 +286,7 @@ static bool ta_string_repeat(ta_tinyscript_invocation *state)
 
 static bool ta_string_pad(ta_tinyscript_invocation *state, bool before)
 {
-    ta_binary64 filler = state->values[--state->value_count], width = state->values[--state->value_count];
+    ta_binary64 filler = state->hot.values[--state->hot.value_count], width = state->hot.values[--state->hot.value_count];
     double ref = ta_pop(state), target;
     ta_string_view text;
     if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

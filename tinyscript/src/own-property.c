@@ -82,7 +82,7 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
  * This avoids a temporary key vector, including for sparse arrays. */
 bool ta_needs_own_visits(const ta_tinyscript_invocation *state, ta_binary64 source)
 {
-    if (!state->has_guest_accessors) return false;
+    if (!state->hot.has_guest_accessors) return false;
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, (uint32_t)source.bits);
@@ -98,13 +98,13 @@ static bool ta_begin_own_visits(ta_tinyscript_invocation *, ta_binary64, uint32_
 
 bool ta_object_spread(ta_tinyscript_invocation *state)
 {
-    ta_binary64 value = state->values[--state->value_count];
-    ta_record *target = ta_record_at(state, state->values[state->value_count - 1].number);
+    ta_binary64 value = state->hot.values[--state->hot.value_count];
+    ta_record *target = ta_record_at(state, state->hot.values[state->hot.value_count - 1].number);
     if (!target) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_VOID || kind == TA_NULL) return true;
     if (ta_needs_own_visits(state, value)) {
-        --state->value_count;
+        --state->hot.value_count;
         return ta_begin_own_visits(state, value, TA_INTRINSIC_OBJECT_SPREAD, (ta_property_output){target->identity, {.number = target->identity}});
     }
     ta_own_source source = {0};
@@ -114,7 +114,7 @@ bool ta_object_spread(ta_tinyscript_invocation *state)
         if (!property.key.type || property.key.hidden) continue;
         if (ta_tag_kind(property.value) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         property.key.read_only = property.key.permanent = property.key.host_owned = false;
-        if (!ta_record_store(target, &property, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_record_store(target, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     ta_invalidate_fields(state);
     return true;
@@ -134,7 +134,7 @@ unsigned ta_own_group(const ta_key *key, uint32_t op)
  * record may inherit indices, in which case the nearest owner wins. */
 bool ta_concat_item(ta_tinyscript_invocation *state)
 {
-    ta_binary64 item = state->values[--state->value_count];
+    ta_binary64 item = state->hot.values[--state->hot.value_count];
     double destination = ta_pop(state);
     ta_array *out = ta_array_at(state, destination);
     uint8_t kind = ta_tag_kind(item.bits);
@@ -172,7 +172,7 @@ bool ta_concat_item(ta_tinyscript_invocation *state)
     if (out->concat_high) return ta_push(state, destination);
     if (!spread) {
         ta_map_pair pair = {.key = ta_index_key((double)base), .value = item.bits};
-        if (!ta_map_put(&out->elements, &pair, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_map_put(&out->elements, &pair, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         return ta_push(state, destination);
     }
     bool inherited = false;
@@ -184,7 +184,7 @@ bool ta_concat_item(ta_tinyscript_invocation *state)
             if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= (double)length) continue;
             p.key = ta_index_key((double)base + p.key.value);
             if (inherited && ta_set_has(&out->elements, &p.key)) continue;
-            if (!ta_map_put(&out->elements, &p, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_map_put(&out->elements, &p, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
         item = ta_parent_ref(state, item);
         while (!(uint32_t)item.bits && ta_tag_kind(item.bits) != TA_NULL) item = ta_parent_ref(state, item);
@@ -225,9 +225,9 @@ bool ta_order_properties(ta_tinyscript_invocation *state, const ta_own_source *s
         }
     }
     uint32_t count = limit - counts[TA_SKIP_KEY];
-    if (count > (state->managed.capacity - state->managed.used) / sizeof(uint64_t))
+    if (count > (state->hot.managed.capacity - state->hot.managed.used) / sizeof(uint64_t))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    uint64_t *output = count ? ta_allocate(&state->managed, (size_t)count * sizeof *output, _Alignof(uint64_t)) : NULL;
+    uint64_t *output = count ? ta_allocate(&state->hot.managed, (size_t)count * sizeof *output, _Alignof(uint64_t)) : NULL;
     if (count && !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t next[] = {0, 0, counts[TA_INDEX_KEY], count - counts[TA_SYMBOL_KEY]};
     bool sorted = true;
@@ -261,7 +261,7 @@ ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_o
 
 bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
 {
-    ta_binary64 receiver = state->values[--state->value_count];
+    ta_binary64 receiver = state->hot.values[--state->hot.value_count];
     ta_own_source source = {0};
     if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot enumerate null or undefined");
@@ -269,7 +269,7 @@ bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
         !ta_own_source_for(state, receiver, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_property_order order;
     if (!ta_order_properties(state, &source, op, &order)) return false;
-    ta_array *array = ta_allocate(&state->managed, sizeof *array, _Alignof(ta_array));
+    ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint64_t *output = order.slots;
     uint32_t count = order.count;
@@ -343,14 +343,14 @@ bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, t
 
 bool ta_collect_own_value(ta_tinyscript_invocation *state)
 {
-    ta_binary64 value = state->values[--state->value_count], name = state->values[--state->value_count];
+    ta_binary64 value = state->hot.values[--state->hot.value_count], name = state->hot.values[--state->hot.value_count];
     unsigned op = (unsigned)(int32_t)ta_pop(state);
     double id = ta_pop(state);
     if (op == TA_INTRINSIC_OBJECT_SPREAD) {
         ta_record *record = ta_record_at(state, id);
         ta_map_pair property = {.value = value.bits};
         if (!record || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_record_store(record, &property, &state->managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_record_store(record, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_invalidate_fields(state);
         return true;
     }
@@ -359,7 +359,7 @@ bool ta_collect_own_value(ta_tinyscript_invocation *state)
         value = ta_pack_value(TA_ARRAY, ta_pop(state));
     } else if (op != TA_INTRINSIC_OBJECT_VALUES) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_push(state, id) || !ta_push_slot(state, value) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    --state->value_count;
+    --state->hot.value_count;
     return true;
 }
 
@@ -413,12 +413,12 @@ bool ta_remove_own_record(ta_tinyscript_invocation *state, ta_record *record, co
         for (uint32_t i = 0; i < shape->count; ++i) {
             if (ta_same_property(&shape->keys[i], key)) continue;
             ta_map_pair entry = {.key = shape->keys[i], .value = ta_field_value(record, i)};
-            if (!ta_map_put(&table, &entry, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_map_put(&table, &entry, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
         record->properties = table;
         record->field_count = TA_RECORD_TABLE;
     } else if (record->field_count == TA_RECORD_TABLE) {
-        if (ta_map_delete(&record->properties, key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (ta_map_delete(&record->properties, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else {
         for (uint32_t i = 0; i < record->field_count; ++i) {
             if (!ta_same_property(&record->fields[i].key, key)) continue;
@@ -443,7 +443,7 @@ bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const 
         return ta_remove_own_record(state, ta_record_at(state, ta_unpack_scalar(receiver)), key);
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
-        if (ta_map_delete(&array->elements, key, &state->managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (ta_map_delete(&array->elements, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_invalidate_fields(state);
         return true;
     }

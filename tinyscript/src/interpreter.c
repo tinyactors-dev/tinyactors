@@ -5,16 +5,16 @@
 
 bool ta_start_frame(ta_tinyscript_invocation *invocation, const ta_prepared_function *function)
 {
-    if (invocation->frame_count == TA_FRAME_DEPTH || invocation->value_count < function->type->count)
+    if (invocation->frame_count == TA_FRAME_DEPTH || invocation->hot.value_count < function->type->count)
         return false;
     ta_frame *frame = &invocation->frames[invocation->frame_count++];
     frame->function = function;
     frame->position = 0;
     frame->truth_result = false;
     frame->return_saved = false;
-    invocation->value_count -= function->type->count;
-    frame->value_base = invocation->value_count;
-    ta_copy(frame->locals, invocation->values + frame->value_base, function->type->count * sizeof(double));
+    invocation->hot.value_count -= function->type->count;
+    frame->value_base = invocation->hot.value_count;
+    ta_copy(frame->locals, invocation->hot.values + frame->value_base, function->type->count * sizeof(double));
     ta_zero(frame->locals + function->type->count,
             (function->local_count - function->type->count) * sizeof(double));
     if (function->constant_count != 0)
@@ -34,7 +34,7 @@ bool ta_enter_export(ta_tinyscript_invocation *state, const ta_prepared_function
         state->initializing = state->frame_count + 1;
         return ta_start_frame(state, &state->module->functions[state->module->start_function - 1]);
     }
-    if (!fn) state->status = TA_TINYSCRIPT_DONE;
+    if (!fn) state->hot.status = TA_TINYSCRIPT_DONE;
     return true;
 }
 
@@ -59,15 +59,15 @@ bool ta_grow_memory(ta_tinyscript_invocation *state, uint32_t delta)
 {
     if (delta > state->module->maximum_pages - state->pages) return false;
     if (delta && state->module->memory_writable) {
-        size_t free = state->managed.capacity - state->managed.used;
+        size_t free = state->hot.managed.capacity - state->hot.managed.used;
         if (delta > free / TA_PAGE_BYTES) return false;
         size_t bytes = (size_t)delta * TA_PAGE_BYTES;
-        size_t handles = state->object_count * sizeof *state->objects;
-        uint8_t *end = (uint8_t *)state->objects;
+        size_t handles = state->hot.object_count * sizeof *state->hot.objects;
+        uint8_t *end = (uint8_t *)state->hot.objects;
         ta_copy(end - bytes - handles, end - handles, handles);
         ta_zero(end - bytes, bytes);
-        state->objects = (ta_object *)(end - bytes);
-        state->managed.capacity -= bytes;
+        state->hot.objects = (ta_object *)(end - bytes);
+        state->hot.managed.capacity -= bytes;
     }
     state->pages += delta;
     return true;
@@ -114,17 +114,17 @@ static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
     if (kind != (double)TA_TINYSCRIPT_RETURN && kind != (double)TA_TINYSCRIPT_THROW && kind != (double)TA_RETURN_EMPTY)
         return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     invocation->frame_count = 0;
-    invocation->value_count = 0;
+    invocation->hot.value_count = 0;
     invocation->effect = (ta_tinyscript_outcome){.has_result = kind != (double)TA_RETURN_EMPTY, .number = value};
     if (kind == (double)TA_TINYSCRIPT_THROW) invocation->result_type = TA_NUMBER;
-    invocation->status = kind == (double)TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
+    invocation->hot.status = kind == (double)TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
     return false;
 }
 
 static bool ta_host_request(ta_tinyscript_invocation *state)
 {
-    ta_binary64 args = state->values[--state->value_count];
-    ta_binary64 method = state->values[--state->value_count];
+    ta_binary64 args = state->hot.values[--state->hot.value_count];
+    ta_binary64 method = state->hot.values[--state->hot.value_count];
     ta_string_view name;
     if (ta_tag_kind(method.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(method), &name) ||
         !name.units.length || ta_tag_kind(args.bits) != TA_ARRAY)
@@ -147,7 +147,7 @@ static bool ta_host_request(ta_tinyscript_invocation *state)
 bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_LOG_VALUE) {
-        ta_binary64 value = invocation->values[--invocation->value_count];
+        ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_NUMBER || kind == TA_BIGINT) {
             intrinsic = kind == TA_NUMBER ? TA_INTRINSIC_LOG_NUMBER : TA_INTRINSIC_BIGINT_LOG;
@@ -158,25 +158,25 @@ bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         }
     }
     if (invocation->next_request == UINT64_MAX) {
-        invocation->status = TA_TINYSCRIPT_LIMIT;
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return false;
     }
     uint64_t request_id = invocation->next_request++;
     bool tagged_yield = intrinsic == TA_INTRINSIC_YIELD_VALUE || intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE;
     if (tagged_yield || intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
         invocation->pending_intrinsic = intrinsic;
-        ta_binary64 value = invocation->values[--invocation->value_count];
+        ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
         invocation->result_bits = value.bits;
         invocation->effect = (ta_tinyscript_outcome){
             .number = tagged_yield && ta_tag_kind(value.bits) != TA_NUMBER ? 0 : value.number, .has_result = 1, .request = request_id,
         };
-        invocation->status = TA_TINYSCRIPT_SUSPENDED;
+        invocation->hot.status = TA_TINYSCRIPT_SUSPENDED;
         return false;
     }
     ta_wire_request request = {.id = request_id, .method = ta_text(ta_intrinsics[intrinsic].method)};
     const ta_wire_join *join = NULL;
-    ta_buffer message = {invocation->managed.data + invocation->managed.used,
-                         invocation->managed.capacity - invocation->managed.used, 0};
+    ta_buffer message = {invocation->hot.managed.data + invocation->hot.managed.used,
+                         invocation->hot.managed.capacity - invocation->hot.managed.used, 0};
     uint8_t magnitude[TA_BIGINT_BYTES];
     if (intrinsic == TA_INTRINSIC_STRING_LOG) {
         ta_string_view view;
@@ -198,7 +198,7 @@ bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         double offset = ta_pop(invocation);
         ta_bytes data = invocation->module->data;
         if (offset < 0 || count < 0 || offset > (double)data.length || count > (double)data.length - offset) {
-            invocation->status = TA_TINYSCRIPT_TRAP;
+            invocation->hot.status = TA_TINYSCRIPT_TRAP;
             return false;
         }
         request.argument_count = 1;
@@ -209,14 +209,14 @@ bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         if (intrinsic == TA_INTRINSIC_LOG_ARGUMENTS) join = &invocation->cli_arguments;
     }
     if (!ta_wire_write_request(&message, &request, join)) {
-        invocation->status = TA_TINYSCRIPT_LIMIT;
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return false;
     }
     invocation->pending_intrinsic = intrinsic;
     invocation->effect = (ta_tinyscript_outcome){
         .message = {message.data, message.length},
     };
-    invocation->status = TA_TINYSCRIPT_EFFECT;
+    invocation->hot.status = TA_TINYSCRIPT_EFFECT;
     return false;
 }
 
@@ -224,9 +224,9 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
 {
     const ta_frame *frame = &invocation->frames[--invocation->frame_count];
     bool has_result = frame->function->type->result != TA_VOID;
-    ta_binary64 value = has_result ? invocation->values[--invocation->value_count] : (ta_binary64){0};
-    invocation->value_count = frame->value_base;
-    if (frame->return_saved) value = invocation->values[--invocation->value_count];
+    ta_binary64 value = has_result ? invocation->hot.values[--invocation->hot.value_count] : (ta_binary64){0};
+    invocation->hot.value_count = frame->value_base;
+    if (frame->return_saved) value = invocation->hot.values[--invocation->hot.value_count];
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
         invocation->result_bits = value.bits;
@@ -235,7 +235,7 @@ static bool ta_leave_frame(ta_tinyscript_invocation *invocation)
         invocation->effect = (ta_tinyscript_outcome){.has_result = has_result,
             .number = invocation->result_type == TA_F32 ? ta_promote_f32((uint32_t)value.bits) :
                 (invocation->result_type == TA_I64 || invocation->result_type == TA_DYNAMIC) ? 0 : value.number};
-        invocation->status = TA_TINYSCRIPT_DONE;
+        invocation->hot.status = TA_TINYSCRIPT_DONE;
         return false;
     }
     if (!has_result || !frame->truth_result) return !has_result || ta_push_slot(invocation, value);
@@ -280,7 +280,7 @@ double ta_integer_value(uint32_t bits)
 
 static bool ta_truncate_integer(ta_tinyscript_invocation *state, uint8_t opcode)
 {
-    ta_binary64 *top = &state->values[state->value_count - 1];
+    ta_binary64 *top = &state->hot.values[state->hot.value_count - 1];
     double value = ta_round_integral(TA_OP_F64_TRUNC, top->number);
     bool wide = opcode == TA_OP_I64_TRUNC_F64_S || opcode == TA_OP_I64_TRUNC_F64_U;
     bool signed_lane = opcode == TA_OP_I32_TRUNC_F64_S || opcode == TA_OP_I64_TRUNC_F64_S;
@@ -319,7 +319,7 @@ static bool ta_access_memory(ta_tinyscript_invocation *state, const ta_instructi
     unsigned width = 1u << ta_memory_ops[index].align;
     bool store = operation->opcode >= TA_OP_I32_STORE;
     ta_binary64 value = {0};
-    if (store) value = state->values[--state->value_count];
+    if (store) value = state->hot.values[--state->hot.value_count];
     uint64_t address = (uint64_t)ta_integer_bits(ta_pop(state)) + operation->argument;
     if (address + width > (uint64_t)state->pages * TA_PAGE_BYTES)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -355,7 +355,7 @@ static bool ta_integer_comparison(uint8_t opcode, int32_t left, int32_t right)
 static bool ta_integer_division(ta_tinyscript_invocation *invocation, uint8_t opcode)
 {
     double right_value = ta_pop(invocation);
-    double *slot = &invocation->values[invocation->value_count - 1].number;
+    double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
     if (right_value == 0) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
     if (opcode == TA_OP_I32_DIV_U || opcode == TA_OP_I32_REM_U) {
         uint32_t right = ta_integer_bits(right_value);
@@ -462,8 +462,8 @@ static uint64_t ta_wide_count(uint8_t opcode, uint64_t value)
 
 static bool ta_wide_binary(ta_tinyscript_invocation *state, uint8_t opcode)
 {
-    uint64_t right = state->values[--state->value_count].bits;
-    ta_binary64 *slot = &state->values[state->value_count - 1];
+    uint64_t right = state->hot.values[--state->hot.value_count].bits;
+    ta_binary64 *slot = &state->hot.values[state->hot.value_count - 1];
     uint64_t left = slot->bits;
     unsigned shift = (unsigned)(right & 63);
     switch (opcode) {
@@ -502,8 +502,8 @@ static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
 {
     if (operation->trims_stack) {
         uint32_t base = frame->value_base + operation->block_end;
-        if (operation->carries_value) invocation->values[base++] = invocation->values[--invocation->value_count];
-        invocation->value_count = base;
+        if (operation->carries_value) invocation->hot.values[base++] = invocation->hot.values[--invocation->hot.value_count];
+        invocation->hot.value_count = base;
     }
     frame->position = operation->target;
 }
@@ -514,11 +514,11 @@ static void ta_branch(ta_tinyscript_invocation *invocation, ta_frame *frame,
  * nearly full heap can continue executing allocation-free guest code. */
 static void ta_collect_under_pressure(ta_tinyscript_invocation *state)
 {
-    size_t gap = state->managed.capacity - state->managed.used;
-    ta_buffer scratch = {state->managed.data + state->managed.used, gap, 0};
+    size_t gap = state->hot.managed.capacity - state->hot.managed.used;
+    ta_buffer scratch = {state->hot.managed.data + state->hot.managed.used, gap, 0};
     ta_tinyscript_collection result;
     ta_collect_paused(state, scratch, &result);
-    gap = state->managed.capacity - state->managed.used;
+    gap = state->hot.managed.capacity - state->hot.managed.used;
     state->collect_below = gap / 2;
 }
 
@@ -529,19 +529,19 @@ static bool ta_step_f32(ta_tinyscript_invocation *state, const ta_instruction *o
     uint8_t code = op->opcode;
     if (code == TA_OP_F32_CONST) return ta_push_slot(state, (ta_binary64){.bits = op->bits});
     if (code >= TA_OP_F32_EQ && code <= TA_OP_F32_GE) {
-        double right = ta_promote_f32((uint32_t)state->values[--state->value_count].bits);
-        ta_binary64 *left = &state->values[state->value_count - 1];
+        double right = ta_promote_f32((uint32_t)state->hot.values[--state->hot.value_count].bits);
+        ta_binary64 *left = &state->hot.values[state->hot.value_count - 1];
         left->number = ta_arithmetic((uint8_t)(TA_OP_F64_EQ + code - TA_OP_F32_EQ), ta_promote_f32((uint32_t)left->bits), right);
         return true;
     }
     if (code >= TA_OP_F32_ADD && code <= TA_OP_F32_COPYSIGN) {
-        uint32_t right = (uint32_t)state->values[--state->value_count].bits;
-        ta_binary64 *left = &state->values[state->value_count - 1];
+        uint32_t right = (uint32_t)state->hot.values[--state->hot.value_count].bits;
+        ta_binary64 *left = &state->hot.values[state->hot.value_count - 1];
         left->bits = ta_f32_binary(code, (uint32_t)left->bits, right);
         return true;
     }
-    if (!state->value_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 *top = &state->values[state->value_count - 1];
+    if (!state->hot.value_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 *top = &state->hot.values[state->hot.value_count - 1];
     if (code >= TA_OP_F32_ABS && code <= TA_OP_F32_SQRT) {
         top->bits = ta_f32_unary(code, (uint32_t)top->bits);
         return true;
@@ -582,13 +582,13 @@ static bool ta_unwind(ta_tinyscript_invocation *state, uint32_t tag, uint8_t lan
         }
         if (!best) continue;
         state->frame_count = depth;
-        state->value_count = frame->value_base + best->base;
+        state->hot.value_count = frame->value_base + best->base;
         frame->position = best->target;
         if (best->tag != TA_NO_TARGET && carries) return ta_push_slot(state, payload);
         return true;
     }
     state->frame_count = 0;
-    state->value_count = 0;
+    state->hot.value_count = 0;
     state->result_type = lane;
     state->result_bits = payload.bits;
     state->effect = (ta_tinyscript_outcome){.has_result = carries,
@@ -601,21 +601,21 @@ static bool ta_throw_tag(ta_tinyscript_invocation *state, uint32_t tag)
 {
     const ta_type *type = state->module->tags[tag];
     bool carries = type->count == 1;
-    ta_binary64 value = carries ? state->values[state->value_count - 1] : (ta_binary64){0};
+    ta_binary64 value = carries ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
     uint8_t lane = state->module->exception_tag == tag + 1 ? TA_DYNAMIC : carries ? type->arguments[0] : TA_VOID;
     return ta_unwind(state, tag, lane, carries, value);
 }
 
 static bool ta_dispatch_error(ta_tinyscript_invocation *state)
 {
-    unsigned kind = state->pending_error;
-    state->pending_error = 0;
-    if (!ta_ascii_value(state, ta_text(state->error_message))) return false;
-    ta_binary64 message = state->values[--state->value_count];
+    unsigned kind = state->hot.pending_error;
+    state->hot.pending_error = 0;
+    if (!ta_ascii_value(state, ta_text(state->hot.error_message))) return false;
+    ta_binary64 message = state->hot.values[--state->hot.value_count];
     if (!ta_push(state, kind) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
         !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
     ta_binary64 value = ta_pack_value(TA_RECORD, ta_pop(state));
-    state->status = TA_TINYSCRIPT_YIELD;
+    state->hot.status = TA_TINYSCRIPT_YIELD;
     /* With no declared JS tag a native WASM catch_all may still receive it. */
     return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
 }
@@ -624,7 +624,7 @@ static bool ta_dispatch_error(ta_tinyscript_invocation *state)
  * conversion. Primitive operations keep their original native kernel. */
 static bool ta_coercion_required(const ta_tinyscript_invocation *state, const ta_prepared_function *import, unsigned intrinsic)
 {
-    const ta_binary64 *args = state->values + state->value_count - import->type->count;
+    const ta_binary64 *args = state->hot.values + state->hot.value_count - import->type->count;
     unsigned mask = ta_intrinsics[intrinsic].coerce_mask;
     if (intrinsic == TA_INTRINSIC_PROPERTY_READ || intrinsic == TA_INTRINSIC_PROPERTY_WRITE ||
         intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {
@@ -649,7 +649,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I64_EXTEND_I32_S: case TA_OP_I64_EXTEND_I32_U:
         case TA_OP_I64_EXTEND8_S: case TA_OP_I64_EXTEND16_S: case TA_OP_I64_EXTEND32_S:
         case TA_OP_I64_CLZ: case TA_OP_I64_CTZ: case TA_OP_I64_POPCNT: {
-            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            ta_binary64 *top = &invocation->hot.values[invocation->hot.value_count - 1];
             switch (operation->opcode) {
                 case TA_OP_I64_EQZ: top->number = top->bits == 0; break;
                 case TA_OP_I32_WRAP_I64: top->number = ta_integer_value((uint32_t)top->bits); break;
@@ -665,8 +665,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I64_EQ: case TA_OP_I64_NE: case TA_OP_I64_LT_S: case TA_OP_I64_LT_U:
         case TA_OP_I64_GT_S: case TA_OP_I64_GT_U: case TA_OP_I64_LE_S: case TA_OP_I64_LE_U:
         case TA_OP_I64_GE_S: case TA_OP_I64_GE_U: {
-            uint64_t right = invocation->values[--invocation->value_count].bits;
-            ta_binary64 *left = &invocation->values[invocation->value_count - 1];
+            uint64_t right = invocation->hot.values[--invocation->hot.value_count].bits;
+            ta_binary64 *left = &invocation->hot.values[invocation->hot.value_count - 1];
             left->number = ta_wide_compare(operation->opcode, left->bits, right);
             break;
         }
@@ -679,12 +679,12 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             return ta_push_slot(invocation, operation->global_slot ? invocation->globals[operation->global_slot - 1] :
                 (ta_binary64){.bits = operation->bits});
         case TA_OP_GLOBAL_SET:
-            invocation->globals[operation->global_slot - 1] = invocation->values[--invocation->value_count]; break;
+            invocation->globals[operation->global_slot - 1] = invocation->hot.values[--invocation->hot.value_count]; break;
         case TA_OP_LOCAL_GET: return ta_push_slot(invocation, frame->locals[operation->argument]);
-        case TA_OP_LOCAL_TEE: frame->locals[operation->argument] = invocation->values[invocation->value_count - 1]; break;
-        case TA_OP_LOCAL_SET: frame->locals[operation->argument] = invocation->values[--invocation->value_count]; break;
+        case TA_OP_LOCAL_TEE: frame->locals[operation->argument] = invocation->hot.values[invocation->hot.value_count - 1]; break;
+        case TA_OP_LOCAL_SET: frame->locals[operation->argument] = invocation->hot.values[--invocation->hot.value_count]; break;
         case TA_OP_I32_CONST: case TA_OP_F64_CONST: return ta_push(invocation, operation->number);
-        case TA_OP_DROP: --invocation->value_count; break;
+        case TA_OP_DROP: --invocation->hot.value_count; break;
         case TA_OP_I32_LOAD: case TA_OP_I64_LOAD: case TA_OP_F32_LOAD: case TA_OP_F64_LOAD:
         case TA_OP_I32_LOAD8_S: case TA_OP_I32_LOAD8_U: case TA_OP_I32_LOAD16_S: case TA_OP_I32_LOAD16_U:
         case TA_OP_I64_LOAD8_S: case TA_OP_I64_LOAD8_U: case TA_OP_I64_LOAD16_S: case TA_OP_I64_LOAD16_U:
@@ -701,7 +701,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_I32_LT_S: case TA_OP_I32_GT_S:
         case TA_OP_I32_LE_S: case TA_OP_I32_GE_S: {
             int32_t right = (int32_t)ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1].number;
+            double *left = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *left = ta_integer_comparison(operation->opcode, (int32_t)*left, right);
             break;
         }
@@ -712,72 +712,72 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR: {
             uint32_t right = ta_integer_bits(ta_pop(invocation));
-            double *slot = &invocation->values[invocation->value_count - 1].number;
+            double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *slot = ta_integer_value(ta_integer_binary(operation->opcode, ta_integer_bits(*slot), right));
             break;
         }
         case TA_OP_I32_CLZ: case TA_OP_I32_CTZ: case TA_OP_I32_POPCNT: {
-            double *slot = &invocation->values[invocation->value_count - 1].number;
+            double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *slot = ta_integer_count(operation->opcode, ta_integer_bits(*slot));
             break;
         }
-        case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1].number = invocation->values[invocation->value_count - 1].number == 0; break;
+        case TA_OP_I32_EQZ: invocation->hot.values[invocation->hot.value_count - 1].number = invocation->hot.values[invocation->hot.value_count - 1].number == 0; break;
         case TA_OP_I32_TRUNC_F64_S: case TA_OP_I32_TRUNC_F64_U:
         case TA_OP_I64_TRUNC_F64_S: case TA_OP_I64_TRUNC_F64_U: return ta_truncate_integer(invocation, operation->opcode);
         case TA_OP_I32_EXTEND8_S: case TA_OP_I32_EXTEND16_S: {
-            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            ta_binary64 *top = &invocation->hot.values[invocation->hot.value_count - 1];
             top->number = ta_integer_value((uint32_t)ta_extend_sign(ta_integer_bits(top->number),
                 operation->opcode == TA_OP_I32_EXTEND8_S ? 8u : 16u));
             break;
         }
         case TA_OP_F64_CONVERT_I64_S: case TA_OP_F64_CONVERT_I64_U: {
-            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            ta_binary64 *top = &invocation->hot.values[invocation->hot.value_count - 1];
             uint64_t bits = top->bits;
             top->number = operation->opcode == TA_OP_F64_CONVERT_I64_S && bits >> 63
                 ? -(double)(UINT64_C(0) - bits) : (double)bits;
             break;
         }
         case TA_OP_F64_CONVERT_I32_U: {
-            double *top = &invocation->values[invocation->value_count - 1].number;
+            double *top = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *top = ta_integer_bits(*top);
             break;
         }
         case TA_OP_F64_SQRT: {
-            double *top = &invocation->values[invocation->value_count - 1].number;
+            double *top = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *top = ta_square_root(*top);
             break;
         }
         case TA_OP_F64_COPYSIGN: {
-            uint64_t sign = invocation->values[--invocation->value_count].bits & (UINT64_C(1) << 63);
-            uint64_t *bits = &invocation->values[invocation->value_count - 1].bits;
+            uint64_t sign = invocation->hot.values[--invocation->hot.value_count].bits & (UINT64_C(1) << 63);
+            uint64_t *bits = &invocation->hot.values[invocation->hot.value_count - 1].bits;
             *bits = (*bits & (UINT64_MAX >> 1)) | sign;
             break;
         }
         case TA_OP_F64_CONVERT_I32_S: break; /* The scalar stack already stores signed i32 exactly as double. */
         case TA_OP_F64_ABS: {
-            double *slot = &invocation->values[invocation->value_count - 1].number;
+            double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
             ta_binary64 value = {.number = *slot};
             value.bits &= UINT64_MAX >> 1;
             *slot = value.number;
             break;
         }
         case TA_OP_F64_NEAREST: case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: {
-            double *slot = &invocation->values[invocation->value_count - 1].number;
+            double *slot = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *slot = ta_round_integral(operation->opcode, *slot);
             break;
         }
         case TA_OP_F64_MIN: case TA_OP_F64_MAX: {
             double right = ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1].number;
+            double *left = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *left = ta_extremum(operation->opcode, *left, right);
             break;
         }
-        case TA_OP_F64_NEG: invocation->values[invocation->value_count - 1].bits ^= UINT64_C(1) << 63; break;
+        case TA_OP_F64_NEG: invocation->hot.values[invocation->hot.value_count - 1].bits ^= UINT64_C(1) << 63; break;
         case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
         case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
         case TA_OP_F64_GT: case TA_OP_F64_GE: {
             double right = ta_pop(invocation);
-            double *left = &invocation->values[invocation->value_count - 1].number;
+            double *left = &invocation->hot.values[invocation->hot.value_count - 1].number;
             *left = ta_arithmetic(operation->opcode, *left, right);
             break;
         }
@@ -789,8 +789,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             uint32_t index = ta_integer_bits(ta_pop(invocation));
             ta_jump dest = operation->jumps[index < operation->argument ? index : operation->argument];
             uint32_t base = frame->value_base + dest.base;
-            if (operation->carries_value) invocation->values[base++] = invocation->values[--invocation->value_count];
-            invocation->value_count = base;
+            if (operation->carries_value) invocation->hot.values[base++] = invocation->hot.values[--invocation->hot.value_count];
+            invocation->hot.value_count = base;
             frame->position = dest.target;
             break;
         }
@@ -816,7 +816,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
             }
             if (callee < invocation->module->import_count) {
-                if (invocation->managed.capacity - invocation->managed.used < invocation->collect_below)
+                if (invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below)
                     ta_collect_under_pressure(invocation);
                 uint32_t intrinsic = invocation->module->imports[callee];
                 if (intrinsic == TA_INTRINSIC_SHAPE_LITERAL)
@@ -836,9 +836,9 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_set_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
                     return ta_map_instruction(invocation, intrinsic);
-                if (invocation->has_guest_accessors && (intrinsic == TA_INTRINSIC_ARRAY_READ || intrinsic == TA_INTRINSIC_ARRAY_WRITE)) {
+                if (invocation->hot.has_guest_accessors && (intrinsic == TA_INTRINSIC_ARRAY_READ || intrinsic == TA_INTRINSIC_ARRAY_WRITE)) {
                     bool write = intrinsic == TA_INTRINSIC_ARRAY_WRITE;
-                    ta_binary64 value = write ? invocation->values[--invocation->value_count] : ta_pack_value(TA_VOID, 0);
+                    ta_binary64 value = write ? invocation->hot.values[--invocation->hot.value_count] : ta_pack_value(TA_VOID, 0);
                     double index = ta_pop(invocation), array = ta_pop(invocation);
                     if (!ta_push_slot(invocation, ta_pack_value(TA_ARRAY, array)) ||
                         !ta_push_slot(invocation, ta_pack_value(TA_NUMBER, index)) || (write && !ta_push_slot(invocation, value))) return false;
@@ -851,28 +851,28 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_SET_FROM_ARRAY || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY)
                     return ta_construct_table(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_VALUE_DEFAULT) {
-                    ta_binary64 fallback = invocation->values[--invocation->value_count];
-                    ta_binary64 *value = &invocation->values[invocation->value_count - 1];
+                    ta_binary64 fallback = invocation->hot.values[--invocation->hot.value_count];
+                    ta_binary64 *value = &invocation->hot.values[invocation->hot.value_count - 1];
                     if (value->bits == ta_tag_prefix(TA_VOID) || value->bits == ta_tag_prefix(TA_NULL)) *value = fallback;
                     return true;
                 }
                 if (intrinsic >= TA_INTRINSIC_ITER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT_VALUE)
                     return ta_iter_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MAP_CONSUME || intrinsic == TA_INTRINSIC_SET_CONSUME) {
-                    ta_binary64 element = invocation->values[--invocation->value_count];
+                    ta_binary64 element = invocation->hot.values[--invocation->hot.value_count];
                     ta_ordered_table *table = ta_table_at(invocation, ta_pop(invocation), intrinsic == TA_INTRINSIC_MAP_CONSUME ? TA_MAP : TA_SET);
                     return table ? ta_table_consume(invocation, table, element) : ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
                 if (intrinsic >= TA_INTRINSIC_SYMBOL_NEW && intrinsic <= TA_INTRINSIC_SYMBOL_DESCRIPTION) return ta_symbol_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_OWN_ENUMERABLE) {
-                    ta_binary64 name = invocation->values[--invocation->value_count], source = invocation->values[--invocation->value_count];
+                    ta_binary64 name = invocation->hot.values[--invocation->hot.value_count], source = invocation->hot.values[--invocation->hot.value_count];
                     return ta_own_test(invocation, TA_NATIVE_PROPERTYISENUMERABLE, (ta_property_query){source, name});
                 }
                 if (intrinsic == TA_INTRINSIC_COLLECT_OWN_VALUE) return ta_collect_own_value(invocation);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) {
                     if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
-                        ta_needs_own_visits(invocation, invocation->values[invocation->value_count - 1])) {
-                        ta_binary64 source = invocation->values[--invocation->value_count];
+                        ta_needs_own_visits(invocation, invocation->hot.values[invocation->hot.value_count - 1])) {
+                        ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
                         return ta_begin_values(invocation, source, intrinsic, false, false);
                     }
                     return ta_enumerate(invocation, intrinsic);
@@ -887,13 +887,13 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_argument_length(invocation, intrinsic == TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH);
                 if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_ITEM) return ta_concat_item(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_CONCAT_FINISH) {
-                    const ta_array *out = ta_array_at(invocation, invocation->values[invocation->value_count - 1].number);
+                    const ta_array *out = ta_array_at(invocation, invocation->hot.values[invocation->hot.value_count - 1].number);
                     if (!out) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                     return !out->concat_high || ta_language_error(invocation, TA_ERROR_RANGEERROR, "Invalid array length");
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_NUMBER_SPAN) return ta_array_number_span(invocation);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT || intrinsic == TA_INTRINSIC_DISPATCH_SLOT) {
-                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     uint8_t kind = ta_tag_kind(value.bits);
                     uint32_t slot = (uint32_t)value.bits;
                     if (kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) {
@@ -912,7 +912,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) return ta_define_array_result(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_DEFAULT_SPECIES)
-                    return ta_push(invocation, ta_default_array_species(invocation, invocation->values[--invocation->value_count]));
+                    return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
                 if (intrinsic == TA_INTRINSIC_EMPTY_REDUCE) return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME)
                     return ta_call_native(invocation, invocation->module->functions[callee].type->count - 4u, true, true, true);
@@ -945,7 +945,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_REGEXP_PROTOTYPE) return ta_regexp_prototype(invocation);
                 if (intrinsic == TA_INTRINSIC_REGEXP_UNCOMPILED) return ta_runtime_error(invocation, TA_TINYSCRIPT_UNSUPPORTED);
                 if (intrinsic == TA_INTRINSIC_REGEXP_DESCRIPTOR) {
-                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(invocation, (uint32_t)value.bits, TA_OBJECT_RECORD) : NULL;
                     if (!entry || entry->kind != TA_OBJECT_RECORD || !entry->value.ordinary.regexp)
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
@@ -954,29 +954,29 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE || intrinsic == TA_INTRINSIC_BIGINT_PROTOTYPE)
                     return ta_get_primitive_prototype(invocation, intrinsic == TA_INTRINSIC_NUMBER_PROTOTYPE ? TA_NUMBER : TA_BIGINT);
                 if (intrinsic == TA_INTRINSIC_REQUIRE_CONSTRUCTOR) {
-                    ta_binary64 target = invocation->values[invocation->value_count - 1];
+                    ta_binary64 target = invocation->hot.values[invocation->hot.value_count - 1];
                     return ta_require_constructor(invocation, target);
                 }
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER || intrinsic == TA_INTRINSIC_CONSTRUCT_WITH_TARGET) {
-                    ta_binary64 target = invocation->values[--invocation->value_count];
+                    ta_binary64 target = invocation->hot.values[--invocation->hot.value_count];
                     ta_binary64 callee_value = intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER ? target :
-                                               invocation->values[--invocation->value_count];
+                                               invocation->hot.values[--invocation->hot.value_count];
                     return ta_construct_receiver(invocation, callee_value, target);
                 }
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_RESULT) {
-                    ta_binary64 result = invocation->values[--invocation->value_count];
-                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    ta_binary64 result = invocation->hot.values[--invocation->hot.value_count];
+                    ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
                     return ta_push_slot(invocation, ta_object_type(ta_tag_kind(result.bits)) ? result : receiver);
                 }
                 if (intrinsic == TA_INTRINSIC_OBJECT_BOX) {
                     uint32_t mode = (uint32_t)(int32_t)ta_pop(invocation);
-                    return ta_box_object(invocation, invocation->values[--invocation->value_count], mode);
+                    return ta_box_object(invocation, invocation->hot.values[--invocation->hot.value_count], mode);
                 }
                 if (intrinsic == TA_INTRINSIC_STRING_PROTOTYPE) return ta_get_primitive_prototype(invocation, TA_STRING);
                 if (intrinsic == TA_INTRINSIC_INSTANCE_METHOD) return ta_instance_method(invocation);
                 if (intrinsic == TA_INTRINSIC_ORDINARY_INSTANCE) return ta_ordinary_instance(invocation);
                 if (intrinsic == TA_INTRINSIC_REQUIRE_OBJECT)
-                    return ta_object_type(ta_tag_kind(invocation->values[invocation->value_count - 1].bits)) ||
+                    return ta_object_type(ta_tag_kind(invocation->hot.values[invocation->hot.value_count - 1].bits)) ||
                         ta_language_error(invocation, TA_ERROR_TYPEERROR, "Iterator result must be an object");
                 if (intrinsic == TA_INTRINSIC_ITERATOR_FALLBACK)
                     return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not iterable");
@@ -985,7 +985,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_GLOBAL_OBJECT) return ta_global_object(invocation);
                 if (intrinsic == TA_INTRINSIC_OBJECT_SPREAD) return ta_object_spread(invocation);
                 if (intrinsic == TA_INTRINSIC_ASSIGN_SOURCE) {
-                    ta_binary64 source = invocation->values[--invocation->value_count];
+                    ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
                     uint32_t destination = (uint32_t)(int32_t)ta_pop(invocation);
                     return ta_tag_kind(source.bits) == TA_NULL || ta_tag_kind(source.bits) == TA_VOID ||
                         ta_visit_source_keys(invocation, source, TA_VISIT_ASSIGN_KEYS, destination);
@@ -997,7 +997,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_BIND_SUPER || intrinsic == TA_INTRINSIC_DERIVED_RESULT)
                     return ta_derived_receiver(invocation, intrinsic == TA_INTRINSIC_BIND_SUPER);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_NAME) {
-                    ta_binary64 name = invocation->values[--invocation->value_count];
+                    ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
                     double ref = ta_pop(invocation);
                     return ta_name_new_function(invocation, ta_pack_value(TA_FUNCTION, ref), name, 0) && ta_push(invocation, ref);
                 }
@@ -1007,17 +1007,17 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD || (intrinsic >= TA_INTRINSIC_OBJECT_LITERAL && intrinsic <= TA_INTRINSIC_PROPERTY_NAME)) return ta_literal_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE) return ta_record_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SHAPE_WRITE) {
-                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     uint32_t slot = (uint32_t)(int32_t)ta_pop(invocation);
                     int32_t name = (int32_t)ta_pop(invocation);
-                    ta_binary64 receiver = invocation->values[invocation->value_count - 1];
-                    if (ta_tag_kind(receiver.bits) == TA_RECORD && (uint32_t)receiver.bits != invocation->global_object) {
+                    ta_binary64 receiver = invocation->hot.values[invocation->hot.value_count - 1];
+                    if (ta_tag_kind(receiver.bits) == TA_RECORD && (uint32_t)receiver.bits != invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) {
                         ta_record *record = ta_record_at(invocation, (uint32_t)receiver.bits);
                         uint64_t *field = record ? ta_guarded_own_slot(record, slot, name, true) : NULL;
                         if (field) {
                             *field = value.bits;
                             ta_invalidate_fields(invocation);
-                            invocation->values[invocation->value_count - 1] = value;
+                            invocation->hot.values[invocation->hot.value_count - 1] = value;
                             return true;
                         }
                     }
@@ -1029,10 +1029,10 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     bool tagged = intrinsic != TA_INTRINSIC_OBJECT_READ_FIELD;
                     uint32_t slot = hinted ? (uint32_t)(int32_t)ta_pop(invocation) : 0;
                     int32_t name = (int32_t)ta_pop(invocation);
-                    ta_binary64 receiver = invocation->values[invocation->value_count - 1];
+                    ta_binary64 receiver = invocation->hot.values[invocation->hot.value_count - 1];
                     if (tagged && ta_tag_kind(receiver.bits) != TA_RECORD)
                         return ta_push_slot(invocation, ta_pack_value(TA_STRING, name)) && ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_READ, NULL);
-                    --invocation->value_count;
+                    --invocation->hot.value_count;
                     uint32_t ref = tagged ? (uint32_t)receiver.bits : (uint32_t)(int32_t)receiver.number;
                     ta_field_read read = {.name = name, .object = ref};
                     if (hinted) {
@@ -1049,14 +1049,14 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_BUILTIN_OVERRIDE) return ta_builtin_override(invocation);
                 if (intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) return ta_vm_property_on(invocation, intrinsic, NULL);
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN) {
-                    ta_binary64 name = invocation->values[--invocation->value_count];
-                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
+                    ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
                     return ta_own_test(invocation, TA_NATIVE_STATIC_OBJECT_HASOWN, (ta_property_query){receiver, name});
                 }
                 if (intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {
                     bool strict = ta_pop(invocation) != 0;
-                    ta_binary64 name = invocation->values[--invocation->value_count];
-                    ta_binary64 receiver = invocation->values[--invocation->value_count];
+                    ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
+                    ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
                     return ta_delete_property(invocation, (ta_property_query){receiver, name}, strict);
                 }
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_vm_property_on(invocation, intrinsic, NULL);
@@ -1066,7 +1066,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_NUMBER_INT32) return ta_push(invocation, (int32_t)ta_number_word(ta_pop(invocation)));
                 if (intrinsic == TA_INTRINSIC_VALUE_BIT_NOT) {
-                    ta_binary64 operand = invocation->values[--invocation->value_count];
+                    ta_binary64 operand = invocation->hot.values[--invocation->hot.value_count];
                     return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, operand, operand, TA_BITWISE_NOT);
                 }
                 if (intrinsic == TA_INTRINSIC_VALUE_NEGATE) return ta_value_negate(invocation);
@@ -1076,7 +1076,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_bigint_width(invocation, intrinsic == TA_INTRINSIC_BIGINT_AS_INT_N);
                 if (intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC) return ta_value_arithmetic(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
-                if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
+                if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->hot.values[--invocation->hot.value_count]);
                 if (intrinsic == TA_INTRINSIC_STRING_CODE_UNIT) {
                     uint32_t index = (uint32_t)(int32_t)ta_pop(invocation);
                     ta_string_view view;
@@ -1088,18 +1088,18 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_JSON_PARSE) return ta_parse_json(invocation);
                 if (intrinsic == TA_INTRINSIC_JSON_STRINGIFY) return ta_stringify_json(invocation);
                 if (intrinsic == TA_INTRINSIC_STRING_COERCE) {
-                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     return ta_tag_kind(value.bits) == TA_SYMBOL ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
                         ta_value_string(invocation, value);
                 }
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
-                    unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));
+                    unsigned name = ta_type_name(ta_tag_kind(invocation->hot.values[--invocation->hot.value_count].bits));
                     return name == TA_NAME_COUNT ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
                         ta_push(invocation, TA_NAME_REFERENCE + (int32_t)name);
                 }
                 if (intrinsic == TA_INTRINSIC_VALUE_NUMBER) {
-                    ta_binary64 *slot = &invocation->values[invocation->value_count - 1];
+                    ta_binary64 *slot = &invocation->hot.values[invocation->hot.value_count - 1];
                     *slot = ta_pack_value(TA_NUMBER, slot->number);
                     return true;
                 }
@@ -1108,7 +1108,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     return ta_value_test(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_NUMBER_REMAINDER || intrinsic == TA_INTRINSIC_NUMBER_POWER) {
                     double right = ta_pop(invocation);
-                    double *left = &invocation->values[invocation->value_count - 1].number;
+                    double *left = &invocation->hot.values[invocation->hot.value_count - 1].number;
                     *left = intrinsic == TA_INTRINSIC_NUMBER_POWER ? ta_number_power(*left, right) : ta_number_remainder(*left, right);
                     return true;
                 }
@@ -1136,7 +1136,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {
-                invocation->status = TA_TINYSCRIPT_LIMIT;
+                invocation->hot.status = TA_TINYSCRIPT_LIMIT;
                 return false;
             }
             break;
@@ -1155,7 +1155,7 @@ static bool ta_value_registers(ta_tinyscript_invocation *state, ta_binary64 *reg
         switch (op.opcode) {
             case TA_REG_INTRINSIC_BINDING: {
                 uint32_t id = (uint32_t)(int32_t)left;
-                if (state->global_object || state->script_environment || id >= TA_NATIVE_COUNT || !ta_initial_binding[id]) return false;
+                if (state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT] || state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT] || id >= TA_NATIVE_COUNT || !ta_initial_binding[id]) return false;
                 registers[op.destination] = ta_pack_value(TA_NATIVE, id);
                 continue;
             }
@@ -1314,31 +1314,31 @@ ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uin
 {
     if (invocation == NULL || outcome == NULL) return TA_TINYSCRIPT_INVALID;
     uint64_t spent = 0;
-    if (invocation->status == TA_TINYSCRIPT_YIELD) {
+    if (invocation->hot.status == TA_TINYSCRIPT_YIELD) {
         for (; spent < fuel;) {
             ta_frame *frame = &invocation->frames[invocation->frame_count - 1];
             if (frame->function->blocks != NULL && frame->function->blocks[frame->position] != NULL &&
-                invocation->value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
+                invocation->hot.value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
                 spent += ta_run_blocks(invocation, frame, fuel - spent);
                 if (spent == fuel) break;
             }
             const ta_instruction *operation = &frame->function->instructions[frame->position++];
-            if (operation->packs_word && fuel - spent >= 4 && invocation->value_count <= TA_VALUE_DEPTH - 2) {
+            if (operation->packs_word && fuel - spent >= 4 && invocation->hot.value_count <= TA_VALUE_DEPTH - 2) {
                 double source = operation->opcode == TA_OP_LOCAL_GET ?
                     frame->locals[operation->argument].number : operation->number;
-                invocation->values[invocation->value_count++].bits = ta_integer_bits(source) | operation[2].bits;
+                invocation->hot.values[invocation->hot.value_count++].bits = ta_integer_bits(source) | operation[2].bits;
                 frame->position += 3;
                 spent += 4;
                 continue;
             }
             ++spent;
             if (!ta_step(invocation, frame, operation) &&
-                (!invocation->pending_error || !ta_dispatch_error(invocation))) break;
+                (!invocation->hot.pending_error || !ta_dispatch_error(invocation))) break;
         }
     }
     *outcome = invocation->effect;
-    if (invocation->status == TA_TINYSCRIPT_DONE && ta_wasm_type(invocation->result_type) != invocation->result_type)
+    if (invocation->hot.status == TA_TINYSCRIPT_DONE && ta_wasm_type(invocation->result_type) != invocation->result_type)
         outcome->number = 0; /* The managed reference stays private to this invocation. */
     outcome->instructions = spent;
-    return (ta_tinyscript_status)invocation->status;
+    return (ta_tinyscript_status)invocation->hot.status;
 }

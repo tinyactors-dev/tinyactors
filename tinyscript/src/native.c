@@ -7,7 +7,7 @@ bool ta_argument_length(ta_tinyscript_invocation *state, bool checked)
 {
     uint32_t width = checked ? (uint32_t)(int32_t)ta_pop(state) : TA_SOURCE_PARAMETERS;
     if (width > TA_SOURCE_PARAMETERS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 list = state->values[--state->value_count];
+    ta_binary64 list = state->hot.values[--state->hot.value_count];
     if (!ta_function_properties(state, &list)) return false;
     uint8_t kind = ta_tag_kind(list.bits);
     if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Argument list must be an object");
@@ -215,9 +215,9 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
 {
     uint32_t count = counted ? (uint32_t)(int32_t)ta_pop(state) : width;
     if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    uint32_t base = state->value_count - width - 2;
-    ta_binary64 *frame = state->values + base;
-    ta_binary64 receiver = has_receiver ? state->values[--base] : ta_pack_value(TA_VOID, 0);
+    uint32_t base = state->hot.value_count - width - 2;
+    ta_binary64 *frame = state->hot.values + base;
+    ta_binary64 receiver = has_receiver ? state->hot.values[--base] : ta_pack_value(TA_VOID, 0);
     /* Forward native call/apply in their operand window. Only the eventual
      * guest target gets a WASM frame, preserving ordinary effects and throws. */
     unsigned forwards = 0;
@@ -242,7 +242,7 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
             if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             frame[0] = bound->target;
             if (!ta_push_slot(state, frame[0]) || !ta_instance_method(state)) return false;
-            ta_binary64 hook = state->values[--state->value_count];
+            ta_binary64 hook = state->hot.values[--state->hot.value_count];
             if (ta_tag_kind(hook.bits) == TA_VOID) break;
             if (!ta_callable(hook)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Instance hook must be callable");
             if (!width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -283,9 +283,9 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
         if (fn->type->count != width + 4u) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
         if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        state->values[base] = construct ? receiver : frame[0];
-        for (uint32_t i = 0; i < width; ++i) state->values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
-        state->value_count = base + width + 1;
+        state->hot.values[base] = construct ? receiver : frame[0];
+        for (uint32_t i = 0; i < width; ++i) state->hot.values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
+        state->hot.value_count = base + width + 1;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count) || !ta_start_frame(state, fn))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         state->frames[state->frame_count - 1].truth_result = truth_result;
@@ -299,10 +299,10 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
         if (!ta_object_type(ta_tag_kind(list.bits))) {
             if (!ta_box_object(state, list, TA_BOX_TO_OBJECT)) return false;
-            list = state->values[--state->value_count];
+            list = state->hot.values[--state->hot.value_count];
         }
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
-        state->value_count = base;
+        state->hot.value_count = base;
         if (!ta_push_slot(state, list) || !ta_push_slot(state, callback) || !ta_push_slot(state, option) ||
             !ta_push(state, count > 1) || !ta_push(state, ta_visitor_modes[id]) ||
             !ta_start_frame(state, &state->module->functions[state->module->array_visitor - 1]))
@@ -316,25 +316,25 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
         if (!count || ta_tag_kind(args.values[0].bits) == TA_VOID || ta_tag_kind(args.values[0].bits) == TA_NULL)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign properties to null or undefined");
         if (!ta_box_object(state, args.values[0], TA_BOX_TO_OBJECT)) return false;
-        ta_binary64 target = state->values[--state->value_count];
+        ta_binary64 target = state->hot.values[--state->hot.value_count];
         ta_binary64 result = truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target;
-        if (count == 1) { state->value_count = base; return ta_push_slot(state, result); }
+        if (count == 1) { state->hot.value_count = base; return ta_push_slot(state, result); }
         if (!ta_array_from_arguments(state, args, false)) return false;
-        ta_binary64 list = state->values[--state->value_count];
+        ta_binary64 list = state->hot.values[--state->hot.value_count];
         uint32_t handle = (uint32_t)list.bits;
         ta_array_at(state, handle)->elements.values[0] = target.bits;
-        state->value_count = base;
+        state->hot.value_count = base;
         return ta_push_slot(state, result) && ta_start_own_driver(state, list, handle, handle, TA_VISIT_ASSIGN_SOURCES);
     }
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
         ta_binary64 descriptors = count > 1 ? args.values[1] : undef;
-        state->value_count = base;
+        state->hot.value_count = base;
         return ta_begin_definitions(state, target, descriptors, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
     }
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_CREATE && count >= 2 && ta_tag_kind(args.values[1].bits) != TA_VOID) {
         ta_binary64 parent = args.values[0], descriptors = args.values[1];
-        state->value_count = base;
+        state->hot.value_count = base;
         if (!ta_push_slot(state, parent) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
             !ta_record_operation(state, TA_INTRINSIC_OBJECT_CREATE)) return false;
         ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -343,10 +343,10 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
     if (!construct && count && (id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) &&
         ta_needs_own_visits(state, args.values[0])) {
         ta_binary64 source = args.values[0];
-        state->value_count = base;
+        state->hot.value_count = base;
         return ta_begin_values(state, source, ta_static_intrinsics[id], true, truth_result);
     }
-    if (!construct && state->has_guest_accessors && state->module->definition_driver &&
+    if (!construct && state->hot.has_guest_accessors && state->module->definition_driver &&
         (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY)) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
         ta_binary64 desc = count > 2 ? args.values[2] : undef;
@@ -355,7 +355,7 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
         if (!ta_property_key(state, count > 1 ? args.values[1] : undef, &key)) return false;
         if (!ta_object_type(ta_tag_kind(desc.bits)))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Property descriptor must be an object");
-        state->value_count = base;
+        state->hot.value_count = base;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
             !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
             !ta_start_frame(state, &state->module->functions[state->module->definition_driver - 1]))
@@ -367,15 +367,15 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
                   ta_reflect_property(state, id, args, &access) :
               construct ? ta_invoke_native_constructor(state, frame[0], frame[1], args) :
                           ta_invoke_native(state, frame[0], frame[1], args);
-    ta_binary64 result = ok ? state->values[state->value_count - 1] : ta_pack_value(TA_VOID, 0);
+    ta_binary64 result = ok ? state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
     bool aggregate = id == TA_NATIVE_GLOBAL_AGGREGATEERROR;
     ta_binary64 absent = ta_pack_value(TA_VOID, 0), deferred = absent;
     ta_binary64 iterable = aggregate && count ? frame[2] : absent;
     unsigned options_index = aggregate ? 2 : 1;
     ta_binary64 options = count > options_index ? args.values[options_index] : absent;
-    state->value_count = base;
+    state->hot.value_count = base;
     if (!ok) {
-        if (state->status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
+        if (state->hot.status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
         return false;
     }
     if (ta_constructors[ta_constructor_slots[id]].error && id != TA_NATIVE_GLOBAL_SUPPRESSEDERROR &&

@@ -12,8 +12,8 @@ static bool ta_json_string_value(ta_tinyscript_invocation *state, const ta_json_
         *value = ta_pack_value(TA_STRING, ref);
         return true;
     }
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *units = ta_allocate(&state->managed, bytes, 1);
+    ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(&state->hot.managed, bytes, 1);
     if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_json_unescape(token, units);
     *storage = (ta_buffer){units, bytes, bytes};
@@ -43,7 +43,7 @@ static bool ta_json_member(ta_tinyscript_invocation *state, ta_json_reader *read
  * across siblings, so scratch space depends on nesting depth. */
 bool ta_parse_json(ta_tinyscript_invocation *state)
 {
-    ta_binary64 reviver = state->values[--state->value_count], source = state->values[--state->value_count];
+    ta_binary64 reviver = state->hot.values[--state->hot.value_count], source = state->hot.values[--state->hot.value_count];
     if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
     if (!ta_value_string(state, source)) return false;
     ta_string_view text;
@@ -71,7 +71,7 @@ bool ta_parse_json(ta_tinyscript_invocation *state)
                 if (token.kind == (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) break;
                 ta_json_frame *next = spare;
                 if (next) spare = next->previous;
-                else next = ta_allocate(&state->managed, sizeof *next, _Alignof(ta_json_frame));
+                else next = ta_allocate(&state->hot.managed, sizeof *next, _Alignof(ta_json_frame));
                 if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 *next = (ta_json_frame){.previous = frame, .container = value, .object = object};
                 frame = next;
@@ -87,7 +87,7 @@ bool ta_parse_json(ta_tinyscript_invocation *state)
             if (!ta_push_slot(state, value)) return false;
             if (frame->object ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_DEFINE) :
                                 !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-            --state->value_count;
+            --state->hot.value_count;
             token = ta_json_next(&reader);
             if (token.kind == TA_JSON_COMMA) {
                 token = ta_json_next(&reader);
@@ -150,7 +150,7 @@ static bool ta_json_property_list(ta_tinyscript_invocation *state, ta_binary64 r
         if (kind != TA_NUMBER && kind != TA_STRING && !(box && (ta_tag_kind(box->bits) == TA_NUMBER || ta_tag_kind(box->bits) == TA_STRING))) continue;
         ta_key key;
         if (!ta_property_key(state, (ta_binary64){.bits = p.value}, &key)) return false;
-        if (!ta_set_add(keys, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_set_add(keys, &key, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     return true;
 }
@@ -187,13 +187,13 @@ static bool ta_json_open_container(ta_tinyscript_invocation *state, ta_json_cont
         frame->array = ta_array_at(state, ref);
         if (!frame->array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         frame->length = frame->array->length;
-        if (frame->length > (state->managed.capacity - state->managed.used) / 2 + 1)
+        if (frame->length > (state->hot.managed.capacity - state->hot.managed.used) / 2 + 1)
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_array_lookup(state, frame->array, &hook, &method);
     } else {
         frame->record = ta_tag_kind(value.bits) == TA_RECORD ? ta_record_at(state, ref) : NULL;
         if (frame->record) ta_record_lookup(state, frame->record, &hook, &method);
-        if (!frame->members) frame->members = ta_allocate(&state->managed, sizeof *frame->members, _Alignof(ta_json_object_members));
+        if (!frame->members) frame->members = ta_allocate(&state->hot.managed, sizeof *frame->members, _Alignof(ta_json_object_members));
         if (!frame->members) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *frame->members = (ta_json_object_members){0};
         if (!ta_own_source_for(state, value, &frame->members->own)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -205,7 +205,7 @@ static bool ta_json_open_container(ta_tinyscript_invocation *state, ta_json_cont
     }
     uint8_t kind = ta_tag_kind(method);
     if (kind == TA_NATIVE || kind == TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    if (!(ref >= 1 && ref <= state->object_count)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!(ref >= 1 && ref <= state->hot.object_count)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     frame->handle = (uint32_t)ref;
     return true;
 }
@@ -248,8 +248,8 @@ static bool ta_json_key_text(ta_tinyscript_invocation *state, ta_json_output *ou
 
 bool ta_stringify_json(ta_tinyscript_invocation *state)
 {
-    ta_binary64 space = state->values[--state->value_count], replacer = state->values[--state->value_count];
-    ta_binary64 value = state->values[--state->value_count];
+    ta_binary64 space = state->hot.values[--state->hot.value_count], replacer = state->hot.values[--state->hot.value_count];
+    ta_binary64 value = state->hot.values[--state->hot.value_count];
     uint8_t replace_kind = ta_tag_kind(replacer.bits);
     if (replace_kind == TA_FUNCTION || replace_kind == TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_ordered_table list = {0};
@@ -274,7 +274,7 @@ bool ta_stringify_json(ta_tinyscript_invocation *state)
         if (!ta_string_view_at(state, ta_unpack_scalar(space), &indent)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (indent.units.length > 20) indent.units.length = 20;
     }
-    ta_json_output out = {.arena = &state->managed};
+    ta_json_output out = {.arena = &state->hot.managed};
     ta_json_container *frame = NULL, *spare = NULL;
     uint32_t depth = 0;
     uint8_t *active = NULL;
@@ -293,13 +293,13 @@ bool ta_stringify_json(ta_tinyscript_invocation *state)
             ta_json_container *next = spare;
             ta_json_object_members *members = next ? next->members : NULL;
             if (next) spare = next->previous;
-            else next = ta_allocate(&state->managed, sizeof *next, _Alignof(ta_json_container));
+            else next = ta_allocate(&state->hot.managed, sizeof *next, _Alignof(ta_json_container));
             if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             *next = (ta_json_container){.previous = frame, .members = members};
             if (!ta_json_open_container(state, next, value, keys)) return false;
             if (!active) {
-                size_t bytes = (size_t)state->object_count / 8 + 1;
-                active = ta_allocate(&state->managed, bytes, 1);
+                size_t bytes = (size_t)state->hot.object_count / 8 + 1;
+                active = ta_allocate(&state->hot.managed, bytes, 1);
                 if (!active) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 ta_zero(active, bytes);
             }
@@ -341,7 +341,7 @@ bool ta_stringify_json(ta_tinyscript_invocation *state)
         }
         if (!frame) break;
     }
-    ta_buffer *storage = ta_allocate(&state->managed, sizeof *storage, _Alignof(ta_buffer));
+    ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = out.text;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
