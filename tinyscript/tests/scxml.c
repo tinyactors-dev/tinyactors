@@ -30,14 +30,15 @@ enum {
     CAPTURE,
     DOM, DOM_WIRE, DOM_METADATA,
     IN_FUNCTION, EVENT, /* With SESSION_ID, CHART_NAME and PROCESSORS, the system variables. */
-    LOOP_BASE,
-    /* The chart's variables (its <data>, then <foreach> items it does not declare) follow. */
-    VARIABLE_BASE = LOOP_BASE + TA_COMPILE_MAX_CONTENT_NESTING
+    /* The chart's variables (its <data>, then <foreach> items it does not declare) follow, then a
+     * slot per <foreach> of the chart (chart_code.loop_base), the most that can nest. */
+    VARIABLE_BASE
 };
 
 typedef struct {
     const ta_image *image;
     uint32_t chart, expressions, states, slot_count;
+    uint32_t loop_base, loop_count; /* The slots of nested <foreach> copies. */
     ta_tinyscript_buffer wasm, prepared;
     ta_tinyscript_module *module;
     char (*script_names)[32];
@@ -252,6 +253,7 @@ static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
         ta_expression_info expr;
         if (ta_image_expression(code->image, (ta_chart_item){code->chart, i}, &expr) != TA_OK)
             return 0;
+        if (expr.kind == TA_EXPRESSION_ITEM && code->loop_count < TA_COMPILE_MAX_CONTENT_NESTING) ++code->loop_count;
         if (expr.kind == TA_EXPRESSION_ITEM && identifier(expr.source) && !protected_location(expr.source))
             add_variable(scripts, expr.source, false);
         code->uses_in = code->uses_in || mentions(expr.source, "In");
@@ -418,7 +420,8 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     status = TA_ERROR_UNSUPPORTED;
     if (!write_module(f, code, &scripts, compiler) || !(source = read_stream(f))) goto done;
     scripts.sources[0] = (ta_tinyscript_source){text("chart.ts"), text(source)};
-    code->slot_count = VARIABLE_BASE + scripts.variable_count - SYSTEM_VARIABLES;
+    code->loop_base = VARIABLE_BASE + scripts.variable_count - SYSTEM_VARIABLES;
+    code->slot_count = code->loop_base + code->loop_count;
     ta_tinyscript_compile_request request = {
         .sources = scripts.sources, .source_count = scripts.count + 1,
         .scripts = scripts.exports, .script_count = scripts.count, .workspace = scratch,
@@ -828,8 +831,8 @@ static ta_status log_text(const ta_datamodel_call *call, ta_expression expr, ta_
 static ta_status foreach_begin(const ta_datamodel_call *call, ta_expression expr,
                                ta_datamodel_loop *loop) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    if (instance->loops >= TA_COMPILE_MAX_CONTENT_NESTING) return TA_ERROR_NO_MEMORY;
-    uint32_t slot = LOOP_BASE + instance->loops;
+    if (instance->loops >= instance->code->loop_count) return TA_ERROR_NO_MEMORY;
+    uint32_t slot = instance->code->loop_base + instance->loops;
     uint32_t input = VALUE;
     if (evaluate(call, expr, 0) != TA_OK ||
         ta_tinyscript_save_result(instance->realm, input) != TA_TINYSCRIPT_OK ||
@@ -853,7 +856,7 @@ static ta_status foreach_begin(const ta_datamodel_call *call, ta_expression expr
 
 static ta_status foreach_item(const ta_datamodel_call *call, const ta_datamodel_loop *loop) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    if (loop->iter < LOOP_BASE || loop->iter >= LOOP_BASE + instance->loops)
+    if (loop->iter < instance->code->loop_base || loop->iter >= instance->code->loop_base + instance->loops)
         return TA_ERROR_INVALID;
     const uint32_t slots[] = {(uint32_t)loop->iter, FIELD_KEY};
     ta_tinyscript_value index = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = loop->i};
@@ -870,7 +873,7 @@ static ta_status foreach_item(const ta_datamodel_call *call, const ta_datamodel_
 
 static void foreach_end(const ta_datamodel_call *call, const ta_datamodel_loop *loop) {
     chart_instance *instance = (chart_instance *)(uintptr_t)call->instance;
-    if (!instance->loops || loop->iter != LOOP_BASE + instance->loops - 1) return;
+    if (!instance->loops || loop->iter != instance->code->loop_base + instance->loops - 1) return;
     ta_tinyscript_write_slot(instance->realm, (uint32_t)loop->iter, NULL);
     --instance->loops;
 }
