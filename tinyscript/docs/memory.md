@@ -552,6 +552,29 @@ more collections and block moves. The 18 workloads of `mise run
 callgrind` run in fixed workspaces and are unchanged (requests +44
 instructions, +0.0001 %).
 
+## 2026-12-04: a loop slot per `<foreach>`, not 64
+
+The session record holds a realm slot of 8 bytes for each slot the
+adapter asks for. The adapter used to keep 64 slots for nested
+`<foreach>` copies in every session, the most nesting the compiler
+allows (TA_COMPILE_MAX_CONTENT_NESTING). Each costs 8 bytes, so every
+session paid 512 bytes, though the benchmark charts have no
+`<foreach>`. The chart's variables now come right after the fixed
+slots, and after them comes one loop slot for each `<foreach>` of the
+chart: nesting cannot go deeper than that. The counter chart's session
+asks for 24 slots instead of 88. Same machine and method; 10,000
+sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|
+| counter | 2,129 (2,641) | 2,129 (2,641) | 2,128 | 2,128 | 648 | 1,015 |
+| policy | 2,145 (2,657) | 3,717 (4,229) | 2,144 | 2,704 | 1,048 | 1,590 |
+| user | 2,126 (2,638) | 3,422 (3,934) | 2,128 | 2,384 | 835 | 1,202 |
+| job | 4,276 (4,788) | 4,276 (4,788) | 3,856 | 3,856 | 2,468 | 2,468 |
+
+The previous section's figures are in parentheses. The engine is
+unchanged, so the counts of Callgrind's workloads are too.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
