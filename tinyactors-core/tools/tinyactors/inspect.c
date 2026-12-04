@@ -3,6 +3,8 @@
  * Freestanding. */
 #include "tool.h"
 
+#include "base/memory.h"
+
 #define T TA_CLI_TEXT
 
 static tool_open_request arguments_of(const tool *t) {
@@ -99,6 +101,41 @@ static ta_string_view kind_name(uint32_t kind) {
                                          : ta_string("charts");
 }
 
+/* The image's module table: each module's key, its size and the charts
+ * that declare it (by a TA_EXPRESSION_MODULE expression whose source is
+ * the key), by name, comma-separated. */
+static void module_table(tool *t, const ta_image_view *view, const ta_image *image) {
+    ta_report *report = &t->report;
+    ta_image_info info;
+    info.size = sizeof info;
+    ta_image_get_info(image, &info);
+    open_list(t, "modules", "module");
+    for (uint32_t m = 0; m < info.module_count; m++) {
+        ta_image_module_info module;
+        if (ta_image_module(image, m, &module) != TA_OK) continue;
+        ta_report_object(report, ta_string(""));
+        ta_report_text(report, ta_string("key"), module.key);
+        ta_report_number(report, ta_string("bytes"), module.text.length);
+        tool_text charts;
+        tool_text_init(t, &charts);
+        for (uint32_t c = 0; c < view->chart_count; c++) {
+            const ta_chart_record *chart = &view->charts[c];
+            for (uint32_t e = 0; e < chart->expression_count; e++) {
+                const ta_expression_record *expression = &view->expressions[chart->first_expression + e];
+                if (expression->kind != TA_EXPRESSION_MODULE) continue;
+                ta_string_view key = string_of(view, expression->source);
+                if (key.length != module.key.length || ta_memcmp(key.pointer, module.key.pointer, key.length)) continue;
+                if (tool_text_view(&charts).length) tool_text_append(&charts, ta_string(", "));
+                tool_text_append(&charts, string_of(view, chart->name));
+                break;
+            }
+        }
+        ta_report_text(report, ta_string("declaredBy"), tool_text_view(&charts));
+        ta_report_end(report);
+    }
+    ta_report_end(report);
+}
+
 void tool_inspect(tool *t) {
     if (tool_inspect_stored(t)) return; /* a snapshot or a blob (snapshot.c) */
     tool_opened opened;
@@ -147,6 +184,7 @@ void tool_inspect(tool *t) {
         ta_report_end(report);
     }
     ta_report_end(report);
+    module_table(t, view, &opened.image.image);
     open_list(t, "bootActors", "actor");
     for (uint32_t i = 0; i < view->actor_count; i++) {
         ta_report_object(report, ta_string(""));

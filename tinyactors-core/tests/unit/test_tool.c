@@ -161,6 +161,48 @@ static void test_refusals(void) {
     CHECK(has("errors", "cannot write no-such-directory/order.tai"));
 }
 
+/* Charts that declare modules: check attaches the image to quickjs and
+ * names the module it refuses; inspect lists the module table, disassemble
+ * each chart's declarations; run refuses a datamodel it does not have. */
+static void test_modules(void) {
+    CHECK(fixture_write("python.scxml", "<scxml " NS " datamodel='python' name='refund'><final id='done'/></scxml>"));
+    mkdir(fixture_path("lib"), 0755);
+    CHECK(fixture_write("lib/tax.mjs", "export const rate = 0.25;\n"));
+    CHECK(fixture_write("lib/pricing.mjs", "import { rate } from './tax.mjs';\n"
+                                           "export function total(net) { return net * (1 + rate); }\n"));
+    CHECK(fixture_write("lib/broken.mjs", "export function total(net) {\n  return net +;\n}\n"));
+    CHECK(fixture_write("priced.scxml", "<scxml " NS " datamodel='ecmascript' name='priced'>\n"
+                                        "<script src='lib/pricing.mjs'/><script src='lib/tax.mjs'/>\n"
+                                        "<datamodel><data id='due' expr='pricing.total(100)'/></datamodel>\n"
+                                        "<final id='paid'/></scxml>\n"));
+    CHECK(fixture_write("untaxed.scxml", "<scxml " NS " datamodel='ecmascript' name='untaxed'>\n"
+                                         "<script src='lib/pricing.mjs'/><final id='paid'/></scxml>\n"));
+    CHECK(fixture_write("broken-module.scxml", "<scxml " NS " datamodel='ecmascript' name='quote'>\n"
+                                               "<script src='lib/broken.mjs'/><final id='paid'/></scxml>\n"));
+    CHECK_EQUAL(run("check priced.scxml"), 0);
+    CHECK(has("output", "- **Valid**: yes"));
+    CHECK_EQUAL(run("compile priced.scxml -o priced.tai"), 0);
+    CHECK_EQUAL(run("inspect -f json priced.tai"), 0);
+    CHECK(has("output", "\"key\": \"lib/pricing.mjs\""));
+    CHECK(has("output", "\"key\": \"lib/tax.mjs\""));
+    CHECK(has("output", "\"declaredBy\": \"priced\""));
+    CHECK_EQUAL(run("disassemble -f json priced.tai"), 0);
+    CHECK(has("output", "\"module\": \"lib/pricing.mjs\""));
+    CHECK(has("output", "\"namespace\": \"pricing\""));
+    CHECK_EQUAL(run("expressions --kind module priced.tai"), 0);
+    CHECK(has("output", "lib/tax.mjs"));
+    /* what only quickjs finds: an import the image lacks, a syntax error */
+    CHECK_EQUAL(run("check untaxed.scxml"), 1);
+    CHECK(has("output", "- **Valid**: no"));
+    CHECK(has("output", "`./tax.mjs`, imported by `lib/pricing.mjs`, is not in the image"));
+    CHECK_EQUAL(run("check -f json broken-module.scxml"), 1);
+    CHECK(has("output", "\"valid\": false"));
+    CHECK(has("output", "lib/broken.mjs` line 2: SyntaxError"));
+    /* run's host has quickjs only */
+    CHECK_EQUAL(run("run python.scxml < /dev/null"), 1);
+    CHECK(has("errors", "chart `refund` declares datamodel `python`, which this host does not register"));
+}
+
 static void test_the_command_line(void) {
     CHECK_EQUAL(run("inspcet order.tai"), 2);
     CHECK(has("errors", "tinyactors: 'inspcet' is not a tinyactors command; did you mean 'inspect'?"));
@@ -1282,7 +1324,7 @@ static void write_shop(void) {
     ta_host *host;
     CHECK_EQUAL(test_host_new(&config, &host), TA_OK);
     uint32_t segment;
-    CHECK_EQUAL(ta_host_add_image(host, image, &segment), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){image, NULL}, &segment), TA_OK);
     ta_runtime_free_file(image);
     uint64_t ann = shop_spawn(host, segment, "cart-ann");
     uint64_t bob = shop_spawn(host, segment, "cart-bob");
@@ -1473,6 +1515,7 @@ int main(void) {
     RUN(test_the_image_as_c_and_to_standard_output);
     RUN(test_the_charts_records);
     RUN(test_refusals);
+    RUN(test_modules);
     RUN(test_the_command_line);
     RUN(test_disassemble_and_graph);
     RUN(test_graph_layout);

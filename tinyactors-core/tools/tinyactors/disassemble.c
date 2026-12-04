@@ -298,6 +298,38 @@ static void put_operands(operand_text *operands, const uint32_t *words) {
 
 /* ---- disassemble ------------------------------------------------------------------------- */
 
+/* The namespace a module declaration binds: the key's file name without
+ * ".mjs" (lib/pricing.mjs: pricing). */
+static ta_string_view namespace_of(ta_string_view key) {
+    uint32_t start = 0;
+    for (uint32_t i = 0; i < key.length; i++)
+        if (key.pointer[i] == '/') start = i + 1;
+    uint32_t end = key.length;
+    if (end - start > 4 && key.pointer[end - 4] == '.' && key.pointer[end - 3] == 'm' && key.pointer[end - 2] == 'j' &&
+        key.pointer[end - 1] == 's')
+        end -= 4;
+    return (ta_string_view){key.pointer + start, end - start};
+}
+
+/* The chart's TA_EXPRESSION_MODULE declarations: each module's key in the
+ * image's module table and the namespace it binds. */
+static void declaration_members(tool *t, const ta_image_view *view, const ta_chart_record *chart) {
+    ta_report *report = &t->report;
+    open_list(t, "declarations", "declaration");
+    for (uint32_t e = 0; e < chart->expression_count; e++) {
+        const ta_expression_record *expression = &view->expressions[chart->first_expression + e];
+        if (expression->kind != TA_EXPRESSION_MODULE) continue;
+        ta_string_view key = string_of(view, expression->source);
+        ta_report_object(report, ta_string(""));
+        ta_report_text(report, ta_string("kind"), tool_expression_kind_name(expression->kind));
+        ta_report_text(report, ta_string("module"), key);
+        ta_report_text(report, ta_string("namespace"), namespace_of(key));
+        ta_report_number(report, ta_string("line"), expression->line);
+        ta_report_end(report);
+    }
+    ta_report_end(report);
+}
+
 static void instruction_members(tool *t, const tool_opened *opened, uint32_t c) {
     const ta_image_view *view = view_of(opened);
     const ta_chart_record *chart = &view->charts[c];
@@ -308,6 +340,7 @@ static void instruction_members(tool *t, const tool_opened *opened, uint32_t c) 
         tool_complain(t, ta_string("out of memory"));
         return;
     }
+    declaration_members(t, view, chart);
     open_list(t, "instructions", "instruction");
     uint32_t end = chart->first_code + chart->code_count;
     for (uint32_t pc = chart->first_code; pc < end;) {

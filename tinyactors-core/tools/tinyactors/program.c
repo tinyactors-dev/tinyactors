@@ -61,10 +61,10 @@ static const ta_cli_option compile_options[] = {
 
 static const ta_string_view expression_kinds[] = {
     T("condition"), T("value"), T("location"), T("script"),
-    T("string"),    T("content"), T("item"),   T("global-script")};
+    T("string"),    T("content"), T("item"),   T("global-script"), T("module")};
 static const ta_cli_option expressions_options[] = {
     WARNINGS_AS_ERRORS, INCLUDE, CHART, SEGMENT,
-    [TOOL_EXPRESSIONS_KIND] = {T("kind"), 'k', TA_CLI_OPTION_CHOICE, TA_CLI_OPTION_REPEATABLE, 8,
+    [TOOL_EXPRESSIONS_KIND] = {T("kind"), 'k', TA_CLI_OPTION_CHOICE, TA_CLI_OPTION_REPEATABLE, 9,
                                expression_kinds, T("KIND"),
                                T("Keep only the expressions of KIND. Repeatable.")},
 };
@@ -319,13 +319,15 @@ static const ta_cli_command commands[TOOL_COMMAND_COUNT] = {
          T("INPUT..."), 1, TA_CLI_UNBOUNDED, OPTIONS(compile_options), EXAMPLES(compile_examples),
          EXITS(compile_exits)},
     [TOOL_COMMAND_CHECK] = {T("check"), T("Check that charts compile or that an image verifies"),
-                            T("Compiles the inputs, or verifies an image or every image of a snapshot. "
-                              "Writes nothing but whether they are valid and the diagnostics."),
+                            T("Compiles the inputs, or verifies an image or every image of a snapshot, and attaches "
+                              "an image to a host with quickjs, as run does, so a module that does not parse "
+                              "or evaluate, or imports what the image lacks, is refused with its file's name. "
+                              "Writes nothing but whether they are valid, the diagnostics and the refusal."),
                             T("INPUT..."), 1, TA_CLI_UNBOUNDED, OPTIONS(check_options),
                             EXAMPLES(check_examples), EXITS(input_exits)},
     [TOOL_COMMAND_INSPECT] =
         {T("inspect"), T("Show what an image, a snapshot or a blob holds"),
-         T("Shows an image's sections, charts and boot actors; it reads its inputs as the other "
+         T("Shows an image's sections, charts, module table and boot actors; it reads its inputs as the other "
            "commands do. Shows a snapshot's format, system, time, segments with their images and "
            "actors. Shows the datamodels' state of a snapshot too, decoded when it is CBOR. Shows "
            "the session a hibernation or export blob holds, the image it was written with and who "
@@ -577,7 +579,7 @@ ta_string_view tool_state_kind_name(uint32_t kind) {
 }
 
 ta_string_view tool_expression_kind_name(uint32_t kind) {
-    return kind >= TA_EXPRESSION_CONDITION && kind <= TA_EXPRESSION_GLOBAL_SCRIPT
+    return kind >= TA_EXPRESSION_CONDITION && kind <= TA_EXPRESSION_MODULE
                ? expression_kinds[kind - TA_EXPRESSION_CONDITION]
                : ta_string("unknown");
 }

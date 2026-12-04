@@ -2,6 +2,9 @@
  * Freestanding. */
 #include "tool.h"
 
+#include <tinyactors/datamodel_ecmascript.h>
+#include <tinyactors/host.h>
+
 #include "base/memory.h"
 
 /* The command's arguments as the inputs, with -W. */
@@ -106,15 +109,64 @@ void tool_compile(tool *t) {
     }
 }
 
+/* The image attached to a host with quickjs, as run attaches it: a module
+ * that does not parse or evaluate, or imports what the image lacks, is
+ * refused there, not by the compiler. The refusal's text, naming the
+ * module's file, goes to *refusal; TA_OK when the image attached. */
+static ta_status check_attach(tool *t, const tool_image *image, ta_string_view *refusal) {
+    static const unsigned char config[] = {0xa1, 0x68, 's', 'y', 's', 't', 'e', 'm', 'I', 'D', 0x65, 'c', 'h', 'e', 'c', 'k'};
+    enum { REFUSAL_ROOM = 1024 };
+    *refusal = (ta_string_view){"", 0};
+    ta_datamodel_ecmascript_config quickjs;
+    ta_memset(&quickjs, 0, sizeof quickjs);
+    quickjs.size = sizeof quickjs;
+    ta_datamodel_ecmascript *ecmascript = ta_datamodel_ecmascript_new(&quickjs);
+    if (!ecmascript) return TA_ERROR_NO_MEMORY;
+    ta_datamodel_binding datamodel = ta_datamodel_ecmascript_binding(ecmascript);
+    ta_host_environment environment;
+    ta_memset(&environment, 0, sizeof environment);
+    environment.size = sizeof environment;
+    environment.datamodel_count = 1;
+    environment.datamodels = &datamodel;
+    environment.allocator = t->platform->allocator;
+    ta_host *host = 0;
+    ta_status status = ta_host_create((ta_bytes){config, sizeof config}, &environment, &host);
+    if (status == TA_OK) {
+        void *room = ta_growable_arena_alloc(t->arena, REFUSAL_ROOM, 1);
+        ta_buffer text = {room, room ? REFUSAL_ROOM : 0, 0};
+        uint32_t segment = 0;
+        status = ta_host_add_image(host, &(ta_host_image_input){image->bytes, &text}, &segment);
+        if (status == TA_ERROR_UNSUPPORTED && room && text.length)
+            *refusal = (ta_string_view){(const char *)room,
+                                        (uint32_t)(text.length < text.capacity ? text.length : text.capacity)};
+        ta_host_free(host);
+    }
+    ta_datamodel_ecmascript_free(ecmascript);
+    return status;
+}
+
 void tool_check(tool *t) {
     tool_image image;
     ta_status status = tool_load(t, inputs_of(t), &image);
     if (t->exit == TOOL_EXIT_USAGE || t->exit == TOOL_EXIT_FAILURE) return;
+    ta_string_view refusal = {"", 0};
+    ta_status attached = TA_OK;
+    if (status == TA_OK && image.kind != TOOL_INPUT_SNAPSHOT) attached = check_attach(t, &image, &refusal);
+    if (attached == TA_ERROR_NO_MEMORY) {
+        tool_complain(t, ta_string("out of memory attaching the image"));
+        t->exit = TOOL_EXIT_FAILURE;
+        return;
+    }
     ta_report_list(&t->report, (ta_report_list_names){ta_string("inputs"), ta_string("input")});
     for (uint32_t i = 0; i < t->parsed->argument_count; i++)
         ta_report_text(&t->report, ta_string(""), t->parsed->arguments[i]);
     ta_report_end(&t->report);
-    ta_report_boolean(&t->report, ta_string("valid"), status == TA_OK);
+    ta_report_boolean(&t->report, ta_string("valid"), status == TA_OK && attached == TA_OK);
     if (status == TA_OK) report_summary(t, &image);
+    if (attached != TA_OK) {
+        ta_report_text(&t->report, ta_string("refused"),
+                       refusal.length ? refusal : ta_string(ta_status_name(attached) ? ta_status_name(attached) : "refused"));
+        t->exit = TOOL_EXIT_REFUSED;
+    }
     tool_report_diagnostics(t, &image);
 }
