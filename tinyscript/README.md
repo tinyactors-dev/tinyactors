@@ -143,16 +143,15 @@ make -C tinyscript bench
 make -C tinyscript callgrind
 ```
 
-QuickJS-ng is linked only to the benchmark executable. Both engines compile
-the same JavaScript, check the same numerical answer, and time the median of
-11 warm executions. The harness reports cold compilation and preparation
-separately. The samples exercise a numeric loop with and without a helper
-call and a branching reconnect policy. The Callgrind target checks the same
-answer and collects retired instructions inside each prepared invocation.
-It writes the raw profiles
-under `build/benchmark/callgrind/`. Set `VALGRIND` to use a specific executable.
+The default comparison uses vendored QuickJS-ng. A separate
+`callgrind-upstream` target accepts the path to Bellard’s QuickJS release.
+Both peers are benchmark-only dependencies. Each comparison checks equal
+results on six workloads including a reconnect policy, a generator and
+string construction. The Callgrind targets count instructions inside
+prepared invocations. Set `VALGRIND` to select the profiler executable.
 
-The compiler inlines eligible scalar helpers, including small helpers with
-multiple return paths. Preparation resolves locals, constants, and
-temporaries for scalar regions and can send a block result directly to
-its destination local. See [the benchmark results](bench/RESULTS.md).
+The compiler inlines eligible scalar helpers. During image preparation the
+interpreter binds numeric operands to registers and groups arithmetic,
+local writes and branches into blocks. A small fuel grant can still step
+through individual WASM instructions. See the [benchmark results and
+reproduction commands](bench/RESULTS.md).

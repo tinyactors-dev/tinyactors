@@ -1,47 +1,57 @@
 # Callgrind comparison
 
-Run `make -C tinyscript callgrind` with Valgrind on PATH. The harness compiles
-the checked-in JavaScript workloads, prepares each engine, and collects Callgrind
-`Ir` only within the selected engine’s invocation wrapper. It checks that both
-engines print the same answer before reporting counts. Compilation and image
-preparation are outside the measured region.
+Each engine compiles the same checked-in JavaScript and prepares the entry
+point before collection starts. Callgrind counts retired machine instructions
+(`Ir`) inside the invocation wrapper. The harness requires identical output
+for each pair. The two comparison binaries link the same Tinyscript library.
 
-Measured on 4 December 2026 on an AMD EPYC 9V74 running x86-64 Linux, with
-GCC 14.2.0 at `-O2` and Callgrind 3.24.0. QuickJS-ng 0.17.0 comes from the
-repository’s vendored source tree. Both engines returned `8999955000050000` for the
-two numeric loops, `2450000` for the reconnect policy and `29500500` for the deadline clamp.
-The generator collector checksum was `50035066` in both engines.
+Measured on 4 December 2026 on an AMD EPYC 9V74, x86-64 Linux, GCC 14.2.0
+at `-O2`, Callgrind 3.24.0. Upstream QuickJS is Bellard’s 2026-06-04
+release at `3d5e064e9dd67c70f7962836505a7fa067bf0a4e`, compiled with
+its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
-| Workload | Tinyscript instructions | QuickJS-ng instructions | Tinyscript change relative to QuickJS-ng |
-| --- | ---: | ---: | ---: |
-| Numeric loop | 150,900,935 | 155,584,112 | 3.0% fewer |
-| Numeric loop with a helper | 150,900,954 | 236,884,502 | 36.3% fewer |
-| Branching reconnect policy | 529,651,134 | 576,553,938 | 8.1% fewer |
-| Clamp remaining time to a retry interval with Math.min/max | 135,800,963 | 155,639,742 | 12.7% fewer |
-| Drive a generator through 10,000 yields and cancel through a yielding finalizer | 11,811,577 | 24,810,932 | 52.4% fewer |
-| Append report fragments and branch from a saved header | 2,783,594 | 3,445,453 | 19.2% fewer |
+| Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
+| --- | ---: | ---: | ---: | ---: |
+| Numeric loop | 61,800,767 | 83,279,226 | 155,584,112 | 25.8% |
+| Numeric loop with a helper | 61,800,785 | 156,179,616 | 236,884,502 | 60.4% |
+| Branching reconnect policy | 194,501,037 | 328,454,104 | 576,553,938 | 40.8% |
+| Clamp a retry deadline with Math.min/max | 26,400,875 | 95,503,909 | 155,639,733 | 72.4% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,181,144 | 20,179,998 | 24,810,932 | 69.4% |
+| Append status lines and branch from a saved header | 1,888,106 | 2,601,207 | 3,445,453 | 27.4% |
 
-The first scalar implementation retired 178,200,819 instructions on the
-numeric loop. Resolving arithmetic operands at image preparation removed
-stack traffic from execution. The helper is eligible for inlining, so calls
-and frame setup disappear from the second loop. The reconnect workload
-originally took 873,701,281 instructions. Its helper now runs in the caller's
-frame as a WASM block with a result. The prepared interpreter can move that
-result directly to the destination local, while fine-grained execution
-retains the original instructions for fuel accounting. The deadline loop uses standard WASM
-min/max instructions for known numeric arguments, eliminating two JavaScript calls per iteration.
+## Reproduce
 
-The collector uses the same source, values and cancellation step in both engines.
-The C driver includes the final yield and terminal return in the checksum. For
-QuickJS it caches the iterator methods and property atoms and reads each iterator
-result through the public C API. For Tinyscript it uses the public scalar
-run/resume API. The measurement includes the different costs of those embedding
-interfaces. The initial lowering took 11,421,194 instructions on this workload.
-A normal resume now carries its value on the WASM stack. Writing a pending
-completion to frame locals is needed only when control transfers to cleanup.
+From the repository root, with SXML and Valgrind on PATH:
 
-The fragments workload appends 2,048 status lines. It retains the header
-after line 32 and later appends to that saved value. Both engines return
-a length checksum of 12,675. Tinyscript can extend the last prefix in a
-backing buffer. A branch from an older prefix gets separate storage.
-Startup, general JavaScript objects and SCXML remain unmeasured.
+```sh
+git clone https://github.com/bellard/quickjs.git /tmp/tinyscript-quickjs
+git -C /tmp/tinyscript-quickjs checkout 3d5e064e9dd67c70f7962836505a7fa067bf0a4e
+make -C tinyscript -j8 callgrind-upstream UPSTREAM_QUICKJS=/tmp/tinyscript-quickjs
+make -C tinyscript -j8 callgrind
+```
+
+The upstream target saves profiles and checksums under
+`build/benchmark/upstream/callgrind/`. The QuickJS-ng target writes to
+`build/benchmark/callgrind/`. Within each directory, each engine and workload
+has its own result, Callgrind profile and log.
+
+## What changed
+
+Before register blocks, Tinyscript retired 150,900,935 instructions on the
+numeric loop and 529,651,134 on reconnect. Both exceeded upstream QuickJS.
+Image preparation now assigns registers to constants and expression
+temporaries and groups adjacent assignments and branches. A loop carries
+values straight into the next assignment. Its operand locations and branch
+destinations are resolved once per prepared module. When a fuel slice ends
+inside a block, execution resumes from the original WASM instructions.
+
+The numeric loops both return 89,999,550,000,500,000, reconnect returns
+2,450,000, and the deadline clamp returns 29,500,500. The generator checksum
+is 50,035,066. Its driver includes the final yield and terminal return, caches
+QuickJS iterator methods and property atoms, and uses each engine’s public C
+API. The fragments workload appends 2,048 status lines and retains the header
+after line 32. Appending to the saved header preserves the full report. Its
+length checksum is 12,675.
+
+These counts describe warm invocation on these workloads. Startup, general
+JavaScript objects, collection pauses and SCXML workloads remain unmeasured.
