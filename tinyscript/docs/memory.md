@@ -403,6 +403,32 @@ collector, 11,052,426 to 11,092,430 instructions (+0.36 %, 4 a call, in
 of intrinsics the interpreter runs inline; tested before
 `script_environment`, it cost up to 2.2 % on six workloads.
 
+## 2026-12-04: the function table sized from the image
+
+d-runtime-function-limit: a prepared module's function table (its
+imports, then its defined functions) was a fixed array of 523 entries in
+the module, sized for 256 defined functions and every intrinsic and
+literal field; the type table was bounded the same way. Prepare now
+allocates both from the image's own counts in the module's workspace, so
+an image of more than 256 functions loads, and a module pays 232 B per
+function instead of 121,336 B for the array: collector's module has 5
+entries (1,160 B), requests' 49 (11,368 B). Sessions share their module,
+so bytes per session do not change:
+
+| Chart | Tinyscript resident idle | After one event | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|
+| counter | 10,082 | 10,082 | 2,652 | 3,040 | 648 | 1,015 |
+| policy | 10,098 | 10,146 | 2,944 | 3,518 | 1,048 | 1,590 |
+| user | 10,079 | 10,079 | 3,724 | 4,708 | 835 | 1,202 |
+| job | 13,650 | 13,650 | 6,680 | 7,008 | 2,468 | 2,468 |
+
+The same run without the change gives the same numbers; the 32 B more
+than the previous section's came with the commits in between.
+
+Callgrind: every workload unchanged but dispatch, +100,000 instructions
+(+0.29 %, one load per return-table lookup, which now reaches the
+function through the module's pointer to its table).
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

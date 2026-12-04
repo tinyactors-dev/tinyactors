@@ -114,7 +114,7 @@ static bool ta_value_type(uint8_t kind)
 static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     module->type_count = ta_unsigned(input);
-    if (module->type_count > TA_MAX_TYPES || module->type_count > (input->bytes.length - input->position) / 3) return false;
+    if (module->type_count > (input->bytes.length - input->position) / 3) return false;
     module->types = ta_allocate(arena, module->type_count * sizeof *module->types, _Alignof(ta_type));
     if (module->type_count && !module->types) return false;
     for (uint32_t index = 0; index < module->type_count; ++index) {
@@ -136,10 +136,33 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_ar
     return true;
 }
 
-static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
+/* The function table, imports then defined functions, in the module's arena: the imports' entries
+ * first, then the defined ones appended. The two allocations are adjacent unless the image puts a
+ * section between them, which the order of sections rules out; a copy covers the other case. */
+static bool ta_reserve_functions(ta_tinyscript_module *module, uint32_t count, ta_arena *arena)
+{
+    size_t bytes = (size_t)count * sizeof *module->functions;
+    ta_prepared_function *table = module->functions;
+    uint32_t kept = module->function_count;
+    if (table && (const uint8_t *)(table + kept) == arena->data + arena->used) {
+        if (count - kept > (arena->capacity - arena->used) / sizeof *table) return false;
+        arena->used += (size_t)(count - kept) * sizeof *table;
+    } else {
+        if (count > (arena->capacity - arena->used) / sizeof *table) return false;
+        table = ta_allocate(arena, bytes, _Alignof(ta_prepared_function));
+        if (count && !table) return false;
+        if (kept) ta_copy(table, module->functions, (size_t)kept * sizeof *table);
+    }
+    if (count > kept) ta_zero(table + kept, (size_t)(count - kept) * sizeof *table);
+    module->functions = table;
+    return true;
+}
+
+static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     module->import_count = ta_unsigned(input);
-    if (module->import_count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return false;
+    if (module->import_count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS ||
+        !ta_reserve_functions(module, module->import_count, arena)) return false;
     for (uint32_t index = 0; index < module->import_count; ++index) {
         if (!ta_equal(ta_read_name(input), ta_text("tinyscript"))) return false;
         ta_bytes name = ta_read_name(input);
@@ -176,10 +199,13 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module)
     return true;
 }
 
-static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module)
+static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
-    if (count > TA_MAX_FUNCTIONS) return false;
+    module->function_count = module->import_count;
+    /* Each declaration takes at least a byte of the section. */
+    if (count > input->bytes.length - input->position || !ta_reserve_functions(module, count + module->import_count, arena))
+        return false;
     module->function_count = count + module->import_count;
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t type = ta_unsigned(input);
@@ -249,7 +275,7 @@ static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
 static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
 {
     uint32_t count = ta_unsigned(input);
-    if (count > TA_MAX_FUNCTIONS + 2u) return false;
+    if (count > module->function_count - module->import_count + 2u) return false; /* Each function once, memory, the tag. */
     for (uint32_t export_index = 0; export_index < count; ++export_index) {
         ta_bytes name = ta_read_name(input);
         uint8_t kind = ta_byte(input);
@@ -817,8 +843,8 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         last_section = (uint8_t)order;
         switch (kind) {
             case 1: if (!ta_decode_types(&section, module, arena)) return false; break;
-            case 2: if (!ta_decode_imports(&section, module)) return false; break;
-            case 3: if (!ta_decode_functions(&section, module)) return false; break;
+            case 2: if (!ta_decode_imports(&section, module, arena)) return false; break;
+            case 3: if (!ta_decode_functions(&section, module, arena)) return false; break;
             case 4: if (!ta_decode_tables(&section, module, arena)) return false; break;
             case 5: {
                 uint32_t memories = ta_unsigned(&section);

@@ -8,7 +8,6 @@
 #include "heap.h"
 
 enum {
-    TA_MAX_TYPES = TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + 2,
     TA_CONTROL_DEPTH = 256,
     TA_FRAME_DEPTH = 128,
     TA_REGION_OPERATIONS = 8,
@@ -120,7 +119,7 @@ struct ta_tinyscript_module {
     ta_funcref_table *tables;
     uint32_t table_count;
     ta_type *types;
-    ta_prepared_function functions[TA_MAX_TYPES];
+    ta_prepared_function *functions; /* Imports, then defined functions: sized from the image at prepare. */
     ta_bytes data;
     const ta_type **tags;
     uint32_t tag_count, exception_tag; /* Exported JS tag, one-based. */

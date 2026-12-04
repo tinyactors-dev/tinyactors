@@ -1449,6 +1449,77 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
+/* The runtime sizes its function table from the image: 600 defined functions, each returning its
+ * index, and a main that calls and sums them all, load and run. */
+static void wasm_unsigned(ta_buffer *out, uint32_t value)
+{
+    do {
+        uint8_t byte = (uint8_t)(value & 0x7f);
+        value >>= 7;
+        out->data[out->length++] = (uint8_t)(byte | (value ? 0x80 : 0));
+    } while (value);
+}
+
+static void wasm_section(ta_buffer *out, uint8_t kind, const ta_buffer *body)
+{
+    out->data[out->length++] = kind;
+    wasm_unsigned(out, (uint32_t)body->length);
+    memcpy(out->data + out->length, body->data, body->length);
+    out->length += body->length;
+}
+
+static int many_functions(regions memory)
+{
+    enum { DEFINED = 600 };
+    static uint8_t image[32768], scratch[16384];
+    static const uint8_t header[] = {0,97,115,109,1,0,0,0, 0,17,14,'t','i','n','y','s','c','r','i','p','t','.','a','b','i',1,0,
+                                     1,5,1,96,0,1,124};
+    ta_buffer out = {image, sizeof image, 0}, body = {scratch, sizeof scratch, 0};
+    memcpy(image, header, sizeof header);
+    out.length = sizeof header;
+    wasm_unsigned(&body, DEFINED + 1);
+    for (uint32_t i = 0; i <= DEFINED; ++i) wasm_unsigned(&body, 0);
+    wasm_section(&out, 3, &body);
+    static const uint8_t exports[] = {1,4,'m','a','i','n',0};
+    body.length = 0;
+    memcpy(scratch, exports, sizeof exports);
+    body.length = sizeof exports;
+    wasm_unsigned(&body, DEFINED);
+    wasm_section(&out, 7, &body);
+    body.length = 0;
+    wasm_unsigned(&body, DEFINED + 1);
+    for (uint32_t i = 0; i < DEFINED; ++i) {
+        double value = i;
+        body.data[body.length++] = 11; /* Body size: no locals, f64.const, end. */
+        body.data[body.length++] = 0;
+        body.data[body.length++] = 0x44;
+        memcpy(body.data + body.length, &value, sizeof value);
+        body.length += sizeof value;
+        body.data[body.length++] = 0x0b;
+    }
+    uint8_t main_code[4096];
+    ta_buffer code = {main_code, sizeof main_code, 0};
+    code.data[code.length++] = 0;
+    for (uint32_t i = 0; i < DEFINED; ++i) {
+        code.data[code.length++] = 0x10;
+        wasm_unsigned(&code, i);
+        if (i) code.data[code.length++] = 0xa0; /* f64.add */
+    }
+    code.data[code.length++] = 0x0b;
+    wasm_unsigned(&body, (uint32_t)code.length);
+    memcpy(body.data + body.length, main_code, code.length);
+    body.length += code.length;
+    wasm_section(&out, 10, &body);
+    ta_tinyscript_prepare_request prepare = {{image, out.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome result;
+    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
+                 run_export(realm, "main", NULL, 0, &result) == TA_TINYSCRIPT_DONE && result.number == DEFINED * (DEFINED - 1) / 2,
+                 "an image of more than 256 functions loads and runs");
+}
+
 static int wasm_start(regions memory)
 {
     uint8_t bytes[] = {
@@ -1748,7 +1819,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
