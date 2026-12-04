@@ -59,7 +59,7 @@ static bool ta_head_target(const ta_reader *reader, ta_body *body, ta_head_assig
 static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     ta_function *fn = body->function;
-    uint32_t source = ta_frame_local(fn, TA_DYNAMIC), kind = ta_frame_local(fn, TA_BOOLEAN);
+    uint32_t source = ta_frame_local(fn, TA_DYNAMIC), kind = ta_frame_local(fn, TA_DYNAMIC);
     scope->record = (ta_iterator_slots){ta_frame_local(fn, TA_DYNAMIC), ta_frame_local(fn, TA_DYNAMIC)};
     scope->generic = ta_frame_local(fn, TA_BOOLEAN);
     if (source == UINT32_MAX || kind == UINT32_MAX || scope->record.iterator == UINT32_MAX ||
@@ -69,39 +69,29 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_writer *w = &body->writer;
     ta_index_instruction(w, TA_OP_LOCAL_SET, source);
     ta_open_label(body, TA_OP_BLOCK); /* after IteratorClose */
-    /* Built-in when tagged with a kind in {string 3, set 4, map 6, array 7, iterator 8}. */
-    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, 40);
-    ta_write_byte(w, TA_OP_I64_SHR_U);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(0) >> 40);
-    ta_write_byte(w, TA_OP_I64_EQ);
+    /* Built-in when tagged with a kind in {string 3, set 4, map 6, array 7,
+     * iterator 8}: the high word less the string's tag is below 6 and selects
+     * a bit of the mask. A shift count wraps, so the range test comes too. */
     ta_index_instruction(w, TA_OP_LOCAL_GET, source);
     ta_write_byte(w, TA_OP_I64_CONST);
     ta_write_signed64(w, 32);
     ta_write_byte(w, TA_OP_I64_SHR_U);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_STRING) >> 32);
+    ta_write_byte(w, TA_OP_I64_SUB);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, TA_ITERATOR - TA_STRING + 1);
+    ta_write_byte(w, TA_OP_I64_LT_U);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, 1 << (TA_STRING - TA_STRING) | 1 << (TA_SET - TA_STRING) | 1 << (TA_MAP - TA_STRING) |
+                         1 << (TA_ARRAY - TA_STRING) | 1 << (TA_ITERATOR - TA_STRING));
+    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
+    ta_write_byte(w, TA_OP_I64_SHR_U);
     ta_write_byte(w, TA_OP_I32_WRAP_I64);
-    ta_integer(w, 255);
     ta_write_byte(w, TA_OP_I32_AND);
-    ta_integer(w, TA_STRING);
-    ta_write_byte(w, TA_OP_I32_SUB);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
-    ta_integer(w, TA_ITERATOR - TA_STRING + 1);
-    ta_write_byte(w, TA_OP_I32_LT_U);
-    ta_write_byte(w, TA_OP_I32_AND);
-    ta_integer(w, 1u << (TA_STRING - TA_STRING) | 1u << (TA_SET - TA_STRING) | 1u << (TA_MAP - TA_STRING) |
-                  1u << (TA_ARRAY - TA_STRING) | 1u << (TA_ITERATOR - TA_STRING));
-    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
-    ta_write_byte(w, TA_OP_I32_SHR_U);
-    ta_integer(w, 1);
-    ta_write_byte(w, TA_OP_I32_AND);
-    ta_write_byte(w, TA_OP_I32_AND);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
     ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, scope->generic);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, kind);
-    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_index_instruction(w, TA_OP_LOCAL_TEE, scope->generic);
     ta_empty_block(w, TA_OP_IF);
     ta_read_protocol_property(body, source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
     ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.method);
@@ -110,9 +100,13 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.iterator);
     ta_read_protocol_property(body, scope->record.iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, scope->record.method);
-    ta_write_byte(w, TA_OP_ELSE);
+    /* The built-in cursor of a protocol loop is an empty iterator: its first
+     * step ends, and the end hands the step to the protocol. */
+    ta_dynamic_constant(w, TA_NULL);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, source);
+    ta_write_byte(w, TA_OP_END);
     ta_index_instruction(w, TA_OP_LOCAL_GET, source);
-    ta_integer(w, TA_ITER_DEFAULT);
+    ta_integer(w, TA_ITER_OPTIONAL);
     ta_call_intrinsic(body, TA_INTRINSIC_ITER_MAKE);
     return true;
 }
@@ -123,24 +117,27 @@ static bool ta_open_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
 static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_slots cursor)
 {
     ta_writer *w = &body->writer;
+    /* Nothing comes between the loop and the step: a register block takes
+     * the guarded ITER_STEP only at its start. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.iterator);
+    ta_call_intrinsic(body, TA_INTRINSIC_ITER_STEP);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method); /* The shape the register blocks take. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.method);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(0)); /* End is distinct from a yielded undefined. */
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_empty_block(w, TA_OP_IF); /* ended */
     ta_index_instruction(w, TA_OP_LOCAL_GET, scope->generic);
-    ta_empty_block(w, TA_OP_IF);
+    ta_write_byte(w, TA_OP_I32_EQZ);
+    ta_index_instruction(w, TA_OP_BR_IF, 2); /* ended, loop, stop */
     ta_dispatch_no_arguments(body, scope->record.iterator, scope->record.method);
     ta_call_intrinsic(body, TA_INTRINSIC_REQUIRE_OBJECT);
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
-    ta_index_instruction(w, TA_OP_BR_IF, 3); /* if, loop, stop, after */
+    ta_index_instruction(w, TA_OP_BR_IF, 3); /* ended, loop, stop, after */
     ta_read_protocol_property(body, cursor.method, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
     ta_index_instruction(w, TA_OP_LOCAL_SET, cursor.method);
-    ta_write_byte(w, TA_OP_ELSE);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, cursor.iterator);
-    ta_call_intrinsic(body, TA_INTRINSIC_ITER_STEP);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, cursor.method);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(0)); /* End is distinct from a yielded undefined. */
-    ta_write_byte(w, TA_OP_I64_EQ);
-    ta_index_instruction(w, TA_OP_BR_IF, 2); /* if, loop, stop */
     ta_write_byte(w, TA_OP_END);
 }
 
@@ -210,7 +207,6 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (protocol) {
         if (!ta_open_protocol(reader, body, scope)) return false;
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
-        ta_write_byte(&body->writer, TA_OP_END);
     } else ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, receiver);
     if (indexed) {
         ta_number_constant(&body->writer, 0);
