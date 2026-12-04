@@ -377,7 +377,8 @@ printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/num
 test "$("$binary" run "$scratch/number.js")" = 7.5
 printf '%s\n' 'export function main() { const n = 1; n = 2; return n; }' > "$scratch/invalid.js"
 if "$binary" run "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'cannot assign to const' "$scratch/error"
+grep -q 'uncaught exception' "$scratch/error"
+test "$("$binary" run tests/immutable-bindings.js)" = 0
 printf '%s' '\000asm\001\000' > "$scratch/invalid.wasm"
 if "$binary" run "$scratch/invalid.wasm" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'invalid or unsupported WebAssembly image' "$scratch/error"

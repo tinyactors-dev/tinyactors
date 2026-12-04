@@ -2094,15 +2094,15 @@ static void ta_set_binding(ta_body *body, const ta_binding *b)
 static bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding, uint8_t opcode,
                             ta_update_result result)
 {
-    if (binding && binding->module && !binding->writable) {
+    if (binding && !binding->writable) {
         reader->position += 2;
         ta_get_binding(body, binding);
         ta_box_value(body, binding->type);
         ta_integer(&body->writer, 0);
         ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
-        return ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only module binding"));
+        return ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only binding"));
     }
-    if (!binding || !binding->writable || (binding->type != TA_NUMBER &&
+    if (!binding || (binding->type != TA_NUMBER &&
         binding->type != TA_DYNAMIC && binding->type != TA_BIGINT))
         return ta_widen_binding(reader, body, binding, "update needs a writable numeric or dynamically typed local");
     uint32_t saved = 0;
@@ -4261,14 +4261,13 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
 {
     ta_binding *binding = operation.binding;
     uint8_t opcode = operation.opcode;
-    bool readonly = binding->module && !binding->writable;
-    if (!binding->writable && !readonly) return ta_error(reader, "cannot assign to const");
+    bool readonly = !binding->writable;
     reader->position += 2;
     uint32_t rhs = reader->position;
     size_t start = body->writer.output->length;
-    bool late_read = !binding->cell && !binding->module && binding->type == TA_NUMBER &&
+    bool late_read = !readonly && !binding->cell && !binding->module && binding->type == TA_NUMBER &&
         (opcode == TA_OP_F64_ADD || opcode == TA_OP_F64_MUL);
-    if (binding->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
+    if (binding->cell && !readonly) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
     if (opcode != 0 && !late_read) {
         ta_get_binding(body, binding);
         if (readonly) ta_box_value(body, binding->type);
@@ -4296,8 +4295,16 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ARITHMETIC);
         }
         if (readonly) {
-            if (!binding->imported) ta_check_initialized(body, binding->flag);
-            if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only module binding"))) return false;
+            /* A simple assignment evaluates its RHS before SetMutableBinding
+             * observes a local TDZ. A compound assignment has already read it.
+             * Import aliases always reject SetMutableBinding directly. */
+            if (!opcode && !binding->imported) {
+                if (binding->cell) {
+                    ta_get_binding(body, binding);
+                    ta_write_byte(&body->writer, TA_OP_DROP);
+                } else ta_check_initialized(body, binding->flag);
+            }
+            if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only binding"))) return false;
         } else ta_set_binding(body, binding);
         return ta_end_statement(reader);
     }
