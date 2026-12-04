@@ -23,13 +23,21 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     bool shared = ta_take(reader, "var");
     bool writable = shared || ta_take(reader, "let");
     if (!writable && !ta_expect(reader, "const")) return false;
-    ta_bytes name;
-    if (!ta_identifier(reader, &name) || !ta_expect(reader, "of")) return false;
-    ta_binding *hoisted = ta_local(body, name);
-    if ((shared ? (!hoisted || hoisted->declaration != UINT32_MAX) : hoisted != NULL) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+    ta_bytes name = {0};
+    ta_binding *hoisted = NULL;
+    uint32_t pattern = 0; /* One past the pattern's opening token, or 0 for a single name. */
+    if (ta_pattern_head(ta_peek(reader))) {
+        pattern = reader->position + 1;
+        reader->position = ta_pattern_close(reader->source, reader->position) + 1;
+        if (!ta_expect(reader, "of")) return false;
+    } else {
+        if (!ta_identifier(reader, &name) || !ta_expect(reader, "of")) return false;
+        hoisted = ta_local(body, name);
+        if ((shared ? (!hoisted || hoisted->declaration != UINT32_MAX) : hoisted != NULL) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
         ta_equal(name, ta_text("console")) || (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
-        return ta_error(reader, "shadowing is outside the initial profile");
-    if (!shared) body->initializing = name;
+            return ta_error(reader, "shadowing is outside the initial profile");
+    }
+    if (!shared && !pattern) body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = (ta_bytes){0};
     if (!ta_expect(reader, ")")) return false;
@@ -49,7 +57,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     fn->local_types[fn->local_count++] = indexed ? type : TA_ITERATOR;
     if (indexed) fn->local_types[fn->local_count++] = TA_NUMBER;
     fn->local_types[fn->local_count++] = value_type;
-    if (!shared) {
+    if (!shared && !pattern) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
         body->bindings[body->binding_count++] = (ta_binding){.name = name, .slot = value, .type = value_type, .writable = writable};
     }
@@ -82,7 +90,23 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_write_byte(&body->writer, TA_OP_F64_ADD);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, index);
     } else ta_loop_iterator_value(body, receiver, value);
-    if (shared) {
+    if (pattern) {
+        /* Each iteration binds the pattern's names afresh from the value. */
+        uint32_t source = value;
+        if (value_type != TA_DYNAMIC) {
+            source = ta_frame_local(fn, TA_DYNAMIC);
+            if (source == UINT32_MAX) return ta_error(reader, "for-of exceeds local limit");
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
+            ta_box_value(body, value_type);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
+        }
+        uint32_t after = reader->position;
+        reader->position = pattern - 1;
+        uint8_t kind = shared ? TA_PATTERN_VAR : writable ? TA_PATTERN_LET : TA_PATTERN_CONST;
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind})) return false;
+        reader->position = after;
+        scope->body_bindings = body->binding_count;
+    } else if (shared) {
         if (hoisted->cell) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, hoisted->slot);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
         ta_box_value(body, value_type);
@@ -282,6 +306,11 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (ta_for_in_head(reader)) return ta_for_in(reader, body, scope);
     if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) && reader->position + 2 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 2], "of")) return ta_for_of(reader, body, scope);
+    if ((ta_is(ta_peek(reader), "let") || ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "var")) &&
+        reader->position + 1 < reader->source->count && ta_pattern_head(reader->source->tokens[reader->position + 1])) {
+        uint32_t close = ta_pattern_close(reader->source, reader->position + 1);
+        if (close + 1 < reader->source->count && ta_is(reader->source->tokens[close + 1], "of")) return ta_for_of(reader, body, scope);
+    }
     ta_token head = ta_peek(reader);
     if ((ta_is(head, "let") || ta_is(head, "const")) && head.statement_end) {
         ta_tokens header = *reader->source;
@@ -579,7 +608,19 @@ static bool ta_for_update(ta_reader *reader, ta_body *body, const ta_scope *scop
 
 static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
 {
-    if (ta_take(reader, "(")) {
+    bool parenthesized = ta_take(reader, "(");
+    if (parenthesized && ta_pattern_head(ta_peek(reader))) {
+        /* catch ({message}): the thrown value binds through the pattern, in the catch's scope. */
+        uint32_t close = ta_pattern_close(reader->source, reader->position);
+        uint32_t source = ta_frame_local(body->function, TA_DYNAMIC);
+        if (type != TA_DYNAMIC) return ta_error(reader, "a numeric catch binding cannot be a pattern");
+        if (source == UINT32_MAX) return ta_error(reader, "catch binding exceeds local limit");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_LET})) return false;
+        reader->position = close + 1;
+        return ta_expect(reader, ")");
+    }
+    if (parenthesized) {
         ta_bytes name;
         if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
         if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");

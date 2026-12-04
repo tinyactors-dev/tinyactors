@@ -154,6 +154,7 @@ test "$("$binary" run tests/array-concat.js)" = 0
 test "$("$binary" run tests/json-raw.js)" = 0
 test "$("$binary" run tests/logical-assignment.js)" = 0
 test "$("$binary" run tests/destructuring-declarations.js)" = 0
+test "$("$binary" run tests/destructuring-heads.js)" = 0
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
 test "$("$binary" run tests/images/native-ids.wasm)" = 0
 test "$("$binary" run tests/function-properties.js)" = 0
