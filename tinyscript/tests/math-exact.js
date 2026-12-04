@@ -12,6 +12,9 @@ export function main() {
       mul(4294967294, 5) !== -10 || mul(2147483648, -1) !== -2147483648 ||
       Math.imul("4", true) !== 4 || Reflect.apply(mul, null, [4, 6]) !== 24 ||
       mul(5) !== 0) return 2;
+  if (Math.imul() !== 0 || Math.imul(3) !== 0 || Math.clz32() !== 32) return 11;
+  const operand = [2];
+  if (Math.imul(operand, 3, operand[0] = 4) !== 12 || Math.clz32(operand, operand[0] = 1) !== 31) return 12;
   if (Math.sign("-9") !== -1 || Math.sign(Infinity) !== 1 ||
       1 / Math.sign(-0) !== -Infinity || !Number.isNaN(Math.sign())) return 3;
   if (Math.round(0.49999999999999994) !== 0 || Math.round(1.5) !== 2 ||

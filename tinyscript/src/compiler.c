@@ -1673,6 +1673,18 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     return true;
 }
 
+/* The same lowering handles an eager immutable operand and a reference
+ * converted after all argument expressions have run. Word methods consume
+ * ToUint32 operands and apply the operation once the last word is present. */
+static void ta_lower_math_operand(ta_body *body, uint8_t kind, uint8_t opcode, bool prior)
+{
+    if (kind == TA_MATH_WORD) ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_INT32);
+    else if (kind == TA_MATH_UNARY || prior) {
+        ta_write_byte(&body->writer, opcode);
+        if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(&body->writer, TA_OP_F64_PROMOTE_F32);
+    }
+}
+
 /* A prefix of immutable primitives can fold directly on the operand stack.
  * A reference can change while a later argument runs. Keep it and the
  * remaining operands until all argument expressions have finished. */
@@ -1683,7 +1695,8 @@ static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *ex
     uint8_t input = expr->types[--expr->depth];
     uint8_t kind = ta_math_methods[call->function].kind;
     uint8_t opcode = ta_math_methods[call->function].opcode;
-    if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas)) {
+    if (kind == TA_MATH_HOST || (kind == TA_MATH_UNARY && call->commas) ||
+        (kind == TA_MATH_WORD && call->commas >= (opcode == TA_OP_I32_MUL ? 2u : 1u))) {
         if (input != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
         return true;
     }
@@ -1696,10 +1709,7 @@ static bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *ex
     if (input == TA_BOOLEAN || input == TA_NULL) ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
     else if (input == TA_VOID) ta_number_constant(&body->writer, ta_binary64_nan());
     else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
-    if (kind == TA_MATH_UNARY || call->commas) {
-        ta_write_byte(&body->writer, opcode);
-        if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(&body->writer, TA_OP_F64_PROMOTE_F32);
-    }
+    ta_lower_math_operand(body, kind, opcode, call->commas != 0);
     return true;
 }
 
@@ -2900,7 +2910,7 @@ static bool ta_finish_math(ta_reader *reader, ta_body *body, const ta_operator *
     uint8_t opcode = ta_math_methods[call->function].opcode;
     if (kind == TA_MATH_HOST) {
         ta_call_intrinsic(body, TA_INTRINSIC_RANDOM_NEXT);
-    } else if (!argc) {
+    } else if (!argc && kind != TA_MATH_WORD) {
         double identity = opcode == TA_OP_F64_MIN ? ta_binary64_infinity() :
             opcode == TA_OP_F64_MAX ? -ta_binary64_infinity() : ta_binary64_nan();
         ta_number_constant(&body->writer, identity);
@@ -2917,11 +2927,14 @@ static bool ta_finish_math(ta_reader *reader, ta_body *body, const ta_operator *
                 ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
             }
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
-            if (kind == TA_MATH_UNARY || i || argc > pending) {
-                ta_write_byte(&body->writer, opcode);
-                if (opcode == TA_OP_F32_DEMOTE_F64) ta_write_byte(&body->writer, TA_OP_F64_PROMOTE_F32);
-            }
+            ta_lower_math_operand(body, kind, opcode, i || argc > pending);
         }
+    }
+    if (kind == TA_MATH_WORD) {
+        unsigned arity = opcode == TA_OP_I32_MUL ? 2u : 1u;
+        for (unsigned i = argc; i < arity; ++i) ta_integer(&body->writer, 0);
+        ta_write_byte(&body->writer, opcode);
+        ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
     }
     return true;
 }

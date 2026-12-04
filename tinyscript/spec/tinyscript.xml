@@ -590,7 +590,7 @@
     <method name="atanh" implementation="planned"/>
     <method name="cbrt" implementation="planned"/>
     <method name="ceil" implementation="unary" opcode="f64.ceil"/>
-    <method name="clz32" implementation="native"/>
+    <method name="clz32" implementation="word" opcode="i32.clz"/>
     <method name="cos" implementation="planned"/>
     <method name="cosh" implementation="planned"/>
     <method name="exp" implementation="planned"/>
@@ -599,7 +599,7 @@
     <method name="floor" implementation="unary" opcode="f64.floor"/>
     <method name="fround" implementation="unary" opcode="f32.demote_f64"/>
     <method name="hypot" implementation="planned"/>
-    <method name="imul" implementation="native"/>
+    <method name="imul" implementation="word" opcode="i32.mul"/>
     <method name="log" implementation="planned"/>
     <method name="log10" implementation="planned"/>
     <method name="log1p" implementation="planned"/>

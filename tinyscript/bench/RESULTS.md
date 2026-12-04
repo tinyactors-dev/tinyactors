@@ -13,6 +13,7 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
 | Numeric loop | 69,601,994 | 83,279,226 | 155,584,112 | 16.4% |
+| Rolling 32-bit checksum with Math.imul | 5,534,046 | 6,721,892 | 11,916,570 | 17.7% |
 | Numeric loop with a helper | 69,602,014 | 156,179,616 | 236,884,502 | 55.4% |
 | Branching reconnect policy | 217,102,272 | 328,454,104 | 576,553,938 | 33.9% |
 | Clamp a retry deadline with Math.min/max | 29,900,097 | 95,503,891 | 155,639,725 | 68.7% |
