@@ -751,6 +751,21 @@ Callgrind:
   user 301,098,639 → 337,480,799 (+12.1 %), job 770,452,389 →
   798,523,543 (+3.6 %).
 
+## 2026-12-04: 100,000 sessions after packing
+
+The memory benchmark at 100,000 sessions, after the packing at park
+and the log fix above (603f2ed5). Same machine and method.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|---|
+| counter | 652 | 1,146 | 640 | 974 | 537 | 867 | 660 | 1,027 |
+| policy | 949 | 1,505 | 932 | 1,493 | 827 | 1,339 | 1,056 | 1,593 |
+| user | 771 | 1,197 | 754 | 1,106 | 643 | 993 | 848 | 1,214 |
+| job | 1,781 | 1,781 | 1,762 | 1,522 | 1,646 | 1,411 | 2,451 | 2,451 |
+
+Every chart is at or below QuickJS when idle. After one event, only
+counter stays above it: 1,146 against 1,027 B.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
