@@ -94,7 +94,7 @@ static inline uint8_t ta_wasm_type(uint8_t type)
 }
 
 /* Source-only TypeScript spans from the generated parse tree. */
-enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER };
+enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER };
 
 typedef struct {
     ta_bytes text;

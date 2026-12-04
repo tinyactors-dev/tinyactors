@@ -394,6 +394,13 @@ static bool ta_scan_one(ta_scan_operation operation)
                 type_fact = TA_TS_FIELD;
             }
         }
+        /* Preserve parsed member spans even when initializer expressions
+         * contain commas, methods or further object literals. */
+        if (ta_equal(name, ta_text("object")) || ta_equal(name, ta_text("object_member"))) {
+            type_start = tinyparse_tree_cursor_start_byte(cursor);
+            type_end = tinyparse_tree_cursor_end_byte(cursor);
+            type_fact = ta_equal(name, ta_text("object")) ? TA_LITERAL_LAYOUT : TA_LITERAL_MEMBER;
+        }
         bool declarator = ta_equal(name, ta_text("variable_declarator"));
         if (declarator) declarator_end = tinyparse_tree_cursor_end_byte(cursor);
         if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
