@@ -38,6 +38,18 @@ typedef ta_tinyscript_status (*ta_tinyscript_resolve_source)(void *context,
  * name is private to the embedder and introduces no guest binding. */
 typedef struct { uint32_t source; ta_tinyscript_bytes export_name; } ta_tinyscript_script;
 
+/* A compile-time prediction of own named field positions. An empty function
+ * name denotes a realm binding, otherwise binding names a parameter of the
+ * source's top-level function. All strings are UTF-8 and borrowed for compile.
+ * The generated code checks every prediction on the actual receiver. */
+typedef struct {
+    uint32_t source;
+    ta_tinyscript_bytes function_name;
+    ta_tinyscript_bytes binding;
+    const ta_tinyscript_bytes *fields;
+    uint32_t field_count;
+} ta_tinyscript_record_layout;
+
 typedef struct {
     const ta_tinyscript_source *sources;
     uint32_t source_count;
@@ -48,6 +60,8 @@ typedef struct {
     void *resolve_context;
     const ta_tinyscript_script *scripts;
     uint32_t script_count;
+    const ta_tinyscript_record_layout *layouts;
+    uint32_t layout_count;
 } ta_tinyscript_compile_request;
 
 typedef struct {

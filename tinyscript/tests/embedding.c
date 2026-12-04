@@ -504,6 +504,58 @@ static int script_lexicals(regions memory)
         "validate every declaration before creating global properties");
 }
 
+static bool image_imports(ta_buffer image, const char *name)
+{
+    ta_bytes needle = ta_text(name);
+    for (size_t i = 0; i + needle.length <= image.length; ++i)
+        if (ta_equal((ta_bytes){image.data + i, needle.length}, needle)) return true;
+    return false;
+}
+
+static int supplied_layouts(regions memory)
+{
+    ta_tinyscript_source unit = {ta_text("layouts.js"), ta_text(
+        "function bump(entry){return entry.score+=1;} "
+        "function captured(entry){return ()=>entry.score;} "
+        "export function readGlobal(){return current.score;} "
+        "export function main(){let reads=0;"
+        "const p={get score(){reads++;return this.raw},set score(n){this.raw=n}};"
+        "globalThis.current=Object.create(p);current.raw=4;"
+        "if(bump(current)!==5||captured(current)()!==5||readGlobal()!==5||reads!==3)return 1;"
+        "const other={score:9,tag:'x'};if(bump(other)!==10)return 2;"
+        "Object.defineProperty(other,'score',{writable:false});"
+        "try{bump(other);return 3;}catch(e){if(e.name!=='TypeError')return 4;}return 0;}")};
+    ta_bytes fields[] = {ta_text("tag"), ta_text("score")};
+    ta_tinyscript_record_layout facts[] = {
+        {0, ta_text("bump"), ta_text("entry"), fields, 2},
+        {0, ta_text("captured"), ta_text("entry"), fields, 2},
+        {0, {0}, ta_text("current"), fields, 2},
+    };
+    ta_tinyscript_compile_request request = {
+        .sources = &unit, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .layouts = facts,
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    for (uint32_t hints = 0; hints <= 1; ++hints) {
+        request.layout_count = hints * 3;
+        if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK &&
+            image_imports(compiled.image, "shape_read") == (hints != 0) &&
+            image_imports(compiled.image, "shape_write") == (hints != 0),
+            "host layout facts specialize plain JavaScript")) return 0;
+        ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+        ta_tinyscript_prepare_result module;
+        ta_tinyscript_invocation *realm;
+        ta_tinyscript_outcome out;
+        if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_open_realm(module.module, (ta_buffer){memory.frames, RUN_BYTES, 0}, 0, &realm) == TA_TINYSCRIPT_OK &&
+            run_export(realm, "main", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+            "supplied layouts preserve prototype, receiver and descriptor behavior")) return 0;
+    }
+    fields[0] = fields[1];
+    return check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+                 "reject duplicate fields in an embedding layout");
+}
+
 static int retained_session_records(regions memory, const char *build, const char *inspect)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/record-layouts.js");
@@ -1457,7 +1509,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
