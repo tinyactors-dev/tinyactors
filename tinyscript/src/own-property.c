@@ -99,7 +99,7 @@ static bool ta_begin_own_visits(ta_tinyscript_invocation *, ta_binary64, uint32_
 bool ta_object_spread(ta_tinyscript_invocation *state)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count];
-    ta_record *target = ta_record_at(state, state->hot.values[state->hot.value_count - 1].number);
+    const ta_record *target = ta_record_at(state, state->hot.values[state->hot.value_count - 1].number);
     if (!target) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_VOID || kind == TA_NULL) return true;
@@ -109,12 +109,14 @@ bool ta_object_spread(ta_tinyscript_invocation *state)
     }
     ta_own_source source = {0};
     if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_record *writable = ta_writable_record(state, target);
+    if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
         ta_map_pair property = ta_own_slot(&source, slot);
         if (!property.key.type || property.key.hidden) continue;
         if (ta_tag_kind(property.value) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         property.key.read_only = property.key.permanent = property.key.host_owned = false;
-        if (!ta_record_store(target, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_record_store(writable, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     ta_invalidate_fields(state);
     return true;
@@ -136,11 +138,11 @@ bool ta_concat_item(ta_tinyscript_invocation *state)
 {
     ta_binary64 item = state->hot.values[--state->hot.value_count];
     double destination = ta_pop(state);
-    ta_array *out = ta_array_at(state, destination);
+    const ta_array *built = ta_array_at(state, destination);
     uint8_t kind = ta_tag_kind(item.bits);
     const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(item)) : NULL;
     const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(item)) : NULL;
-    if (!out || (kind == TA_ARRAY && !array) || (kind == TA_RECORD && !record))
+    if (!built || (kind == TA_ARRAY && !array) || (kind == TA_RECORD && !record))
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_key protocol = ta_protocol_key(TA_WELL_KNOWN_ISCONCATSPREADABLE);
     uint64_t flag;
@@ -150,7 +152,7 @@ bool ta_concat_item(ta_tinyscript_invocation *state)
         if (!ta_push_slot(state, (ta_binary64){.bits = flag}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
         spread = ta_pop(state) != 0;
     }
-    uint64_t base = ((uint64_t)out->concat_high << 32) + out->length;
+    uint64_t base = ((uint64_t)built->concat_high << 32) + built->length;
     const uint64_t max_safe = UINT64_C(9007199254740991);
     uint64_t length = spread ? (array ? array->length : 0u) : 1u;
     if (spread && record) {
@@ -165,6 +167,8 @@ bool ta_concat_item(ta_tinyscript_invocation *state)
     if (length > max_safe - base)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Concatenated length exceeds the safe integer range");
     uint64_t end = base + length;
+    ta_array *out = ta_writable_array(state, built, destination);
+    if (!out) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     out->length = (uint32_t)end;
     out->concat_high = (uint32_t)(end >> 32);
     /* Once the final length cannot fit in an Array, the private result can
@@ -337,7 +341,7 @@ bool ta_begin_definitions(ta_tinyscript_invocation *state, ta_binary64 target, t
     if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, target) ||
         !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
     uint32_t log = (uint32_t)ta_pop(state);
-    ta_array_at(state, log)->descriptor_log = true;
+    ta_new_array_at(state, log)->descriptor_log = true;
     return ta_begin_own_visits(state, descriptors, TA_VISIT_DEFINE, (ta_property_output){log, result});
 }
 
@@ -347,10 +351,11 @@ bool ta_collect_own_value(ta_tinyscript_invocation *state)
     unsigned op = (unsigned)(int32_t)ta_pop(state);
     double id = ta_pop(state);
     if (op == TA_INTRINSIC_OBJECT_SPREAD) {
-        ta_record *record = ta_record_at(state, id);
+        const ta_record *target = ta_record_at(state, id);
         ta_map_pair property = {.value = value.bits};
-        if (!record || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_record_store(record, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!target || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_record *record = ta_writable_record(state, target);
+        if (!record || !ta_record_store(record, &property, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_invalidate_fields(state);
         return true;
     }
@@ -439,10 +444,13 @@ bool ta_delete_own(ta_tinyscript_invocation *state, ta_binary64 receiver, const 
     if (own == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     *deleted = own == TA_PROPERTY_ABSENT || !flags.permanent;
     if (own == TA_PROPERTY_ABSENT || !*deleted) return true;
-    if (ta_tag_kind(receiver.bits) == TA_RECORD)
-        return ta_remove_own_record(state, ta_record_at(state, ta_unpack_scalar(receiver)), key);
+    if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+        ta_record *record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(receiver)));
+        return record ? ta_remove_own_record(state, record, key) : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
-        ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+        ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(receiver)), ta_unpack_scalar(receiver));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (ta_map_delete(&array->elements, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_invalidate_fields(state);
         return true;

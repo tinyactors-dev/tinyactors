@@ -379,14 +379,14 @@ bool ta_call_native(ta_tinyscript_invocation *state, uint32_t width, bool counte
         return false;
     }
     if (ta_constructors[ta_constructor_slots[id]].error && id != TA_NATIVE_GLOBAL_SUPPRESSEDERROR &&
-        !ta_error_cause(state, ta_record_at(state, ta_unpack_scalar(result)), options, &deferred)) return false;
+        !ta_error_cause(state, ta_new_record_at(state, ta_unpack_scalar(result)), options, &deferred)) return false;
     if (aggregate || deferred.bits != absent.bits) {
         if (!state->module->iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         double list = 0;
         if (aggregate) {
             if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
             list = ta_pop(state);
-            if (!ta_hidden_field(state, ta_record_at(state, ta_unpack_scalar(result)), ta_fixed_key(TA_FIELD_ERRORS),
+            if (!ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(result)), ta_fixed_key(TA_FIELD_ERRORS),
                                  ta_pack_value(TA_ARRAY, list))) return false;
         }
         if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||

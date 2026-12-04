@@ -6,9 +6,9 @@ bool ta_ensure_error_prototype(ta_tinyscript_invocation *state, unsigned kind)
     if (!ta_ensure_root(state)) return false;
     for (unsigned index = TA_ERROR_ERROR;; index = kind) {
         if (!ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + index)) {
-            ta_record *base = index == TA_ERROR_ERROR ? ta_object_prototype(state) : ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR));
+            const ta_record *base = index == TA_ERROR_ERROR ? ta_object_prototype(state) : ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR));
             if (!ta_new_record(state, base, NULL)) return false;
-            ta_record *proto = ta_record_at(state, ta_pop(state));
+            ta_record *proto = ta_new_record_at(state, ta_pop(state));
             if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_NAME), ta_pack_value(TA_STRING, TA_ERROR_NAME_REFERENCE + (int32_t)index)) ||
                 !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, INT32_MIN))) return false;
             if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, ta_error_constructors[index]))) return false;
@@ -68,7 +68,7 @@ bool ta_invoke_error(ta_tinyscript_invocation *state, unsigned kind, ta_native_a
         if (!ta_make_error(state, prototype, second)) return false;
     } else if (kind == TA_ERROR_SUPPRESSEDERROR) {
         if (!ta_make_error(state, prototype, args.count > 2 ? args.values[2] : absent)) return false;
-        ta_record *error = ta_record_at(state, ta_peek(state, 0)->number);
+        ta_record *error = ta_new_record_at(state, ta_peek(state, 0)->number);
         if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_ERROR), first) ||
             !ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_SUPPRESSED), second)) return false;
     } else if (!ta_make_error(state, prototype, first)) return false;
@@ -94,5 +94,5 @@ bool ta_error_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
     uint32_t prototype = ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + kind);
     if (intrinsic == TA_INTRINSIC_ERROR_PROTOTYPE) return ta_push(state, prototype);
     if (!ta_make_error(state, ta_pack_value(TA_RECORD, prototype), message)) return false;
-    return ta_error_cause(state, ta_record_at(state, ta_peek(state, 0)->number), options, NULL);
+    return ta_error_cause(state, ta_new_record_at(state, ta_peek(state, 0)->number), options, NULL);
 }

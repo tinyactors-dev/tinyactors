@@ -345,13 +345,14 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
     if (!ta_global_object(realm) || !ta_property_key(realm, realm->slots[name_slot], &field.key)) {
         status = realm->hot.status;
     } else {
-        ta_record *global = ta_record_at(realm, ta_pop(realm));
+        const ta_record *global = ta_record_at(realm, ta_pop(realm));
         const ta_key *stored = ta_own_key(global, &field.key);
         if ((!stored && global->nonextensible) || (stored && !stored->host_owned)) status = TA_TINYSCRIPT_INVALID;
         else {
             field.key.hidden = true;
             field.key.host_owned = true;
-            if (ta_record_put(global, &field, &realm->hot.managed)) {
+            ta_record *writable = ta_writable_record(realm, global);
+            if (writable && ta_record_put(writable, &field, &realm->hot.managed)) {
                 realm->host_globals = true;
                 ta_invalidate_fields(realm);
             } else status = TA_TINYSCRIPT_LIMIT;
@@ -463,7 +464,7 @@ static ta_tinyscript_status ta_cbor_tree(ta_tinyscript_invocation *state, ta_byt
             ta_tinyscript_status status = ta_cbor_text_value(state, &input, &key);
             if (status != TA_TINYSCRIPT_OK) return status;
             if (!ta_property_key(state, key, &frame->field.key)) return state->hot.status;
-            ta_record *r = ta_record_at(state, ta_unpack_scalar(frame->container));
+            const ta_record *r = ta_record_at(state, ta_unpack_scalar(frame->container));
             if (ta_record_own(r, &frame->field.key, &frame->field.value)) return TA_TINYSCRIPT_INVALID;
         }
         if (!input.length) return TA_TINYSCRIPT_INVALID;
@@ -492,7 +493,7 @@ static ta_tinyscript_status ta_cbor_tree(ta_tinyscript_invocation *state, ta_byt
             double ref = ta_unpack_scalar(frame->container);
             if (ta_tag_kind(frame->container.bits) == TA_RECORD) {
                 frame->field.value = value->bits;
-                if (!ta_record_put(ta_record_at(state, ref), &frame->field, &state->hot.managed)) return TA_TINYSCRIPT_LIMIT;
+                if (!ta_record_put(ta_new_record_at(state, ref), &frame->field, &state->hot.managed)) return TA_TINYSCRIPT_LIMIT;
             } else {
                 if (!ta_push(state, ref) || !ta_push_slot(state, *value) ||
                     !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return state->hot.status;
@@ -514,7 +515,7 @@ static ta_tinyscript_status ta_import_cbor(ta_tinyscript_invocation *realm, ta_b
                                            ta_binary64 *value)
 {
     ta_arena saved = realm->hot.managed;
-    ta_record *root = realm->hot.root;
+    const ta_record *root = realm->hot.root;
     uint32_t count = realm->hot.object_count, free_head = realm->hot.free_head, previous = realm->hot.status;
     uint32_t base = realm->hot.value_count;
     realm->hot.importing_data = true;

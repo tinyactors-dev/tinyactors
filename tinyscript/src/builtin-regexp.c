@@ -10,7 +10,7 @@ bool ta_regexp_prototype(ta_tinyscript_invocation *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-    ta_record *proto = ta_record_at(state, ta_pop(state));
+    ta_record *proto = ta_new_record_at(state, ta_pop(state));
     if (!ta_hidden_field(state, proto, ta_native_key(TA_NATIVE_PROTO_REGEXP_TEST), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_TEST)) ||
         !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH))) return false;
     ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
@@ -28,10 +28,10 @@ bool ta_regexp_object(ta_tinyscript_invocation *state)
     ta_bytes image = ta_module_data(state);
     if (!offset || offset > image.length || image.length - offset < 28) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_regexp_prototype(state)) return false;
-    ta_record *proto = ta_record_at(state, ta_pop(state));
+    const ta_record *proto = ta_record_at(state, ta_pop(state));
     if (!ta_new_record(state, proto, NULL)) return false;
     uint32_t handle = (uint32_t)ta_pop(state);
-    ta_record *obj = ta_record_at(state, handle);
+    ta_record *obj = ta_new_record_at(state, handle);
     ta_object *entry = ta_object_at(state, handle, TA_OBJECT_RECORD);
     entry->value.ordinary.regexp = offset;
     ta_key last = ta_fixed_key(TA_FIELD_LAST_INDEX);

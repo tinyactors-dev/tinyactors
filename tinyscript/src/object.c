@@ -522,7 +522,7 @@ ta_key ta_fixed_attributes(int32_t reference, bool writable, bool configurable)
     return key;
 }
 
-static ta_record *ta_record_storage(ta_tinyscript_invocation *state, ta_record *proto)
+static ta_record *ta_record_storage(ta_tinyscript_invocation *state, const ta_record *proto)
 {
     ta_record *obj = ta_allocate(&state->hot.managed, sizeof *obj, _Alignof(ta_record));
     if (!obj) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
@@ -532,7 +532,7 @@ static ta_record *ta_record_storage(ta_tinyscript_invocation *state, ta_record *
     return obj;
 }
 
-bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_map_pair *first)
+bool ta_new_record(ta_tinyscript_invocation *state, const ta_record *proto, const ta_map_pair *first)
 {
     ta_record *obj = ta_record_storage(state, proto);
     if (!obj) return false;
@@ -541,7 +541,7 @@ bool ta_new_record(ta_tinyscript_invocation *state, ta_record *proto, const ta_m
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = obj});
 }
 
-bool ta_new_boxed_record(ta_tinyscript_invocation *state, ta_record *proto, ta_binary64 primitive)
+bool ta_new_boxed_record(ta_tinyscript_invocation *state, const ta_record *proto, ta_binary64 primitive)
 {
     bool string = ta_tag_kind(primitive.bits) == TA_STRING;
     ta_boxed_record *box = ta_allocate(&state->hot.managed, string ? sizeof(ta_string_box) : sizeof *box, _Alignof(ta_boxed_record));
@@ -572,7 +572,7 @@ bool ta_ensure_root(ta_tinyscript_invocation *state)
 {
     if (state->hot.root) return true;
     if (!ta_new_record(state, NULL, NULL)) return false;
-    ta_record *root = ta_record_at(state, ta_pop(state));
+    ta_record *root = ta_new_record_at(state, ta_pop(state));
     ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_OBJECT).bits};
     constructor.key.hidden = true;
     if (!ta_record_put(root, &constructor, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -642,12 +642,12 @@ bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
     }
     ta_binary64 name = state->hot.values[--state->hot.value_count];
     double ref = ta_pop(state);
-    ta_record *record = ta_record_at(state, ref);
-    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_record *literal = ta_record_at(state, ref);
+    if (!literal) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_OBJECT_LITERAL_PROTO) {
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_NULL || kind == TA_RECORD || kind == TA_ARRAY || ta_callable(value)) {
-            if (!ta_change_parent(state, ta_record_ref(record), value)) return false;
+            if (!ta_change_parent(state, ta_record_ref(literal), value)) return false;
         } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     } else {
         if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name, 0)) return false;
@@ -655,6 +655,8 @@ bool ta_literal_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
         if (!ta_property_key(state, name, &pair.key)) return false;
         /* A later data definition replaces a getter-only descriptor with a
          * writable data property; an ordinary assignment would keep its flags. */
+        ta_record *record = ta_writable_record(state, literal);
+        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         uint64_t prior;
         if (state->hot.has_guest_accessors && ta_record_own(record, &pair.key, &prior) && ta_tag_kind(prior) == TA_ACCESSOR) {
             if (!ta_record_store(record, &pair, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

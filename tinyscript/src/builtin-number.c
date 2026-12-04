@@ -99,7 +99,7 @@ bool ta_get_math_object(ta_tinyscript_invocation *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_MATH)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_MATH));
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-    ta_record *math = ta_record_at(state, ta_pop(state));
+    ta_record *math = ta_new_record_at(state, ta_pop(state));
     for (unsigned i = 0; i < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++i) {
         ta_key key = {.type = TA_STRING, .value = TA_MATH_NAME_REFERENCE + (int32_t)i, .read_only = true, .permanent = true};
         if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
