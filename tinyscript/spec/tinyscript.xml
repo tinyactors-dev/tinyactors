@@ -471,6 +471,9 @@
     <member path="Array.concat" status="partial" evidence="tests/concat.ts">Concatenate after evaluating arguments and resolving the method. Preserve holes and element identity, honor overrides and Symbol.isConcatSpreadable on arrays and records. Custom species and accessors remain planned.</member>
     <member path="Array.push" status="partial" evidence="tests/array-mutator-dispatch.js">First-class variadic method on the mutable Array.prototype. Appends arguments in order to arrays and borrowed ordinary records, returns the new length, and preserves index writes on array-length overflow. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.pop" status="partial" evidence="tests/array-mutator-dispatch.js">First-class method on the mutable Array.prototype. Reads inherited indices, removes own tail storage, decrements length, and returns the prior value on arrays and borrowed ordinary records. Exotic receivers, Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.at" status="partial" evidence="tests/array-copy.js">Relative indexing reads inherited entries and returns undefined outside the range. Accepts array-like records and UTF-16 strings. Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.with" status="partial" evidence="tests/array-copy.js">Copy with a replacement at a checked relative index. Reads each other value in order and materializes holes as own undefined entries. Works on ordinary array-like receivers. Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.toReversed" status="partial" evidence="tests/array-copy.js">Copy indices in reverse order into a fresh dense array. Treats holes as undefined and reads inherited entries. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.indexOf" status="partial" evidence="tests/array-search.js">Generic forward strict-equality search on dense or sparse arrays, ordinary array-like records and strings. Inherited indices participate, holes are skipped. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.lastIndexOf" status="partial" evidence="tests/array-search.js">Generic reverse strict-equality search. An absent fromIndex starts at the end and explicit undefined starts at zero. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.includes" status="partial" evidence="tests/array-search.js">Generic SameValueZero search. Missing entries compare as undefined, NaN matches NaN, and signed zeros compare equal. Proxy and accessor descriptors depend on their respective object protocols.</member>
@@ -756,6 +759,9 @@
     <method name="array_keys" member="Array.keys" function-length="0" result-kind="dynamic"/>
     <method name="array_values" member="Array.values" function-length="0" result-kind="dynamic"/>
     <method name="array_entries" member="Array.entries" function-length="0" result-kind="dynamic"/>
+    <method name="array_at" member="Array.at" function-length="1" result-kind="dynamic"/>
+    <method name="array_with" member="Array.with" function-length="2" result-kind="dynamic"/>
+    <method name="array_to_reversed" member="Array.toReversed" function-length="0" result-kind="dynamic"/>
     <iterator source="Array" spec="https://tc39.es/ecma262/#sec-%25arrayiteratorprototype%25.next"/>
     <iterator source="Map" spec="https://tc39.es/ecma262/#sec-%25mapiteratorprototype%25.next"/>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
