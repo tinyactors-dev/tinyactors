@@ -74,19 +74,37 @@ img, picture { display: block; }
 
 /* ---------------------------------------------------- a post's mood image
    The image fills the window behind everything (the ants' layer, then the
-   content, above it); the post is a sheet of paper laid on it: main and the
-   footer on the page's own ground, a hairline at their edges, the image
-   showing in the margins around them. */
+   content, above it), drawn at half strength over the page's ground. The
+   post is a sheet of paper laid on it, itself partly see-through, so the
+   image shines gently through the whole page; each block of text sits on
+   a frosted panel of the same paper (translucent, the image behind it
+   blurred), so the text keeps its contrast. A reader who asks for less
+   transparency gets opaque paper. */
 
-.page--mood { background: transparent; }
+.page--mood { background: transparent; --mood-paper: color-mix(in srgb, var(--bg-app) 55%, transparent);
+  --mood-panel: color-mix(in srgb, var(--bg-app) 72%, transparent); --mood-blur: blur(6px); }
 .mood { position: fixed; inset: 0; z-index: 0; background: var(--bg-app); pointer-events: none; }
-.mood img { width: 100%; height: 100%; object-fit: cover; }
+.mood img { width: 100%; height: 100%; object-fit: cover; opacity: .5; }
 .page--mood main, .page--mood .site-footer {
   width: min(100% - 2 * var(--space-4), var(--content-max) + 2 * var(--space-12));
-  margin-inline: auto; background: var(--bg-app); border-inline: 1px solid var(--border-1);
+  margin-inline: auto; background: var(--mood-paper); border-inline: 1px solid var(--border-1);
 }
 .page--mood main { margin-top: var(--space-12); border-top: 1px solid var(--border-1); padding-bottom: var(--space-16); }
 .page--mood .site-footer { margin-top: 0; margin-bottom: var(--space-12); border-bottom: 1px solid var(--border-1); }
+/* The blocks of text: the hero's sheet, headings, passages, lists, code,
+   images with their captions. Padding and a negative margin of the same
+   size keep each block's text where it was. */
+.page--mood .hero__sheet, .page--mood .ta-code, .page--mood .section__head, .page--mood .prose,
+.page--mood .items, .page--mood .image, .page--mood .site-footer {
+  background: var(--mood-panel); -webkit-backdrop-filter: var(--mood-blur); backdrop-filter: var(--mood-blur);
+}
+.page--mood .section__head, .page--mood .prose, .page--mood .items, .page--mood .image {
+  padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); border-radius: var(--radius-2);
+}
+.page--mood .section__head { width: fit-content; max-width: calc(100% + 2 * var(--space-3)); }
+@media (prefers-reduced-transparency: reduce) {
+  .page--mood { --mood-paper: var(--bg-app); --mood-panel: var(--bg-app); --mood-blur: none; }
+}
 
 .presence { position: fixed; right: var(--space-5); bottom: var(--space-5); z-index: 20; }
 .presence__button {
