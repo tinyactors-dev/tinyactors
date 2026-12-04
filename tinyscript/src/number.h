@@ -7,6 +7,8 @@ typedef enum { TA_NUMBER_SOURCE, TA_NUMBER_STRING } ta_number_syntax;
 
 /* Input is an unsigned ASCII source literal or a complete UTF-16LE string. */
 bool ta_parse_number(ta_bytes text, ta_number_syntax syntax, double *out);
+/* ECMAScript decimal Number::toString, at most 25 ASCII bytes. */
+size_t ta_number_ascii(double value, uint8_t out[32]);
 bool ta_js_space(uint32_t unit);
 
 typedef struct {

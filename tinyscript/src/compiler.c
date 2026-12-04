@@ -893,7 +893,7 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
             if (*top != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
             *top = TA_VOID;
         } else {
-            if (*top == TA_ARRAY) return ta_error(reader, "array numeric coercion requires ToPrimitive");
+            if (*top == TA_ARRAY) { ta_box_value(body, TA_ARRAY); *top = TA_DYNAMIC; }
             if (*top == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
             if (*top == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
             if (*top == TA_BIGINT) return ta_error(reader, "unary plus cannot convert a BigInt");
@@ -913,12 +913,29 @@ static bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expressio
         expression->types[expression->depth - 1] = TA_BOOLEAN;
         return true;
     }
-    if (operator.kind == TA_BINARY && operator.opcode == TA_OP_F64_ADD &&
-        expression->types[expression->depth - 1] == TA_STRING &&
-        expression->types[expression->depth - 2] == TA_STRING) {
-        ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
-        --expression->depth;
-        return true;
+    if (operator.kind == TA_BINARY && operator.opcode == TA_OP_F64_ADD) {
+        uint8_t left = expression->types[expression->depth - 2], right = expression->types[expression->depth - 1];
+        if (left == TA_STRING && right == TA_STRING) {
+            ta_call_intrinsic(body, TA_INTRINSIC_STRING_CONCAT);
+            --expression->depth;
+            return true;
+        }
+        if (left != right || (left != TA_NUMBER && left != TA_BIGINT)) {
+            if (!ta_box_prior_arm(body, operator.code_start, left)) return ta_error(reader, "addition exceeds workspace");
+            ta_box_value(body, right);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_ADD);
+            uint8_t result = TA_DYNAMIC;
+            if (left == TA_STRING || right == TA_STRING || ta_object_type(left) || ta_object_type(right)) {
+                ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
+                result = TA_STRING;
+            } else if (left != TA_DYNAMIC && right != TA_DYNAMIC) {
+                ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
+                result = TA_NUMBER;
+            }
+            --expression->depth;
+            expression->types[expression->depth - 1] = result;
+            return true;
+        }
     }
     if (operator.kind == TA_BINARY && (operator.opcode == TA_OP_F64_EQ || operator.opcode == TA_OP_F64_NE)) {
         uint8_t left = expression->types[expression->depth - 2];
@@ -1051,11 +1068,11 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
-    if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean")) {
+    if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean") || ta_is(builtin, "String")) {
         ++reader->position;
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
         if (!ta_expect(reader, "(")) return false;
-        uint8_t target = ta_is(builtin, "Number") ? TA_NUMBER : ta_is(builtin, "Boolean") ? TA_BOOLEAN : TA_BIGINT;
+        uint8_t target = ta_is(builtin, "Number") ? TA_NUMBER : ta_is(builtin, "Boolean") ? TA_BOOLEAN : ta_is(builtin, "String") ? TA_STRING : TA_BIGINT;
         ta_token literal = ta_peek(reader);
         if (target == TA_NUMBER && literal.kind == TA_LITERAL_STRING &&
             reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ")")) {
@@ -1262,7 +1279,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
         ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
-        ta_is(name, "BigInt") || ta_is(name, "Date")) atom = TA_NAME_FUNCTION;
+        ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
      * already bound but uninitialized. Only trap if the path is executed. */
@@ -1389,7 +1406,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
     } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number") ||
-                ta_is(token, "BigInt") || ta_is(token, "Boolean")) &&
+                ta_is(token, "BigInt") || ta_is(token, "Boolean") || ta_is(token, "String")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -1718,19 +1735,27 @@ static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator
 {
     uint8_t input = call->value_type;
     ta_writer *writer = &body->writer;
-    if (call->function == TA_BOOLEAN) {
+    if (call->function == TA_STRING) {
+        if (input == 0) ta_integer(writer, (uint32_t)INT32_MIN);
+        else if (input != TA_STRING) {
+            ta_box_value(body, input);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
+        }
+    } else if (call->function == TA_BOOLEAN) {
         if (!ta_truth(reader, body, input == 0 ? TA_VOID : input)) return false;
         ta_write_byte(writer, TA_OP_I32_EQZ);
         ta_write_byte(writer, TA_OP_I32_EQZ);
     } else if (call->function == TA_NUMBER) {
-        if (input == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_NUMBER);
+        if (ta_object_type(input)) ta_box_value(body, input);
+        if (input == TA_DYNAMIC || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_NUMBER);
         else if (input == TA_BIGINT) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_TO_NUMBER);
         else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
         else if (input == TA_NULL || input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
         else if (input == 0 || input == TA_VOID) ta_number_constant(writer, input == 0 ? 0 : ta_binary64_nan());
         else if (input != TA_NUMBER) return ta_error(reader, "unsupported Number conversion");
     } else if (input != TA_BIGINT) {
-        if (input == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
+        if (ta_object_type(input)) ta_box_value(body, input);
+        if (input == TA_DYNAMIC || ta_object_type(input)) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_BIGINT);
         else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_STRING);
         else {
             if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);

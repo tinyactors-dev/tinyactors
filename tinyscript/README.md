@@ -87,6 +87,11 @@ separators. A numeric string accepts surrounding ECMAScript whitespace and
 requires the entire string to match. A call such as `Number("1.25e2")`
 compiles to a single numeric constant.
 
+Callable `String` formats Numbers with ECMAScript shortest-decimal rounding and
+preserves all decimal digits of a BigInt. Arrays use comma-separated conversion,
+including holes, nested arrays, and cyclic references. Dynamic `+` selects
+string concatenation or numeric addition after evaluating both operands.
+
 A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are

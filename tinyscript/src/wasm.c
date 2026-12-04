@@ -1787,11 +1787,146 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
     return ta_push(state, result);
 }
 
+typedef struct ta_join_frame {
+    struct ta_join_frame *parent;
+    const ta_array *array;
+    uint32_t next;
+} ta_join_frame;
+
+static void ta_write_ascii_units(ta_writer *out, ta_bytes text)
+{
+    ta_buffer *buffer = out->output;
+    if (text.length > (buffer->capacity - buffer->length) / 2) { out->failed = true; return; }
+    for (size_t i = 0; i < text.length; ++i) {
+        buffer->data[buffer->length++] = text.data[i];
+        buffer->data[buffer->length++] = 0;
+    }
+}
+
+static bool ta_write_bigint_text(ta_writer *writer, const ta_bigint *integer)
+{
+    if (!integer) return false;
+    _Alignas(ta_bigint) uint8_t copy[sizeof(ta_bigint) + TA_BIGINT_BYTES];
+    if (integer->count > TA_BIGINT_LIMBS) return false;
+    ta_copy(copy, integer, sizeof(ta_bigint) + (size_t)integer->count * sizeof(uint32_t));
+    uint8_t digits[TA_BIGINT_BYTES * 3 + 2];
+    ta_buffer out = {digits, sizeof digits, 0};
+    if (!ta_bigint_decimal((ta_bigint *)copy, &out)) return false;
+    ta_write_ascii_units(writer, (ta_bytes){out.data, out.length});
+    return true;
+}
+
+static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 value, ta_writer *writer)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    double scalar = ta_unpack_scalar(value);
+    const char *text;
+    switch (kind) {
+        case TA_NUMBER: {
+            uint8_t digits[32];
+            size_t length = ta_number_ascii(scalar, digits);
+            ta_write_ascii_units(writer, (ta_bytes){digits, length});
+            return true;
+        }
+        case TA_STRING: {
+            ta_string_view view;
+            if (!ta_string_view_at(state, scalar, &view)) return false;
+            ta_write(writer, view.units);
+            return true;
+        }
+        case TA_BIGINT: return ta_write_bigint_text(writer, ta_bigint_at(state, scalar));
+        case TA_NULL: text = "null"; break;
+        case TA_VOID: text = "undefined"; break;
+        case TA_BOOLEAN: text = scalar ? "true" : "false"; break;
+        case TA_SET: case TA_MAP:
+            if (!ta_table_at(state, scalar, kind)) return false;
+            text = kind == TA_SET ? "[object Set]" : "[object Map]";
+            break;
+        case TA_ITERATOR: case TA_ITER_RESULT: {
+            const ta_object *obj = ta_iterator_object(state, scalar, kind);
+            if (!obj) return false;
+            if (kind == TA_ITER_RESULT) text = "[object Object]";
+            else {
+                uint8_t source = obj->value.iterator->source;
+                text = source == TA_SET ? "[object Set Iterator]" : source == TA_MAP ? "[object Map Iterator]" :
+                    source == TA_STRING ? "[object String Iterator]" : "[object Array Iterator]";
+            }
+            break;
+        }
+        default: return false;
+    }
+    ta_write_ascii_units(writer, ta_text(text));
+    return true;
+}
+
+/* Write UTF-16 once into the free arena. Array traversal frames grow
+ * towards the output from the opposite end and disappear on return. */
+static bool ta_value_string(ta_tinyscript_invocation *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) == TA_STRING) return ta_push(state, ta_unpack_scalar(value));
+    ta_arena *arena = &state->managed;
+    size_t before = arena->used;
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    size_t room = arena->capacity - arena->used;
+    *storage = (ta_buffer){arena->data + arena->used, room, 0};
+    ta_writer writer = {storage, false};
+    ta_join_frame *frame = NULL;
+    for (;;) {
+        uint8_t kind = ta_tag_kind(value.bits);
+        if (kind == TA_ARRAY) {
+            const ta_array *array = ta_array_at(state, ta_unpack_scalar(value));
+            if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            const ta_join_frame *ancestor = frame;
+            while (ancestor && ancestor->array != array) ancestor = ancestor->parent;
+            if (array->length && !ancestor) {
+                if (array->length - 1 > (storage->capacity - storage->length) / 2 ||
+                    storage->capacity - storage->length < sizeof *frame) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                uintptr_t end = (uintptr_t)(storage->data + storage->capacity - sizeof *frame);
+                end -= end % _Alignof(ta_join_frame);
+                if (end < (uintptr_t)(storage->data + storage->length)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                ta_join_frame *child = (ta_join_frame *)end;
+                *child = (ta_join_frame){frame, array, 0};
+                frame = child;
+                storage->capacity = end - (uintptr_t)storage->data;
+            }
+        } else if (!frame || (kind != TA_VOID && kind != TA_NULL)) {
+            if (!ta_write_value_text(state, value, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+        if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        while (frame && frame->next == frame->array->length) {
+            frame = frame->parent;
+            storage->capacity = frame ? (uintptr_t)frame - (uintptr_t)storage->data : room;
+        }
+        if (!frame) break;
+        if (frame->next) {
+            ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});
+            if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        value.bits = ta_array_element(frame->array, frame->next++);
+    }
+    if (storage->length <= 2) {
+        double ref = INT32_MIN;
+        if (storage->length) ref += 1u + storage->data[0] + ((uint32_t)storage->data[1] << 8);
+        arena->used = before;
+        return ta_push(state, ref);
+    }
+    if (storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    arena->used += storage->length;
+    storage->capacity = storage->length;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
+}
+
 static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic)
 {
     ta_binary64 value = state->values[--state->value_count];
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
+    if (kind == TA_ARRAY) {
+        if (!ta_value_string(state, value)) return false;
+        scalar = ta_pop(state);
+        kind = TA_STRING;
+    }
     if (intrinsic == TA_INTRINSIC_VALUE_TO_BIGINT) {
         if (kind == TA_BIGINT) return ta_bigint_at(state, scalar) ? ta_push(state, scalar) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -2022,6 +2157,42 @@ static bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t i
     if (right.units.length == 0) return ta_push(invocation, left_ref);
     if (left.units.length == 0) return ta_push(invocation, right_ref);
     return ta_string_concat(invocation, left, right.units);
+}
+
+static bool ta_add_primitive(ta_tinyscript_invocation *state, ta_binary64 *value)
+{
+    if (!ta_object_type(ta_tag_kind(value->bits))) return true;
+    if (!ta_value_string(state, *value)) return false;
+    *value = ta_pack_value(TA_STRING, ta_pop(state));
+    return true;
+}
+
+static bool ta_value_add(ta_tinyscript_invocation *state)
+{
+    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    if (!ta_add_primitive(state, &a) || !ta_add_primitive(state, &b)) return false;
+    uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits), kind;
+    if (left == TA_STRING || right == TA_STRING) {
+        if (!ta_value_string(state, a) || !ta_value_string(state, b) ||
+            !ta_string_operation(state, TA_INTRINSIC_STRING_CONCAT)) return false;
+        kind = TA_STRING;
+    } else if (left == TA_BIGINT || right == TA_BIGINT) {
+        if (left != right) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_push(state, ta_unpack_scalar(a)) || !ta_push(state, ta_unpack_scalar(b)) ||
+            !ta_bigint_instruction(state, TA_INTRINSIC_BIGINT_ADD)) return false;
+        kind = TA_BIGINT;
+    } else {
+        /* Only the Number, Boolean, null and undefined primitives reach here. */
+        if ((left != TA_NUMBER && left != TA_BOOLEAN && left != TA_NULL && left != TA_VOID) ||
+            (right != TA_NUMBER && right != TA_BOOLEAN && right != TA_NULL && right != TA_VOID))
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        double x = left == TA_VOID ? ta_binary64_nan() : ta_unpack_scalar(a);
+        double y = right == TA_VOID ? ta_binary64_nan() : ta_unpack_scalar(b);
+        return ta_push_slot(state, ta_pack_value(TA_NUMBER, x + y));
+    }
+    ta_binary64 *top = &state->values[state->value_count - 1];
+    *top = ta_pack_value(kind, top->number);
+    return true;
 }
 
 static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request *request, ta_buffer *bytes)
@@ -2508,6 +2679,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     ta_ordered_table *table = ta_table_at(invocation, ta_pop(invocation), intrinsic == TA_INTRINSIC_MAP_CONSUME ? TA_MAP : TA_SET);
                     return table ? ta_table_consume(invocation, table, element) : ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
+                if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
+                if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
                     unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));

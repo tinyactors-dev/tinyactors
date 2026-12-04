@@ -12,16 +12,16 @@ its required `-fwrapv`. QuickJS-ng is the vendored 0.17.0.
 
 | Workload | Tinyscript | Upstream QuickJS | QuickJS-ng | Fewer instructions than upstream |
 | --- | ---: | ---: | ---: | ---: |
-| Numeric loop | 65,400,830 | 83,279,226 | 155,584,112 | 21.5% |
-| Numeric loop with a helper | 65,400,848 | 156,179,616 | 236,884,502 | 58.1% |
-| Branching reconnect policy | 206,751,108 | 328,454,104 | 576,553,938 | 37.1% |
-| Clamp a retry deadline with Math.min/max | 28,498,933 | 95,503,909 | 155,639,725 | 70.2% |
-| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,451,214 | 20,179,998 | 24,810,948 | 68.0% |
-| Append status lines and branch from a saved header | 1,961,965 | 2,601,207 | 3,445,453 | 24.6% |
-| Deduplicate message IDs within each batch | 32,670,931 | 35,740,038 | 93,969,293 | 8.6% |
-| Track the last offset for each of 64 partitions | 9,130,563 | 13,125,404 | 39,035,131 | 30.4% |
-| Maintain a rolling total in a 16-sample latency buffer | 6,901,944 | 8,699,925 | 15,294,250 | 20.7% |
-| Sum pending counts across live partition records | 5,912,006 | 8,454,660 | 11,364,462 | 30.1% |
+| Numeric loop | 65,100,828 | 83,279,226 | 155,584,112 | 21.8% |
+| Numeric loop with a helper | 65,100,846 | 156,179,616 | 236,884,502 | 58.3% |
+| Branching reconnect policy | 206,451,106 | 328,454,104 | 576,553,938 | 37.1% |
+| Clamp a retry deadline with Math.min/max | 28,398,931 | 95,503,891 | 155,639,743 | 70.3% |
+| Resume a generator 10,000 times and cancel through a yielding finalizer | 6,431,210 | 20,179,998 | 24,810,932 | 68.1% |
+| Append status lines and branch from a saved header | 1,984,546 | 2,601,207 | 3,445,453 | 23.7% |
+| Deduplicate message IDs within each batch | 32,464,736 | 35,740,056 | 93,969,293 | 9.2% |
+| Track the last offset for each of 64 partitions | 9,091,161 | 13,125,421 | 39,035,131 | 30.7% |
+| Maintain a rolling total in a 16-sample latency buffer | 6,893,958 | 8,699,925 | 15,294,250 | 20.8% |
+| Sum pending counts across live partition records | 5,923,284 | 8,454,669 | 11,364,454 | 29.9% |
 
 ## Reproduce
 
