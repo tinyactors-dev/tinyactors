@@ -223,6 +223,7 @@ struct ta_arena_spill {
     size_t total, ceiling; /* Bytes in all blocks, and their most. */
     size_t floor;         /* Once closed, where the main block's payloads end: the gap above is the handles'. */
     bool closed;          /* Payloads go to overflow blocks until the next collection. */
+    bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
 };
 
 /* A session: what of the executor's state it owns, kept here while another session runs. A parked
@@ -242,7 +243,7 @@ struct ta_tinyscript_invocation {
 
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
  * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
-enum { TA_HEAP_INITIAL = 4096, TA_HEAP_MINIMUM_FREE = 1024, TA_HEAP_ROUND = 1024 };
+enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */
