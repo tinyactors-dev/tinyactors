@@ -2371,7 +2371,8 @@ static bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *
     }
     pair.key = (ta_key){.type = ta_tag_kind(element.bits), .value = ta_unpack_scalar(element)};
     if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (table->weak && !ta_can_be_held_weakly(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (table->weak && !ta_can_be_held_weakly(state, &pair.key))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
     bool ok = table->mapped ? ta_map_put(table, &pair, &state->managed) : ta_set_add(table, &pair.key, &state->managed);
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
@@ -2982,6 +2983,17 @@ static bool ta_read_field(ta_tinyscript_invocation *state, ta_field_read *read)
     return true;
 }
 
+static unsigned ta_member_function(const ta_tinyscript_invocation *state, uint8_t kind, const ta_key *key)
+{
+    ta_string_view name;
+    if (key->type != TA_STRING || !ta_string_view_at(state, key->value, &name)) return TA_NATIVE_INVALID;
+    for (unsigned id = TA_NATIVE_ERROR_TOSTRING + 1; id < TA_NATIVE_COUNT; ++id) {
+        if (ta_native_methods[id].owner == kind &&
+            ta_equal(name.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) return id;
+    }
+    return TA_NATIVE_INVALID;
+}
+
 /* String exotic own indices name UTF-16 code units, even inside a
  * surrogate pair. Length and indices stay virtual and allocate no cells. */
 static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 receiver,
@@ -2999,15 +3011,9 @@ static bool ta_string_property(ta_tinyscript_invocation *state, ta_binary64 rece
         value = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit);
     } else if (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"))) {
         value = ta_pack_value(TA_NUMBER, (double)length);
-    } else if (!own && key.type == TA_STRING) {
-        ta_string_view member;
-        if (!ta_string_view_at(state, key.value, &member)) return false;
-        for (unsigned id = TA_NATIVE_ERROR_TOSTRING + 1; id < TA_NATIVE_COUNT; ++id) {
-            if (ta_equal(member.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) {
-                value = ta_pack_value(TA_NATIVE, id);
-                break;
-            }
-        }
+    } else if (!own) {
+        unsigned id = ta_member_function(state, TA_STRING, &key);
+        if (id) value = ta_pack_value(TA_NATIVE, id);
     }
     return own ? ta_push(state, ta_tag_kind(value.bits) != TA_VOID) : ta_push_slot(state, value);
 }
@@ -3025,6 +3031,20 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
     ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
     if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
         return ta_string_property(state, receiver, name, own, write);
+    uint8_t owner = ta_tag_kind(receiver.bits);
+    if (!write && (ta_collection_type(owner) || ta_weak_collection_type(owner) || owner == TA_WEAK_REF)) {
+        ta_key key;
+        if (!ta_property_key(state, name, &key)) return false;
+        if (own) return ta_push(state, 0);
+        if (ta_collection_type(owner) && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("size"))) {
+            if (has) return ta_push(state, 1);
+            const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(receiver), owner);
+            return table && ta_push_slot(state, ta_pack_value(TA_NUMBER, table->size));
+        }
+        unsigned id = ta_member_function(state, owner, &key);
+        if (has) return ta_push(state, id != 0);
+        return ta_push_slot(state, id ? ta_pack_value(TA_NATIVE, id) : value);
+    }
     if (ta_tag_kind(receiver.bits) == TA_NATIVE && !write) {
         uint32_t id = (uint32_t)receiver.bits;
         ta_key key;
@@ -3386,6 +3406,8 @@ static bool ta_enumerate(ta_tinyscript_invocation *state, uint32_t op)
 
 static bool ta_invoke_text_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
 
+static bool ta_invoke_collection_method(ta_tinyscript_invocation *, uint32_t, ta_binary64, ta_binary64, ta_binary64);
+
 static bool ta_call_native(ta_tinyscript_invocation *state, bool pair)
 {
     ta_binary64 second = pair ? state->values[--state->value_count] : ta_pack_value(TA_VOID, 0);
@@ -3396,7 +3418,8 @@ static bool ta_call_native(ta_tinyscript_invocation *state, bool pair)
     uint32_t id = (uint32_t)method.bits;
     if (ta_tag_kind(method.bits) != TA_NATIVE || !id || id >= TA_NATIVE_COUNT)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (ta_native_methods[id].intrinsic) return ta_invoke_text_method(state, id, receiver, arg, second);
+    if (ta_native_methods[id].owner == TA_STRING) return ta_invoke_text_method(state, id, receiver, arg, second);
+    if (ta_native_methods[id].intrinsic) return ta_invoke_collection_method(state, id, receiver, arg, second);
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     switch ((uint32_t)method.bits) {
         case TA_NATIVE_VALUEOF: return ta_push_slot(state, receiver);
@@ -4309,7 +4332,8 @@ static bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t in
     if (make) {
         target = state->values[--state->value_count];
         ta_key key = {.type = ta_tag_kind(target.bits), .value = ta_unpack_scalar(target)};
-        if (!ta_can_be_held_weakly(state, &key) || !ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_can_be_held_weakly(state, &key)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid WeakRef target");
+        if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     } else {
         const ta_object *ref = ta_object_at(state, ta_pop(state), TA_OBJECT_WEAK_REF);
         if (!ref) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -4341,7 +4365,7 @@ static bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrin
     bool eligible = ta_can_be_held_weakly(state, &pair.key);
     if (eligible && !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (insert) {
-        if (!eligible) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!eligible) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
         bool ok = map ? ta_map_put(table, &pair, &state->managed) : ta_set_add(table, &pair.key, &state->managed);
         return ok ? ta_push(state, receiver) : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
@@ -4354,6 +4378,30 @@ static bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrin
     if (intrinsic == TA_INTRINSIC_WEAK_MAP_HAS || intrinsic == TA_INTRINSIC_WEAK_SET_HAS)
         return ta_push(state, ta_set_has(table, &pair.key));
     return ta_push(state, ta_set_delete(table, &pair.key));
+}
+
+/* Dynamic calls and compiled member calls use the same table operations.
+ * Check the JavaScript receiver brand before consuming any handle. */
+static bool ta_invoke_collection_method(ta_tinyscript_invocation *state, uint32_t id, ta_binary64 receiver,
+                                        ta_binary64 first, ta_binary64 second)
+{
+    uint8_t owner = ta_native_methods[id].owner;
+    if (ta_tag_kind(receiver.bits) != owner)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
+    if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
+    unsigned arity = ta_native_methods[id].arity;
+    if ((arity && !ta_push_slot(state, first)) || (arity == 2 && !ta_push_slot(state, second))) return false;
+    uint32_t op = ta_native_methods[id].intrinsic;
+    bool ok;
+    if (owner == TA_MAP) ok = ta_map_instruction(state, op);
+    else if (owner == TA_SET) {
+        if (arity) op = TA_INTRINSIC_SET_ADD_VALUE + (op - TA_INTRINSIC_SET_ADD);
+        ok = ta_set_instruction(state, op);
+    } else if (owner == TA_WEAK_REF) ok = ta_weak_ref_instruction(state, op);
+    else ok = ta_weak_instruction(state, op);
+    uint8_t result = ta_native_methods[id].result;
+    if (!ok || result == TA_DYNAMIC) return ok;
+    return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
 }
 
 static ta_tinyscript_status ta_result_bytes(ta_bytes bytes, ta_buffer *storage, ta_tinyscript_value *value)
