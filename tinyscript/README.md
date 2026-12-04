@@ -447,10 +447,10 @@ the plan, so update both in one commit):
 | p0-plan | done (c1f3d9b2) | The plan is part of the checked specification |
 | p0-census | done (eebaa7e9) | Each feature carries its measured tier and frequency |
 | p0-corpus-upstream | todo | The pinned projects become corpus programs |
-| p0-transcripts | doing | Canned answers in XML, replayed by one driver |
+| p0-transcripts | done (0f35b030) | Canned answers in XML, replayed by one driver |
 | p0-corpus-blind | todo | Programs generated blind against vendored libraries |
 | p0-corpus-charts | todo | Chart code as a corpus of its own |
-| p0-test262 | doing | test262 in strict mode, per feature |
+| p0-test262 | done (af41fc2b) | test262 in strict mode, per feature |
 | p0-bench | todo | One instruction gate over every workload |
 | p0-memory | todo | Bytes per session beside QuickJS |
 | p1-sessions-spike | done (9f3bdc94) | What a session needs, measured before the heap is frozen |
@@ -461,6 +461,7 @@ the plan, so update both in one commit):
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | todo | An uncaught exception says what and where |
 | p1-runtime-compiler | todo | The compiler callable inside an invocation |
+| p2-scripts | todo | Scripts: statements at top level, and for...in |
 | p2-type-imports | todo | Type-only imports and declarations erased |
 | p2-bindings | todo | Destructuring, spread, rest and default values |
 | p2-async | todo | Promises, async functions and the job queue |

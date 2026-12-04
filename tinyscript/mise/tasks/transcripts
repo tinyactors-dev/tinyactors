@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Replay the XML transcripts on Tinyscript and QuickJS-ng"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Tinyscript.make('transcripts')

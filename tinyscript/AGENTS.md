@@ -37,6 +37,12 @@ these are the rules an agent follows.
 - **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
   `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent that
   needs a change there reports it, exactly (old → new).
+- **XML is handled only with sxml** (the maintainer, 2026-12-04): read it
+  with XPath or XQuery, change it with XQuery Update or XSLT, validate it
+  with `sxml validate`. Never Python, sed, awk or text tools on an XML
+  file, and never a parser of another language. The specification is
+  kept as sxml serializes it, so an sxml update changes only the lines it
+  touches.
 - **Numbered tables** (native-abi ids, opcodes, intrinsic ids) are
   assigned in the block the brief reserves; an unused id stays a gap.
 - **CPU:** at most three building agents at once on a four-CPU machine;
