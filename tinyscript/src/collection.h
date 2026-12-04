@@ -26,6 +26,7 @@ typedef struct {
     uint32_t size;
 } ta_ordered_set;
 
+bool ta_set_copy(ta_ordered_set *empty, const ta_ordered_set *source, ta_arena *arena);
 bool ta_set_add(ta_ordered_set *set, const ta_key *key, ta_arena *arena);
 bool ta_set_has(const ta_ordered_set *set, const ta_key *key);
 bool ta_set_delete(ta_ordered_set *set, const ta_key *key);

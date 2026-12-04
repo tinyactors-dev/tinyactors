@@ -31,6 +31,34 @@ static void ta_link_key(ta_ordered_set *set, ta_key_entry entry)
     ++set->size;
 }
 
+static bool ta_set_allocate(ta_ordered_set *set, uint32_t capacity, ta_arena *arena)
+{
+    size_t available = arena->capacity - arena->used;
+    if (capacity > available / (sizeof *set->entries + sizeof *set->buckets)) return false;
+    size_t before = arena->used;
+    ta_key_entry *entries = ta_allocate(arena, (size_t)capacity * sizeof *entries, _Alignof(ta_key_entry));
+    uint32_t *buckets = ta_allocate(arena, (size_t)capacity * sizeof *buckets, _Alignof(uint32_t));
+    if (entries == NULL || buckets == NULL) {
+        arena->used = before;
+        return false;
+    }
+    ta_zero(buckets, (size_t)capacity * sizeof *buckets);
+    *set = (ta_ordered_set){.entries = entries, .buckets = buckets, .capacity = capacity};
+    return true;
+}
+
+/* Source entries already carry their hashes and are unique. */
+bool ta_set_copy(ta_ordered_set *empty, const ta_ordered_set *source, ta_arena *arena)
+{
+    if (source->size == 0) return true;
+    uint32_t capacity = 8;
+    while (capacity < source->size) capacity *= 2;
+    if (!ta_set_allocate(empty, capacity, arena)) return false;
+    for (uint32_t i = 0; i < source->used; ++i)
+        if (source->entries[i].key.type != 0) ta_link_key(empty, source->entries[i]);
+    return true;
+}
+
 /* Rebuild in insertion order. Compact in place when deletions have freed
  * enough entries, so repeated delete/add cycles reuse invocation storage. */
 static bool ta_reserve_key(ta_ordered_set *set, ta_arena *arena)
@@ -43,17 +71,7 @@ static bool ta_reserve_key(ta_ordered_set *set, ta_arena *arena)
     } else {
         if (old.capacity > UINT32_MAX / 2) return false;
         uint32_t capacity = old.capacity == 0 ? 8u : old.capacity * 2;
-        size_t available = arena->capacity - arena->used;
-        if (capacity > available / (sizeof *set->entries + sizeof *set->buckets)) return false;
-        size_t before = arena->used;
-        ta_key_entry *entries = ta_allocate(arena, (size_t)capacity * sizeof *entries, _Alignof(ta_key_entry));
-        uint32_t *buckets = ta_allocate(arena, (size_t)capacity * sizeof *buckets, _Alignof(uint32_t));
-        if (entries == NULL || buckets == NULL) {
-            arena->used = before;
-            return false;
-        }
-        ta_zero(buckets, (size_t)capacity * sizeof *buckets);
-        *set = (ta_ordered_set){.entries = entries, .buckets = buckets, .capacity = capacity};
+        if (!ta_set_allocate(set, capacity, arena)) return false;
     }
     for (uint32_t i = 0; i < old.used; ++i)
         if (old.entries[i].key.type != 0) ta_link_key(set, old.entries[i]);

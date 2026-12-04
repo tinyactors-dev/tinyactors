@@ -6,8 +6,8 @@ WebAssembly. Run it with the standalone C library or with the hosted CLI.
 ## Build and run
 
 SXML must be on PATH or supplied as `SXML=/path/to/sxml`. The Makefile builds
-tinyparse from the sibling source tree and generates C parsers from its
-JavaScript and TypeScript grammars. No external WebAssembly compiler or
+tinyparse from the sibling source tree and generates C parsers from the
+JavaScript and TypeScript grammars in `grammar/`. No external WebAssembly compiler or
 runtime is needed.
 
 ```sh
@@ -78,7 +78,8 @@ A Set stores mixed JS values. Equal strings and BigInts share an entry,
 all NaN values share an entry, and two separately allocated sets have
 distinct identities. Construction, size, add, has, delete and clear are
 available. Set references can pass between guest functions and stay within
-one invocation. Iterable construction and iteration are still open.
+one invocation. Construction accepts another Set or the Unicode code points of a string.
+User-defined iterables and live iterators are still open.
 
 Pure numeric calls to `Math.abs`, `ceil`, `floor`, `trunc`, `min` and `max`
 compile directly to WASM. The eight standard Math constants become binary64

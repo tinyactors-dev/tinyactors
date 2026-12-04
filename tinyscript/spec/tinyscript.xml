@@ -162,7 +162,7 @@
     <feature name="ReferenceError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Reflect" area="built-in" status="planned">Expose the standard reflective operations over the same object internal methods used by Proxy.</feature>
     <feature name="RegExp" area="built-in" status="partial">Fresh anchored ASCII Boolean literals on args[0] lower to WASM automata. RegExp objects, captures, flags and lastIndex are planned. Backreferences are excluded from this profile.</feature>
-    <feature name="Set" area="built-in" status="partial">Empty construction, size, add, has, delete and clear use SameValueZero. Set objects have invocation-local identity. Iterable construction, live iterators, set algebra and subclasses remain open.</feature>
+    <feature name="Set" area="built-in" status="partial">Construction accepts null, undefined, another built-in Set, or a string iterated by Unicode code point. Membership uses SameValueZero in add, has and delete. Size and clear track live entries. Set objects have invocation-local identity. User-defined iterables, live iterators, set algebra and subclasses remain open.</feature>
     <feature name="SharedArrayBuffer" area="built-in" status="planned">Provide shared backing storage for typed arrays with scheduling and memory-order guarantees defined by the embedder.</feature>
     <feature name="String" area="built-in" status="partial">Image-backed primitive strings retain UTF-16 code units, including lone surrogates. Locals, length, strict equality, truth tests, logical selection and console output work. Two strings concatenate through + and +=. Earlier values preserve their UTF-16 contents after append. charAt and charCodeAt read individual UTF-16 code units. Single-unit and empty results require no allocation. Mixed-type concatenation, boxed strings and other prototype methods are planned.</feature>
     <feature name="SuppressedError" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
@@ -381,9 +381,9 @@
     <method name="trunc" implementation="unary" opcode="f64.trunc"/>
   </math-members>
   <modules>
-    <module path="../tinyparse/grammars/std/javascript/grammar.scm" layer="tool">Shared JavaScript lexical and syntactic grammar.</module>
-    <module path="../tinyparse/grammars/std/typescript/grammar.scm" layer="tool" needs="../tinyparse/grammars/std/javascript/grammar.scm">Shared TypeScript extension to the JavaScript grammar.</module>
-    <module path="grammar/typescript.scm" layer="tool" needs="../tinyparse/grammars/std/typescript/grammar.scm">TypeScript grammar overlay keeping non-null assertions distinct from inequality operators.</module>
+    <module path="grammar/javascript.scm" layer="tool">JavaScript lexical and syntactic grammar derived from tinyparse std.javascript, with identifier-delimited keyword terminals.</module>
+    <module path="grammar/typescript-base.scm" layer="tool" needs="grammar/javascript.scm">TypeScript grammar derived from tinyparse std.typescript, using the same keyword terminals.</module>
+    <module path="grammar/typescript.scm" layer="tool" needs="grammar/typescript-base.scm">TypeScript grammar overlay keeping non-null assertions distinct from inequality operators.</module>
     <module path="tools/generate-parser.c" layer="tool" uses="tinyparse">Build-only driver for native C parser generation.</module>
     <module path="spec/tinyscript.xml" layer="tool">Source catalogue, API inventory and instruction numbers.</module>
     <module path="spec/tinyscript.xsd" layer="tool" uses="sxml">SXML schema for the catalogue.</module>
@@ -391,8 +391,8 @@
     <module path="spec/instructions.xsl" layer="tool" uses="sxml">SXML transform for the C opcode register.</module>
     <module path="spec/reference.xsl" layer="tool" uses="sxml">SXML transform for the human-readable reference.</module>
     <module path="build/instructions.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/instructions.xsl" uses="sxml">SXML-generated WASM opcode, Math member and intrinsic lookup tables.</module>
-    <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c ../tinyparse/grammars/std/javascript/grammar.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
-    <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c ../tinyparse/grammars/std/javascript/grammar.scm ../tinyparse/grammars/std/typescript/grammar.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
+    <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
+    <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
     <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/collection.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
@@ -494,6 +494,8 @@
     <intrinsic id="26" name="set_has" type="set-key-to-i32" extension="set"/>
     <intrinsic id="27" name="set_delete" type="set-key-to-i32" extension="set"/>
     <intrinsic id="28" name="set_clear" type="i32-to-void" extension="set"/>
+    <intrinsic id="29" name="set_from_set" type="i32-to-i32" extension="set"/>
+    <intrinsic id="30" name="set_from_string" type="i32-to-i32" extension="set"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

@@ -24,5 +24,13 @@ export function main() {
     for (let i = 128; i < 256; i++) { set.add(i); }
     if (set.size !== 136 || set.has(119) || !set.has(120) || !set.has(255)) { return 8; }
     if (!set || (set || other) !== set || (set && other) !== other) { return 9; }
+    const letters = new Set("aba\u{1f41c}\uD83D\uDC1C\uD800a\uDFFF");
+    if (letters.size !== 5 || !letters.has("🐜") || !letters.has("\uD800") || !letters.has("\uDFFF")) { return 10; }
+    letters.delete("a");
+    letters.add(letters);
+    const copy = new Set(letters, letters.add("later"));
+    letters.clear();
+    if (copy.size !== 6 || !copy.has(letters) || copy.has(copy) || !copy.has("later")) { return 11; }
+    if (new Set(null).size !== 0 || new Set(undefined).size !== 0 || new Set("").size !== 0) { return 12; }
     return 0;
 }
