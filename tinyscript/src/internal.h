@@ -57,6 +57,9 @@ enum {
     TA_NAME_BIGINT, TA_NAME_STRING, TA_NAME_FUNCTION, TA_NAME_SYMBOL, TA_NAME_COUNT
 };
 
+/* The mode accompanying the first argument of the object_box import. */
+enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT };
+
 /* Encoded operands of the script environment import. Each script checks all
  * of its declarations before installing its first binding. */
 enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CHECK_FUNCTION,

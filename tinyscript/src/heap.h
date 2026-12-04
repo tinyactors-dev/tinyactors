@@ -4,7 +4,7 @@
 #include "bigint.h"
 #include "collection.h"
 
-enum { TA_OBJECT_TAG_TEXT = 13, TA_ERROR_TEXT = 18 };
+enum { TA_OBJECT_TAG_TEXT = 13, TA_ERROR_TEXT = 18, TA_BOXED_PRIMITIVE_TEXT = 19 };
 
 typedef struct {
     ta_buffer *storage;
@@ -47,6 +47,10 @@ typedef struct ta_record {
     uint32_t identity, field_count;
 } ta_record;
 
+/* Only wrapper objects pay for an internal primitive slot. The ordinary
+ * prefix supports the same property and prototype operations as records. */
+typedef struct { ta_record ordinary; ta_binary64 primitive; } ta_boxed_record;
+
 typedef struct { uint64_t description; bool registered; } ta_symbol;
 
 typedef struct {
@@ -68,7 +72,7 @@ typedef struct {
         ta_iterator *iterator;
         ta_iteration_result result;
         ta_symbol symbol;
-        struct { ta_record *record; bool error; } ordinary;
+        struct { ta_record *record; bool error, boxed; } ordinary;
         ta_closure *closure;
         uint64_t cell;
         uint64_t weak_target;

@@ -12,7 +12,7 @@ static void ta_mark_id(ta_heap_trace *trace, double candidate)
 static void ta_mark_typed(ta_heap_trace *trace, uint8_t kind, double scalar)
 {
     if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
-    else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT ||
+    else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT ||
              (ta_object_type(kind) && kind != TA_NATIVE)) ta_mark_id(trace, scalar);
 }
 
@@ -73,6 +73,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
         }
         case TA_OBJECT_RECORD: {
             const ta_record *r = object->value.ordinary.record;
+            if (object->value.ordinary.boxed) ta_mark_word(trace, ((const ta_boxed_record *)r)->primitive.bits);
             if (r->prototype) ta_mark_id(trace, r->prototype->identity);
             if (r->field_count == TA_RECORD_SHAPED) {
                 ta_mark_id(trace, r->compact.shape->identity);
@@ -150,7 +151,9 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             const ta_record_shape *shape = obj->value.shape;
             return ta_span(p, shape, sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape), false);
         }
-        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record, sizeof(ta_record), _Alignof(ta_record), false) &&
+        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record,
+                obj->value.ordinary.boxed ? sizeof(ta_boxed_record) : sizeof(ta_record),
+                obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) : _Alignof(ta_record), false) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties));
         case TA_OBJECT_ARRAY: return ta_span(p, obj->value.array, sizeof(ta_array), _Alignof(ta_array), false) &&
             ta_table_spans(p, &obj->value.array->elements);
