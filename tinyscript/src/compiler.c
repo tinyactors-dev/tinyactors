@@ -731,6 +731,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
 {
     ta_token head = ta_peek(reader);
     fn->arrow = head.form == TA_FORM_ARROW;
+    fn->source.callable_kind = fn->arrow || head.form == TA_FORM_METHOD ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn->declaration = head.form == TA_FORM_DECLARATION;
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>"))
         return ta_error(reader, "async callback requires asynchronous execution");
@@ -5650,6 +5651,16 @@ static ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
     return fn;
 }
 
+/* Preserve observable source facts after compiling the generic frame, whose
+ * WASM signature includes the receiver, callee and actual argument count. */
+static bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry)
+{
+    entry->callable_kind = source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
+    entry->source_arity = (uint8_t)source->parameter_count;
+    return ta_intern_string(reader, body, (ta_token){.kind = TA_WORD, .text = source->name},
+                            &entry->name_offset, NULL);
+}
+
 static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -5662,6 +5673,10 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
         for (uint32_t i = 0; i < definitions; ++i) {
             if (!program->addressed[i]) continue;
             uint32_t slot = TA_FIRST_GUEST_SLOT + i;
+            ta_function *fn = &program->functions[i];
+            ta_reader reader = {compilation, &program->sources[fn->source], fn->source, fn->body};
+            ta_body body = {.program = program, .function = fn};
+            if (!ta_describe_callable(&reader, &body, fn, fn)) return false;
             program->table_functions[slot] = i + 1;
             program->table_count = slot + 1;
         }
@@ -5685,6 +5700,7 @@ static bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
             if (slot >= program->table_count) program->table_count = slot + 1;
             ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .writer = {&program->code, false}};
             ta_reader reader = {compilation, &program->sources[source->source], source->source, source->body};
+            if (!ta_describe_callable(&reader, &body, source, fn)) return false;
             size_t start = program->code.length;
             if (!ta_compile_body(&reader, &body)) return false;
             fn->code = (ta_bytes){program->code.data + start, program->code.length - start};

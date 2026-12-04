@@ -132,6 +132,8 @@ typedef struct {
     uint32_t count;
 } ta_tokens;
 
+enum { TA_JS_CALLABLE = 1, TA_JS_CONSTRUCTOR };
+
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
@@ -149,6 +151,8 @@ typedef struct {
     bool arguments_main;
     bool generator;
     bool script;
+    uint8_t callable_kind, source_arity;
+    uint32_t name_offset;
     ta_bytes code;
 } ta_function;
 
