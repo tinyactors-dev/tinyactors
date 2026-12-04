@@ -87,6 +87,7 @@ typedef struct ta_module_step {
     struct ta_module_step *next;
     const ta_module_binding *binding;
     uint32_t begin, end;
+    bool pattern; /* A declarator whose target is a pattern. */
 } ta_module_step;
 
 typedef struct ta_dependency {
@@ -491,6 +492,18 @@ bool ta_logical_opcode(uint8_t opcode);
 bool ta_logical_test(ta_reader *reader, ta_body *body, uint8_t opcode);
 bool ta_logical_write_start(ta_reader *reader, ta_body *body, ta_operator *write);
 void ta_logical_write_end(ta_body *body, const ta_operator *write);
+
+/* Binding patterns (lower-pattern.c): a declaration's names, bound to the
+ * parts of the value in source. */
+enum { TA_PATTERN_LET, TA_PATTERN_CONST, TA_PATTERN_VAR, TA_PATTERN_MODULE };
+typedef struct { uint32_t source; uint8_t kind; } ta_pattern_bind;
+uint32_t ta_pattern_close(const ta_tokens *source, uint32_t open);
+bool ta_pattern_head(ta_token token);
+void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
+bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind);
+bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind);
+void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method);
+void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key);
 void ta_transfer_completion(ta_body *body);
 bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type);
 bool ta_simple_statement(ta_reader *reader, ta_body *body);
