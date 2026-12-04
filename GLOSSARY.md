@@ -20,8 +20,9 @@ group, the words build on each other.
   portable chart declares it; it may keep its logic in the chart and in
   portable modules.
 - **Runtime datamodel.** A datamodel named for the runtime it runs in,
-  using that language's own values and engine: `node` (Node.js and Bun)
-  and `python`. A runtime chart keeps its state in `<data>` and calls the
+  using that language's own values and engine: `node` (Node.js and Bun),
+  `browser` (`@tinyactors/wasm`, which registers it as `node` too) and
+  `python`. A runtime chart keeps its state in `<data>` and calls the
   application's functions through host modules; a `<script>` is a
   function body, its declarations its own.
 - **Host module.** A module of the application's own language, given to

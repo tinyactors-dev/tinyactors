@@ -482,7 +482,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c3-scripts" status="todo" component="tinyactors-napi" decisions="5 13" after="c2-rename" surfaces="s-node-scripts s-node-blobs s-node-compile s-node-rules" commit="refactor(napi)!">
+      <packet id="c3-scripts" status="done" component="tinyactors-napi" decisions="5 13" after="c2-rename" surfaces="s-node-scripts s-node-blobs s-node-compile s-node-rules" commit="refactor(napi)!" landed="6b947f36">
         <title>A script in a "node" chart is a function body; the analysis goes</title>
         <now>The kit's <code>declarations</code> parses each script up to three times per name (2.88 s for <code>policy.js</code> on node); a chart-level script's functions are the chart's helpers, a top-level <code>var</code> is a session variable copied in and out, <code>let</code>/<code>const</code>/<code>class</code> refuse the script; the compile call warns for each.</now>
         <then>Every <code>&lt;script&gt;</code> of a <code>"node"</code> chart, chart-level or not, is a strict function inside <code>with (scope)</code>, as an expression is; its declarations are its own for the run, and a session's state is its <code>&lt;data&gt;</code>. Nothing analyses a script. A blob, migration or snapshot of a <code>"node"</code> session holds <code>&lt;data&gt;</code>, <code>&lt;foreach&gt;</code> names and <code>_event</code> only; one that holds another name (made before this packet) is refused with <code>TA_ERROR_INVALID</code> naming the variable. The compile call reports no declaration; its syntax check goes in packet <ref to="c9-no-syntax-check">c9</ref>.</then>
@@ -499,7 +499,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c4-modules" status="todo" component="tinyactors-napi" decisions="4 8 11 12" after="c3-scripts" surfaces="s-node-modules s-node-rules" commit="feat(napi)">
+      <packet id="c4-modules" status="done" component="tinyactors-napi" decisions="4 8 11 12" after="c3-scripts" surfaces="s-node-modules s-node-rules" commit="feat(napi)" landed="92afc3b6">
         <title>Host modules in the "node" datamodel</title>
         <now>A chart's logic is its scripts' helpers; there is no way to give a chart application functions.</now>
         <then><code>new Host(charts, {modules: {pricing}})</code>. At creation each module is checked: its own enumerable properties whose values are functions are its functions; one whose tag says async or generator (<code>Object.prototype.toString</code>) is refused with a <code>TypeError</code> naming it. For each host, each module is a frozen object of wrappers made in the host's context, on a frozen prototype between every chart's scope constructor and the system variables, so every chart of the host sees it and <code>pricing.constructor</code> does not reach the application's <code>Function</code>. A call <code>pricing.total(order)</code> runs the application's function with <code>this</code> a revocable view of the evaluating session: it reads every scope name (<code>&lt;data&gt;</code>, <code>&lt;foreach&gt;</code> names, <code>_event</code>, the system variables, <code>In</code>), writes the chart's declared names only (any other write a <code>TypeError</code>, strict or sloppy), and is revoked when the call returns or throws. Arguments, results and values crossing the view are copied into the receiving realm. A thenable result is the evaluation's <code>error.execution</code>. A module named like a declared name, a system variable, <code>In</code> or a global of the context refuses the chart at <code>chart_attach</code>, naming both. A call to a module the host was not given is <code>error.execution</code> naming it. A module's call into its own host is refused with <code>TA_ERROR_STATE</code>. Nothing is per session, and hibernation never writes a module.</then>
@@ -517,7 +517,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c5-modules-quickjs" status="todo" component="tinyactors-napi" decisions="14" after="c4-modules b3-load" surfaces="s-node-compile s-node-modules" commit="feat(napi)">
+      <packet id="c5-modules-quickjs" status="done" component="tinyactors-napi" decisions="14" after="c4-modules b3-load" surfaces="s-node-compile s-node-modules" commit="feat(napi)" landed="d5977b17">
         <title>Portable modules in Node, and their refusal by "node"</title>
         <now>A <code>.mjs</code> <code>src</code> is a script's text.</now>
         <then>The compile call stores a chart-level <code>.mjs</code> in the image (core does it); a portable chart runs its modules on QuickJS under node and bun. A <code>"node"</code> chart that declares one is refused at <code>chart_attach</code>: "a <code>.mjs</code> file is a portable module of an <code>"ecmascript"</code> chart; a <code>"node"</code> chart gets its modules from the host's <code>modules</code>".</then>
@@ -529,7 +529,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c6-wasm" status="todo" component="tinyactors-napi" decisions="1 2 4 5 10 15" after="c5-modules-quickjs" surfaces="s-wasm" commit="refactor(napi)!">
+      <packet id="c6-wasm" status="done" component="tinyactors-napi" decisions="1 2 4 5 10 15" after="c5-modules-quickjs" surfaces="s-wasm" commit="refactor(napi)!" landed="207ef82c">
         <title>@tinyactors/wasm: "browser" and "node", datamodels and modules</title>
         <now>The wasm package mirrors the addon's native datamodel in JavaScript (<path>wasm/lib/datamodel.mjs</path>, <code>realms.mjs</code>), with the same <code>datamodel</code> and <code>quickjs</code> options and the same script analysis.</now>
         <then>The wasm package registers its runtime datamodel under <code>"browser"</code> and <code>"node"</code>, so a <code>"node"</code> chart runs on either package; it takes <code>datamodels</code> (its key <code>browser</code> registers both names) and <code>modules</code>, with the addon's semantics. Under a Content-Security-Policy without <code>'unsafe-eval'</code>, a runtime chart cannot compile its expressions and is refused at attach with a message saying so; portable charts run, their modules from the image and nothing from the network. <path>tools/parity.mjs</path> passes.</then>
@@ -545,7 +545,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c7-gates" status="todo" component="tinyactors-napi" decisions="1 2" after="c6-wasm" surfaces="s-node-gates" commit="test(napi)">
+      <packet id="c7-gates" status="done" component="tinyactors-napi" decisions="1 2" after="c6-wasm" surfaces="s-node-gates" commit="test(napi)" landed="ed5990c4">
         <title>The conform adapter and the gates on "ecmascript" and "node"</title>
         <now><code>mise run conform</code>, <code>stress</code>, <code>migration</code>, <code>snapshot</code>, <code>services</code> and <code>scale</code> run "on both datamodels", native and quickjs, each through the <code>datamodel</code> option.</now>
         <then>Each runs on <code>"ecmascript"</code> and <code>"node"</code> through <code>datamodels</code>; the W3C suite runs on QuickJS only (packet <ref to="e2-w3c">e2</ref>); the scenarios run on both. The gates' charts are written once per datamodel where a script's meaning matters.</then>
@@ -557,7 +557,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c8-docs" status="todo" component="tinyactors-napi" decisions="1 2 4 5 8 13 15" after="c7-gates" surfaces="s-node-docs s-node-rules" commit="docs(napi)">
+      <packet id="c8-docs" status="done" component="tinyactors-napi" decisions="1 2 4 5 8 13 15" after="c7-gates" surfaces="s-node-docs s-node-rules" commit="docs(napi)" landed="276ef717">
         <title>The README, the guides and AGENTS.md describe two kinds of chart</title>
         <now>The README and <path>docs/guide/quickjs.md</path> say "pick a datamodel for the host"; <code>charts.md</code> teaches helpers and <code>var</code>s; <path>AGENTS.md</path> holds the native datamodel's rules.</now>
         <then>The README explains portable charts (QuickJS, sandboxed, limits, modules in the image) and runtime charts (<code>"node"</code>, the application's engine, logic in host modules), that <code>datamodels</code> is the sandbox's boundary (a host for untrusted charts registers <code>ecmascript</code> only), that a module runs inside a run and may not call its host, that asynchronous work belongs to services and I/O processors, and that state which must survive belongs in <code>&lt;data&gt;</code>. <code>quickjs.md</code> becomes "portable charts are sandboxed: set the limits"; <code>charts.md</code> gains modules and <code>"node"</code>. <path>AGENTS.md</path>'s rules, "What not to build" (no native default) and "Whom it serves" follow; every rule names its test.</then>
@@ -569,7 +569,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="c9-no-syntax-check" status="todo" component="tinyactors-napi" decisions="1" after="c2-rename" surfaces="s-node-compile s-wasm" commit="refactor(napi)!">
+      <packet id="c9-no-syntax-check" status="done" component="tinyactors-napi" decisions="1" after="c2-rename" surfaces="s-node-compile s-wasm" commit="refactor(napi)!" landed="4054b154">
         <title>The compile call's syntax check goes</title>
         <now>Node's compile call parses every expression and script of an <code>"ecmascript"</code> chart with V8 in the native datamodel's shapes (<code>ta_napi_shape_of</code> and its check, <path>src/compile.c:175-200</path>), the wasm package with <code>vm.Script</code> or <code>new Function</code> (<path>wasm/lib/compile.mjs:182-223</path>, refused under a strict Content-Security-Policy); each syntax error is a warning, an error with <code>{warningsAsErrors}</code>. Python's compile call and <code>tinyactors compile</code> have no such check. Its one user is <path>examples/iot-rules/check.mjs</path>, which refuses an upload whose JavaScript does not parse.</now>
         <then>A compile call reports what core's compiler reports, the same in Node, Bun, a page, Python and on the command line. A bad expression or script compiles and is its evaluation's <code>error.execution</code>, as SCXML says. A portable module's syntax error still refuses the attach in every binding (packet <ref to="b3-load">b3</ref>). <code>{warningsAsErrors}</code> stays, as core's <code>TA_COMPILE_WERROR</code> over core's own warnings. iot-rules checks a template rule's fields with <code>new Function</code> as it does now, and leaves a hand-written chart's expressions to the sandbox, which reports their <code>error.execution</code> to the customer.</then>
@@ -651,7 +651,7 @@
         <reruns>tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="d5-quickjs" status="todo" component="tinyactors-cpython" decisions="3 14" after="d4-mjs-refusal c5-modules-quickjs" surfaces="s-py-conform" commit="test(cpython)">
+      <packet id="d5-quickjs" status="done" component="tinyactors-cpython" decisions="3 14" after="d4-mjs-refusal c5-modules-quickjs" surfaces="s-py-conform" commit="test(cpython)" landed="e07a2f1b">
         <title>Portable charts with modules run the same in Python</title>
         <now>Python's ECMAScript charts run on QuickJS already.</now>
         <then>The fixture image of packet <ref to="c5-modules-quickjs">c5</ref> gives the same final states in Python as under node, bun, Chromium and the command line. The conform adapter names <code>"quickjs"</code> and <code>"python"</code>, and runs W3C on QuickJS only.</then>
@@ -663,7 +663,7 @@
         <reruns>tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="d6-examples-docs" status="todo" component="tinyactors-cpython" decisions="6 9 15" after="d5-quickjs" surfaces="s-py-examples s-py-docs" commit="docs(cpython)">
+      <packet id="d6-examples-docs" status="done" component="tinyactors-cpython" decisions="6 9 15" after="d5-quickjs" surfaces="s-py-examples s-py-docs" commit="docs(cpython)" landed="8a4754e9">
         <title>Python's examples, README, AGENTS.md and API map</title>
         <now><code>chat</code> and <code>chat-tutorial</code> (steps 3 to 9) put <code>def</code>s in <code>&lt;script src="x.py"&gt;</code>; the README's "Charts in Python" teaches them.</now>
         <then>Each example's <code>.py</code> chart files become modules given with <code>modules=</code>, the charts call <code>workspace.join(...)</code>; the README, <path>AGENTS.md</path> ("The API", "The "python" datamodel", rules), <path>docs/api-map.md</path> and <path>docs/guide/missing-actors.md</path> describe modules, <code>datamodels=</code> and the sandbox boundary.</then>
@@ -703,7 +703,7 @@
         <reruns>tinyactors-test, tinyactors-core, tinyactors-napi, tinyactors-cpython</reruns>
       </packet>
 
-      <packet id="e3-scenarios" status="todo" component="tinyactors-test" decisions="14" after="e2-w3c b3-load" surfaces="s-scenarios" commit="test(test)">
+      <packet id="e3-scenarios" status="done" component="tinyactors-test" decisions="14" after="e2-w3c b3-load" surfaces="s-scenarios" commit="test(test)" landed="ed5990c4">
         <title>Scenarios for portable modules</title>
         <now>No scenario has a module.</now>
         <then>Scenarios: a module in the image called from a condition; a module importing another; a module's state shared by two sessions; a missing import refusing the image (outcome <code>"compile"</code>); a <code>.mjs</code> declaration refused by a runtime datamodel. Host modules are a binding's API and stay in the bindings' tests: the driver cannot pass functions.</then>

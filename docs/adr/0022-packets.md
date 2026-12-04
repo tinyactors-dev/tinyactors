@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 22 done, 0 doing, 18 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 32 done, 0 doing, 8 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -40,26 +40,26 @@ flowchart LR
   subgraph pc["C. @tinyactors/node and @tinyactors/wasm"]
     c1_datamodels["c1-datamodels"]:::done
     c2_rename["c2-rename"]:::done
-    c3_scripts["c3-scripts"]:::todo
-    c4_modules["c4-modules"]:::todo
-    c5_modules_quickjs["c5-modules-quickjs"]:::todo
-    c6_wasm["c6-wasm"]:::todo
-    c7_gates["c7-gates"]:::todo
-    c8_docs["c8-docs"]:::todo
-    c9_no_syntax_check["c9-no-syntax-check"]:::todo
+    c3_scripts["c3-scripts"]:::done
+    c4_modules["c4-modules"]:::done
+    c5_modules_quickjs["c5-modules-quickjs"]:::done
+    c6_wasm["c6-wasm"]:::done
+    c7_gates["c7-gates"]:::done
+    c8_docs["c8-docs"]:::done
+    c9_no_syntax_check["c9-no-syntax-check"]:::done
   end
   subgraph pd["D. tinyactors (Python)"]
     d1_datamodels["d1-datamodels"]:::done
     d2_scripts["d2-scripts"]:::done
     d3_modules["d3-modules"]:::done
     d4_mjs_refusal["d4-mjs-refusal"]:::done
-    d5_quickjs["d5-quickjs"]:::todo
-    d6_examples_docs["d6-examples-docs"]:::todo
+    d5_quickjs["d5-quickjs"]:::done
+    d6_examples_docs["d6-examples-docs"]:::done
   end
   subgraph pe["E. The suite"]
     e1_driver["e1-driver"]:::done
     e2_w3c["e2-w3c"]:::done
-    e3_scenarios["e3-scenarios"]:::todo
+    e3_scenarios["e3-scenarios"]:::done
   end
   subgraph pf["F. The charts"]
     f1_elevator["f1-elevator"]:::todo
@@ -170,13 +170,13 @@ A Node, Bun or browser host registers `"ecmascript"` (QuickJS) and the runtime's
 | --- | --- | --- | --- | --- |
 | c1-datamodels | ☑ done (da5b0007) | HostOptions.datamodels replaces datamodel and quickjs | `refactor(napi)!` | a5-lazy b5-attach-message |
 | c2-rename | ☑ done (da5b0007) | The native datamodel is "node" | `refactor(napi)!` | c1-datamodels |
-| c3-scripts | ☐ todo | A script in a "node" chart is a function body; the analysis goes | `refactor(napi)!` | c2-rename |
-| c4-modules | ☐ todo | Host modules in the "node" datamodel | `feat(napi)` | c3-scripts |
-| c5-modules-quickjs | ☐ todo | Portable modules in Node, and their refusal by "node" | `feat(napi)` | c4-modules b3-load |
-| c6-wasm | ☐ todo | @tinyactors/wasm: "browser" and "node", datamodels and modules | `refactor(napi)!` | c5-modules-quickjs |
-| c7-gates | ☐ todo | The conform adapter and the gates on "ecmascript" and "node" | `test(napi)` | c6-wasm |
-| c8-docs | ☐ todo | The README, the guides and AGENTS.md describe two kinds of chart | `docs(napi)` | c7-gates |
-| c9-no-syntax-check | ☐ todo | The compile call's syntax check goes | `refactor(napi)!` | c2-rename |
+| c3-scripts | ☑ done (6b947f36) | A script in a "node" chart is a function body; the analysis goes | `refactor(napi)!` | c2-rename |
+| c4-modules | ☑ done (92afc3b6) | Host modules in the "node" datamodel | `feat(napi)` | c3-scripts |
+| c5-modules-quickjs | ☑ done (d5977b17) | Portable modules in Node, and their refusal by "node" | `feat(napi)` | c4-modules b3-load |
+| c6-wasm | ☑ done (207ef82c) | @tinyactors/wasm: "browser" and "node", datamodels and modules | `refactor(napi)!` | c5-modules-quickjs |
+| c7-gates | ☑ done (ed5990c4) | The conform adapter and the gates on "ecmascript" and "node" | `test(napi)` | c6-wasm |
+| c8-docs | ☑ done (276ef717) | The README, the guides and AGENTS.md describe two kinds of chart | `docs(napi)` | c7-gates |
+| c9-no-syntax-check | ☑ done (4054b154) | The compile call's syntax check goes | `refactor(napi)!` | c2-rename |
 
 **Gate:** `mise run test` in tinyactors-napi under node and bun, `mise run conform`, `mise run pack` with its smoke tests, and `mise run test --full` once.
 
@@ -190,8 +190,8 @@ Python's charts follow the same principle: `"python"` scripts are statements, lo
 | d2-scripts | ☑ done (96b6f456) | A "python" script is a function body; def is refused; .py is rewritten at attach | `refactor(cpython)!` | d1-datamodels |
 | d3-modules | ☑ done (0ea15741) | Host modules in the "python" datamodel | `feat(cpython)` | d2-scripts |
 | d4-mjs-refusal | ☑ done (b11c8cc0) | The "python" datamodel refuses a .mjs declaration | `feat(cpython)` | d3-modules b3-load |
-| d5-quickjs | ☐ todo | Portable charts with modules run the same in Python | `test(cpython)` | d4-mjs-refusal c5-modules-quickjs |
-| d6-examples-docs | ☐ todo | Python's examples, README, AGENTS.md and API map | `docs(cpython)` | d5-quickjs |
+| d5-quickjs | ☑ done (e07a2f1b) | Portable charts with modules run the same in Python | `test(cpython)` | d4-mjs-refusal c5-modules-quickjs |
+| d6-examples-docs | ☑ done (8a4754e9) | Python's examples, README, AGENTS.md and API map | `docs(cpython)` | d5-quickjs |
 
 **Gate:** `mise run test` in tinyactors-cpython and tinyactors-napi (remote-python); `mise run conform`; `mise run wheel` and its smoke tests.
 
@@ -203,7 +203,7 @@ The driver names the datamodels as the charts do, the W3C suite runs once on Qui
 | --- | --- | --- | --- | --- |
 | e1-driver | ☑ done (8a8495d5) | The driver's datamodel and realm names | `refactor(test)!` | a4-shared |
 | e2-w3c | ☑ done (cc1abea1) | The W3C suite runs on QuickJS only | `test(test)` | e1-driver |
-| e3-scenarios | ☐ todo | Scenarios for portable modules | `test(test)` | e2-w3c b3-load |
+| e3-scenarios | ☑ done (ed5990c4) | Scenarios for portable modules | `test(test)` | e2-w3c b3-load |
 
 **Gate:** Every implementation passes the suite with the new names.
 
