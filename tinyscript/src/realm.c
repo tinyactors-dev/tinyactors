@@ -28,6 +28,15 @@ static ta_heap_overflow *ta_spill_overflow(ta_arena_spill *spill)
     return &ta_spill_session(spill)->executor->overflow;
 }
 
+/* Whether a safe point settles the running session's heap now that it took a block: always, but for
+ * a session packed at its last park, which waits for its next park while its overflow stays within
+ * TA_HEAP_PACKED_OVERFLOW. */
+static bool ta_settle_soon(const ta_tinyscript_executor *executor, ta_arena_spill *spill)
+{
+    return !executor->packed ||
+        spill->total - spill->main_bytes > TA_HEAP_PACKED_OVERFLOW + ta_spill_session(spill)->record_bytes;
+}
+
 enum { TA_OVERFLOW_HEADER = (sizeof(ta_overflow) + 7u) & ~7u };
 
 /* ta_allocate's slow path for a heap from the allocator: the newest overflow block, or a new one of
@@ -60,7 +69,8 @@ void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
     spill->total += bytes;
     overflow->room = (ta_arena){(uint8_t *)block + TA_OVERFLOW_HEADER, bytes - TA_OVERFLOW_HEADER, 0, NULL};
     ta_tinyscript_invocation *session = ta_spill_session(spill);
-    if (session->executor->current == session) session->executor->collect_below = SIZE_MAX; /* Settle next. */
+    if (session->executor->current == session && ta_settle_soon(session->executor, spill))
+        session->executor->collect_below = SIZE_MAX; /* Settle next. */
     return ta_allocate(&overflow->room, count, alignment);
 }
 
@@ -100,7 +110,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     state->hot.objects = objects;
     state->workspace_start = block;
     state->workspace_end = block + total;
-    state->collect_below = SIZE_MAX; /* Settle next. */
+    if (ta_settle_soon(state, spill)) state->collect_below = SIZE_MAX; /* Settle next. */
     return true;
 }
 
@@ -127,7 +137,7 @@ __attribute__((noinline)) bool ta_spill_lower_top(ta_arena *arena, size_t bytes)
 
 enum {
     TA_KEPT_READ_ONLY_FIELDS = 1, TA_KEPT_GUEST_ACCESSORS = 2, TA_KEPT_HOST_GLOBALS = 4,
-    TA_KEPT_STARTED = 8, TA_KEPT_LAYOUTS = 16, TA_KEPT_RESULT = 32, TA_KEPT_WORKSPACE = 64,
+    TA_KEPT_STARTED = 8, TA_KEPT_LAYOUTS = 16, TA_KEPT_RESULT = 32, TA_KEPT_WORKSPACE = 64, TA_KEPT_PACKED = 128,
 };
 
 static const char ta_default_input[] = "undefined";
@@ -169,7 +179,8 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .flags = (uint8_t)((hot->has_read_only_fields ? TA_KEPT_READ_ONLY_FIELDS : 0) |
             (hot->has_guest_accessors ? TA_KEPT_GUEST_ACCESSORS : 0) | (executor->host_globals ? TA_KEPT_HOST_GLOBALS : 0) |
             (executor->started ? TA_KEPT_STARTED : 0) | (executor->has_layouts ? TA_KEPT_LAYOUTS : 0) |
-            (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE))};
+            (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE) |
+            (executor->packed ? TA_KEPT_PACKED : 0))};
 }
 
 /* The executor's session part from a session at rest. */
@@ -220,6 +231,25 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     executor->iterator_result_layout = kept->iterator_result_layout;
     executor->overrides = kept->overrides;
     executor->has_layouts = kept->flags & TA_KEPT_LAYOUTS;
+    executor->packed = kept->flags & TA_KEPT_PACKED;
+}
+
+/* A session parked with no frames or values gives its heap's gap back (d-heap-sizing-small): when
+ * the gap is above max(held / 4, TA_HEAP_PACK_MINIMUM) or the heap took overflow blocks, a
+ * collection packs the main block to its live bytes. Its next run takes overflow blocks for what it
+ * allocates, and its next park packs them again (ta_settle_soon). */
+static void ta_pack_parked(ta_tinyscript_executor *executor)
+{
+    ta_arena *heap = &executor->hot.managed;
+    if (!heap->spill || executor->hot.value_count || executor->frame_count) return;
+    size_t memory = executor->module->memory_writable ? (size_t)executor->pages * TA_PAGE_BYTES : 0;
+    size_t held = heap->used + executor->hot.object_count * sizeof(ta_object) + memory;
+    size_t gap = heap->spill->main_bytes > held ? heap->spill->main_bytes - held : 0;
+    size_t bound = held / 4 > TA_HEAP_PACK_MINIMUM ? held / 4 : TA_HEAP_PACK_MINIMUM;
+    if (!executor->overflow.blocks && !executor->overflow.closed && gap <= bound) return;
+    executor->packing = true;
+    ta_heap_settle(executor);
+    executor->packing = false;
 }
 
 /* Writes the executor's current session back into its record: what a session at rest keeps, or the
@@ -233,6 +263,7 @@ static bool ta_park(ta_tinyscript_executor *executor)
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         session->well_known[i] = executor->hot.well_known[image->session_well_known[i]];
     session->kept.parked_block = false;
+    ta_pack_parked(executor);
     if (ta_at_rest(executor)) {
         ta_keep(executor, session);
         session->parked = 0;
@@ -1214,10 +1245,15 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
+    if (state->packing) { /* Live bytes and one handle, no gap. */
+        total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
+        spill->oversized = false;
+    }
+    state->packed = state->packing;
     if (total > room) total = room - room % 8;
     if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
-    state->collect_below = least < gap ? least : gap / 2;
+    state->collect_below = state->packing ? 0 : least < gap ? least : gap / 2;
     if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
