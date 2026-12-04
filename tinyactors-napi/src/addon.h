@@ -97,7 +97,12 @@ typedef struct ta_napi_instance {
     napi_ref invocation, crashed, started, start_failed;
     napi_ref settled, settled_rejected;
     napi_ref vm, realm, realms, in, stringify, application;
+    napi_ref scope; /* the function a host's modules call for the evaluating session's scope (realms.c) */
     struct ta_napi_native *evaluating;
+    /* the session whose entry of `evaluating` runs now (0: an entry over no
+     * session): a module's function reads its scope, and its host refuses
+     * the module's calls (TA_ERROR_STATE) */
+    uint64_t session;
     struct ta_napi_restoring *restoring;
     /* why the native datamodel's last entry failed (its vtable's failure):
      * the exception's text, set where it is cleared, forgotten when the
@@ -543,6 +548,11 @@ napi_value ta_napi_native_exported(ta_napi_native *native, ta_payload payload);
  * holds there). NULL
  * with an exception pending. */
 napi_value ta_napi_realm_application(napi_env env);
+/* The host's modules (options.modules) checked by the application's kit
+ * (`checked`: frozen, each function synchronous) and installed in the
+ * shared context, so every chart's scopes see them: the checked modules,
+ * which the host keeps, or NULL with an exception pending. */
+napi_value ta_napi_realm_modules(ta_napi_native *native, napi_value given);
 /* The drops let go: after the outer call into core returns. */
 void ta_napi_native_flush(ta_napi_native *native);
 /* After ta_host_free: the datamodel's own references and output, with

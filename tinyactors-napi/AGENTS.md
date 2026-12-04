@@ -647,6 +647,29 @@ d-dom, d-separate):
   read-only accessors (V8 makes an `Object.create(null)` object a
   dictionary: 280 B against 56 to 64 B). `_event` is a non-writable data
   property redefined at each `bind_event`.
+- **The host's modules** (`options.modules`, ADR 0022): the
+  application's synchronous functions a `"node"` chart calls by the
+  module's name. The application's kit checks them at the host's
+  creation (`checked`: each module's own enumerable functions, frozen; an
+  async or generator function refused) and the shared context's kit
+  installs them (`install`, before any chart attaches): a frozen object
+  of wrappers per module, made in the context, on a frozen prototype
+  between the scopes' constructors and the system variables, so a session
+  costs nothing more. The checked modules are kept on the handlers object
+  and held weakly by the context (handler closures make cycles). A call
+  runs the application's function with `this` a `Proxy.revocable` of the
+  evaluating session's scope (the instance's `evaluating` and `session`,
+  set by the entry's frame), reading every name as a copy and writing the
+  chart's declared names only, revoked when it returns; its arguments are
+  copied into the application's realm and its result into the context's;
+  a thenable result is the call's `error.execution`. A module named like
+  a declared name, a system variable, `In` or a global of the context
+  makes `shape` throw, and `chart_attach` writes `chart `NAME`: ...` into
+  core's `chart->error` (`TA_ERROR_UNSUPPORTED`, `addImage`'s message).
+  While a session's entry runs, `ta_napi_host_of` refuses every call of
+  that host (`TA_ERROR_STATE`): a module may call another host, never its
+  own. The wasm package does the same over its realm (`datamodel.mjs`,
+  `host.mjs`, `wasm/src/datamodel.c`).
 - **Expressions compile one at a time, lazily,** at their first
   evaluation, in the context's shape sloppy outer `with (scope)`, strict
   inner function, so an undeclared assignment throws and a syntax error
@@ -934,6 +957,29 @@ file.
   invoker'`, `'a restore without the service tells the invoker, and
   throws nothing'` and `'no service for the type is a communication error
   for the invoker, and nothing is thrown'`.
+- **The host's modules are synchronous, copied and fenced off from
+  their host:** each is checked at creation (an async, generator or async
+  generator function a `TypeError` naming it; `modules` without the
+  `node` datamodel a `TypeError`), its functions' arguments and results
+  copied each way and a thenable result the call's `error.execution`;
+  `this` a revocable view that reads every name and writes declared names
+  only; a module named like a declared name, a system variable, `In` or a
+  global refuses the chart at attach, naming both; a missing one is a
+  `ReferenceError`; a call into its own host is refused with
+  `TA_ERROR_STATE` (`ta_napi_host_of`: the instance's `evaluating` and
+  `session`), another host is called; a session that calls modules
+  hibernates, migrates and is snapshotted as any other. Tests:
+  `test/modules.test.mjs: 'modules: a chart calls a module's function by
+  its name; its arguments and result are copies'`, `'modules: `this`
+  reads the session and writes its declared names only, and is revoked
+  after the call'`, `'modules: a thenable result, a throw and a missing
+  module are the call's error.execution'`, `'modules: an async or
+  generator function is refused at the host's creation, naming it'`,
+  `'modules: a module named like a declared name, a system variable, In
+  or a global refuses the chart, naming both'`, `'modules: a module's
+  call into its own host is refused with TA_ERROR_STATE; another host is
+  called'` and `'modules: a session that calls them hibernates, migrates
+  and is snapshotted as any other'`.
 - **The binding's own blocks are counted, and close frees every one:**
   after `close()` the count of a host's tables, arenas and writers is 0
   bytes, and `close()` allocates nothing. Test: `test/memory.test.mjs:
@@ -987,10 +1033,10 @@ file.
 - **Refusals no input reaches.** `TA_RUN_EXHAUSTED` comes only when the
   host's allocator refuses a pool's growth and `TA_RUN_FAULT` only from a
   run with a batch open (which the drain before every run rules out) or a
-  segment that cannot grow past core's limits (millions of actors); a
-  typed method's `TA_ERROR_STATE` at the post needs JavaScript inside a
-  run, which no chart reaches (it gets no application object), and
-  `TA_ERROR_NO_MEMORY` an allocator that refuses. The addon adds no test
+  segment that cannot grow past core's limits (millions of actors), and
+  `TA_ERROR_NO_MEMORY` an allocator that refuses (a host's module that
+  calls its host inside a run is refused before any post: "The host's
+  modules"). The addon adds no test
   hook (no allocator that fails on demand), so these paths are code only
   (`ta_napi_turn_error` in `src/loop.c`, `ta_napi_typed` in
   `src/methods.c`).

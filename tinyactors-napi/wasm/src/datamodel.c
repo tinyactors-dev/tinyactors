@@ -262,6 +262,30 @@ static ta_status ta_web_make_payload(ta_web_making *making) {
 
 /* ---- the vtable ---------------------------------------------------------------------------- */
 
+/* `text` appended to a chart's refusal (datamodel.h: past its capacity,
+ * only the length grows). */
+static void ta_web_refusal_append(ta_buffer *error, ta_string_view text) {
+    if (error->length < error->capacity) {
+        size_t room = error->capacity - error->length;
+        memcpy((char *)error->pointer + error->length, text.pointer, text.length < room ? text.length : room);
+    }
+    error->length += text.length;
+}
+
+/* attach's refusal: "chart `NAME`: " and the reason JavaScript wrote in
+ * the output room (its length in word 0), into the chart's error buffer,
+ * as the addon's chart_attach writes it. */
+static void ta_web_chart_refused(ta_web_host *host, const ta_datamodel_chart *chart) {
+    ta_buffer *error = chart->error;
+    if (error == NULL) return;
+    uint32_t length = ta_web_words(host)[0];
+    error->length = 0;
+    ta_web_refusal_append(error, (ta_string_view){"chart `", 7});
+    ta_web_refusal_append(error, ta_image_chart_name(chart->image, chart->chart));
+    ta_web_refusal_append(error, (ta_string_view){"`: ", 3});
+    ta_web_refusal_append(error, (ta_string_view){(const char *)host->output.pointer, length <= host->output.capacity ? length : 0});
+}
+
 static ta_status ta_web_chart_attach(void *datamodel, const ta_datamodel_chart *chart, void **chart_context) {
     ta_web_host *host = ta_web_of(datamodel);
     uint64_t handle = 0;
@@ -273,6 +297,7 @@ static ta_status ta_web_chart_attach(void *datamodel, const ta_datamodel_chart *
     word[1] = chart->segment;
     word[2] = chart->binding;
     ta_status status = ta_web_dm(host, &(ta_web_ask){TA_WEB_DM_ATTACH, ta_web_slot(handle), NULL});
+    if (status == TA_ERROR_UNSUPPORTED) ta_web_chart_refused(host, chart);
     if (status != TA_OK) {
         ta_table_remove(&host->charts, handle);
         return status;

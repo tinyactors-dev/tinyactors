@@ -125,6 +125,12 @@ ta_napi_host *ta_napi_host_of(napi_env env, const ta_napi_host_check *check) {
         ta_napi_host_refuse(env, "a Host is called only from the environment that made it");
         return NULL;
     }
+    ta_napi_instance *instance = ta_napi_instance_of(env);
+    if (instance != NULL && instance->evaluating == &host->native && instance->session != 0) {
+        /* a module's function, inside the run of one of this host's charts */
+        ta_napi_host_refuse(env, "a module's function runs inside its host's run, and does not call its host");
+        return NULL;
+    }
     if (check->open && host->host == NULL) {
         ta_napi_host_refuse(env, "the Host is closed");
         return NULL;
@@ -881,11 +887,34 @@ static bool ta_napi_host_keep(napi_env env, napi_value self, napi_value handlers
     return napi_define_properties(env, self, 1, &property) == napi_ok;
 }
 
+/* options.modules: the application's modules, checked in its realm (the
+ * kit's `checked`: frozen, each function synchronous), kept on the
+ * handlers object and installed in the "node" datamodel's shared context
+ * before any chart attaches. A host without the "node" datamodel refuses
+ * them: no other datamodel calls them. */
+typedef struct ta_napi_modules_given {
+    const ta_napi_options *options;
+    napi_value handlers;
+} ta_napi_modules_given;
+
+static bool ta_napi_host_modules(napi_env env, ta_napi_host *host, const ta_napi_modules_given *given) {
+    napi_value modules = ta_napi_option(env, given->options, "modules"), checked;
+    if (ta_napi_is(env, modules, napi_undefined)) return true;
+    bool node = false;
+    for (uint32_t i = 0; i < host->datamodel_count; i++) node = node || host->kinds[i] == TA_NAPI_DATAMODEL_NODE;
+    if (!node) {
+        napi_throw_type_error(env, NULL, "modules are the \"node\" datamodel's: register it with datamodels: {node: {}}");
+        return false;
+    }
+    return (checked = ta_napi_realm_modules(&host->native, modules)) != NULL &&
+           napi_set_named_property(env, given->handlers, "modules", checked) == napi_ok;
+}
+
 /* new Host(config, options) */
 static napi_value ta_napi_host_new(napi_env env, napi_callback_info info) {
     static const char *const known[] = {"ioProcessors", "transport", "log", "clock", "telemetry", "wake",
                                         "migrated", "migrationDone", "services", "datamodels",
-                                        "done", "error", "handlerError", "idle"};
+                                        "done", "error", "handlerError", "idle", "modules"};
     size_t argc = 2;
     napi_value argv[2] = {NULL, NULL}, self, target, handlers, undefined;
     /* Host.restore's snapshot, taken before any JavaScript runs: a Host made
@@ -932,7 +961,7 @@ static napi_value ta_napi_host_new(napi_env env, napi_callback_info info) {
 
     napi_value effective = NULL;
     if (restoring != NULL) restoring->config = argv[0];
-    bool ok = ta_napi_host_datamodels(env, host, &options) &&
+    bool ok = ta_napi_host_datamodels(env, host, &options) && ta_napi_host_modules(env, host, &(ta_napi_modules_given){&options, handlers}) &&
               (restoring != NULL ? ta_napi_host_restore_core(env, host, restoring) : ta_napi_host_create(env, host, argv[0]));
     if (ok) {
         /* the config read in a call's frame: a mark, so its scratch goes */

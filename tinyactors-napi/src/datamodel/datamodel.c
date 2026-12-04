@@ -17,12 +17,14 @@
 
 /* ---- an entry ----------------------------------------------------------------- */
 
-/* An entry's frame: its handle scope, and the evaluating datamodel In()
- * reads (restored at the end, for an entry inside another). */
+/* An entry's frame: its handle scope, and the evaluating datamodel and
+ * session In() and the host's modules read (restored at the end, for an
+ * entry inside another). */
 typedef struct ta_napi_frame {
     ta_napi_native *native;
     napi_handle_scope scope;
     ta_napi_native *evaluating;
+    uint64_t session;
     ta_datamodel_environment *environment;
 } ta_napi_frame;
 
@@ -35,9 +37,11 @@ static bool ta_napi_frame_open(ta_napi_native *native, ta_datamodel_environment 
         return false;
     }
     frame->evaluating = instance->evaluating;
+    frame->session = instance->session;
     frame->environment = native->environment;
     instance->failed = false; /* a new entry: the last one's failure is forgotten */
     instance->evaluating = native;
+    instance->session = 0; /* ta_napi_evaluation_of names it */
     native->environment = environment;
     return true;
 }
@@ -45,7 +49,10 @@ static bool ta_napi_frame_open(ta_napi_native *native, ta_datamodel_environment 
 static void ta_napi_frame_close(ta_napi_frame *frame) {
     napi_env env = frame->native->host->env;
     ta_napi_instance *instance = ta_napi_instance_of(env);
-    if (instance != NULL) instance->evaluating = frame->evaluating;
+    if (instance != NULL) {
+        instance->evaluating = frame->evaluating;
+        instance->session = frame->session;
+    }
     frame->native->environment = frame->environment;
     napi_close_handle_scope(env, frame->scope);
 }
@@ -101,6 +108,8 @@ static bool ta_napi_evaluation_of(const ta_datamodel_call *call, ta_napi_evaluat
         napi_get_element(env, shared, TA_NAPI_REALM_KIT, &evaluation->kit) != napi_ok)
         return false;
     if (call->environment != NULL) ta_datamodel_environment_charge(call->environment, 1); /* fuel once per evaluation */
+    ta_napi_instance *instance = ta_napi_instance_of(env);
+    if (instance != NULL) instance->session = call->instance; /* the session a module's function sees */
     return true;
 }
 
@@ -195,6 +204,54 @@ static napi_value ta_napi_chart_record(ta_napi_native *native, const ta_datamode
     return record;
 }
 
+/* `text` appended to a chart's refusal (datamodel.h: past its capacity,
+ * only the length grows). */
+static void ta_napi_refusal_append(ta_buffer *error, ta_string_view text) {
+    if (error->length < error->capacity) {
+        size_t room = error->capacity - error->length;
+        memcpy((char *)error->pointer + error->length, text.pointer, text.length < room ? text.length : room);
+    }
+    error->length += text.length;
+}
+
+/* chart_attach's refusal of `chart`: "chart `NAME`: " and why, written
+ * into its error buffer; TA_ERROR_UNSUPPORTED (datamodel.h). */
+typedef struct ta_napi_chart_refusal {
+    const ta_datamodel_chart *chart;
+    ta_string_view reason;
+} ta_napi_chart_refusal;
+
+static ta_status ta_napi_chart_refuse(const ta_napi_chart_refusal *refusal) {
+    ta_buffer *error = refusal->chart->error;
+    if (error == NULL) return TA_ERROR_UNSUPPORTED;
+    error->length = 0;
+    ta_napi_refusal_append(error, (ta_string_view){"chart `", 7});
+    ta_napi_refusal_append(error, ta_image_chart_name(refusal->chart->image, refusal->chart->chart));
+    ta_napi_refusal_append(error, (ta_string_view){"`: ", 3});
+    ta_napi_refusal_append(error, refusal->reason);
+    return TA_ERROR_UNSUPPORTED;
+}
+
+/* The pending exception's message (an Error's `message`, else its text),
+ * cleared: why the kit refused a chart, in the instance's failure. */
+static ta_string_view ta_napi_refusal_reason(napi_env env) {
+    napi_value exception = NULL, message = NULL;
+    ta_napi_instance *instance = ta_napi_instance_of(env);
+    if (napi_get_and_clear_last_exception(env, &exception) != napi_ok || instance == NULL) return (ta_string_view){"refused", 7};
+    bool error = false;
+    size_t length = 0;
+    if (napi_is_error(env, exception, &error) != napi_ok || !error ||
+        napi_get_named_property(env, exception, "message", &message) != napi_ok)
+        message = exception;
+    if (napi_coerce_to_string(env, message, &message) != napi_ok ||
+        napi_get_value_string_utf8(env, message, instance->failure_message, sizeof instance->failure_message, &length) != napi_ok) {
+        napi_value ignored; /* its toString threw */
+        napi_get_and_clear_last_exception(env, &ignored);
+        return (ta_string_view){"refused", 7};
+    }
+    return (ta_string_view){instance->failure_message, (uint32_t)length};
+}
+
 static ta_status ta_napi_chart_attach(void *datamodel, const ta_datamodel_chart *chart, void **context) {
     ta_napi_native *native = (ta_napi_native *)datamodel;
     napi_env env = native->host->env;
@@ -203,8 +260,10 @@ static ta_status ta_napi_chart_attach(void *datamodel, const ta_datamodel_chart 
     ta_status status = TA_OK;
     napi_value record = NULL;
     napi_ref reference = NULL;
-    if ((record = ta_napi_chart_record(native, chart)) == NULL || napi_create_reference(env, record, 1, &reference) != napi_ok)
-        status = (ta_napi_failed(env), TA_ERROR_INVALID); /* a chart this datamodel cannot run */
+    if ((record = ta_napi_chart_record(native, chart)) == NULL) /* a chart this datamodel cannot run: the kit says why */
+        status = ta_napi_chart_refuse(&(ta_napi_chart_refusal){chart, ta_napi_refusal_reason(env)});
+    else if (napi_create_reference(env, record, 1, &reference) != napi_ok)
+        status = (ta_napi_failed(env), TA_ERROR_NO_MEMORY);
     uint64_t handle = 0;
     ta_napi_chart_row *row = status == TA_OK ? (ta_napi_chart_row *)ta_table_add(&native->host->charts, &handle) : NULL;
     if (status == TA_OK && row == NULL) {

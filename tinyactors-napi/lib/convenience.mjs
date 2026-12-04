@@ -153,7 +153,7 @@ const ASK_SYSTEM = 'tinyactors-ask';
 
 const HOST_OPTIONS = new Set([
   'system', 'ioProcessors', 'config', 'clock', 'store', 'resident', 'log', 'telemetry', 'services', 'transport',
-  'onDone', 'onError', 'onHandlerError', 'migrated', 'migrationDone', 'datamodels',
+  'onDone', 'onError', 'onHandlerError', 'migrated', 'migrationDone', 'datamodels', 'modules',
 ]);
 
 // Options a Host no longer takes, and what replaced each.
@@ -164,7 +164,7 @@ const REPLACED = {
 };
 
 // The direct options a Host's options pass on as given.
-const PASSED = ['clock', 'log', 'telemetry', 'services', 'migrated', 'migrationDone', 'datamodels'];
+const PASSED = ['clock', 'log', 'telemetry', 'services', 'migrated', 'migrationDone', 'datamodels', 'modules'];
 
 /** The images of `charts`: a compile result (its `image`), an image's
  * bytes, or an array of them, in order. */

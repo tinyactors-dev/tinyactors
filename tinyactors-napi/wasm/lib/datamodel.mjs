@@ -85,6 +85,7 @@ export class NativeDatamodel {
     this.evaluating = -1; // the chart slot of the session evaluating, for In()
     this.current = -1; // the slot of the session evaluating
     this.attachError = null; // why the last chart was refused at attach
+    this.modules = undefined; // the host's modules, checked (realm.js), installed in the realm when it is made
   }
 
   // The host's pointer and arena: during the host's making (a restore
@@ -97,7 +98,12 @@ export class NativeDatamodel {
   kit() { return this.ensureRealm().kit; }
 
   ensureRealm() {
-    if (this.realm === null) this.realm = makeRealm((state) => this.in(state));
+    if (this.realm === null) {
+      this.realm = makeRealm((state) => this.in(state));
+      if (this.modules !== undefined) {
+        this.realm.kit.install(this.modules, () => (this.current >= 0 ? this.sessions[this.current] : undefined), application());
+      }
+    }
     return this.realm;
   }
 
@@ -183,6 +189,7 @@ export class NativeDatamodel {
     }
     this.failed = false;
     const outer = this.evaluating, current = this.current;
+    this.evaluating = this.current = -1; // session() names the entry's session
     try {
       return this.dispatch(entry, slot) ?? TA_OK;
     } catch (error) {
@@ -290,6 +297,14 @@ export class NativeDatamodel {
     return info;
   }
 
+  // Refuses the chart being attached: core reads why from the output room
+  // and writes it into the chart's error, after its name
+  // (wasm/src/datamodel.c).
+  refuseChart(reason) {
+    this.putText(reason);
+    throw new Refused(TA_ERROR_UNSUPPORTED, reason);
+  }
+
   attach(slot) {
     const [index, segment, binding] = this.words(3);
     const realm = this.ensureRealm();
@@ -312,7 +327,12 @@ export class NativeDatamodel {
       const item = trim(info.source);
       if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(item) && !names.includes(item)) names.push(item);
     }
-    chart.Scope = realm.kit.shape(names);
+    try {
+      chart.Scope = realm.kit.shape(names);
+    } catch (error) {
+      // a module named like a declared name, a system variable or a global
+      this.refuseChart(String(error?.message ?? error));
+    }
     this.charts[slot] = chart;
     return TA_OK;
   }

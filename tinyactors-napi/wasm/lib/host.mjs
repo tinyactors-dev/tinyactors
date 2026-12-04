@@ -21,7 +21,7 @@ import { bytesOf, countOf, inputOptions, onlyKnown, optionalText, sessionOf, tex
 import { TinyactorsError, coreError, refusal } from './errors.mjs';
 import { NativeDatamodel } from './datamodel.mjs';
 import { QuickJSDatamodel } from './quickjs.mjs';
-import { policyRefusal } from './realms.mjs';
+import { application, policyRefusal } from './realms.mjs';
 import { instance } from './state.mjs';
 
 // ---- core's constants (tinyactors/host.h, system.h) ---------------------------------
@@ -69,7 +69,7 @@ const POOLS = [
 ];
 
 const KNOWN_OPTIONS = ['ioProcessors', 'transport', 'log', 'clock', 'telemetry', 'wake', 'migrated', 'migrationDone',
-  'services', 'datamodels', 'done', 'error', 'handlerError', 'idle'];
+  'services', 'datamodels', 'done', 'error', 'handlerError', 'idle', 'modules'];
 const HANDLER_FUNCTIONS = ['log', 'transport', 'telemetry', 'wake', 'migrated', 'migrationDone', 'done', 'error', 'handlerError',
   'idle'];
 const HANDLER_MAPS = ['ioProcessors', 'services'];
@@ -1627,6 +1627,10 @@ export class Host {
     checked = (host, open) => {
       if (host === null || typeof host !== 'object' || !(#s in host)) throw new TypeError('not a Host');
       const state = host.#s;
+      if (state.native !== null && state.native.current >= 0) {
+        // a module's function, inside the run of one of this host's charts
+        throw refusal('TA_ERROR_STATE', 'a module\'s function runs inside its host\'s run, and does not call its host');
+      }
       if (open && !state.open) throw refusal('TA_ERROR_STATE', 'the Host is closed');
       return state;
     };
@@ -1665,6 +1669,13 @@ export class Host {
         state.quickjs = new QuickJSDatamodel(state);
         limits = options;
       } else state.native = new NativeDatamodel(state);
+    }
+    if (options?.modules !== undefined) {
+      // the application's modules, checked in its realm, installed in the
+      // "node" datamodel's realm before its first chart (as the addon's
+      // ta_napi_host_modules)
+      if (state.native === null) throw new TypeError('modules are the "node" datamodel\'s: register it with datamodels: {node: {}}');
+      handlers.modules = state.native.modules = application().checked(options.modules);
     }
     state.id = module.register(state);
     let made;

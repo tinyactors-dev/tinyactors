@@ -55,6 +55,8 @@ export const EXCLUDED = {
   },
   'migration.test.mjs': {
   },
+  'modules.test.mjs': {
+  },
   'rules.test.mjs': {
     "a Host posted to a worker arrives as a plain object, which every method refuses": ['workerThreads', 'browser'],
     "a worker that ends with its hosts open frees them at its teardown, with no call of JavaScript": ['workerThreads', 'browser'],

@@ -485,6 +485,29 @@ export interface HostOptions {
    * an untrusted chart is safe by default. A chart whose datamodel the
    * host does not register is refused by `addImage`, naming both. */
   datamodels?: Datamodels;
+  /** Your synchronous functions a `"node"` chart calls by the module's
+   * name (`pricing.total(items, discount)`); needs the `node` datamodel.
+   * A call's `this` reads the session's names and writes the ones its
+   * chart declares, until it returns; its arguments and result are
+   * copies. An async or generator function is a `TypeError` here;
+   * asynchronous work belongs to services and I/O processors. A module
+   * named like a chart's declared name, a system variable, `In` or a
+   * global refuses the chart at `addImage`. */
+  modules?: { [name: string]: Module };
+}
+
+/** A module of `options.modules`: its own enumerable functions; other
+ * properties are left out. */
+export interface Module {
+  [name: string]: ((this: ModuleSession, ...args: any[]) => unknown) | unknown;
+}
+
+/** A module function's `this`: the evaluating session's names, each read
+ * as a copy; an assignment to a name its chart declares (a `<data>`, a
+ * `<foreach>`'s item or index) is the session's, any other a `TypeError`.
+ * Revoked when the call returns. */
+export interface ModuleSession {
+  [name: string]: any;
 }
 
 /** The datamodels a host registers (at least one), each with its options.

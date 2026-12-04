@@ -216,18 +216,152 @@
     In: { value: In, enumerable: true },
   }));
 
+  // ---- the host's modules -------------------------------------------------
+
+  // The application's modules checked, in the application's realm, at the
+  // host's creation: {name: {function name: function}}, frozen, of each
+  // module its own enumerable properties whose values are functions. A
+  // function whose tag says async or generator is refused: a module's
+  // function runs inside a run, and asynchronous work belongs to services
+  // and I/O processors.
+  const SYNCHRONOUS = '[object Function]';
+  function checked(given) {
+    if (given === null || typeof given !== 'object' || isArray(given))
+      throw new TypeError('modules is an object of a name -> its module, an object of functions');
+    const made = create(null);
+    for (const name of keys(given)) {
+      const module = given[name];
+      if (module === null || (typeof module !== 'object' && typeof module !== 'function'))
+        throw new TypeError('modules.' + name + ' is an object of functions');
+      const functions = create(null);
+      for (const key of keys(module)) {
+        const value = module[key];
+        if (typeof value !== 'function') continue;
+        const kind = tag.call(value);
+        if (kind !== SYNCHRONOUS)
+          throw new TypeError('modules.' + name + '.' + key + ' is ' + (kind === '[object AsyncFunction]' ? 'an async function'
+            : kind === '[object GeneratorFunction]' ? 'a generator function'
+              : kind === '[object AsyncGeneratorFunction]' ? 'an async generator function' : 'not a plain function (' + kind + ')') +
+            ': a module\'s function runs inside a run and returns its result; asynchronous work belongs to services and I/O processors');
+        functions[key] = value;
+      }
+      made[name] = freeze(functions);
+    }
+    return freeze(made);
+  }
+
+  // The prototype of every chart's scopes: the system variables, or, once
+  // the host's modules are installed, a frozen object over them holding
+  // each module as a frozen object of wrappers made in this context (so
+  // `pricing.constructor` is this context's Object, never the
+  // application's). The modules themselves are held weakly: the host's
+  // wrapper keeps them (AGENTS.md, "Handler closures make cycles").
+  let base = variables;
+  let moduleNames = [];
+  let modules; // a WeakRef of the checked modules
+  let scopeNow; // the evaluating session's scope (the addon's), or undefined
+  let outward; // the application realm's copy
+  let Refusal = TypeError; // the application realm's TypeError, which the view throws
+
+  // A module's function called by a chart: `this` a revocable view of the
+  // evaluating session, the arguments copied into the application's realm
+  // and the result into this context; a thenable result refused.
+  function invoke(name, key, args) {
+    const label = name + '.' + key;
+    const scope = scopeNow();
+    if (scope === undefined) throw new TypeError(label + ' runs only in an evaluation of its host\'s charts');
+    const table = modules.deref();
+    const fn = table !== undefined ? table[name][key] : undefined;
+    if (fn === undefined) throw new TypeError(label + ': the host\'s modules are gone');
+    const given = [];
+    for (let i = 0; i < args.length; i++) given.push(outward(args[i]));
+    const { proxy, revoke } = Proxy.revocable(scope, view);
+    let result;
+    try {
+      result = Reflect.apply(fn, proxy, given);
+    } finally {
+      revoke();
+    }
+    if (result !== null && (typeof result === 'object' || typeof result === 'function') && typeof result.then === 'function')
+      throw new TypeError(label + ' returned a thenable: a module\'s function runs inside a run and returns its result; ' +
+        'asynchronous work belongs to services and I/O processors');
+    return copy(result, 0);
+  }
+
+  const refused = (what) => { throw new Refusal('a module\'s view of the session ' + what); };
+  // The view a module's function gets as `this`: it reads every name of
+  // the scope (copied into the application's realm; In as it is), writes
+  // the chart's declared names only (copied into this context), and does
+  // nothing else; revoked when the call returns.
+  const view = freeze({
+    get(target, key) {
+      if (typeof key !== 'string') return undefined;
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value : outward(value);
+    },
+    set(target, key, value) {
+      if (typeof key !== 'string' || key === '_event' || !hasOwn(target, key))
+        refused('writes only the names its chart declares (<data>, a <foreach>\'s item and index), not ' + String(key));
+      target[key] = copy(value, 0);
+      return true;
+    },
+    getOwnPropertyDescriptor(target, key) {
+      if (typeof key !== 'string' || !hasOwn(target, key)) return undefined;
+      return { value: outward(target[key]), writable: key !== '_event', enumerable: true, configurable: true };
+    },
+    ownKeys(target) { return Reflect.ownKeys(target).filter((key) => typeof key === 'string'); },
+    defineProperty() { return refused('defines no property: assign a declared name'); },
+    deleteProperty() { return refused('deletes no name'); },
+    setPrototypeOf() { return refused('keeps its prototype'); },
+    preventExtensions() { return refused('stays as it is'); },
+  });
+
+  // The host's modules installed in this context, once, before its first
+  // chart: `table` the checked modules (held weakly), `scope` the addon's
+  // function answering the evaluating session's scope, `application` the
+  // application realm's kit (its copy, and its TypeError for the view's
+  // refusals, which the module's own code catches).
+  function install(table, scope, application) {
+    const properties = {};
+    moduleNames = keys(table);
+    for (const name of moduleNames) {
+      const wrappers = {};
+      for (const key of keys(table[name])) {
+        // a method, so no constructor and no prototype of its own
+        own(wrappers, key, { [key](...args) { return invoke(name, key, args); } }[key]);
+      }
+      properties[name] = { value: freeze(wrappers), enumerable: true };
+    }
+    base = freeze(create(variables, properties));
+    modules = new WeakRef(table);
+    scopeNow = scope;
+    outward = application.copy;
+    Refusal = application.TypeError;
+  }
+
+  const SYSTEM = ['_sessionid', '_name', '_ioprocessors', '_event', 'In'];
+
   // A chart's constructor of scopes: the session's link, then every name the
   // chart declares (its <data> ids and the names its <foreach>es bind), then
   // _event, so every scope of the chart has one shape. Its prototype holds
-  // the system variables.
+  // the host's modules and the system variables. A module named like a
+  // declared name, a system variable, In or a global of this context
+  // refuses the chart, naming both.
   function shape(names) {
     const declared = [...new Set(names)];
+    for (const name of moduleNames) {
+      if (declared.includes(name))
+        throw new Error('the chart declares ' + name + ' (a <data> or a <foreach>\'s item or index), and the host has a module ' +
+          name + ': rename one');
+      if (SYSTEM.includes(name)) throw new Error('the host\'s module ' + name + ' has the name of the system variable ' + name + ': rename the module');
+      if (name in globalThis) throw new Error('the host\'s module ' + name + ' has the name of the global ' + name + ' of the charts\' context: rename the module');
+    }
     function Scope(link) {
       this[LINK] = link;
       for (let i = 0; i < declared.length; i++) own(this, declared[i], undefined);
       defineProperty(this, '_event', { value: undefined, enumerable: true, configurable: true });
     }
-    Scope.prototype = variables;
+    Scope.prototype = base;
     return Scope;
   }
 
@@ -339,10 +473,13 @@
   return freeze({
     LINK,
     objectPrototype: Object.prototype,
+    TypeError,
     copy: (value) => copy(value, 0),
     exported: (value) => exported(value, 0),
     refusal: (error) => refusals.get(error),
     shape,
+    checked,
+    install,
     system,
     event,
     record,

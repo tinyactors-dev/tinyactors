@@ -418,6 +418,80 @@ keep (`const { data } = send`). A handler that returns a promise (an
 `async` function) is the exception: the host fills its view with every
 field before moving on, so it may `await` and answer later.
 
+### Modules
+
+A `"node"` chart calls your own synchronous functions by a module's
+name: give the host `modules`, and the charts on its `"node"` datamodel
+see each module as a variable.
+
+```js
+import { compileCharts, Host } from '@tinyactors/node';
+
+const chart = `
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="node" name="cart" initial="open">
+  <datamodel>
+    <data id="items" expr="[{sku: 'tea', price: 4}, {sku: 'cup', price: 7}]"/>
+    <data id="due" expr="0"/>
+  </datamodel>
+  <state id="open">
+    <transition event="checkout">
+      <assign location="due" expr="pricing.total(items, _event.data.discount)"/>
+      <log label="due" expr="due"/>
+    </transition>
+  </state>
+</scxml>`;
+
+const compiled = compileCharts([{ name: 'cart.scxml', text: chart }]);
+const host = new Host(compiled, {
+  system: 'shop',
+  datamodels: { node: {} },
+  modules: {
+    pricing: {
+      total(items, discount) {
+        return items.reduce((sum, item) => sum + item.price, 0) - discount;
+      },
+    },
+  },
+  log: (entry) => console.log(`${entry.label}: ${entry.text}`),
+});
+compiled.close();
+host.spawn('cart').send('checkout', { discount: 1 });
+await host.idle();
+host.close();
+```
+
+It prints:
+
+```output
+due: 10
+```
+
+- A call's arguments and its result are values of the table below,
+  copied: your function gets your realm's arrays and objects, and the
+  chart gets its own. A call's `this` reads the session's names (each a
+  copy) and writes the ones its chart declares, until the call returns.
+- **A module's function runs inside the host's run.** It returns its
+  result; a promise it returns is the call's `error.execution`, and an
+  `async` or generator function is refused with a `TypeError` when the
+  host is made. Asynchronous work (a database, a request) belongs to an
+  [invoked service](docs/guide/services.md) or an
+  [I/O processor](docs/guide/io-processors.md). A call into the module's
+  own host throws `TA_ERROR_STATE`.
+- A module named like a chart's `<data>`, a system variable, `In` or a
+  global of the charts' context (`Math`, `JSON`) refuses the chart at
+  `addImage`, naming both. A call of a module the host does not have is
+  the chart's `error.execution` (a `ReferenceError` naming it).
+- A module is the host's, so a session that calls one hibernates,
+  migrates and is snapshotted as any other; `Host.restore` takes
+  `modules` again. An `"ecmascript"` chart gets its modules from the
+  image instead, as portable `.mjs` files ([the quickjs
+  sandbox](docs/guide/quickjs.md)); a host without `node` refuses
+  `modules`.
+- A call costs about 1.2 to 1.9 us more than the same work written in
+  the chart (Proxy, copies of a three-item array each way: node 22.23,
+  bun 1.4, x86_64 Linux, 4 CPUs, 2026-12-04), and nothing per actor.
+
 ### Values
 
 What crosses between your program and a chart (event data, spawn params,
