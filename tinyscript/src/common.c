@@ -36,6 +36,17 @@ ta_bytes ta_text(const char *text)
     return (ta_bytes){(const uint8_t *)text, length};
 }
 
+bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end)
+{
+    for (size_t index = start; index < end; ++index) {
+        uint8_t byte = bytes.data[index];
+        if (byte == '\n' || byte == '\r') return true;
+        if (byte == 0xe2 && end - index >= 3 && bytes.data[index + 1] == 0x80 &&
+            (bytes.data[index + 2] == 0xa8 || bytes.data[index + 2] == 0xa9)) return true;
+    }
+    return false;
+}
+
 bool ta_equal(ta_bytes left, ta_bytes right)
 {
     if (left.length != right.length) return false;

@@ -129,7 +129,7 @@ enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
-       TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END };
+       TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END, TA_ASSERTION, TA_OVERLOAD };
 
 typedef struct {
     const ta_tinyscript_compile_request *request;
@@ -219,6 +219,7 @@ void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
 void ta_copy(void *destination, const void *source, size_t length);
 void ta_zero(void *destination, size_t length);
 ta_bytes ta_text(const char *text);
+bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end);
 bool ta_equal(ta_bytes left, ta_bytes right);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 void ta_write_byte(ta_writer *writer, uint8_t value);

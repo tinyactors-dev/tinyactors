@@ -450,13 +450,7 @@ static bool ta_line_break(const ta_reader *reader)
     size_t start = previous.source_end;
     size_t end = ta_peek(reader).offset;
     ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
-    for (size_t index = start; index < end; ++index) {
-        uint8_t byte = bytes.data[index];
-        if (byte == '\n' || byte == '\r') return true;
-        if (byte == 0xe2 && end - index >= 3 && bytes.data[index + 1] == 0x80 &&
-            (bytes.data[index + 2] == 0xa8 || bytes.data[index + 2] == 0xa9)) return true;
-    }
-    return false;
+    return ta_has_line_break(bytes, start, end);
 }
 
 static bool ta_same_line_after(const ta_reader *reader)
@@ -785,6 +779,7 @@ static bool ta_inventory(ta_compilation *compilation, ta_program *program,
                 continue;
             }
             bool exported = ta_take(&reader, "export");
+            if (ta_peek(&reader).kind == TA_OVERLOAD) { ++reader.position; continue; }
             if (ta_peek(&reader).type_fact == TA_TS_DECLARATION) {
                 reader.position = ta_token_at_byte(&reader, ta_peek(&reader).type_end);
                 continue;
@@ -4177,6 +4172,17 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             if (!ta_begin_construct(reader, body, &expression, ta_is(token, "("))) return 0;
             continue;
         }
+        if (token.kind == TA_ASSERTION) {
+            /* "a + b as T * c" groups as "(a + b) * c". The type carries
+             * no runtime guarantee, but its operator closes pending
+             * operations at relational precedence and above. */
+            if (expression.wants_operand) { ta_error(reader, "missing asserted value"); return 0; }
+            while (expression.count && expression.operators[expression.count - 1].kind >= TA_UNARY &&
+                   expression.operators[expression.count - 1].precedence >= 7)
+                if (!ta_reduce(reader, body, &expression)) return 0;
+            ++reader->position;
+            continue;
+        }
         bool has_group = ta_has_group(&expression);
         if (token.kind == TA_TEMPLATE_BEGIN) {
             if (!expression.wants_operand) {
@@ -4307,7 +4313,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "=")));
             bool builtin_field = builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size"));
             bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
-            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || array_field || string_field || (builtin_field && !next_call) ||
+            if (opcode || receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_FUNCTION || receiver == TA_NUMBER || receiver == TA_BIGINT || receiver == TA_NULL || receiver == TA_VOID || array_field || string_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
                 ((builtin_object || receiver == TA_ITER_RESULT || receiver == TA_ITERATOR) && ta_is(ta_peek(reader), "toString"))) {
@@ -4840,8 +4846,11 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
         body->initializing = (ta_bytes){0};
         if (!type) return false;
         const ta_token *first = &reader->source->tokens[start];
-        if (!shape && first->type_fact == TA_LITERAL_LAYOUT && first->type_end == reader->source->tokens[reader->position - 1].source_end)
-            shape = first;
+        if (!shape && first->type_fact == TA_LITERAL_LAYOUT) {
+            uint32_t tail = reader->position;
+            while (tail > start + 1 && reader->source->tokens[tail - 1].kind == TA_ASSERTION) --tail;
+            if (first->type_end == reader->source->tokens[tail - 1].source_end) shape = first;
+        }
     }
     if (!initialized || (!expected && writable && type == TA_VOID)) expected = TA_DYNAMIC;
     if (predeclared) {
@@ -5086,6 +5095,7 @@ static bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
 
 static bool ta_simple_statement(ta_reader *reader, ta_body *body)
 {
+    if (ta_peek(reader).kind == TA_OVERLOAD) { ++reader->position; return true; }
     if (ta_peek(reader).type_fact == TA_TS_DECLARATION) {
         reader->position = ta_token_at_byte(reader, ta_peek(reader).type_end);
         return true;

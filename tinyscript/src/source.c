@@ -343,7 +343,23 @@ static bool ta_scan_one(ta_scan_operation operation)
     for (;;) {
         tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
         ta_bytes name = {symbol.pointer, symbol.length};
-        bool trivia = ta_trivia(name);
+        bool assertion = typescript && ta_equal(name, ta_text("assertion_suffix"));
+        bool nonnull = typescript && ta_equal(name, ta_text("non_null_bang"));
+        if ((assertion || nonnull) && output->count &&
+            ta_has_line_break(text, output->tokens[output->count - 1].source_end, tinyparse_tree_cursor_start_byte(cursor))) {
+            assertion = false;
+            nonnull = false;
+        }
+        bool overload = typescript && ta_equal(name, ta_text("function_signature"));
+        if (typescript && ta_equal(name, ta_text("ambient_declaration"))) {
+            tinyparse_tree_cursor_storage direct = storage;
+            tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
+            if (tinyparse_tree_cursor_goto_first_child(child)) do {
+                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
+                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("function_signature"))) { overload = true; break; }
+            } while (tinyparse_tree_cursor_goto_next_sibling(child));
+        }
+        bool trivia = ta_trivia(name) || nonnull;
         /* Erase only expression position type arguments. Declaration type
          * arguments still feed annotation analysis, and relational < / >
          * remain executable wherever the grammar parsed a comparison. */
@@ -354,7 +370,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (tinyparse_tree_cursor_goto_parent(owner)) {
                 tinyparse_string parent = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
                 ta_bytes kind = {parent.pointer, parent.length};
-                trivia = ta_equal(kind, ta_text("call_tail")) || ta_equal(kind, ta_text("new_expression"));
+                trivia = ta_equal(kind, ta_text("call_tail")) || ta_equal(kind, ta_text("new_expression")) || ta_equal(kind, ta_text("type_assertion"));
             }
         }
         uint8_t node = TA_FORM_NONE;
@@ -488,7 +504,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             form = node;
             function_end = tinyparse_tree_cursor_end_byte(cursor);
         }
-        if (!trivia && tinyparse_tree_cursor_goto_first_child(cursor)) {
+        if (!trivia && !assertion && !overload && tinyparse_tree_cursor_goto_first_child(cursor)) {
             ++depth;
             continue;
         }
@@ -499,7 +515,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .source_end = end,
-                .kind = ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
+                .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
                 .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .statement_end = statement_end, .case_colon = case_colon, .declarator_end = declarator_end, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};

@@ -294,6 +294,13 @@ for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
         *) if grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly"; then exit 1; fi ;;
     esac
 done
+test "$("$binary" run tests/assertions.ts)" = 0
+# A false assertion cannot convert the argument or select a layout.
+echo 'interface Row { cost: number } export function main(v: any) { return (v as Row)!.cost; }' > "$scratch/claim.ts"
+echo 'export function main(v: any) { return v.cost; }' > "$scratch/plain.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/claim.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
+cmp "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run tests/numeric-coercions.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
