@@ -142,14 +142,32 @@ W3C_CASES ?=
 $(BUILD)/scxml-dom.inc: tests/scxml-dom.ts | $(BUILD)
 	LC_ALL=C od -An -v -tu1 $< | awk '{for (i=1;i<=NF;i++) printf "%s,", $$i; print ""}' > $@
 
-$(BUILD)/scxml-test: $(BUILD)/scxml-dom.inc tests/scxml.c $(CORE)/src/basic_http/basic_http.c $(BUILD)/libtinyscript.a
-	$(CC) -Iinclude -I$(BUILD) -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests/support $(CFLAGS) $(WARN) $(filter %.c %.a,$^) \
+SCXML_ADAPTER := tests/scxml-datamodel.c tests/scxml-datamodel.h
+$(BUILD)/scxml-test: $(BUILD)/scxml-dom.inc tests/scxml.c $(SCXML_ADAPTER) $(CORE)/src/basic_http/basic_http.c $(BUILD)/libtinyscript.a
+	$(CC) -Iinclude -Itests -I$(BUILD) -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests/support $(CFLAGS) $(WARN) $(filter %.c %.a,$^) \
 	  -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base -o $@
 
-.PHONY: scxml-test scxml-survey
+# The conformance driver (../tinyactors-test/docs/driver.md): core's ta-conform, compiled from core's
+# tree, with tests/scxml-conform.c in place of its datamodel.c, offering the adapter as "tinyscript".
+CONFORM := $(addprefix $(CORE)/tools/conform/,conform.c vectors.c scenario.c w3c.c)
+$(BUILD)/conform/%.o: $(CORE)/tools/conform/%.c | $(BUILD)
+	@mkdir -p $(BUILD)/conform
+	$(CC) -I$(CORE)/include -I$(CORE)/tests $(CFLAGS) -std=c11 -c $< -o $@
+
+$(BUILD)/scxml-conform: $(BUILD)/scxml-dom.inc tests/scxml-conform.c $(SCXML_ADAPTER) $(patsubst $(CORE)/tools/conform/%.c,$(BUILD)/conform/%.o,$(CONFORM)) $(BUILD)/libtinyscript.a
+	$(CC) -Iinclude -Itests -I$(BUILD) -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests -I$(CORE)/tools/conform $(CFLAGS) $(WARN) $(filter %.c %.o %.a,$^) \
+	  -L$(CORE_LIB) -ltinyactors_host -ltinyactors_runtime -ltinyactors_datamodel_ecmascript -ltinyactors_quickjs -ltinyactors_basic_http \
+	  -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_otlp -ltinyactors_base -lm -pthread -o $@
+
+.PHONY: scxml-test scxml-survey scxml-conform
 scxml-test: $(BUILD)/scxml-test
 	./$(BUILD)/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml tests/scxml-dom.scxml
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)" $(W3C_CASES)
+
+# The scenarios a session's storage must pass (p1-state): hibernation, migration and snapshots.
+SCXML_SCENARIOS ?= hibernate migrate snapshot
+scxml-conform: $(BUILD)/scxml-conform
+	sh tests/scxml-conform.sh ./$(BUILD)/scxml-conform $(SCXML_SCENARIOS)
 
 scxml-survey: $(BUILD)/scxml-test
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)"
