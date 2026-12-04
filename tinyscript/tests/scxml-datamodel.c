@@ -57,6 +57,7 @@ typedef struct {
     ta_tinyscript_buffer wasm, prepared;
     ta_tinyscript_module *module;
     char (*script_names)[32];
+    char (*declare_names)[32]; /* A chart-level script's declare entry, made again on a wake. */
     bool uses_in, uses_processors; /* The chart's code names In or _ioprocessors. */
 } chart_code;
 
@@ -401,6 +402,10 @@ static int write_module(FILE *source, chart_code *code, chart_scripts *scripts,
             }
             snprintf(code->script_names[i], sizeof *code->script_names, "$tsScript%u", i);
             add_script(scripts, code->script_names[i], body);
+            if (expr.kind == TA_EXPRESSION_GLOBAL_SCRIPT) {
+                snprintf(code->declare_names[i], sizeof *code->declare_names, "$tsDeclare%u", i);
+                scripts->exports[scripts->count - 1].declare_name = text(code->declare_names[i]);
+            }
             break;
         }
         case TA_EXPRESSION_CONTENT:
@@ -459,6 +464,7 @@ static void detach(void *context, void *attached) {
         if (datamodel->charts[i] == code) datamodel->charts[i] = datamodel->charts[--datamodel->chart_count];
     free(code->variables);
     free(code->script_names);
+    free(code->declare_names);
     free(code->prepared.data);
     free(code->wasm.data);
     free(code);
@@ -495,8 +501,9 @@ static ta_status attach(void *context, const ta_datamodel_chart *chart, void **a
     scripts.exports = calloc(expressions + 1, sizeof *scripts.exports);
     scripts.blocks = calloc(expressions + 1, sizeof *scripts.blocks);
     code->script_names = calloc(expressions + 1, sizeof *code->script_names);
+    code->declare_names = calloc(expressions + 1, sizeof *code->declare_names);
     if (!code->wasm.data || !code->prepared.data || !scripts.sources || !scripts.exports ||
-        !scripts.blocks || !code->script_names || !scripts.variables) goto done;
+        !scripts.blocks || !code->script_names || !code->declare_names || !scripts.variables) goto done;
     status = TA_ERROR_UNSUPPORTED;
     if (!write_module(f, code, &scripts, compiler) || !(source = read_stream(f))) goto done;
     scripts.sources[0] = (ta_tinyscript_source){text("chart.ts"), text(source)};
@@ -1132,9 +1139,11 @@ static ta_status capture(const ta_datamodel_call *call, const ta_datamodel_captu
 
 /* ---- a session stored as its values (d-session-values) ----------------------------------------
  * A blob is [1, the image's content hash, the chart index, {"v": {name: value} the chart's
- * variable slots, "e": _event once bound, "i": the init parameters while they can be read}], each
- * value the value table's CBOR as ta_tinyscript_read_cbor_slot writes it. A value outside the table
- * (a function, a promise, an XML document) refuses the session, naming the variable. */
+ * variable slots, "e": _event once bound, "i": the init parameters while they can be read, "g" and
+ * "l": the realm's globals and lexicals as ta_tinyscript_read_globals writes them}], each value the
+ * value table's CBOR as ta_tinyscript_read_cbor_slot writes it. A value outside the table (a
+ * function, a promise, an XML document) refuses the session, naming the variable. A function a
+ * chart-level script declares is not stored: its declare entry makes it again on the wake. */
 
 enum { BLOB_FORMAT = 1, CBOR_UNSIGNED = 0, CBOR_TEXT_MAJOR = 3, CBOR_ARRAY_MAJOR = 4, CBOR_MAP_MAJOR = 5,
        CBOR_BYTES_MAJOR = 2, CBOR_NULL_BYTE = 0xf6, MAX_VALUE_BYTES = 64 * 1024 * 1024 };
@@ -1220,6 +1229,36 @@ static ta_status output_variable(ta_scxml_datamodel *datamodel, chart_instance *
     return TA_ERROR_UNSUPPORTED;
 }
 
+/* The realm's globals and lexicals appended as the blob's "g" and "l" pairs: the map
+ * ta_tinyscript_read_globals writes, without its head. */
+static ta_status output_globals(ta_scxml_datamodel *datamodel, chart_instance *instance) {
+    output_buffer *out = &datamodel->output;
+    uint8_t name[128];
+    ta_tinyscript_buffer refused = {name, sizeof name, 0};
+    for (size_t room = 256; room <= MAX_VALUE_BYTES; room *= 2) {
+        if (!output_reserve(out, room)) return TA_ERROR_NO_MEMORY;
+        ta_tinyscript_buffer bytes = {out->data + out->length, out->capacity - out->length, 0};
+        ta_tinyscript_status status = ta_tinyscript_read_globals(instance->realm,
+            &(ta_tinyscript_globals_read){.scratch = runtime()->scratch, .refused = &refused}, &bytes);
+        if (status == TA_TINYSCRIPT_OK) {
+            if (!bytes.length || bytes.data[0] != (CBOR_MAP_MAJOR << 5 | 2)) return TA_ERROR_INVALID;
+            memmove(bytes.data, bytes.data + 1, bytes.length - 1);
+            out->length += bytes.length - 1;
+            return TA_OK;
+        }
+        if (status == TA_TINYSCRIPT_UNSUPPORTED) {
+            int shown = refused.length <= sizeof name ? (int)refused.length : 0;
+            snprintf(datamodel->error, sizeof datamodel->error,
+                     "global '%.*s' cannot be stored: it holds a value outside the value table (a function a "
+                     "script did not declare, a promise, an XML document, a cycle, or one too large)",
+                     shown, (const char *)name);
+            return TA_ERROR_UNSUPPORTED;
+        }
+        if (status != TA_TINYSCRIPT_LIMIT) return TA_ERROR_INVALID;
+    }
+    return TA_ERROR_UNSUPPORTED;
+}
+
 /* The session's blob appended to the output. */
 static ta_status output_session(ta_scxml_datamodel *datamodel, chart_instance *instance) {
     chart_code *code = instance->code;
@@ -1228,7 +1267,7 @@ static ta_status output_session(ta_scxml_datamodel *datamodel, chart_instance *i
     output_head(out, (cbor_head){CBOR_UNSIGNED, BLOB_FORMAT});
     output_head(out, (cbor_head){CBOR_UNSIGNED, code->hash});
     output_head(out, (cbor_head){CBOR_UNSIGNED, code->chart});
-    output_head(out, (cbor_head){CBOR_MAP_MAJOR, 1u + instance->has_event + instance->has_initial_data});
+    output_head(out, (cbor_head){CBOR_MAP_MAJOR, 3u + instance->has_event + instance->has_initial_data});
     output_text(out, ta_string("v"));
     output_head(out, (cbor_head){CBOR_MAP_MAJOR, code->variable_count});
     ta_status status = TA_OK;
@@ -1244,6 +1283,7 @@ static ta_status output_session(ta_scxml_datamodel *datamodel, chart_instance *i
         output_text(out, ta_string("i"));
         status = output_variable(datamodel, instance, (stored_slot){ta_string("the init parameters"), INIT_DATA});
     }
+    if (status == TA_OK) status = output_globals(datamodel, instance);
     return status == TA_OK && out->failed ? TA_ERROR_NO_MEMORY : status;
 }
 
@@ -1283,7 +1323,7 @@ static bool read_item(ta_cbor_reader *reader, uint32_t kind, ta_cbor_item *item)
 typedef struct {
     uint64_t hash;
     uint32_t chart;
-    ta_bytes variables, event, init; /* Empty: absent. */
+    ta_bytes variables, event, init, globals, lexicals; /* Empty: absent. */
 } session_blob;
 
 static bool read_blob(ta_bytes bytes, session_blob *blob) {
@@ -1302,7 +1342,8 @@ static bool read_blob(ta_bytes bytes, session_blob *blob) {
         ta_bytes value;
         if (!read_item(&reader, TA_CBOR_TEXT, &item) || item.count != 1 || !read_whole(&reader, &value)) return false;
         uint8_t key = ((const uint8_t *)item.bytes.pointer)[0];
-        ta_bytes *field = key == 'v' ? &blob->variables : key == 'e' ? &blob->event : key == 'i' ? &blob->init : NULL;
+        ta_bytes *field = key == 'v' ? &blob->variables : key == 'e' ? &blob->event : key == 'i' ? &blob->init :
+                          key == 'g' ? &blob->globals : key == 'l' ? &blob->lexicals : NULL;
         if (field) *field = value;
     }
     return blob->variables.length && ta_cbor_read(&reader, &item) == 0;
@@ -1312,6 +1353,32 @@ static bool write_value(chart_instance *instance, uint32_t slot, ta_bytes value)
     return ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
                .slot = slot, .message = {value.pointer, value.length}, .scratch = runtime()->scratch}) ==
            TA_TINYSCRIPT_OK;
+}
+
+/* The chart-level scripts' declarations made again in a new session (their functions, their
+ * lexicals uninitialized), then, for a blob of this chart, its globals and lexicals given back. A
+ * migration's new chart keeps its own declarations: the old chart's globals are not its. */
+static ta_status restore_globals(chart_instance *instance, const session_blob *blob) {
+    chart_code *code = instance->code;
+    for (uint32_t i = 0; i < code->expressions; ++i)
+        if (code->declare_names[i][0] && !run(instance, code->declare_names[i], NULL, 0)) return TA_ERROR_INVALID;
+    if (blob->hash != code->hash || blob->chart != code->chart || !blob->globals.length || !blob->lexicals.length)
+        return TA_OK;
+    size_t size = 5 + blob->globals.length + blob->lexicals.length;
+    uint8_t *message = malloc(size);
+    if (!message) return TA_ERROR_NO_MEMORY;
+    message[0] = CBOR_MAP_MAJOR << 5 | 2;
+    message[1] = CBOR_TEXT_MAJOR << 5 | 1;
+    message[2] = 'g';
+    memcpy(message + 3, blob->globals.pointer, blob->globals.length);
+    uint8_t *lexicals = message + 3 + blob->globals.length;
+    lexicals[0] = CBOR_TEXT_MAJOR << 5 | 1;
+    lexicals[1] = 'l';
+    memcpy(lexicals + 2, blob->lexicals.pointer, blob->lexicals.length);
+    ta_tinyscript_status status = ta_tinyscript_write_globals(instance->realm, &(ta_tinyscript_globals_write){
+        .message = {message, size}, .scratch = runtime()->scratch});
+    free(message);
+    return status == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_INVALID;
 }
 
 /* The blob's values into a new session of its chart, or of a newer version of it (a migration:
@@ -1334,6 +1401,8 @@ static ta_status apply_blob(chart_instance *instance, const session_blob *blob) 
                 break;
             }
     }
+    ta_status status = restore_globals(instance, blob);
+    if (status != TA_OK) return status;
     if (blob->hash != code->hash || blob->chart != code->chart) {
         if (!(instance->old_variables = malloc(blob->variables.length))) return TA_ERROR_NO_MEMORY;
         memcpy(instance->old_variables, blob->variables.pointer, blob->variables.length);

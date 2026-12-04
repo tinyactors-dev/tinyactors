@@ -1,0 +1,11 @@
+# A chart-level script's declarations across a hibernation and a snapshot: the
+# store holds its var and its let, its function is declared again on the wake.
+image ledger
+spawn l ledger
+send l deposit
+hibernate l
+send l deposit
+snapshot s
+restore s
+hibernate l
+send l check
