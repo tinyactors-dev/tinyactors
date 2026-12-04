@@ -95,6 +95,12 @@ test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-methods.ts
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
 test "$("$binary" run tests/array-constructor.js)" = 0
+test "$("$binary" run tests/type-arguments.ts)" = 0
+printf '%s\n' 'export function main(){const ctor=Array<number>;return ctor(1,2).length;}' > "$scratch/erased.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/erased.ts"
+printf '%s\n' 'export function main(){const ctor=Array;return ctor(1,2).length;}' > "$scratch/plain.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
+cmp "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
 test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
