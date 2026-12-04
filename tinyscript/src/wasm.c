@@ -1365,6 +1365,11 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
         *array = (ta_array){.elements = {.mapped = true, .dense = true}};
         return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
     }
+    if (intrinsic == TA_INTRINSIC_ARRAY_IS_ARRAY) {
+        ta_binary64 value = state->values[--state->value_count];
+        if (ta_tag_kind(value.bits) != TA_ARRAY) return ta_push(state, 0);
+        return ta_array_at(state, ta_unpack_scalar(value)) ? ta_push(state, 1) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
     if (intrinsic == TA_INTRINSIC_ARRAY_UNPACK) {
         ta_binary64 tagged = state->values[--state->value_count];
         double ref = ta_unpack_scalar(tagged);
@@ -1373,11 +1378,30 @@ static bool ta_array_instruction(ta_tinyscript_invocation *state, uint32_t intri
     }
     ta_map_pair pair = {0};
     double index = 0;
-    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND || intrinsic == TA_INTRINSIC_ARRAY_WRITE) pair.value = state->values[--state->value_count].bits;
+    if (intrinsic == TA_INTRINSIC_ARRAY_APPEND || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SINGLE) pair.value = state->values[--state->value_count].bits;
     if (intrinsic == TA_INTRINSIC_ARRAY_READ || intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) index = ta_pop(state);
     double ref = ta_pop(state);
     ta_array *array = ta_array_at(state, ref);
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (intrinsic == TA_INTRINSIC_ARRAY_POP) {
+        uint64_t value = ta_tag_prefix(TA_VOID);
+        if (array->length) {
+            ta_key key = ta_index_key(array->length - 1);
+            if (ta_map_get(&array->elements, &key, &value) && ta_map_delete(&array->elements, &key, &state->managed) < 0)
+                return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            --array->length;
+        }
+        return ta_push_slot(state, (ta_binary64){.bits = value});
+    }
+    if (intrinsic == TA_INTRINSIC_ARRAY_SINGLE) {
+        if (ta_tag_kind(pair.value) == TA_NUMBER) {
+            double length = (ta_binary64){.bits = pair.value}.number;
+            if (!ta_array_set_length(state, array, length)) return false;
+            --state->value_count;
+            return ta_push(state, ref);
+        }
+        intrinsic = TA_INTRINSIC_ARRAY_APPEND;
+    }
     if (intrinsic == TA_INTRINSIC_ARRAY_LENGTH) return ta_push(state, array->length);
     if (intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) return ta_array_set_length(state, array, index);
     if (intrinsic == TA_INTRINSIC_ARRAY_HAS) {
@@ -1461,6 +1485,16 @@ static uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
     if (low < 0xdc00 || low > 0xdfff) return high;
     *cursor += 2;
     return 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00;
+}
+
+static bool ta_string_iter_element(ta_tinyscript_invocation *state)
+{
+    double index = ta_pop(state);
+    ta_string_view text;
+    if (!ta_string_view_at(state, ta_pop(state), &text) || !(index >= 0 && index < text.units.length / 2) ||
+        (uint32_t)index != index) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t cursor = (size_t)index * 2;
+    return ta_push(state, (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor));
 }
 
 static bool ta_table_consume(ta_tinyscript_invocation *state, ta_ordered_table *table, ta_binary64 element)
@@ -2327,7 +2361,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
                     return ta_map_instruction(invocation, intrinsic);
                 if ((intrinsic >= TA_INTRINSIC_ARRAY_NEW && intrinsic <= TA_INTRINSIC_ARRAY_UNPACK) ||
-                    intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH)
+                    intrinsic == TA_INTRINSIC_ARRAY_WRITE || intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
+                    (intrinsic >= TA_INTRINSIC_ARRAY_POP && intrinsic <= TA_INTRINSIC_ARRAY_IS_ARRAY))
                     return ta_array_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SET_FROM_ARRAY || intrinsic == TA_INTRINSIC_MAP_FROM_ARRAY)
                     return ta_construct_table(invocation, intrinsic);
@@ -2337,6 +2372,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                     if (value->bits == ta_tag_prefix(TA_VOID) || value->bits == ta_tag_prefix(TA_NULL)) *value = fallback;
                     return true;
                 }
+                if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
                     unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));
                     return name == TA_NAME_COUNT ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
