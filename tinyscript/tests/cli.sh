@@ -169,6 +169,8 @@ test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
 test "$("$binary" run tests/define-property.js)" = 0
+test "$("$binary" run tests/descriptor-input.js)" = "reading descriptor
+0"
 test "$("$binary" run tests/accessors.js)" = "getter entered
 setter entered
 0"
