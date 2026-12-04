@@ -2132,7 +2132,7 @@ static void ta_call_scalar(ta_body *body, uint32_t index, size_t start)
 static bool ta_string_argument(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_writer *writer = &body->writer;
-    const ta_operator *call = &expression->operators[expression->count - 1];
+    ta_operator *call = &expression->operators[expression->count - 1];
     if (expression->depth != call->base + 1) return ta_error(reader, "expected string method argument");
     uint8_t input = expression->types[--expression->depth];
     if (call->commas != 0) {
@@ -2140,21 +2140,23 @@ static bool ta_string_argument(ta_reader *reader, ta_body *body, ta_expression *
     } else if (input == TA_BOOLEAN || input == TA_NULL) {
         ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
     } else if (input == TA_VOID) ta_number_constant(writer, 0);
-    else if (input == TA_DYNAMIC) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
     else if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_STRING_TO_NUMBER);
-    else if (input != TA_NUMBER) return ta_error(reader, "unsupported string index conversion");
+    else if (input != TA_NUMBER) {
+        ta_box_value(body, input);
+        call->saved_slot = 1;
+    }
     return true;
 }
 
-static bool ta_collection_member(ta_reader *reader, ta_body *body, ta_expression *expression)
+static bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     uint8_t receiver = expression->types[expression->depth - 1];
-    size_t i = 0, count = sizeof ta_collection_members / sizeof ta_collection_members[0];
-    while (i < count && (ta_collection_members[i].owner != receiver ||
-                         !ta_is(ta_peek(reader), ta_collection_members[i].name))) ++i;
-    if (i == count) return ta_error(reader, "unsupported collection member");
+    size_t i = 0, count = sizeof ta_builtin_members / sizeof ta_builtin_members[0];
+    while (i < count && (ta_builtin_members[i].owner != receiver ||
+                         !ta_is(ta_peek(reader), ta_builtin_members[i].name))) ++i;
+    if (i == count) return ta_error(reader, "unsupported built-in member");
     ++reader->position;
-    uint8_t method = ta_collection_members[i].intrinsic, result = ta_collection_members[i].result;
+    uint8_t method = ta_builtin_members[i].intrinsic, result = ta_builtin_members[i].result;
     if (method == TA_INTRINSIC_MAP_SIZE || method == TA_INTRINSIC_SET_SIZE) {
         ta_call_intrinsic(body, method);
         ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
@@ -2162,8 +2164,14 @@ static bool ta_collection_member(ta_reader *reader, ta_body *body, ta_expression
         return true;
     }
     if (!ta_expect(reader, "(")) return false;
-    expression->operators[expression->count++] = (ta_operator){
-        .kind = TA_COLLECTION_CALL, .base = expression->depth, .function = method, .value_type = result};
+    if (receiver == TA_STRING) {
+        uint8_t arity = (uint8_t)(ta_signatures[ta_intrinsics[method].type].count - 1u);
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL,
+            .base = --expression->depth, .function = method, .opcode = arity, .value_type = result};
+    } else {
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_COLLECTION_CALL,
+            .base = expression->depth, .function = method, .value_type = result};
+    }
     expression->wants_operand = true;
     return true;
 }
@@ -2675,8 +2683,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     }
     if (marker.kind == TA_NUMBER_CALL && !expression->wants_operand &&
         !ta_number_argument(reader, body, expression)) return false;
-    if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
-        !ta_string_argument(reader, body, expression)) return false;
+    if (marker.kind == TA_STRING_CALL && !expression->wants_operand) {
+        if (!ta_string_argument(reader, body, expression)) return false;
+        marker = expression->operators[expression->count - 1];
+    }
     if ((marker.kind == TA_COLLECTION_CALL || marker.kind == TA_COLLECTION_CONSTRUCTOR) && !expression->wants_operand) {
         if (!ta_collection_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
@@ -2765,6 +2775,7 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
     } else if (marker.kind == TA_STRING_CALL) {
+        if (marker.saved_slot) ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMERIC_PLUS);
         if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
@@ -3237,7 +3248,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 continue;
             }
             if (ta_collection_type(receiver) || ta_weak_collection_type(receiver)) {
-                if (!ta_collection_member(reader, body, &expression)) return 0;
+                if (!ta_builtin_member(reader, body, &expression)) return 0;
                 continue;
             }
             if (expression.depth == 0 || expression.types[expression.depth - 1] != TA_STRING) {
@@ -3249,6 +3260,10 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
                 expression.types[expression.depth - 1] = TA_NUMBER;
             } else {
+                if (!ta_is(ta_peek(reader), "charCodeAt") && !ta_is(ta_peek(reader), "charAt")) {
+                    if (!ta_builtin_member(reader, body, &expression)) return 0;
+                    continue;
+                }
                 bool code = ta_take(reader, "charCodeAt");
                 if ((!code && !ta_expect(reader, "charAt")) || !ta_expect(reader, "(")) return 0;
                 expression.operators[expression.count++] = (ta_operator){

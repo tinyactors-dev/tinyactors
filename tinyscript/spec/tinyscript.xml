@@ -404,6 +404,20 @@
     <member path="Symbol.dispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="Symbol.asyncDispose" status="partial" evidence="tests/symbols.ts">Returns the standard identity for this protocol.</member>
     <member path="String.String" status="partial" evidence="tests/to-string.ts">Converts current value kinds to primitive UTF-16 strings. Constructor boxing remains in scope.</member>
+    <member path="String.at" status="partial" evidence="tests/string-methods.ts">Relative UTF-16 code-unit index including negative positions.</member>
+    <member path="String.codePointAt" status="partial" evidence="tests/string-methods.ts">Decode the code point beginning at a UTF-16 index.</member>
+    <member path="String.slice" status="partial" evidence="tests/string-methods.ts">Select a UTF-16 range with negative positions relative to the end.</member>
+    <member path="String.substring" status="partial" evidence="tests/string-methods.ts">Clamp both positions and exchange reversed endpoints.</member>
+    <member path="String.indexOf" status="partial" evidence="tests/string-methods.ts">Find the first occurrence at or after the position.</member>
+    <member path="String.lastIndexOf" status="partial" evidence="tests/string-methods.ts">Find the last occurrence at or before the position.</member>
+    <member path="String.includes" status="partial" evidence="tests/string-methods.ts">Check for a substring from a clamped position.</member>
+    <member path="String.startsWith" status="partial" evidence="tests/string-methods.ts">Check the prefix at a clamped position.</member>
+    <member path="String.endsWith" status="partial" evidence="tests/string-methods.ts">Check the suffix ending at a clamped position.</member>
+    <member path="String.trim" status="partial" evidence="tests/string-methods.ts">Trim ECMAScript whitespace and line terminators from both ends.</member>
+    <member path="String.trimStart" status="partial" evidence="tests/string-methods.ts">Trim initial ECMAScript whitespace and line terminators.</member>
+    <member path="String.trimEnd" status="partial" evidence="tests/string-methods.ts">Trim trailing ECMAScript whitespace and line terminators.</member>
+    <member path="String.isWellFormed" status="partial" evidence="tests/string-methods.ts">Detect unpaired UTF-16 surrogates.</member>
+    <member path="String.toWellFormed" status="partial" evidence="tests/string-methods.ts">Replace each unpaired UTF-16 surrogate with U+FFFD.</member>
     <member path="String.charAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce one UTF-16 code unit or an empty string.</member>
     <member path="String.charCodeAt" status="partial" evidence="tests/strings.ts">A string receiver and numeric index produce the UTF-16 unit or NaN.</member>
     <member path="String.length" status="partial" evidence="tests/strings.ts">Counts UTF-16 code units in a string value.</member>
@@ -719,6 +733,9 @@
     <signature name="tagged-step" arguments="i64 i32" result="i64" extension="value"/>
     <signature name="ordered-comparison" arguments="i64 i64 i32" result="i32" extension="value"/>
     <signature name="numeric-span" arguments="i64 i64 i64" result="f64" extension="array"/>
+    <signature name="text-at" arguments="i32 i64" result="i64" extension="string"/>
+    <signature name="text-range" arguments="i32 i64 i64" result="i32" extension="string"/>
+    <signature name="text-search" arguments="i32 i64 i64" result="f64" extension="string"/>
   </wasm-signatures>
   <wasm-intrinsics>
     <intrinsic id="0" name="log_number" method="console.write" type="number-to-void"/>
@@ -863,6 +880,20 @@
     <intrinsic id="139" name="value_loose_equal" type="values-to-test" extension="value"/>
     <intrinsic id="140" name="json_parse" type="value-pair" extension="object"/>
     <intrinsic id="141" name="json_stringify" type="three-values" extension="object"/>
+    <intrinsic id="142" name="string_at" member="String.at" result-kind="dynamic" type="text-at" extension="string"/>
+    <intrinsic id="143" name="string_code_point_at" member="String.codePointAt" result-kind="dynamic" type="text-at" extension="string"/>
+    <intrinsic id="144" name="string_slice" member="String.slice" result-kind="string" type="text-range" extension="string"/>
+    <intrinsic id="145" name="string_substring" member="String.substring" result-kind="string" type="text-range" extension="string"/>
+    <intrinsic id="146" name="string_index_of" member="String.indexOf" result-kind="number" type="text-search" extension="string"/>
+    <intrinsic id="147" name="string_last_index_of" member="String.lastIndexOf" result-kind="number" type="text-search" extension="string"/>
+    <intrinsic id="148" name="string_includes" member="String.includes" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="149" name="string_starts_with" member="String.startsWith" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="150" name="string_ends_with" member="String.endsWith" result-kind="boolean" type="text-range" extension="string"/>
+    <intrinsic id="151" name="string_trim" member="String.trim" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="152" name="string_trim_start" member="String.trimStart" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="153" name="string_trim_end" member="String.trimEnd" result-kind="string" type="i32-to-i32" extension="string"/>
+    <intrinsic id="154" name="string_is_well_formed" member="String.isWellFormed" result-kind="boolean" type="i32-to-i32" extension="string"/>
+    <intrinsic id="155" name="string_to_well_formed" member="String.toWellFormed" result-kind="string" type="i32-to-i32" extension="string"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />

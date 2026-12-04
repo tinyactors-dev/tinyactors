@@ -188,7 +188,7 @@ do/while, classic for loops, single-statement bodies, break and continue, and ho
 truth conversion for the supported primitives, Maps, and Sets.
 String literals and the cooked text of untagged templates retain their UTF-16 code units in the image. Nested substitutions evaluate and convert to text in source order. Internal functions
 can accept and return strings, concatenate them, compare them, and read their length.
-The charAt and charCodeAt methods index UTF-16 code units. A concatenation can
+String methods can slice, trim, search, read relative code units or code points, and detect or repair unpaired surrogates. The compiler selects these methods for known string receivers. A concatenation can
 extend existing storage while earlier string values keep their original length and contents. Passing a
 literal through a branch or function needs no heap allocation. Console output
 converts lone surrogates to the UTF-8 replacement character. Conditional branches and logical expressions evaluate only the selected path.
