@@ -78,7 +78,7 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
@@ -122,7 +122,7 @@ grep -q trap "$scratch/prototype-error"
 echo 'export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }' > "$scratch/duplicate-proto.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-proto.js" > "$scratch/duplicate-result" 2>&1; then exit 1; fi
 grep -q -e 'duplicate object literal prototype' -e 'syntax' "$scratch/duplicate-result"
-for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '/x/.test(Symbol())' '1n + 0'; do
+for js in 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})' 'Reflect.ownKeys(1)' 'Reflect.ownKeys("x")' 'Object.keys(null)' 'Object.values(undefined)' 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})' 'Object.setPrototypeOf(Object.prototype,{})' 'Symbol.keyFor(1)' 'Symbol.for(Symbol())' 'Symbol(Symbol())' 'Number(Symbol())' 'BigInt(Symbol())' '+Symbol()' 'Symbol() + ""' '"" + Symbol()' 'String([Symbol()])' '/x/.test(Symbol())' 'BigInt.asUintN(8,1)' 'BigInt.asIntN(-1,1n)' 'BigInt.asUintN(2n,0n)' 'BigInt.asIntN(Infinity,1n)' 'BigInt.asUintN(0,undefined)' '1n + 0'; do
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi

@@ -15,6 +15,42 @@ static void ta_bigint_trim(ta_bigint *value)
     if (value->count == 0) value->negative = false;
 }
 
+/* Reduce modulo 2^bits; a set sign bit selects the negative representative
+ * for asIntN. Compute only the requested low words, with no power-of-two
+ * temporary. A very wide index usually returns the immutable input. */
+const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, uint64_t bits, bool signed_result)
+{
+    if (!value->count || (bits > (uint64_t)value->count * 32 && (signed_result || !value->negative)))
+        return value;
+    if (bits > TA_BIGINT_LIMBS * 32) return NULL;
+    uint32_t count = ((uint32_t)bits + 31) / 32;
+    ta_bigint *result = ta_bigint_allocate(arena, count);
+    if (!result || !count) return result;
+    result->count = count;
+    unsigned high = (unsigned)((bits - 1) % 32);
+    uint32_t mask = UINT32_MAX >> (31 - high);
+    uint64_t carry = value->negative ? 1u : 0u;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t word = i < value->count ? value->limbs[i] : 0;
+        uint64_t transformed = value->negative ? (uint64_t)~word + carry : word;
+        result->limbs[i] = (uint32_t)transformed;
+        carry = transformed >> 32;
+    }
+    result->limbs[count - 1] &= mask;
+    if (signed_result && ((result->limbs[count - 1] >> high) & 1u)) {
+        result->negative = true;
+        carry = 1;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint64_t magnitude = (uint64_t)~result->limbs[i] + carry;
+            result->limbs[i] = (uint32_t)magnitude;
+            carry = magnitude >> 32;
+        }
+        result->limbs[count - 1] &= mask;
+    }
+    ta_bigint_trim(result);
+    return result;
+}
+
 static uint32_t ta_digit(uint8_t letter)
 {
     if (letter >= '0' && letter <= '9') return (uint32_t)(letter - '0');

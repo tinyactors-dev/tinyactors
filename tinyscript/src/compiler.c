@@ -1293,6 +1293,15 @@ static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *exp
     if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean") || ta_is(builtin, "String")) {
         ++reader->position;
         if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
+        if (ta_is(builtin, "BigInt") && ta_take(reader, ".")) {
+            uint8_t method = TA_INTRINSIC_BIGINT_AS_INT_N;
+            if (ta_take(reader, "asUintN")) method = TA_INTRINSIC_BIGINT_AS_UINT_N;
+            else if (!ta_expect(reader, "asIntN")) return false;
+            if (!ta_expect(reader, "(")) return false;
+            expression->operators[expression->count++] = (ta_operator){
+                .kind = TA_OBJECT_CALL, .base = expression->depth, .function = method, .opcode = 2, .value_type = TA_BIGINT};
+            return true;
+        }
         if (!ta_expect(reader, "(")) return false;
         uint8_t target = ta_is(builtin, "Number") ? TA_NUMBER : ta_is(builtin, "Boolean") ? TA_BOOLEAN : ta_is(builtin, "String") ? TA_STRING : TA_BIGINT;
         ta_token literal = ta_peek(reader);
