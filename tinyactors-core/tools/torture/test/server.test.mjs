@@ -304,7 +304,7 @@ function findChrome() {
 
 async function startChrome(exe) {
   const profile = mkdtempSync(path.join(os.tmpdir(), 'tb-chrome-'));
-  const p = spawn(exe, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const p = spawn(exe, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const exited = new Promise((resolve) => p.on('exit', resolve));
   const endpoint = await new Promise((resolve, reject) => {
     let err = '';
@@ -316,9 +316,10 @@ async function startChrome(exe) {
     p.on('exit', () => reject(new Error(`chrome exited early:\n${err}`)));
   });
   const close = async () => {
-    p.kill('SIGTERM');
+    // Chrome's helper processes outlive the browser and write its profile:
+    // end the whole group, then remove the profile.
+    try { process.kill(-p.pid, 'SIGKILL'); } catch {}
     await exited;
-    // Chrome's helper processes may still write the profile after the browser exits.
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   return { endpoint, close };
