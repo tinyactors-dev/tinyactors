@@ -128,6 +128,7 @@ typedef struct ta_loop {
     struct ta_loop *parent;
     uint32_t stop;
     uint32_t next;
+    bool breaks;
 } ta_loop;
 
 typedef struct {
@@ -3750,7 +3751,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
 }
 
 typedef enum {
-    TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
+    TA_SCOPE_FUNCTION, TA_SCOPE_SWITCH, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
 } ta_scope_kind;
 typedef struct {
     uint32_t binding_count;
@@ -3920,7 +3921,7 @@ static bool ta_var_statement(ta_reader *reader, ta_body *body)
 /* Instantiate the enclosing block before running its statements. Functions
  * can capture an uninitialized binding. Reading or writing it throws
  * ReferenceError until its declaration executes. Block entry runs anew on each iteration. */
-static bool ta_scope_cells(ta_reader *reader, ta_body *body)
+static bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope)
 {
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     bool function_scope = reader->position == source->body;
@@ -3941,7 +3942,7 @@ static bool ta_scope_cells(ta_reader *reader, ta_body *body)
                 if (earlier.closure) j = body->program->closures[earlier.closure - 1]->after - 1;
                 else early_use = earlier.identifier && ta_equal(earlier.text, name);
             }
-            if (declaration || early_use || ta_captured(body, name) || ta_local(body, name)) {
+            if (switch_scope || declaration || early_use || ta_captured(body, name) || ta_local(body, name)) {
                 if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
                 for (uint32_t j = first; j < body->binding_count; ++j)
                     if (ta_equal(body->bindings[j].name, name)) return ta_error(reader, "duplicate lexical binding");
@@ -3978,6 +3979,11 @@ static bool ta_scope_cells(ta_reader *reader, ta_body *body)
         }
     }
     return true;
+}
+
+static bool ta_scope_cells(ta_reader *reader, ta_body *body)
+{
+    return ta_scope_bindings(reader, body, false);
 }
 
 static bool ta_declare(ta_reader *reader, ta_body *body, bool writable)
@@ -4321,6 +4327,7 @@ static void ta_close_label(ta_body *body)
 
 static void ta_exit_loop(ta_body *body, bool stop)
 {
+    if (stop) body->loop->breaks = true;
     uint32_t label = stop ? body->loop->stop : body->loop->next;
     ta_cleanup *cleanup = body->cleanup;
     if (cleanup != NULL && cleanup->label > label) {
@@ -4488,9 +4495,143 @@ static void ta_enter_handler(ta_body *body)
     ta_close_label(body);
 }
 
+static uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset)
+{
+    uint32_t lo = reader->position, hi = reader->source->count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (reader->source->tokens[mid].offset < offset) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+typedef struct {
+    int32_t keys[TA_MAX_LOCALS], low, high;
+    bool possible;
+} ta_switch_keys;
+
+static bool ta_switch_key(ta_reader selector, uint32_t colon, int32_t *key)
+{
+    ++selector.position;
+    bool negative = ta_take(&selector, "-");
+    ta_token number = ta_peek(&selector);
+    double value;
+    if (number.kind != TA_LITERAL_NUMBER || ta_bigint_token(number) ||
+        selector.position + 1 >= selector.source->count || selector.source->tokens[selector.position + 1].offset != colon ||
+        !ta_parse_number(number.text, TA_NUMBER_SOURCE, &value)) return false;
+    if (negative) value = -value;
+    if (!(value >= INT32_MIN && value <= INT32_MAX) || (int32_t)value != value) return false;
+    *key = (int32_t)value;
+    return true;
+}
+
+/* Non-Number words are NaNs in the f64 lane. The key must be an exact
+ * integer in range; every other input selects the default label. */
+static bool ta_switch_table(ta_body *body, const ta_switch_keys *keys,
+                            uint32_t slot, bool number, uint32_t cases, uint32_t fallback)
+{
+    uint32_t miss = fallback == UINT32_MAX ? cases : fallback;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    if (!number) ta_write_byte(&body->writer, TA_OP_F64_REINTERPRET_I64);
+    ta_integer(&body->writer, (uint32_t)keys->low);
+    ta_call_intrinsic(body, TA_INTRINSIC_NUMBER_CASE_INDEX);
+    uint32_t count = (uint32_t)keys->high - (uint32_t)keys->low + 1;
+    uint32_t labels[2 * TA_MAX_LOCALS];
+    for (uint32_t i = 0; i < count; ++i) labels[i] = miss;
+    /* Earlier duplicate case labels win. */
+    for (uint32_t i = cases; i; --i) {
+        if (i - 1 != fallback) labels[(uint32_t)keys->keys[i - 1] - (uint32_t)keys->low] = i - 1;
+    }
+    ta_index_instruction(&body->writer, TA_OP_BR_TABLE, count);
+    for (uint32_t i = 0; i < count; ++i) ta_write_unsigned(&body->writer, labels[i]);
+    ta_write_unsigned(&body->writer, miss);
+    return true;
+}
+
+/* Case selectors run once in source order until the first strict match.
+ * The label for each clause ends immediately before its statements. Normal
+ * execution then falls through the following clauses without retesting. */
+static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
+{
+    if (!ta_expect(reader, "(")) return false;
+    ta_buffer *code = body->writer.output;
+    size_t start = code->length;
+    uint8_t discriminant = ta_compile_expression(reader, body);
+    if (!discriminant || !ta_expect(reader, ")") || !ta_expect(reader, "{")) return false;
+    bool number = discriminant == TA_NUMBER;
+    ta_reader at = *reader;
+    uint32_t cases = 0, fallback = UINT32_MAX;
+    ta_switch_keys keys = {.low = INT32_MAX, .high = INT32_MIN, .possible = number || discriminant == TA_DYNAMIC};
+    while (ta_peek(&at).case_colon) {
+        ta_token clause = ta_peek(&at);
+        if (cases == TA_MAX_LOCALS) return ta_error(&at, "too many switch clauses");
+        if (ta_is(clause, "default")) {
+            if (fallback != UINT32_MAX) return ta_error(&at, "duplicate default clause");
+            fallback = cases;
+        } else if (keys.possible) {
+            keys.possible = ta_switch_key(at, clause.case_colon, &keys.keys[cases]);
+            if (keys.possible) {
+                if (keys.keys[cases] < keys.low) keys.low = keys.keys[cases];
+                if (keys.keys[cases] > keys.high) keys.high = keys.keys[cases];
+            }
+        }
+        ++cases;
+        at.position = ta_token_at_byte(&at, clause.statement_end);
+    }
+    if (!ta_is(ta_peek(&at), "}")) return ta_error(&at, "invalid switch clause");
+    bool dense = keys.possible && cases - (fallback != UINT32_MAX) >= 3 &&
+        (int64_t)keys.high - keys.low < 2 * cases;
+    uint32_t slot;
+    /* Constant selectors cannot change the discriminant. Read an existing
+     * local at dispatch instead of allocating a copy in every call frame. */
+    if (dense && code->length - start == 2 && code->data[start] == TA_OP_LOCAL_GET &&
+        code->data[start + 1] < TA_MAX_LOCALS) {
+        slot = code->data[start + 1];
+        code->length = start;
+    } else {
+        ta_function *fn = body->function;
+        slot = fn->parameter_count + fn->local_count;
+        if (slot >= TA_MAX_LOCALS) return ta_error(reader, "switch exceeds local workspace");
+        fn->local_types[fn->local_count++] = number ? TA_NUMBER : TA_DYNAMIC;
+        if (!number) ta_box_value(body, discriminant);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+    }
+    if (!ta_scope_bindings(reader, body, true)) return false;
+    scope->kind = TA_SCOPE_SWITCH;
+    ta_open_label(body, TA_OP_BLOCK);
+    scope->loop = (ta_loop){.parent = body->loop, .stop = body->labels, .next = body->loop ? body->loop->next : 0};
+    for (uint32_t i = 0; i < cases; ++i) ta_open_label(body, TA_OP_BLOCK);
+    scope->first_returns = fallback != UINT32_MAX;
+    if (dense)
+        return ta_switch_table(body, &keys, slot, number, cases, fallback);
+    at = *reader;
+    for (uint32_t i = 0; i < cases; ++i) {
+        ta_token clause = ta_peek(&at);
+        if (i != fallback) {
+            uint32_t colon = ta_token_at_byte(&at, clause.case_colon);
+            ta_tokens span = {at.source->tokens, colon};
+            ta_reader selector = at;
+            selector.source = &span;
+            ++selector.position;
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+            if (number) ta_box_value(body, TA_NUMBER);
+            uint8_t type = ta_compile_expression(&selector, body);
+            if (!type || selector.position != colon) return ta_error(&selector, "unsupported case selector");
+            ta_box_value(body, type);
+            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_EQUAL);
+            ta_index_instruction(&body->writer, TA_OP_BR_IF, i);
+        }
+        at.position = ta_token_at_byte(&at, clause.statement_end);
+    }
+    ta_index_instruction(&body->writer, TA_OP_BR, fallback == UINT32_MAX ? cases : fallback);
+    return true;
+}
+
 static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     scope->binding_count = body->binding_count;
+    if (ta_take(reader, "switch")) return ta_switch_start(reader, body, scope);
     if (ta_is(ta_peek(reader), "try")) {
         scope->try_clauses = ta_peek(reader).try_clauses;
         ++reader->position;
@@ -4703,6 +4844,13 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         scope->kind = TA_SCOPE_FUNCTION;
         return true;
     }
+    if (scope->kind == TA_SCOPE_SWITCH) {
+        ta_close_label(body);
+        body->loop = scope->loop.parent;
+        scope->returns = scope->first_returns && scope->returns && !scope->loop.breaks;
+        scope->kind = TA_SCOPE_FUNCTION;
+        return true;
+    }
     if (scope->kind == TA_SCOPE_IF && ta_take(reader, "else")) {
         scope->single = !ta_take(reader, "{");
         ta_write_byte(&body->writer, TA_OP_ELSE);
@@ -4810,12 +4958,18 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
             }
             continue;
         }
+        if (scopes[depth - 1].kind == TA_SCOPE_SWITCH && ta_peek(reader).case_colon) {
+            reader->position = ta_token_at_byte(reader, ta_peek(reader).case_colon) + 1;
+            ta_close_label(body);
+            scopes[depth - 1].returns = false;
+            continue;
+        }
         complete = true;
         if (scopes[depth - 1].single && (ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "let")))
             return ta_error(reader, "lexical declarations require a block here");
         if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
-            if (body->loop == NULL) return ta_error(reader, "loop branch outside a loop");
             bool stop = ta_is(ta_peek(reader), "break");
+            if (!body->loop || (!stop && !body->loop->next)) return ta_error(reader, "branch has no enclosing target");
             ++reader->position;
             ta_exit_loop(body, stop);
             if (!ta_end_statement(reader)) return false;
@@ -4823,7 +4977,7 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
         }
         ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
         if (!ta_block_start(reader, body, &scope)) return false;
-        if (scope.kind != TA_SCOPE_FUNCTION && !scope.single && !ta_scope_cells(reader, body)) return false;
+        if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
         if (scope.kind == TA_SCOPE_FUNCTION) {
             bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
             if (!ta_simple_statement(reader, body)) return false;
@@ -4834,9 +4988,10 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
             scopes[depth] = scope;
             if (scope.kind == TA_SCOPE_TRY || (scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)))
                 body->cleanup = &scopes[depth].cleanup;
+            if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
             if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
                 uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
-                scopes[depth].loop = (ta_loop){body->loop, body->labels - width + 1, body->labels};
+                scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels};
                 body->loop = &scopes[depth].loop;
             }
             ++depth;

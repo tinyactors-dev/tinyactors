@@ -87,7 +87,8 @@ typedef struct {
     uint32_t offset;
     uint32_t kind;
     uint32_t function_end; /* Exclusive source byte offset from the syntax tree. */
-    uint32_t statement_end; /* Exclusive end of a parsed expression or throw statement. */
+    uint32_t statement_end; /* Exclusive end of a parsed statement or switch clause. */
+    uint32_t case_colon; /* Source byte of the direct colon delimiting a case or default clause. */
     uint32_t declarator_end; /* Exclusive end of a parsed variable declarator. */
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;

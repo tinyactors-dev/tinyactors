@@ -244,7 +244,7 @@
     <feature name="label" area="statements" status="planned">Outside the first executable profile.</feature>
     <feature name="let" area="statements" status="partial">An unannotated local keeps its specialized lane while its uses agree. If a later assignment or numeric update requires another representation, the compiler re-emits the function with that binding tagged. Captured mutable bindings retain their shared identity.</feature>
     <feature name="return" area="statements" status="partial">Available for supported scalar expressions and statements.</feature>
-    <feature name="switch" area="statements" status="planned">Outside the first executable profile.</feature>
+    <feature name="switch" area="statements" status="partial">Evaluate the discriminant once, then test selectors in source order with strict equality. Dense signed integer selectors lower to a WASM br_table. Clauses share one lexical scope and fall through. Unlabelled break and enclosing-loop continue cross finally blocks.</feature>
     <feature name="throw" area="statements" status="partial">Ordinary functions throw arbitrary guest values through direct and indirect calls using a standard WebAssembly exception tag. Uncaught values reach the embedder by identity. Generator bodies support numeric throws.</feature>
     <feature name="try...catch" area="statements" status="partial">Ordinary try/catch preserves object identity and supports optional, mutable and captured catch bindings. The loader prepares handler ranges once. Tag matching and stack unwinding run only when an exception is raised. Ordinary and generator functions support nested try/finally and try/catch/finally. A finalizer runs for normal completion, return, throw, break and continue. Its own abrupt completion replaces the pending one. Ordinary returns keep their native WASM representation while cleanup runs, including across host requests. Catchable built-in errors remain in progress.</feature>
     <feature name="using" area="statements" status="planned">Outside the first executable profile.</feature>
@@ -919,6 +919,7 @@
     <intrinsic id="165" name="object_spread" type="set-value" extension="object"/>
     <intrinsic id="166" name="module_initialized" type="i32-to-void" extension="object"/>
     <intrinsic id="167" name="host_request" type="value-pair" extension="host"/>
+    <intrinsic id="168" name="number_case_index" type="key-in-array" extension="conversion"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none" />
@@ -930,6 +931,7 @@
     <instruction code="11" name="end" operand="none" />
     <instruction code="12" name="br" operand="index" />
     <instruction code="13" name="br_if" operand="index" />
+    <instruction code="14" name="br_table" operand="labels"/>
     <instruction code="15" name="return" operand="none" />
     <instruction code="16" name="call" operand="index" />
     <instruction code="17" name="call_indirect" operand="indirect"/>
