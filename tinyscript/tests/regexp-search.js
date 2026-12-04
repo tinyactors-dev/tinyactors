@@ -32,5 +32,8 @@ export function main() {
     if ('abc'.search('a') !== 22) return 18;
     String.prototype.search = function(value) { return value.source === 'x' ? 85 : 2; };
     if ('abc'.search(/x/) !== 85) return 19;
+    try { pattern.source = 'changed'; return 20; } catch (e) { if (e.name !== 'TypeError') return 21; }
+    const borrowed = Object.setPrototypeOf([], RegExp.prototype);
+    try { const source = borrowed.source; return 22; } catch (e) { if (e.name !== 'TypeError') return 23; }
     return 0;
 }
