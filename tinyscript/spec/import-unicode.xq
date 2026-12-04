@@ -4,6 +4,39 @@ declare variable $derived external;
 declare variable $characters external;
 declare variable $special external;
 declare variable $normalization external;
+declare variable $proplist external;
+declare variable $emoji external;
+declare variable $mirrored external;
+declare variable $categories external;
+declare variable $scripts external;
+declare variable $extensions external;
+declare variable $names external;
+declare variable $values external;
+
+(: The fields of a UCD file's data lines, trimmed, its comments dropped. :)
+declare function local:records($file as xs:string) as array(xs:string)* {
+  for $line in tokenize(unparsed-text($file), '\r?\n')
+  let $data := if (contains($line, '#')) then substring-before($line, '#') else $line
+  where normalize-space($data) != ''
+  return array { tokenize($data, ';') ! normalize-space(.) }
+};
+
+(: The bounds of a set whose ranges' bounds are given: a bound given an odd number of times stays.
+   Ranges that do not overlap give their union; a set's bounds given again take it out. :)
+declare function local:odd-bounds($points as xs:integer*) as xs:string {
+  string-join(
+    for $point in $points
+    let $given := $point
+    group by $point
+    where count($given) mod 2 = 1
+    order by $point
+    return string($point), ' ')
+};
+
+declare function local:range-bounds($range as xs:string) as xs:integer* {
+  let $ends := tokenize($range, '\.\.') ! parse-integer(., 16)
+  return ($ends[1], $ends[last()] + 1)
+};
 
 (: Store sorted pairs of inclusive-start, exclusive-end. Two adjoining source
    ranges contribute the same boundary twice and cancel each other. :)
@@ -68,6 +101,63 @@ declare function local:decomposition-runs($entries as array(*)*) as element(run)
   return <run start="{$run?start}" count="{$run?count}" units="{$run?units}" targets="{$run?targets}"/>
 };
 
+
+(: ECMAScript's binary properties (ECMA-262, table "Binary Unicode property aliases"), each with
+   its alias in PropertyAliases.txt; the value sets of General_Category (with its groups, from
+   PropertyValueAliases.txt's comments), Script and Script_Extensions, each value with its
+   aliases. Every set is its bounds: inclusive starts and exclusive ends. :)
+declare function local:properties() as element(properties) {
+  let $sources := (local:records(string($derived)), local:records(string($proplist)), local:records(string($emoji)),
+                   local:records(string($mirrored)), local:records(string($normalization)))
+  let $aliases := local:records(string($names))
+  let $value-aliases := local:records(string($values))
+  let $category-records := local:records(string($categories))
+  let $script-records := local:records(string($scripts))
+  let $extension-records := local:records(string($extensions))
+  let $all := (0, 1114112)
+  let $unassigned := $category-records[?2 = 'Cn'] ! local:range-bounds(?1)
+  let $script-names := map:merge($value-aliases[?1 = 'sc'] ! map:entry(?3, ?2))
+  return <properties>{
+    <binary name="Any" bounds="{local:odd-bounds($all)}"/>,
+    <binary name="ASCII" bounds="0 128"/>,
+    <binary name="Assigned" bounds="{local:odd-bounds(($all, $unassigned))}"/>,
+    for $name in ('ASCII_Hex_Digit', 'Alphabetic', 'Bidi_Control', 'Bidi_Mirrored', 'Case_Ignorable', 'Cased',
+        'Changes_When_Casefolded', 'Changes_When_Casemapped', 'Changes_When_Lowercased', 'Changes_When_NFKC_Casefolded',
+        'Changes_When_Titlecased', 'Changes_When_Uppercased', 'Dash', 'Default_Ignorable_Code_Point', 'Deprecated',
+        'Diacritic', 'Emoji', 'Emoji_Component', 'Emoji_Modifier', 'Emoji_Modifier_Base', 'Emoji_Presentation',
+        'Extended_Pictographic', 'Extender', 'Grapheme_Base', 'Grapheme_Extend', 'Hex_Digit', 'IDS_Binary_Operator',
+        'IDS_Trinary_Operator', 'ID_Continue', 'ID_Start', 'Ideographic', 'Join_Control', 'Logical_Order_Exception',
+        'Lowercase', 'Math', 'Noncharacter_Code_Point', 'Pattern_Syntax', 'Pattern_White_Space', 'Quotation_Mark',
+        'Radical', 'Regional_Indicator', 'Sentence_Terminal', 'Soft_Dotted', 'Terminal_Punctuation',
+        'Unified_Ideograph', 'Uppercase', 'Variation_Selector', 'White_Space', 'XID_Continue', 'XID_Start')
+    let $entry := $aliases[?2 = $name][1]
+    return <binary name="{$name}" alias="{if ($name = 'White_Space') then $entry?3 else $entry?1}"
+                   bounds="{local:odd-bounds($sources[?2 = $name and array:size(.) = 2] ! local:range-bounds(?1))}"/>,
+    for $value in $value-aliases[?1 = 'gc']
+    let $name := $value?2
+    let $members := if (string-length($name) = 1) then $value-aliases[?1 = 'gc' and string-length(?2) = 2 and starts-with(?2, $name)] ! ?2
+                    else if ($name = 'LC') then ('Ll', 'Lt', 'Lu') else $name
+    return <category name="{$name}" aliases="{array:subarray($value, 3)?*}"
+                     bounds="{local:odd-bounds($category-records[?2 = $members] ! local:range-bounds(?1))}"/>,
+    for $value in $value-aliases[?1 = 'sc']
+    let $short := $value?2
+    let $own := if ($short = 'Zzzz') then local:odd-bounds(($all, $script-records ! local:range-bounds(?1)))
+                else local:odd-bounds($script-records[$script-names(?2) = $short] ! local:range-bounds(?1))
+    (: Script_Extensions: the script's code points that ScriptExtensions.txt does not list, and those
+       whose listed scripts hold it. :)
+    let $listed := for $extension in $extension-records
+      let $ends := local:range-bounds($extension?1)
+      for $script in $script-records[$script-names(?2) = $short]
+      let $range := local:range-bounds($script?1)
+      let $start := max(($ends[1], $range[1])), $end := min(($ends[2], $range[2]))
+      where $start lt $end
+      return ($start, $end)
+    let $extended := $extension-records[tokenize(?2, ' ') = $short] ! local:range-bounds(?1)
+    return <script name="{$short}" aliases="{array:subarray($value, 3)?*}" bounds="{$own}"
+                   extensions="{if ($short = 'Zzzz') then $own else local:odd-bounds((tokenize($own, ' ')[. != ''] ! xs:integer(.), $listed, $extended))}"/>
+  }</properties>
+};
+
 let $lines := tokenize(unparsed-text(string($derived)), '\r?\n')
 let $records := tokenize(unparsed-text(string($characters)), '\r?\n')
 let $fields := $records[. != ''] ! array { tokenize(., ';') }
@@ -98,6 +188,14 @@ return <unicode version="17.0.0" license="Unicode-3.0">
   <source file="UnicodeData.txt" sha256="2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"/>
   <source file="SpecialCasing.txt" sha256="efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588"/>
   <source file="DerivedNormalizationProps.txt" sha256="71fd6a206a2c0cdd41feb6b7f656aa31091db45e9cedc926985d718397f9e488"/>
+  <source file="PropList.txt" sha256="130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd"/>
+  <source file="emoji-data.txt" sha256="2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b"/>
+  <source file="DerivedBinaryProperties.txt" sha256="13dd09d35a9377e33eb388a01e6581d4bfec6b2685316078c341982fa444071a"/>
+  <source file="DerivedGeneralCategory.txt" sha256="d62e5bab70ca74f099343f71224fa051cb1fdd61a1ab45c0488c44cfc0b6102e"/>
+  <source file="Scripts.txt" sha256="9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf"/>
+  <source file="ScriptExtensions.txt" sha256="ec2107e58825a1586acee8e0911ce18260394ac8b87e535ca325f1ccbeb06bc6"/>
+  <source file="PropertyAliases.txt" sha256="4441f573caf952ffece1d7c892e7715bd7136dfc26f96eb6f268bf1e474715fb"/>
+  <source file="PropertyValueAliases.txt" sha256="64e9a5f76f7a1e8b5a47d6a1f9a26522a251208f5276bdfa1559dac7cf2e827a"/>
   {for $name in ('ID_Start','ID_Continue')
    return <property name="{$name}">{local:bounds(
      for $line in $lines
@@ -151,6 +249,7 @@ return <unicode version="17.0.0" license="Unicode-3.0">
   }</combining-classes>
   <decompositions name="canonical">{local:decomposition-runs($canonical)}</decompositions>
   <decompositions name="compatibility">{local:decomposition-runs($compatible)}</decompositions>
+  {local:properties()}
   <compositions>{
     for $point in $points
     let $mapping := $mappings($point)

@@ -623,6 +623,125 @@ static bool ta_pattern_class_escape(ta_parser *parser, ta_range_set *set, uint32
     return true;
 }
 
+/* ---- Unicode property escapes (22.2.2.9, UnicodeMatchProperty and UnicodeMatchPropertyValue). ---- */
+
+/* A property, a General_Category value or a Script value, from the Unicode character database
+ * (grammar/unicode.xml): its names, each ended by a NUL, an empty one last; its code points as
+ * count bounds (inclusive starts and exclusive ends) from start in ta_ucd_property_bounds; and a
+ * script's Script_Extensions the same way. */
+typedef struct {
+    const char *names;
+    uint8_t kind;
+    uint32_t start, count, extensions, extension_count;
+} ta_ucd_property;
+enum { TA_UCD_BINARY, TA_UCD_CATEGORY, TA_UCD_SCRIPT };
+#define TA_UNICODE_PROPERTIES
+#include "unicode.inc"
+
+/* The properties of strings (table "Binary Unicode properties of strings"): v only. */
+static const char *const ta_string_properties[] = {
+    "Basic_Emoji", "Emoji_Keycap_Sequence", "RGI_Emoji_Modifier_Sequence", "RGI_Emoji_Flag_Sequence",
+    "RGI_Emoji_Tag_Sequence", "RGI_Emoji_ZWJ_Sequence", "RGI_Emoji",
+};
+
+/* A name or a value in the pattern: its first unit and its length. */
+typedef struct { size_t start, length; } ta_pattern_word;
+
+static bool ta_pattern_word_is(const ta_parser *parser, ta_pattern_word word, const char *name)
+{
+    size_t index = 0;
+    for (; name[index]; ++index)
+        if (index >= word.length || ta_pattern_unit(parser, word.start + index) != (uint8_t)name[index]) return false;
+    return index == word.length;
+}
+
+static const ta_ucd_property *ta_pattern_property_find(const ta_parser *parser, ta_pattern_word word, uint8_t kind)
+{
+    for (size_t entry = 0; entry < sizeof ta_ucd_properties / sizeof *ta_ucd_properties; ++entry) {
+        if (ta_ucd_properties[entry].kind != kind) continue;
+        for (const char *name = ta_ucd_properties[entry].names; *name;) {
+            if (ta_pattern_word_is(parser, word, name)) return &ta_ucd_properties[entry];
+            while (*name) ++name;
+            ++name;
+        }
+    }
+    return NULL;
+}
+
+/* UnicodePropertyValueCharacters: letters, digits and _. */
+static ta_pattern_word ta_pattern_word_read(ta_parser *parser)
+{
+    ta_pattern_word word = {parser->position, 0};
+    for (;;) {
+        uint32_t unit = ta_pattern_unit(parser, parser->position);
+        if (!((unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z') || (unit >= '0' && unit <= '9') || unit == '_'))
+            return word;
+        ++parser->position;
+        ++word.length;
+    }
+}
+
+/* The set's bounds, decoded from their LEB128 differences, as ranges added to part. */
+static void ta_pattern_property_ranges(ta_parser *parser, ta_range_set *part, const ta_range *encoded)
+{
+    uint32_t offset = encoded->first, bound = 0, first = 0;
+    for (uint32_t index = 0; index < encoded->last; ++index) {
+        uint32_t delta = 0, shift = 0, byte;
+        do {
+            byte = ta_ucd_property_bounds[offset++];
+            delta |= (byte & 127u) << shift;
+            shift += 7;
+        } while (byte & 128u);
+        bound += delta;
+        if (index % 2 == 0) first = bound;
+        else ta_pattern_add(parser, part, first, bound - 1);
+    }
+}
+
+/* \p{...} or \P{...} after its letter (CharacterClassEscape :: p{ UnicodePropertyValueExpression }):
+ * the property's code points, or for \P their complement, added to set. */
+static bool ta_pattern_property(ta_parser *parser, ta_range_set *set, bool negated)
+{
+    if (!ta_pattern_take(parser, '{')) return ta_pattern_fail(parser, "invalid property name");
+    ta_pattern_word name = ta_pattern_word_read(parser), value = {0, 0};
+    bool valued = ta_pattern_take(parser, '=');
+    if (valued) value = ta_pattern_word_read(parser);
+    if (!ta_pattern_take(parser, '}') || !name.length || (valued && !value.length))
+        return ta_pattern_fail(parser, "invalid property name");
+    const ta_ucd_property *property = NULL;
+    bool extensions = false;
+    if (valued) {
+        if (ta_pattern_word_is(parser, name, "General_Category") || ta_pattern_word_is(parser, name, "gc"))
+            property = ta_pattern_property_find(parser, value, TA_UCD_CATEGORY);
+        else if (ta_pattern_word_is(parser, name, "Script") || ta_pattern_word_is(parser, name, "sc"))
+            property = ta_pattern_property_find(parser, value, TA_UCD_SCRIPT);
+        else if (ta_pattern_word_is(parser, name, "Script_Extensions") || ta_pattern_word_is(parser, name, "scx")) {
+            property = ta_pattern_property_find(parser, value, TA_UCD_SCRIPT);
+            extensions = true;
+        }
+    } else {
+        property = ta_pattern_property_find(parser, name, TA_UCD_CATEGORY);
+        if (!property) property = ta_pattern_property_find(parser, name, TA_UCD_BINARY);
+        for (size_t index = 0; !property && parser->sets &&
+             index < sizeof ta_string_properties / sizeof *ta_string_properties; ++index)
+            if (ta_pattern_word_is(parser, name, ta_string_properties[index]))
+                return negated ? ta_pattern_fail(parser, "a property of strings cannot be negated") :
+                                 ta_pattern_unsupported(parser, "Unicode properties of strings are not implemented");
+    }
+    if (!property) return ta_pattern_fail(parser, "invalid property name");
+    ta_range_set part;
+    ta_pattern_set_begin(parser, &part);
+    ta_range encoded = extensions ? (ta_range){property->extensions, property->extension_count} :
+                                    (ta_range){property->start, property->count};
+    ta_pattern_property_ranges(parser, &part, &encoded);
+    if (parser->failed) return false;
+    ta_pattern_range_normalize(&part);
+    if (negated && !ta_pattern_range_complement(&part, 0x10FFFF)) return ta_pattern_short(parser);
+    /* The part sits just above the set: merge it in. */
+    set->count += part.count;
+    return true;
+}
+
 typedef enum { TA_ESCAPE_CHAR, TA_ESCAPE_CLASS, TA_ESCAPE_DONE } ta_escape_kind;
 
 /* CharacterEscape (and Annex B's), after the backslash, shared by atoms and classes. Sets *point. */
@@ -719,8 +838,11 @@ static bool ta_pattern_class_atom(ta_parser *parser, ta_range_set *set, uint32_t
         *point = UINT32_MAX;
         return ta_pattern_class_escape(parser, set, letter);
     }
-    if ((letter == 'p' || letter == 'P') && parser->unicode)
-        return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+    if ((letter == 'p' || letter == 'P') && parser->unicode) {
+        ++parser->position;
+        *point = UINT32_MAX;
+        return ta_pattern_property(parser, set, letter == 'P');
+    }
     if (letter == 'b') { ++parser->position; *point = '\b'; return true; }
     if (letter == '-' && parser->unicode) { ++parser->position; *point = '-'; return true; }
     if (!parser->unicode && letter >= '1' && letter <= '9') {
@@ -849,8 +971,10 @@ static bool ta_pattern_set_operand(ta_parser *parser, ta_set_level *level, ta_ra
         parser->position += 2;
         return ta_pattern_class_escape(parser, operand, letter);
     }
-    if (unit == '\\' && (letter == 'p' || letter == 'P'))
-        return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+    if (unit == '\\' && (letter == 'p' || letter == 'P')) {
+        parser->position += 2;
+        return ta_pattern_property(parser, operand, letter == 'P');
+    }
     if (unit == '\\' && letter == 'q') {
         parser->position += 2;
         if (!ta_pattern_take(parser, '{')) return ta_pattern_fail(parser, "invalid \\q escape");
@@ -1404,8 +1528,14 @@ static bool ta_pattern_parse(ta_parser *parser)
                     ta_pattern_emit_set(parser, &set, false);
                     break;
                 }
-                if ((letter == 'p' || letter == 'P') && parser->unicode)
-                    return ta_pattern_unsupported(parser, "Unicode property escapes are not implemented");
+                if ((letter == 'p' || letter == 'P') && parser->unicode) {
+                    ++parser->position;
+                    ta_range_set set;
+                    ta_pattern_set_begin(parser, &set);
+                    if (!ta_pattern_property(parser, &set, letter == 'P')) return false;
+                    ta_pattern_emit_set(parser, &set, false);
+                    break;
+                }
                 if (letter == 'k' && (parser->unicode || parser->named)) {
                     ++parser->position;
                     if (!ta_pattern_named_backreference(parser)) return false;

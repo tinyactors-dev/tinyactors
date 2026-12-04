@@ -317,7 +317,7 @@ static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token litera
          * pattern the engine refuses to the built-in call. */
         if (text) return true;
         return ta_error(reader, status == TA_REGEXP_SYNTAX ? build.error : status == TA_REGEXP_UNSUPPORTED ?
-            "unsupported regular expression (Unicode property escapes or v-mode strings)" : "regular expression exceeds the compiler workspace");
+            "unsupported regular expression (Unicode properties of strings)" : "regular expression exceeds the compiler workspace");
     }
     /* The DFA serves test and search when the flags are i at most; others run the engine. */
     ta_buffer *data = &body->program->data;
