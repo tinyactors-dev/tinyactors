@@ -75,8 +75,10 @@ a longer dynamic list returns a resource limit.
 Each evaluation of an arrow or function expression creates a fresh identity.
 Sibling callbacks share captured bindings after their parent returns. A
 `for (let …)` or `for … of` loop gives each iteration its own binding.
-An arrow keeps its enclosing receiver. Function.prototype methods, ordinary
-constructors, async functions and nested generator functions remain pending.
+An arrow keeps its enclosing receiver and `new.target`. An ordinary guest
+constructor gets a fresh receiver with its current prototype.
+`Reflect.construct(target, arguments, newTarget)` can select an independent
+constructor as the source of the receiver’s prototype.
 
 A pure numeric module instantiates with `new WebAssembly.Instance(module)`
 in a standard engine. The compiler emits imports for the operations used by
@@ -454,10 +456,10 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state. Guest exceptions produce error.execution events. A host glue failure still fails the fixture independently of the chart outcome.
 
-The regression target covers 181 official fixtures and four additional charts for script scope, nested foreach loops,
-Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 157 of 158 mandatory fixtures and 24 of 33 optional
-fixtures. The survey exits unsuccessfully while any entry fails.
+The regression target reads the entire official manifest. All 191 fixtures pass
+(158 mandatory and 33 optional). Five additional charts exercise script scope,
+nested foreach loops, Unicode system variables, delayed payload capture, and
+XML document identity across event delivery.
 
 The adapter queries active states from Core for `In(id)`, exposes session
 metadata and event fields, and advances the logical clock to the next
@@ -468,8 +470,8 @@ item sequence. Send, invoke and donedata capture content, namelists and
 parameters as CBOR. Each receiving realm decodes its own guest values. Invoke
 parameters override the matching child data initializers. Runtime invoke URLs resolve against the linked companion documents.
 The BasicHTTP test transport encodes a POST, parses its wire bytes on loopback,
-and delivers the resulting event. Chart-level lexical declarations, XML DOM
-content and network transport remain integration gaps.
+and delivers the resulting event. The SCXML adapter exposes parsed XML documents
+and elements in the guest realm. Standalone ECMAScript does not depend on XML.
 
 
 The embedding API exchanges data trees through `ta_tinyscript_write_cbor_slot`
