@@ -228,3 +228,165 @@ bool ta_bigint_decimal(ta_bigint *value, ta_buffer *output)
     }
     return true;
 }
+
+ta_tinyscript_status ta_bigint_from_number(ta_arena *arena, double number, ta_bigint **out)
+{
+    uint64_t bits = (ta_binary64){.number = number}.bits;
+    int32_t exponent = (int32_t)((bits >> 52) & 2047) - 1023;
+    if (number == 0) {
+        *out = ta_bigint_allocate(arena, 0);
+        return *out == NULL ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+    }
+    if (exponent < 0 || exponent == 1024) return TA_TINYSCRIPT_TRAP;
+    uint64_t significand = (bits & UINT64_C(0xfffffffffffff)) | (UINT64_C(1) << 52);
+    uint32_t shift = 0;
+    if (exponent < 52) {
+        uint32_t fraction = 52u - (uint32_t)exponent;
+        if ((significand & ((UINT64_C(1) << fraction) - 1)) != 0) return TA_TINYSCRIPT_TRAP;
+        significand >>= fraction;
+    } else shift = (uint32_t)exponent - 52;
+    uint32_t count = (uint32_t)exponent / 32 + 1;
+    ta_bigint *value = ta_bigint_allocate(arena, count);
+    if (value == NULL) return TA_TINYSCRIPT_LIMIT;
+    value->negative = (bits >> 63) != 0;
+    value->count = count;
+    for (uint32_t word = shift / 32; significand != 0; ++word) {
+        uint64_t shifted = (uint64_t)(uint32_t)significand << (shift % 32);
+        value->limbs[word] |= (uint32_t)shifted;
+        if ((shifted >> 32) != 0) value->limbs[word + 1] = (uint32_t)(shifted >> 32);
+        significand >>= 32;
+    }
+    *out = value;
+    return TA_TINYSCRIPT_OK;
+}
+
+static uint32_t ta_bigint_word_at_bit(const ta_bigint *value, uint32_t bit)
+{
+    uint32_t word = bit / 32;
+    if (word >= value->count) return 0;
+    uint64_t pair = value->limbs[word];
+    if (word + 1 < value->count) pair |= (uint64_t)value->limbs[word + 1] << 32;
+    return (uint32_t)(pair >> (bit % 32));
+}
+
+typedef struct {
+    uint32_t width;
+    uint64_t significand;
+    bool guard;
+    bool sticky;
+    bool negative;
+} ta_rounded_integer;
+
+/* Keep the leading 53 bits, the first discarded bit, and whether any later
+ * bit was set. This rounds once, even at the boundary with infinity. */
+static double ta_round_integer(ta_rounded_integer input)
+{
+    uint32_t width = input.width;
+    uint64_t significand = input.significand;
+    bool negative = input.negative;
+    if (width <= 53) return negative ? -(double)significand : (double)significand;
+    if (width > 1024) return negative ? -ta_binary64_infinity() : ta_binary64_infinity();
+    if (input.guard && (input.sticky || (significand & 1) != 0)) ++significand;
+    if (significand == (UINT64_C(1) << 53)) { significand >>= 1; ++width; }
+    uint64_t bits = ((uint64_t)(width + 1022) << 52) | (significand & UINT64_C(0xfffffffffffff));
+    return (ta_binary64){.bits = bits | ((uint64_t)negative << 63)}.number;
+}
+
+bool ta_radix_number(ta_bytes digits, uint32_t radix, double *out)
+{
+    uint32_t shift = radix == 16 ? 4u : radix == 8 ? 3u : 1u;
+    uint64_t leading = 0;
+    uint32_t width = 0;
+    bool previous = false, guard = false, sticky = false;
+    for (size_t i = 0; i < digits.length; ++i) {
+        if (digits.data[i] == '_') {
+            if (!previous) return false;
+            previous = false;
+            continue;
+        }
+        uint32_t digit = ta_digit(digits.data[i]);
+        if (digit >= radix) return false;
+        previous = true;
+        if (width > 1024) continue;
+        for (uint32_t j = shift; j != 0;) {
+            uint32_t bit = (digit >> --j) & 1;
+            if (width == 0 && bit == 0) continue;
+            if (++width <= 53) leading = (leading << 1) | bit;
+            else if (width == 54) guard = bit != 0;
+            else sticky = sticky || bit != 0;
+        }
+    }
+    *out = ta_round_integer((ta_rounded_integer){width, leading, guard, sticky, false});
+    return previous;
+}
+
+double ta_bigint_to_number(const ta_bigint *value)
+{
+    if (value->count == 0) return 0;
+    uint32_t width = (value->count - 1) * 32;
+    for (uint32_t high = value->limbs[value->count - 1]; high != 0; high >>= 1) ++width;
+    if (width <= 53) {
+        uint64_t n = value->limbs[0];
+        if (value->count > 1) n |= (uint64_t)value->limbs[1] << 32;
+        return value->negative ? -(double)n : (double)n;
+    }
+    if (width > 1024) return value->negative ? -ta_binary64_infinity() : ta_binary64_infinity();
+    uint32_t discard = width - 53;
+    uint64_t significand = ta_bigint_word_at_bit(value, discard) |
+        ((uint64_t)ta_bigint_word_at_bit(value, discard + 32) << 32);
+    uint32_t guard = discard - 1;
+    bool round = ((value->limbs[guard / 32] >> (guard % 32)) & 1u) != 0;
+    uint32_t sticky = value->limbs[guard / 32] & ((UINT32_C(1) << (guard % 32)) - 1);
+    for (uint32_t i = 0; round && i < guard / 32 && sticky == 0; ++i) sticky = value->limbs[i];
+    return ta_round_integer((ta_rounded_integer){width, significand, round, sticky != 0, value->negative});
+}
+
+static uint32_t ta_utf16_unit(ta_bytes text, size_t index)
+{
+    return text.data[index * 2] | ((uint32_t)text.data[index * 2 + 1] << 8);
+}
+
+static bool ta_js_space(uint32_t unit)
+{
+    return (unit >= 9 && unit <= 13) || unit == 32 || unit == 0xa0 || unit == 0x1680 ||
+        (unit >= 0x2000 && unit <= 0x200a) || unit == 0x2028 || unit == 0x2029 ||
+        unit == 0x202f || unit == 0x205f || unit == 0x3000 || unit == 0xfeff;
+}
+
+ta_tinyscript_status ta_bigint_from_string(ta_arena *arena, ta_bytes utf16, ta_bigint **out)
+{
+    size_t start = 0, end = utf16.length / 2;
+    while (start < end && ta_js_space(ta_utf16_unit(utf16, start))) ++start;
+    while (end > start && ta_js_space(ta_utf16_unit(utf16, end - 1))) --end;
+    uint32_t radix = 10;
+    bool negative = false;
+    if (start < end) {
+        uint32_t first = ta_utf16_unit(utf16, start);
+        if (first == '+' || first == '-') {
+            negative = first == '-';
+            ++start;
+        } else if (first == '0' && end - start >= 2) {
+            uint32_t prefix = ta_utf16_unit(utf16, start + 1);
+            if (prefix == 'x' || prefix == 'X') radix = 16;
+            else if (prefix == 'b' || prefix == 'B') radix = 2;
+            else if (prefix == 'o' || prefix == 'O') radix = 8;
+            if (radix != 10) start += 2;
+        }
+        if (start == end) return TA_TINYSCRIPT_TRAP;
+    }
+    while (start < end && ta_utf16_unit(utf16, start) == '0') ++start;
+    size_t digits = end - start;
+    uint32_t capacity = digits > TA_BIGINT_LIMBS * 8 ? TA_BIGINT_LIMBS : ((uint32_t)digits + 7) / 8;
+    ta_bigint *value = ta_bigint_allocate(arena, capacity);
+    if (value == NULL) return TA_TINYSCRIPT_LIMIT;
+    for (size_t i = start; i < end; ++i) {
+        uint32_t unit = ta_utf16_unit(utf16, i);
+        uint32_t digit = unit < 128 ? ta_digit((uint8_t)unit) : UINT32_MAX;
+        if (digit >= radix) return TA_TINYSCRIPT_TRAP;
+        if (!ta_bigint_append_digit(value, radix, digit)) return TA_TINYSCRIPT_LIMIT;
+    }
+    value->negative = negative && value->count != 0;
+    arena->used -= (capacity - value->count) * sizeof(uint32_t);
+    *out = value;
+    return TA_TINYSCRIPT_OK;
+}

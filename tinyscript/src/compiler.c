@@ -78,7 +78,7 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
-enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_STRING_CALL, TA_SET_CONSTRUCTOR, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
+enum { TA_GROUP, TA_FUNCTION_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_STRING_CALL, TA_SET_CONSTRUCTOR, TA_SET_CALL, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_NULLISH };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -465,6 +465,14 @@ static ta_binding *ta_local(ta_body *body, ta_bytes name)
 
 static bool ta_number(ta_token token, double *value)
 {
+    if (token.text.length > 2 && token.text.data[0] == '0') {
+        uint8_t prefix = token.text.data[1];
+        uint32_t radix = prefix == 'x' || prefix == 'X' ? 16u :
+                         prefix == 'o' || prefix == 'O' ? 8u :
+                         prefix == 'b' || prefix == 'B' ? 2u : 0u;
+        if (radix != 0)
+            return ta_radix_number((ta_bytes){token.text.data + 2, token.text.length - 2}, radix, value);
+    }
     uint64_t mantissa = 0;
     uint64_t divisor = 1;
     bool fraction = false;
@@ -611,25 +619,25 @@ static void ta_logical_left(ta_body *body, const ta_operator *operator)
     } else ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, operator->saved_slot);
 }
 
-static bool ta_scratch_slot(ta_reader *reader, ta_body *body, uint8_t type, uint32_t *slot)
+static uint32_t ta_scratch_slot(ta_body *body, uint8_t type)
 {
     uint32_t *saved = &body->temporary_slots[type == TA_STRING ? 2 : type == TA_NUMBER ? 0 : 1];
     if (*saved == 0) {
         ta_function *function = body->function;
         uint32_t next = function->parameter_count + function->local_count;
-        if (next >= TA_MAX_LOCALS) return ta_error(reader, "expression exceeds local limit");
+        if (next >= TA_MAX_LOCALS) return UINT32_MAX;
         function->local_types[function->local_count++] = type;
         *saved = next + 1;
     }
-    *slot = *saved - 1;
-    return true;
+    return *saved - 1;
 }
 
 static bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator)
 {
     uint8_t type = operator->value_type;
     if (type == TA_BIGINT || type == TA_NUMBER || type == TA_STRING || type == TA_SET) {
-        if (!ta_scratch_slot(reader, body, type, &operator->saved_slot)) return false;
+        operator->saved_slot = ta_scratch_slot(body, type);
+        if (operator->saved_slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, operator->saved_slot);
     }
     if (!ta_truth(reader, body, type)) return false;
@@ -847,7 +855,16 @@ static bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *ex
 
 static bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
-    if (ta_take(reader, "Number")) return ta_number_member(reader, body, expression);
+    ta_token builtin = ta_peek(reader);
+    if (ta_is(builtin, "Number") || ta_is(builtin, "BigInt") || ta_is(builtin, "Boolean")) {
+        ++reader->position;
+        if (ta_is(builtin, "Number") && ta_is(ta_peek(reader), ".")) return ta_number_member(reader, body, expression);
+        if (!ta_expect(reader, "(")) return false;
+        uint8_t target = ta_is(builtin, "Number") ? TA_NUMBER : ta_is(builtin, "Boolean") ? TA_BOOLEAN : TA_BIGINT;
+        expression->operators[expression->count++] = (ta_operator){
+            .kind = TA_CONVERSION_CALL, .base = expression->depth, .function = target};
+        return true;
+    }
     bool clock = ta_take(reader, "Date");
     if ((!clock && !ta_expect(reader, "Math")) || !ta_expect(reader, ".")) return false;
     if (clock) {
@@ -1074,7 +1091,8 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         };
     } else if (token.kind == TA_LITERAL_REGEX) {
         return ta_match_argument(reader, body, expression);
-    } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number")) &&
+    } else if ((ta_is(token, "Date") || ta_is(token, "Math") || ta_is(token, "Number") ||
+                ta_is(token, "BigInt") || ta_is(token, "Boolean")) &&
                ta_local(body, token.text) == NULL &&
                ta_callable(body->program, reader->source_index, token.text) == UINT32_MAX) {
         return ta_read_builtin(reader, body, expression);
@@ -1343,8 +1361,8 @@ static bool ta_number_argument(ta_reader *reader, ta_body *body, ta_expression *
         ta_write_byte(writer, TA_OP_F64_LE);
         if (nan) ta_write_byte(writer, TA_OP_I32_EQZ);
     } else {
-        uint32_t slot;
-        if (!ta_scratch_slot(reader, body, TA_NUMBER, &slot)) return false;
+        uint32_t slot = ta_scratch_slot(body, TA_NUMBER);
+        if (slot == UINT32_MAX) return ta_error(reader, "expression exceeds local limit");
         ta_index_instruction(writer, TA_OP_LOCAL_TEE, slot);
         ta_index_instruction(writer, TA_OP_LOCAL_GET, slot);
         ta_write_byte(writer, TA_OP_F64_TRUNC);
@@ -1363,6 +1381,45 @@ static bool ta_number_argument(ta_reader *reader, ta_body *body, ta_expression *
     return true;
 }
 
+static bool ta_conversion_argument(ta_reader *reader, ta_writer *writer, ta_expression *expression)
+{
+    ta_operator *call = &expression->operators[expression->count - 1];
+    if (expression->depth != call->base + 1) return ta_error(reader, "expected conversion argument");
+    uint8_t type = expression->types[--expression->depth];
+    if (call->commas == 0) call->value_type = type;
+    else if (type != TA_VOID) ta_write_byte(writer, TA_OP_DROP);
+    return true;
+}
+
+/* Conversions happen after every argument expression has run. The first
+ * value stays on the WASM stack across evaluation of unused arguments. */
+static bool ta_convert_value(ta_reader *reader, ta_body *body, const ta_operator *call)
+{
+    uint8_t input = call->value_type;
+    ta_writer *writer = &body->writer;
+    if (call->function == TA_BOOLEAN) {
+        if (!ta_truth(reader, body, input == 0 ? TA_VOID : input)) return false;
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+    } else if (call->function == TA_NUMBER) {
+        if (input == TA_BIGINT) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_TO_NUMBER);
+        else if (input == TA_NULL || input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+        else if (input == 0 || input == TA_VOID) ta_number_constant(writer, input == 0 ? 0 : ta_binary64_nan());
+        else if (input != TA_NUMBER) return ta_error(reader, "unsupported Number conversion");
+    } else if (input != TA_BIGINT) {
+        if (input == TA_STRING) ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_STRING);
+        else {
+            if (input == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+            else if (input != TA_NUMBER) {
+                if (input != TA_VOID && input != 0) ta_write_byte(writer, TA_OP_DROP);
+                ta_number_constant(writer, ta_binary64_nan());
+            }
+            ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_FROM_NUMBER);
+        }
+    }
+    return true;
+}
+
 static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     if (!ta_flush(reader, body, expression)) return false;
@@ -1371,6 +1428,10 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
     if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand &&
         !ta_math_argument(reader, &body->writer, expression)) return false;
+    if (marker.kind == TA_CONVERSION_CALL && !expression->wants_operand) {
+        if (!ta_conversion_argument(reader, &body->writer, expression)) return false;
+        marker = expression->operators[expression->count - 1];
+    }
     if (marker.kind == TA_NUMBER_CALL && !expression->wants_operand &&
         !ta_number_argument(reader, body, expression)) return false;
     if (marker.kind == TA_STRING_CALL && !expression->wants_operand &&
@@ -1397,6 +1458,9 @@ static bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression 
         if (expression->wants_operand && marker.commas == 0) ta_number_constant(&body->writer, 0);
         ta_call_intrinsic(body, (uint8_t)marker.function);
         expression->types[marker.base - 1] = marker.value_type;
+    } else if (marker.kind == TA_CONVERSION_CALL) {
+        if (!ta_convert_value(reader, body, &marker)) return false;
+        expression->types[expression->depth++] = (uint8_t)marker.function;
     } else if (marker.kind == TA_NUMBER_CALL) {
         if (expression->wants_operand && marker.commas == 0) ta_integer(&body->writer, 0);
         expression->types[expression->depth++] = TA_BOOLEAN;
@@ -1518,6 +1582,8 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 if (!ta_set_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_STRING_CALL) {
                 if (!ta_string_argument(reader, &body->writer, &expression)) return 0;
+            } else if (marker->kind == TA_CONVERSION_CALL) {
+                if (!ta_conversion_argument(reader, &body->writer, &expression)) return 0;
             } else if (marker->kind == TA_NUMBER_CALL) {
                 if (!ta_number_argument(reader, body, &expression)) return 0;
             } else if (marker->kind == TA_MATH_CALL) {

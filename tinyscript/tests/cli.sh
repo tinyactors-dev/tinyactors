@@ -41,6 +41,14 @@ JS
 cp "$scratch/words.js" "$scratch/words.ts"
 test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
+test "$("$binary" run tests/conversions.js)" = 0
+for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
+    printf '%s\n' 'function later() { console.log(17); }' \
+        "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"
+    if "$binary" run "$scratch/invalid-cast.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q 'execution trapped' "$scratch/error"
+done
 test "$("$binary" run tests/numbers.js)" = 0
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/sets.js)" = 0

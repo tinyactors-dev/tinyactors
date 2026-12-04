@@ -1138,6 +1138,25 @@ static bool ta_string_view_at(const ta_tinyscript_invocation *invocation, double
     return true;
 }
 
+static bool ta_convert_bigint(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    double input = ta_pop(state);
+    if (intrinsic == TA_INTRINSIC_BIGINT_TO_NUMBER) {
+        const ta_bigint *integer = ta_bigint_at(state, input);
+        if (integer == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_push(state, ta_bigint_to_number(integer));
+    }
+    ta_bigint *integer;
+    ta_tinyscript_status status;
+    if (intrinsic == TA_INTRINSIC_BIGINT_FROM_STRING) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, input, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        status = ta_bigint_from_string(&state->managed, text.units, &integer);
+    } else status = ta_bigint_from_number(&state->managed, input, &integer);
+    if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
+    return ta_managed_store(state, integer);
+}
+
 static ta_ordered_set *ta_set_at(const ta_tinyscript_invocation *state, double ref)
 {
     if (!(ref >= 1 && ref <= state->object_count)) return NULL;
@@ -1145,9 +1164,10 @@ static ta_ordered_set *ta_set_at(const ta_tinyscript_invocation *state, double r
     return object->kind == TA_OBJECT_SET ? object->value.set : NULL;
 }
 
-static bool ta_make_key(const ta_tinyscript_invocation *state, uint32_t type, double value, ta_key *key)
+static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
-    *key = (ta_key){.type = (uint8_t)type, .value = value};
+    uint32_t type = key->type;
+    double value = key->value;
     if (type == TA_NUMBER) {
         if (value == 0) key->value = 0;
         else if (value != value) key->value = ta_binary64_nan();
@@ -1216,8 +1236,8 @@ static bool ta_construct_set(ta_tinyscript_invocation *state, uint32_t intrinsic
         size_t cursor = 0;
         while (cursor < text.units.length) {
             double element = (double)INT32_MIN + 1 + ta_next_codepoint(text.units, &cursor);
-            ta_key key;
-            if (!ta_make_key(state, TA_STRING, element, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_key key = {.type = TA_STRING, .value = element};
+            if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_set_add(set, &key, &state->managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
@@ -1231,7 +1251,8 @@ static bool ta_set_instruction(ta_tinyscript_invocation *state, uint32_t intrins
     ta_key key;
     if (intrinsic >= TA_INTRINSIC_SET_ADD && intrinsic <= TA_INTRINSIC_SET_DELETE) {
         uint32_t type = (uint32_t)(int32_t)ta_pop(state);
-        if (!ta_make_key(state, type, ta_pop(state), &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        key = (ta_key){.type = (uint8_t)type, .value = ta_pop(state)};
+        if (type > UINT8_MAX || !ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     double receiver = ta_pop(state);
     ta_ordered_set *set = ta_set_at(state, receiver);
@@ -1716,6 +1737,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
                 if (intrinsic >= TA_INTRINSIC_SET_NEW && intrinsic <= TA_INTRINSIC_SET_FROM_STRING)
                     return ta_set_instruction(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_BIGINT_FROM_NUMBER && intrinsic <= TA_INTRINSIC_BIGINT_TO_NUMBER)
+                    return ta_convert_bigint(invocation, intrinsic);
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {
