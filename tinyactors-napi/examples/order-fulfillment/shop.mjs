@@ -17,11 +17,11 @@ export class Shop {
    * @param {import('./world.mjs').PaymentGateway} options.gateway
    * @param {import('./world.mjs').Warehouse} options.warehouse
    * @param {import('@tinyactors/node').SimulatedClock} [options.clock]
-   * @param {'native' | 'quickjs'} [options.datamodel]
+   * @param {import('@tinyactors/node').Datamodels} [options.datamodels]
    * @param {object} [options.timing] the chart's timings, in milliseconds:
    *   paymentTimeoutMs, backoffMs, refundRetryMs; and maxAttempts
    */
-  constructor({ gateway, warehouse, clock, datamodel, timing = {} }) {
+  constructor({ gateway, warehouse, clock, datamodels, timing = {} }) {
     this.gateway = gateway;
     this.warehouse = warehouse;
     this.timing = timing;
@@ -36,7 +36,7 @@ export class Shop {
     this.host = new Host(compiled, {
         system: 'shop',
         clock,
-        datamodel,
+        datamodels,
         services: {
           'urn:shop:payment': (invocation) => this.payment(invocation),
           'urn:shop:shipping': (invocation) => this.shipping(invocation),

@@ -159,7 +159,7 @@ test('a rule that loops forever is stopped by maxOps, reported and suspended; th
 test('one engine for two rules: a rule that hoards memory makes its neighbour fail, so each rule has a host of its own', async () => {
   // what the platform avoids: two rules' actors in one quickjs host
   const host = new Host([image({ 'hoard.scxml': upload('hoard.scxml') }), image({ 'rolling-average.scxml': upload('rolling-average.scxml') })], {
-    system: 'shared', datamodel: 'quickjs', quickjs: SANDBOX, ioProcessors: { 'urn:iot:alert': { receive: () => {} } },
+    system: 'shared', datamodels: { ecmascript: SANDBOX }, ioProcessors: { 'urn:iot:alert': { receive: () => {} } },
   });
   try {
     const hoard = host.spawn('hoard');
@@ -285,13 +285,13 @@ test('measured: how long a while (true) holds the host, and every host of the th
 });
 
 test('measured: a rule\'s bytes per device in its host\'s region', async () => {
-  const cost = await costPerDevice('quickjs', 200);
+  const cost = await costPerDevice('ecmascript', 200);
   assert.equal(cost.actorsCapacity, 201);
   assert.ok(cost.slabBytes > 0 && cost.slabBytes < 1024, `${cost.slabBytes} B of slab a device`);
   assert.ok(cost.regionPerDevice > 0 && cost.regionPerDevice < 4096, `${cost.regionPerDevice} B of region a device`);
 });
 
-test('the same rules on the native datamodel: one reaches the process, one never stops', async () => {
+test('the same rules on the node datamodel: one reaches the process, one never stops', async () => {
   const found = await nativeEscape();
   assert.equal(found.globals, 'undefined undefined undefined undefined undefined', 'no globals of the process');
   assert.equal(found.escape, `pid ${process.pid}`, 'but the outer realm\'s Function constructor is the process\'s');

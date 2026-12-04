@@ -41,10 +41,10 @@ async function advance(clock, scheduler, ms) {
 const events = (scheduler, job, event) => scheduler.records.filter((r) => r.job === job && r.event === event);
 const ended = (scheduler, job) => events(scheduler, job, 'ended')[0];
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   const setup = (workers) => {
     const clock = new SimulatedClock();
-    return { clock, scheduler: new Scheduler({ clock, datamodel, workers }) };
+    return { clock, scheduler: new Scheduler({ clock, datamodels: { [datamodel]: {} }, workers }) };
   };
 
   test(`${datamodel}: a recurring job runs on its cadence, its limit times, and leaves no deadline`, async () => {

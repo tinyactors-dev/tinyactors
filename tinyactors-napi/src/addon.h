@@ -378,11 +378,13 @@ typedef struct ta_napi_native {
     bool freeing;
 } ta_napi_native;
 
-/* The datamodels a host can hold: one of the two "ecmascript" ones
- * (AGENTS.md, "The native "ecmascript" datamodel"). */
+/* The datamodels a host can register (options.datamodels): "ecmascript",
+ * QuickJS, the sandbox for portable charts; and "node", the application's
+ * own engine (AGENTS.md, "The "node" datamodel"). */
 typedef enum ta_napi_datamodel_kind {
-    TA_NAPI_DATAMODEL_NATIVE = 0,
-    TA_NAPI_DATAMODEL_QUICKJS = 1,
+    TA_NAPI_DATAMODEL_ECMASCRIPT = 0,
+    TA_NAPI_DATAMODEL_NODE = 1,
+    TA_NAPI_DATAMODEL_KINDS = 2
 } ta_napi_datamodel_kind;
 
 /* One Host, wrapped by its JavaScript object (napi_wrap, type-tagged).
@@ -399,8 +401,12 @@ typedef enum ta_napi_datamodel_kind {
  *   allocator   ta_napi_counted_allocator(&counted): the tables, the
  *               arenas and the datamodel's writer grow through it;
  *   host        core's host; NULL once freed (`closed`);
- *   datamodels  the environment's one datamodel (core reads the list for
- *               the host's life);
+ *   datamodels  the datamodels the host registered, in the order
+ *               options.datamodels gives them (core reads the list for the
+ *               host's life; an effect's DATAMODEL is an index into it);
+ *               `kinds` the kind at each index, `datamodel_count` how many;
+ *   quickjs     the "ecmascript" datamodel, NULL when it is not registered;
+ *   native      the "node" datamodel's state (registered or not);
  *   arena       the scratch of the host's calls, a mark per call;
  *   depth       calls of the Host on the stack (ta_napi_enter, _leave);
  *   turning     a turn is running: close() waits for its end;
@@ -446,9 +452,10 @@ typedef struct ta_napi_host {
     ta_napi_counted counted;
     ta_allocator allocator;
     ta_host *host;
-    ta_napi_datamodel_kind datamodel;
     ta_datamodel_ecmascript *quickjs;
-    ta_datamodel_binding datamodels[1];
+    ta_datamodel_binding datamodels[TA_NAPI_DATAMODEL_KINDS];
+    ta_napi_datamodel_kind kinds[TA_NAPI_DATAMODEL_KINDS];
+    uint32_t datamodel_count;
     ta_growable_arena arena;
     ta_allocator arena_allocator;
     ta_table charts, sessions, payloads, loops, pending;
@@ -505,11 +512,16 @@ typedef struct ta_napi_payload_for {
     uint64_t session;
     ta_host_chart_ref chart;
     napi_value value;
-    ta_payload payload; /* out */
+    ta_payload payload;  /* out */
+    uint32_t datamodel;  /* out: the payload's datamodel, its index in host->datamodels */
 } ta_napi_payload_for;
 bool ta_napi_host_payload(napi_env env, ta_napi_host *host, ta_napi_payload_for *target);
-/* A payload the host refused, released: it is still ours. */
-void ta_napi_host_payload_release(ta_napi_host *host, ta_payload payload);
+/* A payload the host refused, released by its datamodel (an index in
+ * host->datamodels): it is still ours. */
+void ta_napi_host_payload_release(ta_napi_host *host, ta_payload payload, uint32_t datamodel);
+/* The index of `kind` in host->datamodels; TA_NIL when the host did not
+ * register it. */
+uint32_t ta_napi_datamodel_index(const ta_napi_host *host, ta_napi_datamodel_kind kind);
 
 /* Defines the class Host on `exports`. */
 napi_status ta_napi_host_define(napi_env env, napi_value exports);

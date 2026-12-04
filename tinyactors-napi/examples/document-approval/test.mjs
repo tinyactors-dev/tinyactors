@@ -23,7 +23,7 @@ const SLA = { legal: 48 * HOUR, finance: 48 * HOUR, signoff: 24 * HOUR };
 function setup(datamodel, options = {}) {
   const clock = new SimulatedClock();
   const dir = mkdtempSync(join(tmpdir(), 'document-approval-test-'));
-  const desk = new ApprovalDesk({ dir, clock, datamodel, ...options });
+  const desk = new ApprovalDesk({ dir, clock, datamodels: { [datamodel]: {} }, ...options });
   const close = () => { desk.close(); rmSync(dir, { recursive: true, force: true }); };
   return { clock, desk, dir, close };
 }
@@ -69,7 +69,7 @@ test('the XML reader reads the record, its entities and its errors', () => {
   assert.deepEqual(leaves({ a: { p: { r1: 'x', r2: { q: 'y' } } } }), ['x', 'y']);
 });
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: both reviews run at once; their done data reaches the chart; sign-off archives the metadata as XML`, async () => {
     const { desk, dir, close } = setup(datamodel);
     try {

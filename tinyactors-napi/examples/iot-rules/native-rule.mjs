@@ -4,10 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { Host } from '@tinyactors/node';
 import { image } from './check.mjs';
+import { onNode } from './measure.mjs';
 
 const name = process.argv[2];
-const text = readFileSync(new URL(`./uploads/${name}.scxml`, import.meta.url), 'utf8');
-const host = new Host(image({ [`${name}.scxml`]: text }), { system: 'native-rule', datamodel: 'native' });
+const text = onNode(readFileSync(new URL(`./uploads/${name}.scxml`, import.meta.url), 'utf8'));
+const host = new Host(image({ [`${name}.scxml`]: text }), { system: 'native-rule', datamodels: { node: {} } });
 console.log('started');
 host.send(host.spawn(name), 'reading', { device: 'd', metric: 'temp', value: 1, seq: 1 });
 await host.idle();

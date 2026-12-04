@@ -131,7 +131,7 @@ tea omNza3VjdGVhY3F0eQI=
 
 ## The quickjs sandbox
 
-`datamodel: 'quickjs'` works as it does in `@tinyactors/node`: the charts
+The `ecmascript` datamodel works as it does in `@tinyactors/node`: the charts
 run on quickjs-ng, inside the package's module, with the same limits,
 realms, hibernation, migration and snapshots
 ([the quickjs sandbox](quickjs.md)). It evaluates no chart text with
@@ -142,7 +142,7 @@ not trust.
 ```js
 import { Host } from '@tinyactors/wasm';
 
-const host = new Host([], { system: 'rules', datamodel: 'quickjs', quickjs: { maxOps: 10000 } });
+const host = new Host([], { system: 'rules', datamodels: { ecmascript: { maxOps: 10000 } } });
 console.log(host.quickjsHeapBytes); // no engine until the first chart is added
 host.close();
 ```
@@ -185,7 +185,7 @@ import { compileCharts, Host } from '@tinyactors/wasm';
 
 const chart = (name, script) => `
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="${name}" initial="s">
+       datamodel="node" name="${name}" initial="s">
   <script>${script}</script>
   <state id="s">
     <transition event="visit"><script>visits = next(visits)</script><log expr="'${name}: ' + visits"/></transition>
@@ -196,7 +196,7 @@ const compiled = compileCharts([
   { name: 'declared.scxml', text: chart('declared', 'var visits = 0; function next(n) { return n + 1; }') },
   { name: 'undeclared.scxml', text: chart('undeclared', 'visits = 0; function next(n) { return n + 1; }') },
 ]);
-const host = new Host(compiled, { system: 'web', log: (entry) => console.log(entry.text) });
+const host = new Host(compiled, { system: 'web', datamodels: { node: {} }, log: (entry) => console.log(entry.text) });
 compiled.close();
 
 const declared = host.spawn('declared');

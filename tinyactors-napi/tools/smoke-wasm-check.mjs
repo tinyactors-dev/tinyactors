@@ -7,12 +7,12 @@
 //
 // Through the init entry first: a call before init() settles throws
 // TA_ERROR_STATE, then init() loads the module beside the package's files.
-// Then through each entry: a counter on each datamodel (native, and
-// quickjs in the same module), three events, its count from its log line, a typed method's promise (the convenience
+// Then through each entry: a counter on each datamodel (node, and
+// ecmascript, quickjs in the same module), three events, its count from its log line, a typed method's promise (the convenience
 // layer), and a value through the codec. Answers the failures, an array of
 // strings.
 
-const COUNTER = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counter" initial="s">
+const COUNTER = (datamodel) => `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="${datamodel}" name="counter" initial="s">
   <datamodel><data id="n" expr="0"/></datamodel>
   <state id="s">
     <transition event="inc"><assign location="n" expr="n + 1"/></transition>
@@ -22,9 +22,9 @@ const COUNTER = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" da
 
 async function count({ compileCharts, Host }, datamodel) {
   const lines = [];
-  const host = new Host([], { system: 'smoke', datamodel, log: (entry) => lines.push(entry.text) });
+  const host = new Host([], { system: 'smoke', datamodels: { [datamodel]: {} }, log: (entry) => lines.push(entry.text) });
   try {
-    const compiled = compileCharts([{ name: 'counter.scxml', text: COUNTER }]);
+    const compiled = compileCharts([{ name: 'counter.scxml', text: COUNTER(datamodel) }]);
     try {
       host.addImage(compiled.image);
     } finally {
@@ -45,7 +45,7 @@ async function count({ compileCharts, Host }, datamodel) {
 const bytes = (k, v) => (v instanceof Uint8Array ? [...v] : v);
 
 async function entry(api, name, failures) {
-  for (const datamodel of ['native', 'quickjs']) {
+  for (const datamodel of ['node', 'ecmascript']) {
     const lines = await count(api, datamodel);
     if (lines.length !== 1 || lines[0] !== '3') failures.push(`${name}, ${datamodel}: the counter logged ${JSON.stringify(lines)}, not 3`);
   }

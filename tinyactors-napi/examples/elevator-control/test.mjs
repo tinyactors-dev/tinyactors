@@ -15,7 +15,7 @@ import { Building, CHARTS } from './building.mjs';
 import { demo, runUntil } from './main.mjs';
 import { generate, play, playAll } from './scenarios.mjs';
 
-const DATAMODELS = ['native', 'quickjs'];
+const DATAMODELS = ['ecmascript'];
 const SCENARIOS = Number(process.env.ELEVATOR_SCENARIOS ?? (process.env.ELEVATOR_FULL ? 1000 : 25));
 
 /** A building on a simulated clock, its reports kept as `[at, car, event, detail]`
@@ -24,7 +24,7 @@ function setup(datamodel, spec = {}, charts) {
   const clock = new SimulatedClock();
   const reports = [];
   const building = new Building({
-    clock, datamodel, spec, charts,
+    clock, datamodels: { [datamodel]: {} }, spec, charts,
     trace: (line) => {
       const [at, who, ...rest] = line.split(' ');
       reports.push([Number(at), who, ...rest]);
@@ -258,11 +258,11 @@ for (const datamodel of DATAMODELS) {
   });
 }
 
-test('the scenarios are the same for the same seed, and so is what both datamodels make of them', async () => {
+test('the scenarios are the same for the same seed, and so is what a datamodel makes of them each time', async () => {
   assert.deepEqual(generate(7), generate(7));
   assert.notDeepEqual(generate(7), generate(8));
-  const [native, quickjs] = await Promise.all(DATAMODELS.map((datamodel) => play(generate(7), { datamodel })));
-  assert.deepEqual({ ...native, logs: undefined }, { ...quickjs, logs: undefined });
+  const [first, second] = await Promise.all([0, 1].map(() => play(generate(7), { datamodel: DATAMODELS[0] })));
+  assert.deepEqual({ ...first, logs: undefined }, { ...second, logs: undefined });
 });
 
 test('the monitor catches a car that leaves with its doors open', async () => {
@@ -272,7 +272,7 @@ test('the monitor catches a car that leaves with its doors open', async () => {
     'carCalls.length + hallCalls.length &gt; 0',
   );
   assert.notEqual(car, CHARTS['car.scxml']);
-  const { building, after, monitor } = setup('native', { cars: 1 }, { ...CHARTS, 'car.scxml': car });
+  const { building, after, monitor } = setup(DATAMODELS[0], { cars: 1 }, { ...CHARTS, 'car.scxml': car });
   try {
     await after(0);
     building.weigh('car-0', 700);

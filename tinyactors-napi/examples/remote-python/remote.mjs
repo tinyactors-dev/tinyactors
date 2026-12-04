@@ -105,13 +105,13 @@ export async function startPython({ python = process.env.PYTHON ?? 'python3', en
  * `app` is the handler of the chart's I/O processor urn:example:app;
  * `datamodel` the Host's. Resolves once connected, with the host, the
  * ping actor's session, its log lines and the socket. */
-export async function startNode({ port, datamodel = 'native', app = () => {} }) {
+export async function startNode({ port, datamodel = 'ecmascript', app = () => {} }) {
   const lines = new Lines();
   let socket;
   const compiled = compileCharts([{ name: 'ping.scxml', text: readFileSync(new URL('charts/ping.scxml', HERE), 'utf8') }]);
   const host = new Host(compiled, {
     system: SYSTEM,
-    datamodel,
+    datamodels: { [datamodel]: {} },
     log: (entry) => lines.add({ label: entry.label, text: entry.text }),
     ioProcessors: { 'urn:example:app': { receive: app } },
     // Every send to another system: the message goes to the peer, or fails.

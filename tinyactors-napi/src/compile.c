@@ -294,7 +294,7 @@ static bool ta_napi_check_declarations(napi_env env, const ta_napi_checked *at, 
     return ta_napi_check_report(env, &found, checking);
 }
 
-/* Every expression and script of the image's "ecmascript" charts parsed
+/* Every expression and script of the image's "node" and "ecmascript" charts parsed
  * by the engine, each refusal a diagnostic in checking->found. False with
  * an exception pending. */
 static bool ta_napi_check_image(napi_env env, ta_string_view bytes, ta_napi_checking *checking) {
@@ -307,7 +307,9 @@ static bool ta_napi_check_image(napi_env env, ta_string_view bytes, ta_napi_chec
     ta_image_get_info(&image, &about);
     for (uint32_t c = 0; c < about.chart_count; c++) {
         ta_string_view datamodel = ta_image_chart_datamodel(&image, c);
-        if (datamodel.length != 10 || memcmp(datamodel.pointer, "ecmascript", 10) != 0) continue;
+        bool node = datamodel.length == 4 && memcmp(datamodel.pointer, "node", 4) == 0;
+        bool ecmascript = datamodel.length == 10 && memcmp(datamodel.pointer, "ecmascript", 10) == 0;
+        if (!node && !ecmascript) continue;
         uint32_t count = ta_image_expression_count(&image, c);
         for (uint32_t e = 0; e < count; e++) {
             ta_expression_info info;

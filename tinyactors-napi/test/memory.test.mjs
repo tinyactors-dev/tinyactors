@@ -24,7 +24,7 @@ test('the binding\'s own blocks are counted, and none is left after close', asyn
   await host.idle();
   const grown = bindingMemory(host);
   // a native session is a row of 24 B in the binding's session table
-  if (DATAMODEL === 'native' && !(grown.bytes >= start.bytes + 1000 * 24))
+  if (DATAMODEL === 'node' && !(grown.bytes >= start.bytes + 1000 * 24))
     throw new Error(`1000 native sessions: the binding's bytes went from ${start.bytes} to ${grown.bytes}`);
   if (!(grown.bytes > 0 && grown.blocks > 0 && grown.peak >= grown.bytes))
     throw new Error(`an open host's binding memory: ${JSON.stringify(grown)}`);

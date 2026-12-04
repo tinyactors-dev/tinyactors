@@ -1,13 +1,14 @@
 #!/usr/bin/env ruby
-#MISE description="Run the conformance suite against the adapter (conform.mjs) as a binding (--kind binding), under node and bun, on the runtime datamodel (node) and on quickjs; arguments go to the runner (--suite protocol, ...)"
+#MISE description="Run the conformance suite against the adapter (conform.mjs) as a binding (--kind binding), under node and bun, on the runtime datamodel (node) and on quickjs (the host's ecmascript); arguments go to the runner (--suite protocol, ...)"
 #USAGE arg "[argument]..." var=#true help="options for the runner: --milestone, --suite, --timeout, --skip (tinyactors-test/README.md)"
 # vim:ft=ruby
 
 # The differential run (AGENTS.md, "Tasks"): the same suite on the
-# runtime datamodel (the driver's "node") and on quickjs, and both must pass, under
-# each runtime the package serves. Both datamodels are named "ecmascript",
-# so the adapter's host.create puts only the one asked for in the host
-# (tinyactors-test/docs/driver.md, "The chart language"). The kind is
+# runtime datamodel (the driver's "node") and on quickjs (the host's
+# "ecmascript"), and both must pass, under each runtime the package
+# serves. The adapter's host.create registers only the one asked for, and
+# on "node" the suite's ECMAScript charts declare "node" (conform.mjs,
+# chartsFor; tinyactors-test/docs/driver.md, "The chart language"). The kind is
 # stated here, by the project that runs the suite, not by the adapter
 # ("Kinds"). The runtimes run by path: the runner is tinyactors-test's
 # task, whose PATH is its own. The adapter reads and writes the driver's

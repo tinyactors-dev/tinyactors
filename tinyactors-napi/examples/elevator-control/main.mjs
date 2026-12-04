@@ -4,7 +4,7 @@
 //                                       taken out for maintenance mid-trip,
 //                                       an overload, a fire drill
 //   node main.mjs --scenarios 1000      that many generated scenarios on
-//     [--datamodel native|quickjs|both]   each datamodel, every invariant
+//     [--datamodel ecmascript|node]       the datamodel, every invariant
 //     [--seed 1]                          checked, with counts and timing
 import { parseArgs } from 'node:util';
 import { SimulatedClock } from '@tinyactors/node';
@@ -25,10 +25,10 @@ export async function runUntil(building, clock, until) {
 }
 
 /** The narrated morning. Returns the monitor, whose violations must be none. */
-export async function demo({ print = console.log, datamodel } = {}) {
+export async function demo({ print = console.log, datamodel = 'ecmascript' } = {}) {
   const clock = new SimulatedClock();
   const seconds = () => (clock.now / 1000).toFixed(1).padStart(6);
-  const building = new Building({ clock, datamodel, trace: (line) => print(`${seconds()}s ${line.slice(line.indexOf(' ') + 1)}`) });
+  const building = new Building({ clock, datamodels: { [datamodel]: {} }, trace: (line) => print(`${seconds()}s ${line.slice(line.indexOf(' ') + 1)}`) });
   const say = (text) => print(`${seconds()}s -- ${text}`);
   const script = [
     [0, 'a call at floor 7', () => building.hallCall(7)],
@@ -58,7 +58,7 @@ export async function demo({ print = console.log, datamodel } = {}) {
 }
 
 /** Plays `count` generated scenarios from `seed` on each datamodel and prints what they did. */
-export async function scenarios({ count, seed = 1, datamodels = ['native', 'quickjs'], print = console.log }) {
+export async function scenarios({ count, seed = 1, datamodels = ['ecmascript'], print = console.log }) {
   const seeds = Array.from({ length: count }, (_, i) => seed + i);
   const results = [];
   for (const datamodel of datamodels) {
@@ -77,8 +77,8 @@ export async function scenarios({ count, seed = 1, datamodels = ['native', 'quic
 }
 
 if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
-  const { values } = parseArgs({ options: { scenarios: { type: 'string' }, datamodel: { type: 'string', default: 'both' }, seed: { type: 'string', default: '1' } } });
-  const datamodels = values.datamodel === 'both' ? ['native', 'quickjs'] : [values.datamodel];
+  const { values } = parseArgs({ options: { scenarios: { type: 'string' }, datamodel: { type: 'string', default: 'ecmascript' }, seed: { type: 'string', default: '1' } } });
+  const datamodels = [values.datamodel];
   if (values.scenarios) {
     const results = await scenarios({ count: Number(values.scenarios), seed: Number(values.seed), datamodels });
     process.exitCode = results.some((r) => r.violations.length > 0) ? 1 : 0;

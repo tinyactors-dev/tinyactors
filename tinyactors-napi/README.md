@@ -575,12 +575,13 @@ TA_ERROR_INVALID - the host has no chart of that name
 
 ## Before you use it
 
-- **Chart code is trusted code.** On the native datamodel (the default)
-  a chart's expressions and scripts run in `node:vm` contexts of your own
-  engine, and a `vm` context is not a security boundary. Run charts you do
-  not trust on quickjs, the sandbox: `new Host(charts, { system,
-  datamodel: 'quickjs', quickjs: { maxOps, memoryLimit } })`
-  ([the quickjs sandbox](docs/guide/quickjs.md)).
+- **A `"node"` chart's code is trusted code.** A chart that declares
+  `datamodel="node"` runs its expressions and scripts in a `node:vm`
+  context of your own engine, and a `vm` context is not a security
+  boundary. An `"ecmascript"` chart runs on QuickJS, the sandbox, with
+  limits: `new Host(charts, { system, datamodels: { ecmascript: { maxOps,
+  memoryLimit } } })` ([the quickjs sandbox](docs/guide/quickjs.md)). A
+  host registers `ecmascript` alone unless `datamodels` names `node`.
 - **An open host with a pending deadline keeps the process alive, and
   only then** (a delayed `<send>`, a timeout, the telemetry flush): the host arms one
   timer at its next deadline, as `setTimeout` does, and `host.close()`
@@ -619,7 +620,7 @@ TA_ERROR_INVALID - the host has no chart of that name
   the native datamodel the charts run in one `vm` context per host, so a chart that changes a builtin (`Math.random = ...`,
   `Array.prototype.sum = ...`) changes it for the host's other charts
   there; its sessions' own variables stay apart. On quickjs the same holds,
-  unless `quickjs: { realm: 'isolated' }` gives each session a context of
+  unless `datamodels: { ecmascript: { realm: 'isolated' } }` gives each session a context of
   its own ([the quickjs sandbox](docs/guide/quickjs.md#realms)).
 
 ## Operating a host

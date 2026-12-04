@@ -193,7 +193,7 @@ test('a compile result never closed is freed by its finalizer', async () => {
 
 test('compileCharts parses each expression and script: a syntax error is a warning at its line, an error with warningsAsErrors', () => {
   const text = [
-    '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="typo" initial="s">',
+    '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="node" name="typo" initial="s">',
     '  <datamodel><data id="limit" expr="3"/></datamodel>',
     '  <state id="s">',
     '    <transition event="reading" cond="_event.data.value &gt; limit)" target="s"/>',
@@ -225,7 +225,7 @@ test('compileCharts parses each expression and script: a syntax error is a warni
 
 test('compileCharts reports a script\'s top-level declarations at the script\'s line: let, const and class refused, var a variable, both naming <data>', () => {
   const text = [
-    '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="declares" initial="s">',
+    '<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="node" name="declares" initial="s">',
     '  <script>',
     '    function helper(x) { return x + 1; }',
     '    var total = 0;',

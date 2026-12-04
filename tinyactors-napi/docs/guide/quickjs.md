@@ -32,8 +32,7 @@ const compiled = compileCharts([{ name: 'uploaded.scxml', text: `
 
 const host = new Host(compiled, {
   system: 'sandbox',
-  datamodel: 'quickjs',
-  quickjs: { maxOps: 1000, memoryLimit: 16 * 1024 * 1024 },
+  datamodels: { ecmascript: { maxOps: 1000, memoryLimit: 16 * 1024 * 1024 } },
   log: (entry) => console.log(entry.text),
 });
 compiled.close();
@@ -58,8 +57,7 @@ it goes on with its next event.
 
 ## The limits
 
-`options.quickjs`, with `datamodel: 'quickjs'` only (with the native
-datamodel it is a `TypeError`):
+`options.datamodels.ecmascript`:
 
 | Option | Default | What it bounds |
 |---|---|---|

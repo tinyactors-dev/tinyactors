@@ -604,7 +604,7 @@ static ta_status ta_web_failure(const ta_datamodel_call *call, ta_datamodel_fail
 static const ta_datamodel_vtable ta_web_native = {
     sizeof(ta_datamodel_vtable),
     TA_DATAMODEL_EVENT_DETACHABLE,
-    "ecmascript",
+    "node",
     ta_web_chart_attach,
     ta_web_chart_detach,
     ta_web_create,
@@ -640,16 +640,24 @@ const ta_datamodel_vtable *ta_web_native_vtable(void) { return &ta_web_native; }
 
 /* A payload JavaScript holds a reference on (a record that outlives the
  * ack keeps the send's data): one more reference, or one less (the row
- * and the value go at 0). On quickjs a drop is its release, of a payload
- * JavaScript made and core refused. */
+ * and the value go at 0). quickjs's payloads are dropped with
+ * ta_web_quickjs_drop (quickjs.c). */
 TA_WEB_EXPORT void ta_web_payload_retain(ta_web_host *host, uint32_t low, uint32_t high) {
     ta_web_retain(host, (uint64_t)low | (uint64_t)high << 32);
 }
 
 TA_WEB_EXPORT void ta_web_payload_drop(ta_web_host *host, uint32_t low, uint32_t high) {
-    ta_payload payload = (uint64_t)low | (uint64_t)high << 32;
-    if (host->quickjs != NULL) host->binding.vtable->release(host->binding.datamodel, payload); /* quickjs's own */
-    else ta_web_payload_release(host, payload);
+    ta_web_payload_release(host, (uint64_t)low | (uint64_t)high << 32);
+}
+
+void ta_web_payload_refused(ta_web_host *host, ta_payload payload, uint32_t kind) {
+    if (payload == 0) return;
+    if (kind == TA_WEB_DATAMODEL_QUICKJS && host->quickjs != NULL) {
+        ta_datamodel_binding binding = ta_datamodel_ecmascript_binding(host->quickjs);
+        binding.vtable->release(binding.datamodel, payload);
+    } else if (kind == TA_WEB_DATAMODEL_NODE) {
+        ta_web_payload_release(host, payload);
+    }
 }
 
 /* ---- snapshots of the native datamodel: its tables' namespaces and rows ------------------------ */

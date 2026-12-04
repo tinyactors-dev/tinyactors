@@ -6,9 +6,9 @@ import { run } from './main.mjs';
 // the lines between two "--" lines, as a sorted list.
 const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => phase.split('\n').filter(Boolean).sort());
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`2-presence, ${datamodel}: users turn away when idle, and offline users see nothing`, async () => {
-    assert.deepEqual(phases(await run({ datamodel })), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })), phases([
       'ada is offline', 'bob is offline', 'ada is active', 'bob is active',
       '-- 300 seconds pass',
       'ada is away', 'bob is away',

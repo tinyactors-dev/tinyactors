@@ -64,7 +64,7 @@ text in it, which does not parse either.
 ## The tinyactors features it uses, and why
 
 - **The quickjs datamodel with `maxOps` and `memoryLimit`**
-  (`datamodel: 'quickjs'`, `quickjs: SANDBOX` in
+  (`datamodels: { ecmascript: SANDBOX }` in
   [`platform.mjs`](platform.mjs)): the customers' code runs in an engine
   of its own, with no I/O and no way to the process, and an evaluation
   that runs past its checks or its memory is stopped and becomes

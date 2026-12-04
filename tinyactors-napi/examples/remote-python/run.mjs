@@ -14,7 +14,7 @@ import { startNode, startPython } from './remote.mjs';
 /** The whole conversation; `value` is relayed through the Python system and
  * back to the Node system's I/O processor. Resolves with what each side
  * logged and the value as it came back. */
-export async function converse({ rounds = 3, value = { hello: 'world' }, datamodel = 'native', env = process.env, cwd } = {}) {
+export async function converse({ rounds = 3, value = { hello: 'world' }, datamodel = 'ecmascript', env = process.env, cwd } = {}) {
   const python = await startPython({ env, cwd });
   let node;
   try {

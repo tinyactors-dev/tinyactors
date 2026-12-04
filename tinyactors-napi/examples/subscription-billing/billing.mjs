@@ -26,12 +26,12 @@ export class Billing {
    * @param {object} options
    * @param {import('@tinyactors/node').SimulatedClock} options.clock
    * @param {import('./world.mjs').PaymentGateway} options.gateway
-   * @param {'native' | 'quickjs'} [options.datamodel]
+   * @param {import('@tinyactors/node').Datamodels} [options.datamodels] the one datamodel the charts run on
    * @param {object} [options.plan] the subscription chart's settings for
    *   every new subscription: cycleMs, retryMs, maxRetries, graceMs
    * @param {object} [options.trial] the trial chart's: trialMs
    */
-  constructor({ clock, gateway, datamodel, plan = {}, trial = {}, maxResident }) {
+  constructor({ clock, gateway, datamodels, plan = {}, trial = {}, maxResident }) {
     this.clock = clock;
     this.gateway = gateway;
     this.planSettings = plan;
@@ -68,10 +68,11 @@ export class Billing {
       },
       delete: () => {}, // take() removed it
     };
+    this.datamodel = Object.keys(datamodels ?? { ecmascript: {} })[0];
     this.host = new Host([], {
       system: 'billing',
       clock,
-      datamodel,
+      datamodels,
       store,
       ...(maxResident !== undefined && maxResident !== Infinity && { resident: maxResident }),
       services: { 'urn:billing:payments': (invocation) => this.payment(invocation) },
@@ -89,7 +90,9 @@ export class Billing {
    * of it from now on, running ones stay on theirs until a migration.
    * Returns the segment. */
   deploy(release) {
-    const compiled = compileCharts(Object.entries(RELEASES[release]).map(([name, text]) => ({ name, text })));
+    // the charts declare "ecmascript": on a host of the "node" datamodel, "node"
+    const charts = Object.entries(RELEASES[release]).map(([name, text]) => ({ name, text: text.replace('datamodel="ecmascript"', `datamodel="${this.datamodel}"`) }));
+    const compiled = compileCharts(charts);
     const segment = this.host.addImage(compiled.image);
     compiled.close();
     this.releases.set(segment, release);

@@ -36,7 +36,7 @@ export const EXCLUDED = {
   'growth.test.mjs': {
   },
   'hibernation.test.mjs': {
-    "native: a hibernated actor holds nothing in the engine; its values come back with the blob": ['memoryUsage', 'browser'],
+    "node: a hibernated actor holds nothing in the engine; its values come back with the blob": ['memoryUsage', 'browser'],
   },
   'host.test.mjs': {
   },

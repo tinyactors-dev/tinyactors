@@ -614,20 +614,23 @@ The addon allocates almost nothing (bindings.md, section 6):
 - **Nesting is limited to 64**, which stops cycles but not a value that
   shares subtrees; the README says charts are trusted code.
 
-## The native "ecmascript" datamodel
+## The "node" datamodel
 
 Decided 2026-10-16 (docs/plan.xml, decisions d-datamodel, d-declarations,
 d-dom, d-separate):
 
-- **Two ECMAScript datamodels, completely separate.** The native one uses
-  the application's JavaScript objects in its own engine, as the
-  `"python"` datamodel uses Python's; quickjs is the sandbox, for charts
-  that are not trusted (`max_ops`, a bounded heap, its realms, passed
-  through from the Host's option). They share no code or text and meet
-  only in the suite they both pass. Both are named `"ecmascript"`, so a
-  host holds one: `new Host(config, {datamodel: "native" | "quickjs"})`,
-  and a host that names none gets `"native"`, the maintainer's exception
-  to "no defaults of our own" ("it's what most people will expect").
+- **Two ECMAScript datamodels, completely separate, each with its own
+  name** (ADR 0022). `"node"` uses the application's JavaScript objects
+  in its own engine, as the `"python"` datamodel uses Python's;
+  `"ecmascript"` is always QuickJS, the sandbox, for charts that are not
+  trusted (`max_ops`, a bounded heap, its realms, passed through from the
+  Host's option). They share no code or text and meet only in the suite
+  they both pass. A chart names the one it runs on, and a host registers
+  the ones its charts need, in order: `new Host(charts, {datamodels:
+  {node: {}, ecmascript: {maxOps, memoryLimit, stackLimit, realm}}})`
+  (core's `ta_host_environment` list; an effect's `DATAMODEL` indexes
+  it); a host that names none registers `ecmascript` alone, and
+  `ta_host_add_image` refuses a chart whose datamodel the host lacks.
 - **Charts evaluate in one `node:vm` context per host, never the
   application's realm**, and each session is a scope object inside it,
   whatever its chart's scripts declare (the maintainer, 2026-11-19: "cut
@@ -738,9 +741,10 @@ d-dom, d-separate):
   empty buffer: `TA_ERROR_STATE` from a handler, with an effect or a reply
   pending, or during a migration, before any state is built), then packs
   (`ta_host_snapshot_pack`, labelled `tinyactors-napi`) one CBOR map of
-  the host's one datamodel: `{"quickjs": bytes}`
-  (`ta_datamodel_ecmascript_snapshot`, written into room for the last
-  state's length and a quarter more) or `{"native": {...}}`, the session,
+  the host's datamodels, a key per registered datamodel in their order,
+  each value bytes: `"quickjs"` (`ta_datamodel_ecmascript_snapshot`,
+  written into room for the last state's length and a quarter more) and
+  `"node"` (a map of the session,
   payload and loop tables' handle namespaces (`ta_table_snapshot`) and
   every row: a session's chart by its attachment's segment and index
   (`ta_datamodel_chart.segment`, kept in the chart's row: two segments may
@@ -748,7 +752,7 @@ d-dom, d-separate):
   with core's ids, its link's `_sessionid`, `_name` and processors, its
   params, a payload's value and references, a
   `<foreach>`'s items, each value as CBOR bytes of its own so a value
-  nests as deep as in a send. What hibernation refuses the snapshot
+  nests as deep as in a send). What hibernation refuses the snapshot
   refuses (`TA_ERROR_UNSUPPORTED`, the message naming the variable), and
   the host goes on. `Host.restore` is a static method that makes the host
   through the constructor (the instance's `restoring`, taken at the
@@ -756,11 +760,12 @@ d-dom, d-separate):
   `ta_host_snapshot_image` and `ta_host_restore` in place of
   `ta_host_create`; it reads the snapshot's bytes only after the config
   is written (a getter may run JavaScript) and copies them when they are
-  not 8-aligned. Then, before anything runs, the datamodel: quickjs's
-  `ta_datamodel_ecmascript_restore`, or the native tables' namespaces
+  not 8-aligned. Then, before anything runs, each datamodel: quickjs's
+  `ta_datamodel_ecmascript_restore`, and the node tables' namespaces
   back (`ta_table_restore`) and every row filled at its handle, a row
   twice or one the tables do not hold refused, sessions made again as a
-  wake makes them. The options' datamodel must be the snapshot's, and the
+  wake makes them. The options' `datamodels` must register the
+  snapshot's, in the same order (the message naming the missing one), and the
   effective config's `systemID` the pack's (`TA_ERROR_INVALID`). The
   clock goes on from the snapshot's time: the ticks it reads carry an
   offset (`ticks_offset`, mod 2^64) set at the restore, whatever clock
@@ -817,10 +822,10 @@ file.
   each at the script's line. Tests: `test/datamodel.test.mjs: 'a
   chart-level script's functions are the chart's helpers (W3C 452), its
   top-level var the session's'`, `'a script's top-level var is a variable
-  of the session, kept between its runs (W3C 303)'`, `'the native
+  of the session, kept between its runs (W3C 303)'`, `'the node
   datamodel refuses a script's top-level let, const and class:
-  error.execution, naming <data>'`, `'the native datamodel: helpers see no
-  session variable, and are their chart's alone'` and `'the native
+  error.execution, naming <data>'`, `'the node datamodel: helpers see no
+  session variable, and are their chart's alone'` and `'the node
   datamodel: a function a script of executable content declares is that
   run's'`; `test/compile.test.mjs: 'compileCharts reports a script's
   top-level declarations at the script's line: let, const and class
@@ -830,7 +835,7 @@ file.
   refuses the script and hibernates the actor, quickjs keeps the
   binding'`; `test/snapshot.test.mjs: 'a chart with a var and a helper:
   the var comes back with the snapshot, the helper with the chart'`;
-  `test/migration.test.mjs: 'native: a chart with a var and a helper
+  `test/migration.test.mjs: 'node: a chart with a var and a helper
   migrates: its old names go, the new chart's var is declared'`.
 - **One handle scope per vtable entry:** a run is one native call, so
   handles opened by the entries would pile up until it returns
@@ -917,8 +922,8 @@ file.
   (`ta_napi_host_output` in `src/host.c`).
 - **A hibernated native session holds nothing in the engine**, and what
   the value table cannot hold keeps it resident. Tests:
-  `test/hibernation.test.mjs: 'native: a hibernated actor holds nothing in
-  the engine; its values come back with the blob'`, `'native: a Map, a
+  `test/hibernation.test.mjs: 'node: a hibernated actor holds nothing in
+  the engine; its values come back with the blob'`, `'node: a Map, a
   class instance, a Date or an XML document in a variable keeps the actor
   resident'` and `'a value outside the table keeps the actor resident, and
   the error names the variable'`.

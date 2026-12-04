@@ -1,7 +1,7 @@
 // What an actor, a message and a delayed send cost on this runtime, part
 // by part.
 //
-//   node main.mjs [--counts N,N,...] [--datamodel native|quickjs] [--no-tracing]
+//   node main.mjs [--counts N,N,...] [--datamodel node|ecmascript] [--no-tracing]
 //                 [--chart file.scxml] [--data JSON] [--csv file.csv]
 //                 [--quickjs-memory-limit BYTES]
 //
@@ -67,6 +67,18 @@ const BLOCK_HEADER = 16;
  * 2^16 to 2^17 of its pool, the slabs fixed, over 2^16. */
 const SMALL = 1 << 16;
 const FIXED_SLABS = { instanceBytes: 4096, stringBytes: 16384 };
+
+/** The counter chart for `datamodel` ("node" or "ecmascript"). */
+export function chartFor(datamodel) {
+  return CHART.replace('datamodel="ecmascript"', `datamodel="${datamodel}"`);
+}
+
+/** The Host's options registering `datamodel`, quickjs's heap limit with
+ * "ecmascript". */
+function registered(datamodel, quickjsMemoryLimit) {
+  const options = datamodel === 'ecmascript' && quickjsMemoryLimit ? { memoryLimit: quickjsMemoryLimit } : {};
+  return { [datamodel]: options };
+}
 
 /** The image of `text`, and its chart's name. */
 export function compiled(text = CHART) {
@@ -158,9 +170,9 @@ async function regionOf(image, options, system) {
  * to 2^17 of the pool, the slabs fixed, over 2^16. `event` follows
  * `tracing` (a traced event holds a trace context).
  */
-export async function units({ tracing = true, datamodel = 'native' } = {}) {
-  const { image } = compiled();
-  const options = { system: 'memory', datamodel, clock: new SimulatedClock() };
+export async function units({ tracing = true, datamodel = 'node' } = {}) {
+  const { image } = compiled(chartFor(datamodel));
+  const options = { system: 'memory', datamodels: registered(datamodel), clock: new SimulatedClock() };
   const unit = async (pool) => {
     const at = async (n) => regionOf(image, options, { ...FIXED_SLABS, [pool]: n, tracing });
     return ((await at(2 * SMALL)) - (await at(SMALL))) / SMALL;
@@ -187,11 +199,8 @@ class CountingStore {
 
 async function measure({ what, count, datamodel, tracing, chart, data, quickjsMemoryLimit, unit }) {
   const collect = await collector();
-  const { image, name } = compiled(chart ?? CHART);
-  const options = {
-    system: 'memory', datamodel, clock: new SimulatedClock(),
-    ...(quickjsMemoryLimit ? { quickjs: { memoryLimit: quickjsMemoryLimit } } : {}),
-  };
+  const { image, name } = compiled(chart ?? chartFor(datamodel));
+  const options = { system: 'memory', datamodels: registered(datamodel, quickjsMemoryLimit), clock: new SimulatedClock() };
   // the region a host sized for count holds beyond one sized for none of it
   const reserved = (await regionOf(image, options, sizes(what, count, count, tracing))
                     - await regionOf(image, options, sizes(what, count, 0, tracing)));
@@ -213,7 +222,7 @@ async function measure({ what, count, datamodel, tracing, chart, data, quickjsMe
     ...options, config: { system: sizes(what, count, count, tracing) },
     ...(what === 'hibernated' ? { store, resident: RESIDENT } : {}),
   });
-  const quickjs = () => (datamodel === 'quickjs' ? host.quickjsHeapBytes + BLOCK_HEADER * host.quickjsHeapBlocks : 0);
+  const quickjs = () => (datamodel === 'ecmascript' ? host.quickjsHeapBytes + BLOCK_HEADER * host.quickjsHeapBlocks : 0);
   const sample = async () => {
     collect();
     return { process: memory(), quickjs: quickjs(), ...(await stats(host)) };
@@ -241,7 +250,7 @@ async function measure({ what, count, datamodel, tracing, chart, data, quickjsMe
     const grown = Object.keys(before.capacities).filter((name) => before.capacities[name] !== after.capacities[name]);
     return {
       reserved: per(reserved), used: per(core), hostOther: per(hostOther),
-      quickjs: datamodel === 'quickjs' ? per(engine) : undefined,
+      quickjs: datamodel === 'ecmascript' ? per(engine) : undefined,
       accounted: per(reserved + hostOther + engine), process: per(after.process - before.process),
       pools: { actors: used.actors - was.actors, events: used.events - was.events, timers: used.timers - was.timers },
       grown,
@@ -297,7 +306,7 @@ const COLUMNS = [
 
 /** Every row at `count`, each measurement in a process of its own, and the
  * record sizes core used is counted with. */
-export async function run({ count = 100_000, datamodel = 'native', tracing = true, chart, data = { text: 'hello' }, quickjsMemoryLimit } = {}) {
+export async function run({ count = 100_000, datamodel = 'node', tracing = true, chart, data = { text: 'hello' }, quickjsMemoryLimit } = {}) {
   const unit = await units({ tracing, datamodel });
   const results = { units: unit };
   for (const what of ['actor', 'hibernated', 'message', 'delayed send']) {
@@ -356,7 +365,7 @@ const main = import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.u
 if (main) {
   const { values } = parseArgs({
     options: {
-      job: { type: 'string' }, counts: { type: 'string', default: '100000' }, datamodel: { type: 'string', default: 'native' },
+      job: { type: 'string' }, counts: { type: 'string', default: '100000' }, datamodel: { type: 'string', default: 'node' },
       'no-tracing': { type: 'boolean', default: false }, chart: { type: 'string' }, data: { type: 'string' },
       csv: { type: 'string' }, 'quickjs-memory-limit': { type: 'string' },
     },

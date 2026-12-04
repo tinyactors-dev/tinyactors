@@ -78,13 +78,13 @@ export class GameServer {
    * @param {import('./store.mjs').Store} options.store where checkpoints and the journal go
    * @param {(message: object) => void} [options.publish] the spectator feed
    * @param {SimulatedClock} [options.clock] the host's clock; the runtime's without one
-   * @param {'native' | 'quickjs'} [options.datamodel]
+   * @param {'ecmascript' | 'node'} [options.datamodel] the datamodel the host registers
    * @param {'replay' | 'lose'} [options.recovery] what a recovery does with
    *   the inputs journaled after the last checkpoint
    * @param {{ turnMs?: number, maxTimeouts?: number, window?: number }} [options.rules]
    * @param {boolean} [options.checkpointOnResult] checkpoint at the end of every match
    */
-  constructor({ store, publish = () => {}, clock, datamodel = 'native', recovery = 'replay', rules = {}, checkpointOnResult = true }) {
+  constructor({ store, publish = () => {}, clock, datamodel = 'ecmascript', recovery = 'replay', rules = {}, checkpointOnResult = true }) {
     this.store = store;
     this.publish = publish;
     this.clock = clock;
@@ -123,7 +123,7 @@ export class GameServer {
     return {
       system: SYSTEM,
       clock,
-      datamodel: this.datamodel,
+      datamodels: { [this.datamodel]: {} },
       ioProcessors: {
         'urn:game:spectators': { receive: (send) => this.#spectate(send.host, send) },
         'urn:game:control': { receive: (send) => this.#control(send.host, send) },

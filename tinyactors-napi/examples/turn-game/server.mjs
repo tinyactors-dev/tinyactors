@@ -3,7 +3,7 @@
 // object a line: inputs in ({ op: 'register' | 'queue' | 'leave' | 'move',
 // ... }, 'report', 'exit'), and the spectator feed and the answers out.
 //
-//   node server.mjs --dir DIR [--datamodel native|quickjs] [--recovery replay|lose]
+//   node server.mjs --dir DIR [--datamodel ecmascript|node] [--recovery replay|lose]
 //                   [--turn-ms MS] [--checkpoint-ms MS]
 //
 // It opens DIR's checkpoint when there is one (a recovery), else starts a
@@ -16,7 +16,7 @@ import { Store } from './store.mjs';
 const { values } = parseArgs({
   options: {
     dir: { type: 'string' },
-    datamodel: { type: 'string', default: 'native' },
+    datamodel: { type: 'string', default: 'ecmascript' },
     recovery: { type: 'string', default: 'replay' },
     'turn-ms': { type: 'string', default: '250' },
     'checkpoint-ms': { type: 'string', default: '200' },

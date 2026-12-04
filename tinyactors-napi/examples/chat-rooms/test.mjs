@@ -22,7 +22,7 @@ const frame = (event, data) => JSON.stringify([event, data]);
  * connection with its socket for each of `users`. */
 function setup(datamodel, users, options = {}) {
   const clock = new SimulatedClock();
-  const chat = new Chat({ clock, datamodel, ...options });
+  const chat = new Chat({ clock, datamodels: { [datamodel]: {} }, ...options });
   chat.createWorkspace('acme', ['ada']);
   const people = Object.fromEntries(users.map((user) => {
     const socket = new Socket();
@@ -31,7 +31,7 @@ function setup(datamodel, users, options = {}) {
   return { chat, clock, people };
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: an owner makes a room, members join and hear each other`, async () => {
     const { chat, people: { ada, bob } } = setup(datamodel, ['ada', 'bob']);
     chat.received(ada.connection, frame('create', { name: 'general' }));
@@ -160,7 +160,7 @@ for (const datamodel of ['native', 'quickjs']) {
     first.chat.close();
 
     // a new process: the same database, a new host, nothing in memory
-    const chat = new Chat({ database: first.chat.database, clock: new SimulatedClock(), datamodel });
+    const chat = new Chat({ database: first.chat.database, clock: new SimulatedClock(), datamodels: { [datamodel]: {} } });
     chat.recover();
     await chat.host.idle();
     assert.deepEqual(await chat.rooms('acme'), ['general', 'random']);

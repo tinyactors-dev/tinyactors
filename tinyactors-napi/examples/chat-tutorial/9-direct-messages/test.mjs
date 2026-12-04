@@ -8,16 +8,16 @@ const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => pha
 
 /** A host with `names` signed in. */
 async function signedIn(datamodel, names) {
-  const chat = await start({ datamodel });
+  const chat = await start({ datamodels: { [datamodel]: {} } });
   const users = names.map((name) => chat.host.spawn('user', { name: `user.${name}`, params: { name } }));
   for (const user of users) user.send('connect');
   await chat.host.idle();
   return { ...chat, users };
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`9-direct-messages, ${datamodel}: a DM is made once per pair, read on sign-in, and closed to a third person`, async () => {
-    const lines = await run({ datamodel });
+    const lines = await run({ datamodels: { [datamodel]: {} } });
     assert.deepEqual(phases(lines), phases([
       '-- scout opens a DM with forager, who is signed out, and posts twice',
       'scout opens dm.forager.scout, the DM with forager, and reads nothing yet',

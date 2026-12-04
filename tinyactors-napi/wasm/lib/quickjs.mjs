@@ -1,4 +1,4 @@
-// A host's quickjs datamodel (datamodel: "quickjs"): core's ECMAScript
+// A host's quickjs datamodel (the "ecmascript" datamodel): core's ECMAScript
 // datamodel on quickjs-ng, inside the same module (wasm/src/quickjs.c), as
 // the addon holds it (src/host.c, src/effects.c). Its values cross as CBOR
 // only: a value the application gives is written into the host's arena

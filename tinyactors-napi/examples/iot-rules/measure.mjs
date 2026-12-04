@@ -20,7 +20,7 @@ export async function holdTimes(sandbox, runs = 3, { loop = 'spin' } = {}) {
   // spin.scxml's loop reads a property in each round; 'empty' is the
   // quickjs guide's `while (true) {}`
   const spin = loop === 'empty' ? upload('spin.scxml').replace('while (_event.data.value !== null) {}', 'while (true) {}') : upload('spin.scxml');
-  const host = new Host(image({ 'spin.scxml': spin }), { system: 'hold', datamodel: 'quickjs', quickjs: sandbox });
+  const host = new Host(image({ 'spin.scxml': spin }), { system: 'hold', datamodels: { ecmascript: sandbox } });
   const session = host.spawn('spin');
   await host.idle();
   const times = [];
@@ -60,6 +60,12 @@ export async function neighbourDelay(sandbox) {
   return delay;
 }
 
+/** A chart's text declaring the runtime's "node" datamodel: the same
+ * ECMAScript, run in this process's engine, as no customer's rule is. */
+export function onNode(text) {
+  return text.replace(/\sdatamodel="ecmascript"/, ' datamodel="node"');
+}
+
 /** The bytes a template rule costs per device it watches, from the rule
  * host's counters: `devices` actors, one reading each. The region is
  * sized up front (`maxActors`), so its growth is the actors' own, not a
@@ -71,8 +77,10 @@ export async function costPerDevice(datamodel, devices = 1000, { declaring = fal
   let text = fillTemplate(TEMPLATE, { id: 'overheat', when: "reading.metric === 'temp' && reading.value > 80", message: "'hot: ' + reading.value" });
   // a chart-level script that declares a name: a context per actor
   if (declaring) text = text.replace('</datamodel>', "</datamodel>\n  <script>var unit = 'C';</script>");
+  if (datamodel === 'node') text = onNode(text);
   const ruleHost = (maxActors) => new Host(image({ 'overheat.scxml': text }), {
-    system: 'cost', config: { system: { maxActors } }, clock, datamodel, ...(datamodel === 'quickjs' ? { quickjs: { maxOps: 200, memoryLimit: 1 << 30 } } : {}),
+    system: 'cost', config: { system: { maxActors } }, clock,
+    datamodels: datamodel === 'ecmascript' ? { ecmascript: { maxOps: 200, memoryLimit: 1 << 30 } } : { node: {} },
     ioProcessors: { 'urn:iot:alert': { receive: () => {} } },
   });
   // the region of a host sized for one actor, against one sized for all
@@ -107,9 +115,9 @@ export async function costPerDevice(datamodel, devices = 1000, { declaring = fal
  * alert found. On native it reaches the process. */
 export async function nativeEscape() {
   const found = [];
-  const host = new Host(image({ 'nosy.scxml': upload('nosy.scxml') }), {
+  const host = new Host(image({ 'nosy.scxml': onNode(upload('nosy.scxml')) }), {
     system: 'native-nosy',
-    datamodel: 'native',
+    datamodels: { node: {} },
     ioProcessors: { 'urn:iot:alert': { receive: (send) => found.push({ ...send.data }) } },
   });
   host.send(host.spawn('nosy'), 'reading', { device: 'd', metric: 'temp', value: 1, seq: 1 });

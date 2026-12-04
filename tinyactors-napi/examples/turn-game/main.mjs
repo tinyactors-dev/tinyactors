@@ -8,7 +8,7 @@
 // spectators saw.
 //
 //   node examples/turn-game/main.mjs [--players N] [--seconds S] [--crashes C]
-//        [--recovery replay|lose] [--datamodel native|quickjs] [--turn-ms MS] [--checkpoint-ms MS]
+//        [--recovery replay|lose] [--datamodel ecmascript|node] [--turn-ms MS] [--checkpoint-ms MS]
 //        [--seed S] [--dir DIR]
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -90,7 +90,7 @@ class ServerProcess {
 /** Plays a tournament and answers what happened, with `wrong` listing
  * every player whose record on the server differs from the results the
  * spectators saw. */
-export async function run({ players = 8, seconds = 3, crashes = 2, recovery = 'replay', datamodel = 'native', turnMs = 250, checkpointMs = 1000, seed = 1, dir } = {}) {
+export async function run({ players = 8, seconds = 3, crashes = 2, recovery = 'replay', datamodel = 'ecmascript', turnMs = 250, checkpointMs = 1000, seed = 1, dir } = {}) {
   const next = random(seed);
   dir ??= mkdtempSync(join(tmpdir(), 'turn-game-'));
   const feed = new SpectatorFeed();
@@ -239,7 +239,7 @@ if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
       seconds: { type: 'string', default: '4' },
       crashes: { type: 'string', default: '3' },
       recovery: { type: 'string', default: 'replay' },
-      datamodel: { type: 'string', default: 'native' },
+      datamodel: { type: 'string', default: 'ecmascript' },
       'turn-ms': { type: 'string', default: '250' },
       'checkpoint-ms': { type: 'string', default: '1000' },
       seed: { type: 'string', default: '1' },

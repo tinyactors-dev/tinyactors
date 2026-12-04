@@ -27,7 +27,7 @@ function setup(datamodel, { payments, refunds, warehouse, stock = { tea: 10 } } 
   const clock = new SimulatedClock();
   const gateway = new PaymentGateway({ respond: payments, refundRespond: refunds });
   const store = new Warehouse({ stock, respond: warehouse });
-  const shop = new Shop({ clock, datamodel, gateway, warehouse: store });
+  const shop = new Shop({ clock, datamodels: { [datamodel]: {} }, gateway, warehouse: store });
   return { clock, gateway, warehouse: store, shop };
 }
 
@@ -61,7 +61,7 @@ async function state(shop, id) {
   return JSON.stringify(value);
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: an order is paid, shipped and delivered, and charged once`, async () => {
     const { shop, gateway, warehouse } = setup(datamodel);
     try {

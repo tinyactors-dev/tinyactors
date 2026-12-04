@@ -16,7 +16,7 @@ function setup(datamodel) {
   const clock = new SimulatedClock();
   const gateway = new PaymentGateway({ clock });
   const billing = new Billing({
-    clock, gateway, datamodel,
+    clock, gateway, datamodels: { [datamodel]: {} },
     plan: { cycleMs: 30 * DAY, retryMs: DAY, maxRetries: 6, graceMs: 3 * DAY },
     trial: { trialMs: 30 * DAY },
   });
@@ -33,7 +33,7 @@ const state = async (billing, session) => (await billing.host.actorState({ sessi
 const finish = (billing, migration, { stepMs = 1000 } = {}) =>
   drive(billing, [migration], { stepMs }).then(([result]) => result);
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['node', 'ecmascript']) {
   test(`${datamodel}: a subscription moves to release 2 with its invoices and its pending renewal`, async () => {
     const { clock, billing } = setup(datamodel);
     try {
@@ -104,7 +104,7 @@ for (const datamodel of ['native', 'quickjs']) {
     }
   });
 
-  test(`${datamodel}: an actor holding a Date: ${datamodel === 'native' ? 'it stays on release 1, counted as failed, until it can move' : 'it moves, its Date with it'}`, async () => {
+  test(`${datamodel}: an actor holding a Date: ${datamodel === 'node' ? 'it stays on release 1, counted as failed, until it can move' : 'it moves, its Date with it'}`, async () => {
     const { billing } = setup(datamodel);
     try {
       const ada = billing.subscribe('ada');
@@ -114,7 +114,7 @@ for (const datamodel of ['native', 'quickjs']) {
       const segment = billing.deploy(2);
       const migration = billing.migrate({ chart: 'subscription' });
       await billing.settle();
-      if (datamodel === 'native') {
+      if (datamodel === 'node') {
         assert.deepEqual(migration.result, { migration: migration.id, migrated: 1, failed: 1, pending: [] });
         assert.deepEqual(migration.moved, [{ session: bob, segment, chart: 'subscription' }]);
         assert.equal(await billing.releaseOf(ada), 1);
@@ -329,7 +329,7 @@ for (const datamodel of ['native', 'quickjs']) {
 }
 
 test('a rollout refuses a chart the host does not have, before it migrates anything', async () => {
-  const { billing } = setup('native');
+  const { billing } = setup('node');
   try {
     const ada = billing.subscribe('ada');
     await billing.settle();
@@ -343,8 +343,8 @@ test('a rollout refuses a chart the host does not have, before it migrates anyth
   }
 });
 
-test('native: a canary that cannot move stops the rollout before the charts', async () => {
-  const { billing } = setup('native');
+test('node: a canary that cannot move stops the rollout before the charts', async () => {
+  const { billing } = setup('node');
   try {
     billing.subscribe('ada');
     const bob = billing.subscribe('bob');

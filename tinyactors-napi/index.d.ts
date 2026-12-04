@@ -483,15 +483,24 @@ export interface HostOptions {
   migrated?: (migrated: Migrated) => Handled;
   /** The end of each migration. */
   migrationDone?: (result: MigrationResult) => Handled;
-  /** Where chart code runs: `'native'` (the default), your own engine
-   * (`node:vm` contexts in @tinyactors/node), for trusted charts; or
-   * `'quickjs'`, the sandbox, for charts you do not trust (in
-   * @tinyactors/wasm the datamodel for a page whose policy forbids
+  /** The datamodels the host registers, in this order, each with its
+   * options: the ones its charts declare. Absent: `ecmascript` alone, so
+   * an untrusted chart is safe by default. A chart whose datamodel the
+   * host does not register is refused by `addImage`, naming both. */
+  datamodels?: Datamodels;
+}
+
+/** The datamodels a host registers (at least one), each with its options.
+ * An unknown name is a `TypeError` naming it. */
+export interface Datamodels {
+  /** QuickJS, the sandbox: charts that declare `datamodel="ecmascript"`,
+   * which run on every package and binding, for charts you do not trust
+   * (in @tinyactors/wasm the datamodel for a page whose policy forbids
    * `'unsafe-eval'`). */
-  datamodel?: 'native' | 'quickjs';
-  /** The sandbox's limits, with `datamodel: 'quickjs'` only (else a
-   * `TypeError`). */
-  quickjs?: QuickJSOptions;
+  ecmascript?: QuickJSOptions;
+  /** Your own engine (a `node:vm` context per host): charts that declare
+   * `datamodel="node"`, trusted code, whose values are your application's. */
+  node?: Record<string, never>;
 }
 
 /** What `new Host` and `Host.restore` take as charts: a compile result
@@ -893,7 +902,8 @@ export class Host implements Disposable, AsyncDisposable {
 
   /** A new host running a snapshot `host.snapshot()` gave, with the system
    * it was taken with (checked) and the options `new Host` takes, its
-   * `datamodel` the snapshot's; of `charts`, the images the snapshot does
+   * `datamodels` the snapshot's, in the same order (else `TA_ERROR_INVALID`
+   * naming the datamodel); of `charts`, the images the snapshot does
    * not hold (compared by their bytes) are added after its own. Every
    * session stays the same, and its clock goes on from the snapshot's
    * time, whatever clock reads it. Invocations that were running are
@@ -904,14 +914,15 @@ export class Host implements Disposable, AsyncDisposable {
   /** The host's clock rate, `system.ticksPerSecond`. */
   readonly ticksPerSecond: number;
   /** The quickjs engine's heap in bytes, every actor's together, read on
-   * each access (cheap): what `quickjs.memoryLimit` bounds; 0 until the
-   * host attaches its first chart, when the engine starts. `undefined` on
-   * a native host and once closed. */
+   * each access (cheap): what `datamodels.ecmascript.memoryLimit` bounds;
+   * 0 until the host attaches its first `ecmascript` chart, when the
+   * engine starts, and on a host that does not register `ecmascript`.
+   * `undefined` once closed. */
   readonly quickjsHeapBytes: number | undefined;
   /** The blocks the quickjs engine holds, read on each access (cheap; 0
    * until the first chart): beside its heap bytes, each block costs the C library's header of two
-   * words (16 B on a 64-bit machine). `undefined` on a native host and
-   * once closed. */
+   * words (16 B on a 64-bit machine). 0 on a host that does not register
+   * `ecmascript`; `undefined` once closed. */
   readonly quickjsHeapBlocks: number | undefined;
 
   /** Loads a compiled image, which it copies, and returns its segment, a

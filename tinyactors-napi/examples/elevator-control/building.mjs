@@ -154,13 +154,13 @@ export class Building {
   /**
    * @param {object} options
    * @param {import('@tinyactors/node').SimulatedClock} [options.clock]
-   * @param {'native' | 'quickjs'} [options.datamodel]
+   * @param {import('@tinyactors/node').Datamodels} [options.datamodels]
    * @param {Partial<typeof DEFAULTS>} [options.spec] floors, cars, timings, capacity
    * @param {(line: string) => void} [options.trace] called with each report, as text
    * @param {Record<string, string>} [options.charts] the charts' texts by file name; a test
    *   gives a broken chart here to see the monitor catch it
    */
-  constructor({ clock, datamodel, spec = {}, trace, charts = CHARTS } = {}) {
+  constructor({ clock, datamodels, spec = {}, trace, charts = CHARTS } = {}) {
     this.spec = { ...DEFAULTS, ...spec };
     this.clock = clock ?? { now: 0 };
     this.names = Array.from({ length: this.spec.cars }, (_, i) => `car-${i}`);
@@ -171,7 +171,7 @@ export class Building {
     this.host = new Host(compiled, {
         system: SYSTEM,
         clock,
-        datamodel,
+        datamodels,
         ioProcessors: {
           'urn:elevator:hw': { receive: (send) => {
             const { event, data } = send;

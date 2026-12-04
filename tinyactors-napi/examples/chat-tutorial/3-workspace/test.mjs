@@ -7,9 +7,9 @@ import { run } from './main.mjs';
 // the lines between two "--" lines, as a sorted list.
 const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => phase.split('\n').filter(Boolean).sort());
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`3-workspace, ${datamodel}: the workspace makes rooms, and a join of a missing room fails`, async () => {
-    assert.deepEqual(phases(await run({ datamodel })), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })), phases([
       'create general: room.created',
       'create general: room.refused (exists)',
       'create Bad Name: room.refused (invalid name)',
@@ -24,10 +24,10 @@ for (const datamodel of ['native', 'quickjs']) {
   });
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`3-workspace, ${datamodel}: two requests for one name before the Spawner answers make one room`, async () => {
     const compiled = compileDir(new URL('./charts/', import.meta.url));
-    const host = new Host(compiled, { system: 'chat', ioProcessors: { 'chat:client': { receive() {} }, spawn: new Spawner() }, datamodel });
+    const host = new Host(compiled, { system: 'chat', ioProcessors: { 'chat:client': { receive() {} }, spawn: new Spawner() }, datamodels: { [datamodel]: {} } });
     compiled.close();
     const workspace = host.spawn('workspace', { name: 'workspace' });
     const answers = await Promise.all([

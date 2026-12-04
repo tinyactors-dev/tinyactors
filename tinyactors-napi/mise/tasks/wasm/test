@@ -11,7 +11,7 @@
 # to its direct layer): the condition goes in NODE_OPTIONS and BUN_OPTIONS,
 # so a test's child process (a liveness case, a documentation example)
 # runs the same package, and TA_NAPI_PACKAGE tells the harness which
-# exclusions apply. Each file runs on both datamodels, native and quickjs
+# exclusions apply. Each file runs on both datamodels, node and ecmascript
 # (TA_NAPI_DATAMODEL), as against the addon.
 
 require_relative '../../wasm'

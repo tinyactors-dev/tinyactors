@@ -249,8 +249,8 @@ test('an actor with a value outside the table fails and stays on version 1', asy
   equal(logs.labelled('n').join('|'), 'v1 1', 'still version 1');
 });
 
-test('native: a chart with a var and a helper migrates: its old names go, the new chart\'s var is declared', async () => {
-  if (DATAMODEL !== 'native') return; // quickjs keeps its own globals
+test('node: a chart with a var and a helper migrates: its old names go, the new chart\'s var is declared', async () => {
+  if (DATAMODEL !== 'node') return; // quickjs keeps its own globals
   const logs = new Logs();
   const v1 = scxml('counter', `
     <datamodel><data id="n" expr="0"/></datamodel>
@@ -404,7 +404,7 @@ test('an actor running a service moves at once: a kept service goes on, a droppe
 /** Version 1 invokes a chart, which runs until it is told to finish. */
 const INVOKING_CHART = scxml('counter', `
   <state id="s">
-    <invoke id="kid"><content><scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" initial="k">
+    <invoke id="kid"><content><scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="${DATAMODEL}" initial="k">
       <state id="k"><transition event="finish" target="f"/></state><final id="f"/>
     </scxml></content></invoke>
     <transition event="finish"><send target="#_kid" event="finish"/></transition>

@@ -227,8 +227,8 @@ test('a value outside the table keeps the actor resident, and the error names th
   host.close();
 });
 
-test('native: a Map, a class instance, a Date or an XML document in a variable keeps the actor resident', async () => {
-  if (DATAMODEL !== 'native') return; // quickjs stores what its engine can
+test('node: a Map, a class instance, a Date or an XML document in a variable keeps the actor resident', async () => {
+  if (DATAMODEL !== 'node') return; // quickjs stores what its engine can
   const odd = (data, assign) => scxml('odd', `
     <datamodel>${data}</datamodel>
     <state id="s"><transition event="odd">${assign}</transition></state>`);
@@ -245,8 +245,8 @@ test('native: a Map, a class instance, a Date or an XML document in a variable k
   }
 });
 
-test('native: a hibernated actor holds nothing in the engine; its values come back with the blob', async () => {
-  if (DATAMODEL !== 'native') return; // quickjs's heap is its own malloc
+test('node: a hibernated actor holds nothing in the engine; its values come back with the blob', async () => {
+  if (DATAMODEL !== 'node') return; // quickjs's heap is its own malloc
   const chart = scxml('big', `
     <datamodel><data id="big" expr="[]"/></datamodel>
     <state id="s">
@@ -301,7 +301,7 @@ test('a chart with helpers: its var comes back with the blob, its helpers with t
   await host.idle();
   equal(logs.labelled('count').join('|'), '13', 'the var kept, the helper the chart\'s');
   host.close();
-  if (DATAMODEL === 'native') {
+  if (DATAMODEL === 'node') {
     const text = new TextDecoder().decode(blob);
     if (text.includes('next')) throw new Error('the blob holds the helper');
   }
@@ -324,7 +324,7 @@ test('a script\'s let: native refuses the script and hibernates the actor, quick
   store.put(session, host.hibernate(session));
   host.send(session, 'report');
   await host.idle();
-  if (DATAMODEL === 'native') equal(logs.lines.map(([label, text]) => `${label}: ${text}`).join('|'), 'error: error.execution|error: error.execution|count: none', 'refused');
+  if (DATAMODEL === 'node') equal(logs.lines.map(([label, text]) => `${label}: ${text}`).join('|'), 'error: error.execution|error: error.execution|count: none', 'refused');
   else equal(logs.labelled('count').join('|'), '11', 'its binding kept');
   host.close();
 });
@@ -526,7 +526,7 @@ test('a function declared in a transition\'s script, and a \'use strict\' that s
   host.send(session, 'go');
   await host.idle();
   const hibernate = () => {
-    if (DATAMODEL !== 'quickjs') return store.put(session, host.hibernate(session));
+    if (DATAMODEL !== 'ecmascript') return store.put(session, host.hibernate(session));
     throws(() => host.hibernate(session), (error) => /'f'.*function/.test(error.message), 'f is not stored');
   };
   hibernate();

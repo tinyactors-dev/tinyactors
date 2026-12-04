@@ -92,7 +92,7 @@ nothing:
 | `rehearse` | migrates a copy of the snapshot to a draft and runs the copy on a simulated clock |
 
 A **copy** is a host restored from a snapshot. It has the system, the
-config and the datamodel of the host it copies. Its I/O processors, its
+config and the datamodels of the host it copies. Its I/O processors, its
 services and its transport are stand-ins, which record what they receive
 and touch nothing outside the copy. The live host goes on as before. In
 `rehearse`, each stand-in service is silent by default. It can also end

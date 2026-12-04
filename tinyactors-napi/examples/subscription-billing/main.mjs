@@ -8,7 +8,7 @@
 // release 1.
 //
 //   node examples/subscription-billing/main.mjs [--customers N] [--trials N] [--seed S]
-//     [--resident N] [--datamodel native|quickjs]
+//     [--resident N] [--datamodel ecmascript|node]
 import { parseArgs } from 'node:util';
 import { SimulatedClock } from '@tinyactors/node';
 import { Billing } from './billing.mjs';
@@ -32,7 +32,7 @@ export function random(seed) {
 }
 
 /** Runs the business and answers what happened, with the checks. */
-export async function run({ customers = 200, trials = 40, seed = 1, maxResident = 40, datamodel, log = () => {} } = {}) {
+export async function run({ customers = 200, trials = 40, seed = 1, maxResident = 40, datamodel = 'ecmascript', log = () => {} } = {}) {
   const next = random(seed);
   const pick = (list) => list[Math.floor(next() * list.length)];
   const clock = new SimulatedClock();
@@ -41,7 +41,7 @@ export async function run({ customers = 200, trials = 40, seed = 1, maxResident 
   const slow = new Set();
   const gateway = new PaymentGateway({ clock, latencyMs: (customer) => (slow.has(customer) ? 3 * DAY : 0) });
   const billing = new Billing({
-    clock, gateway, datamodel, maxResident,
+    clock, gateway, datamodels: { [datamodel]: {} }, maxResident,
     plan: { cycleMs: 30 * DAY, retryMs: 2 * DAY, maxRetries: 4, graceMs: 3 * DAY },
     trial: { trialMs: 30 * DAY },
   });
@@ -177,7 +177,7 @@ if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
     options: {
       customers: { type: 'string', default: '200' }, trials: { type: 'string', default: '40' },
       seed: { type: 'string', default: '1' }, resident: { type: 'string', default: '40' },
-      datamodel: { type: 'string', default: 'native' },
+      datamodel: { type: 'string', default: 'ecmascript' },
     },
   });
   const wall = Date.now();

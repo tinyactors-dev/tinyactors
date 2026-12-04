@@ -86,10 +86,10 @@ function totals() {
  * in service is never taken out, a load is read again when a car comes
  * back to service), so every scenario is a plausible day.
  */
-export async function play(scenario, { datamodel = 'native', charts } = {}) {
+export async function play(scenario, { datamodel = 'ecmascript', charts } = {}) {
   const { spec, duration } = scenario;
   const clock = new SimulatedClock();
-  const building = new Building({ clock, datamodel, spec, charts });
+  const building = new Building({ clock, datamodels: { [datamodel]: {} }, spec, charts });
   const { host, monitor, names } = building;
   const queue = scenario.events.map((event) => ({ ...event }));
   const result = totals();
@@ -245,7 +245,7 @@ export async function play(scenario, { datamodel = 'native', charts } = {}) {
 }
 
 /** Plays the scenarios of `seeds` on `datamodel` and sums what they saw. */
-export async function playAll(seeds, { datamodel = 'native', charts } = {}) {
+export async function playAll(seeds, { datamodel = 'ecmascript', charts } = {}) {
   const sum = totals();
   const started = performance.now();
   for (const seed of seeds) {

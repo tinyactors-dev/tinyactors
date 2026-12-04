@@ -153,11 +153,18 @@ const ASK_SYSTEM = 'tinyactors-ask';
 
 const HOST_OPTIONS = new Set([
   'system', 'ioProcessors', 'config', 'clock', 'store', 'resident', 'log', 'telemetry', 'services', 'transport',
-  'onDone', 'onError', 'onHandlerError', 'migrated', 'migrationDone', 'datamodel', 'quickjs',
+  'onDone', 'onError', 'onHandlerError', 'migrated', 'migrationDone', 'datamodels',
 ]);
 
+// Options a Host no longer takes, and what replaced each.
+const REPLACED = {
+  datamodel: 'datamodel is gone: a host registers the datamodels its charts declare, ' +
+    'options.datamodels ({ecmascript: {...}, node: {}}; absent, ecmascript alone)',
+  quickjs: 'quickjs is gone: the sandbox\'s limits are options.datamodels.ecmascript ({maxOps, memoryLimit, stackLimit, realm})',
+};
+
 // The direct options a Host's options pass on as given.
-const PASSED = ['clock', 'log', 'telemetry', 'services', 'migrated', 'migrationDone', 'datamodel', 'quickjs'];
+const PASSED = ['clock', 'log', 'telemetry', 'services', 'migrated', 'migrationDone', 'datamodels'];
 
 /** The images of `charts`: a compile result (its `image`), an image's
  * bytes, or an array of them, in order. */
@@ -176,6 +183,7 @@ function imagesOf(charts) {
 function shape(charts, options, restoring) {
   if (options === undefined) options = {};
   if (!plain(options)) throw new TypeError('a Host\'s options are an object');
+  for (const key of Object.keys(REPLACED)) if (Object.hasOwn(options, key)) throw new TypeError(REPLACED[key]);
   onlyKnown(options, HOST_OPTIONS, 'Host option');
   const images = imagesOf(charts);
   const { system, config, ioProcessors, store, resident } = options;

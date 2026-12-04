@@ -9,9 +9,9 @@ import { compileCharts, Host, SimulatedClock } from '@tinyactors/node';
 import catalog from '@tinyactors/node/mcp-tools.json' with { type: 'json' };
 import { argumentsOf, createMCP, tap } from '../index.mjs';
 
-const datamodel = process.env.TA_NAPI_DATAMODEL ?? 'native';
+const datamodel = process.env.TA_NAPI_DATAMODEL ?? 'node';
 
-const order = (version) => `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="order" initial="paying">
+const order = (version) => `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="${datamodel}" name="order" initial="paying">
   <datamodel><data id="amount" expr="_event.data ? _event.data.amount : 0"/><data id="tries" expr="0"/></datamodel>
   <state id="paying">
     <onentry><log label="order" expr="'paying v${version}'"/></onentry>
@@ -34,7 +34,7 @@ async function setup(options = {}) {
   const host = new Host(image(1), t.options({
     system: 'shop',
     config: { system: { ticksPerSecond: 1000 }, telemetry: { flushInterval: 100 } },
-    datamodel,
+    datamodels: { [datamodel]: {} },
     clock,
     services: { payment: (invocation) => ({ amount: invocation.data.amount }) },
   }));

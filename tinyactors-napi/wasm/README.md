@@ -42,7 +42,8 @@ path.
   Node.js 22.3 and Bun 1.4.
 - **A Content Security Policy** that allows the module and the charts'
   expressions: `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`
-  (on quickjs `'wasm-unsafe-eval'` is enough).
+  for a host that registers `node` (`'wasm-unsafe-eval'` is enough for
+  `"ecmascript"` charts, which run on QuickJS).
 - **TypeScript:** the `es2022` and `dom` libs; the types declare
   `Symbol.dispose` and `Disposable` themselves, so no `esnext` lib is
   needed.
@@ -51,9 +52,9 @@ path.
   (built for size, `-Oz`, quickjs in it), is 1150 KiB, 456 KiB with gzip
   and 378 KiB with brotli, as a server sends it; without quickjs it was
   137 KiB with brotli.
-- **quickjs:** `datamodel: 'quickjs'`, the sandbox for charts you do
-  not trust, is in the same module: a page whose policy forbids
-  `'unsafe-eval'` uses it.
+- **QuickJS:** the `"ecmascript"` datamodel, the sandbox for charts you
+  do not trust and what a host registers when it names none, is in the
+  same module: a page whose policy forbids `'unsafe-eval'` uses it.
 
 ## Documentation
 

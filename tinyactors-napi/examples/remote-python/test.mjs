@@ -12,15 +12,15 @@ import { run, test } from '../../test/harness.mjs';
 import { converse } from './run.mjs';
 
 const ROUNDS = 4;
-const DATAMODELS = ['native', 'quickjs'];
+const DATAMODELS = ['ecmascript'];
 
 /** What the value table carries, nested; quickjs drops a property whose
  * value is undefined in what a chart sends, as JSON does (on one host as
- * across two), so only the native datamodel gets one. */
+ * across two), so only the node datamodel gets one. */
 const VALUE = (datamodel) => ({
   int: 42, negative: -7, safe: 2 ** 53 - 1, big: 2n ** 60n, max: 2n ** 64n - 1n, float: 0.25,
   text: 'größe ✓ 🎉', yes: true, no: false, none: null,
-  ...(datamodel === 'native' ? { nothing: undefined } : {}),
+  ...(datamodel === 'node' ? { nothing: undefined } : {}),
   bytes: new Uint8Array([0, 1, 254, 255]), list: [1, [2, [3, { deep: ['x'] }]]], empty: {}, emptyList: [],
 });
 

@@ -112,6 +112,40 @@ test('the snapshot of a restored host is the same bytes', async () => {
   if (!same(again, blob)) throw new Error(`the restored host's snapshot differs (${again.length} bytes, ${blob.length})`);
 });
 
+test('a host of both datamodels snapshots and restores both; its snapshot is the same bytes, and a host without one is refused', async () => {
+  const both = { datamodels: { ecmascript: {}, node: {} } };
+  const clock = new SimulatedClock();
+  let host = new Host([], { ...CONFIG, ...both, clock });
+  host.addImage(image({ portable: counter().replace('datamodel="' + DATAMODEL + '"', 'datamodel="ecmascript"').replace('name="counter"', 'name="portable"'),
+    runtime: counter().replace('datamodel="' + DATAMODEL + '"', 'datamodel="node"').replace('name="counter"', 'name="runtime"') }));
+  const sessions = [];
+  for (const chart of ['portable', 'runtime']) {
+    const session = host.spawn(chart);
+    host.send(session, 'inc', { chart });
+    host.send(session, 'wait');
+    sessions.push(session);
+  }
+  await host.idle();
+  for (const session of sessions) host.send(session, 'inc', 2); // waiting, a payload of each datamodel
+  const blob = host.snapshot();
+  host.close();
+  throws(() => Host.restore(blob, [], { ...CONFIG, datamodels: { ecmascript: {} }, clock }), (error) => {
+    status('TA_ERROR_INVALID')(error);
+    if (!/datamodel node/.test(error.message)) throw new Error(`the message: ${error.message}`);
+  }, 'a host without node');
+  throws(() => Host.restore(blob, [], { ...CONFIG, datamodels: { node: {}, ecmascript: {} }, clock }), status('TA_ERROR_INVALID'), 'another order');
+  const logs = new Logs();
+  host = Host.restore(blob, [], { ...CONFIG, ...both, clock, log: logs.handler });
+  const again = host.snapshot();
+  if (!same(again, blob)) throw new Error(`the restored host's snapshot differs (${again.length} bytes, ${blob.length})`);
+  for (const session of sessions) host.send(session, 'report', 0);
+  clock.increment(1000);
+  await host.idle();
+  host.close();
+  equal(logs.labelled('n').join('|'), '2 [{"chart":"portable"},2] report false|2 [{"chart":"runtime"},2] report false', 'both went on');
+  equal(logs.labelled('late').join('|'), '{"k":1}|{"k":1}', 'both delayed sends');
+});
+
 test('a hibernated actor wakes after a restore', async () => {
   const logs = new Logs();
   const store = new MemoryStore();
@@ -282,8 +316,8 @@ test('restore refuses another system\'s config, another datamodel, another progr
     status('TA_ERROR_INVALID')(error);
     if (!/system t/.test(error.message)) throw new Error(`the message: ${error.message}`);
   }, 'another system');
-  const otherModel = DATAMODEL === 'native' ? 'quickjs' : 'native';
-  throws(() => Host.restore(blob, [], { ...CONFIG, datamodel: otherModel }), status('TA_ERROR_INVALID'), 'another datamodel');
+  const otherModel = DATAMODEL === 'node' ? 'ecmascript' : 'node';
+  throws(() => Host.restore(blob, [], { ...CONFIG, datamodels: { [otherModel]: {} } }), status('TA_ERROR_INVALID'), 'another datamodel');
   // the label: a byte of the package's label changed in the pack
   const label = new TextEncoder().encode(LABEL);
   const at = indexOfBytes(blob, label);

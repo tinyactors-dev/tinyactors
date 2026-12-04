@@ -164,8 +164,7 @@ export class Platform {
     rule.host = new Host(compiled, {
         system: `rule-${owner.id}-${id}`,
         clock: this.clock,
-        datamodel: 'quickjs',
-        quickjs: this.sandbox,
+        datamodels: { ecmascript: this.sandbox },
         ioProcessors: {
           // the customer's alert channel; whatever `target` the rule names,
           // the alert goes to its own customer

@@ -7,9 +7,9 @@ import { History, run } from './main.mjs';
 // the lines between two "--" lines, as a sorted list.
 const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => phase.split('\n').filter(Boolean).sort());
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`8-history, ${datamodel}: a member who joins late reads the channel's history from the store, and a second join adds nobody`, async () => {
-    assert.deepEqual(phases(await run({ datamodel })).slice(0, 2), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })).slice(0, 2), phases([
       '-- ada and bob join and talk',
       'ada joins general and reads nothing yet',
       'bob joins general and reads nothing yet',
@@ -27,9 +27,9 @@ for (const datamodel of ['native', 'quickjs']) {
   });
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`8-history, ${datamodel}: a user who signs out reads the posts made meanwhile from the store when their connection opens, each at the time it was posted`, async () => {
-    assert.deepEqual(phases(await run({ datamodel })).at(-1), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })).at(-1), phases([
       '-- cat signs out, and back in five minutes later',
       'ada sees post 4 from bob at 3:00: lunch at noon',
       'bob sees post 4 from bob at 3:00: lunch at noon',
@@ -48,10 +48,10 @@ class Refusing extends History {
   }
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`8-history, ${datamodel}: a post the store refuses is neither stored nor delivered`, async () => {
     const clock = new SimulatedClock();
-    assert.deepEqual(phases(await run({ datamodel, clock, history: new Refusing(clock) })).slice(0, 2), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} }, clock, history: new Refusing(clock) })).slice(0, 2), phases([
       '-- ada and bob join and talk',
       'ada joins general and reads nothing yet',
       'bob joins general and reads nothing yet',

@@ -259,7 +259,8 @@ function checkImage(module, result, errors) {
   for (let c = 0; c < charts; c++) {
     const count = module.call('ta_web_image_chart', module.env, image, c);
     const w = module.words().slice(module.record, module.record + 4);
-    if (module.string(w[0], w[1]) !== 'ecmascript') continue;
+    const datamodel = module.string(w[0], w[1]);
+    if (datamodel !== 'node' && datamodel !== 'ecmascript') continue;
     const file = module.string(w[2], w[3]);
     for (let e = 0; e < count; e++) {
       module.setWord(0, c);

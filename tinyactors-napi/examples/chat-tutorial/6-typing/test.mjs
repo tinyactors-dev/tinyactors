@@ -6,9 +6,9 @@ import { run } from './main.mjs';
 // the lines between two "--" lines, as a sorted list.
 const phases = (lines) => lines.join('\n').split(/^(?=-- )/m).map((phase) => phase.split('\n').filter(Boolean).sort());
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`6-typing, ${datamodel}: typing is told at most every 3 seconds, and its indicator ends with a post, after 5 seconds, or when the viewer disconnects; a post ends the 3 seconds`, async () => {
-    assert.deepEqual(phases(await run({ datamodel })), phases([
+    assert.deepEqual(phases(await run({ datamodels: { [datamodel]: {} } })), phases([
       '-- ada types three keys',
       'bob sees ada typing in general',
       'cat sees ada typing in general',

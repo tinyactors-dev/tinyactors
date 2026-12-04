@@ -7,7 +7,7 @@ import { Host, TinyactorsError } from '@tinyactors/node';
 import { DATAMODEL, equal, hostWith, image, processor, scxml, status, throws } from './charts.mjs';
 import { run, test } from './harness.mjs';
 
-const NATIVE = { datamodel: 'native' };
+const NATIVE = { datamodels: { node: {} } };
 
 /** A host on the datamodel under test running `charts`, its <log> lines
  * as `label: text`. */
@@ -153,7 +153,8 @@ test('a script\'s top-level var is a variable of the session, kept between its r
   same(await lines(chart, [['go'], ['go'], ['go']]), ['n: 1 1', 'n: 2 2', 'n: 3 3'], 'three runs');
 });
 
-test('the native datamodel refuses a script\'s top-level let, const and class: error.execution, naming <data>', async () => {
+test('the node datamodel refuses a script\'s top-level let, const and class: error.execution, naming <data>', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const chart = scxml('c', `
     <datamodel><data id="n" expr="0"/></datamodel>
     <script>const LIMIT = 2;</script>
@@ -169,7 +170,8 @@ test('the native datamodel refuses a script\'s top-level let, const and class: e
     [refusal('LIMIT'), refusal('k'), refusal('K'), 'n: 2', refusal('k')], 'each refused, a block\'s own declarations not');
 });
 
-test('the native datamodel: helpers see no session variable, and are their chart\'s alone', async () => {
+test('the node datamodel: helpers see no session variable, and are their chart\'s alone', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const one = scxml('one', `
     <datamodel><data id="n" expr="1"/></datamodel>
     <script>function whose() { return 'one'; } function reads() { return n; }</script>
@@ -194,7 +196,8 @@ test('the native datamodel: helpers see no session variable, and are their chart
   same(logged, ['one: one 0', 'two: two', 'three: undefined', 'error: ReferenceError: n is not defined'], 'three charts');
 });
 
-test('the native datamodel: a function a script of executable content declares is that run\'s', async () => {
+test('the node datamodel: a function a script of executable content declares is that run\'s', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const chart = scxml('c', `
     <datamodel><data id="n" expr="0"/></datamodel>
     <state id="s">
@@ -247,7 +250,7 @@ test('the system variables are each session\'s own, _ioprocessors one object per
     equal(processors.scxml.location, processors[scxmlType].location, `session ${i}: the short name`);
     equal('urn:out' in processors, true, `session ${i}: the config's processor`);
     equal(same, true, `session ${i}: one object`);
-    if (DATAMODEL === 'native') equal(frozen, true, `session ${i}: frozen`); // quickjs's is not
+    if (DATAMODEL === 'node') equal(frozen, true, `session ${i}: frozen`); // quickjs's is not
   }
   equal(seen.find(([id]) => id === String(b.id))[1], 'named', 'the spawn\'s name');
 });
@@ -282,7 +285,7 @@ test('XML content is a document: elements, attributes, text, and a copy of it in
     'missing: null',
     'json: 2',
     'string: [some spaced text]',
-    `copied: ${DATAMODEL === 'native'}`, // quickjs shares values within its runtime; the native one copies
+    `copied: ${DATAMODEL === 'node'}`, // quickjs shares values within its runtime; the native one copies
     'received: two',
   ], 'the document');
 });
@@ -303,7 +306,8 @@ test('XML content larger than the parser\'s 4 KB input window is read whole', as
   same(await lines(chart), ['count: 600', 'last: 599 item 599'], 'the document');
 });
 
-test('the native datamodel: data from the application is the chart\'s own, of its realm, and a copy', async () => {
+test('the node datamodel: data from the application is the chart\'s own, of its realm, and a copy', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const chart = scxml('c', `
     <state id="s">
       <transition event="go">
@@ -322,7 +326,8 @@ test('the native datamodel: data from the application is the chart\'s own, of it
   same(await lines(withParams, [], { ...NATIVE, params: { p: [1, 2] } }), ['params: true,2'], 'spawn params override <data>');
 });
 
-test('the native datamodel: _event is frozen, kept until the next event, its data the payload\'s value', async () => {
+test('the node datamodel: _event is frozen, kept until the next event, its data the payload\'s value', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const chart = scxml('c', `
     <datamodel><data id="first" expr="null"/></datamodel>
     <state id="s">
@@ -372,7 +377,8 @@ test('actor.context: each variable as a neutral value (to_wire)', async () => {
   equal('nothing' in result.variables && result.variables.nothing === undefined, true, 'undefined stays undefined, apart from null');
 });
 
-test('the native datamodel: a value that cannot cross is refused at the input, the Host included', async () => {
+test('the node datamodel: a value that cannot cross is refused at the input, the Host included', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const host = hostWith({ c: scxml('c', '<state id="s"/>') }, NATIVE);
   const session = host.spawn(host.chart('c'));
   for (const [value, name] of [[() => 1, 'a function'], [new Map(), 'a Map'], [new Date(0), 'a Date'], [host, 'the Host'],
@@ -394,7 +400,8 @@ test('the native datamodel: a value that cannot cross is refused at the input, t
   host.close();
 });
 
-test('the native datamodel: charts run in a context of their own, never the application\'s realm', async () => {
+test('the node datamodel: charts run in a context of their own, never the application\'s realm', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   globalThis.tinyactorsProbe = 'the application\'s';
   try {
     const chart = scxml('c', `
@@ -411,7 +418,8 @@ test('the native datamodel: charts run in a context of their own, never the appl
   }
 });
 
-test('the native datamodel: a send\'s data is the payload\'s value copied into the application\'s realm, once', async () => {
+test('the node datamodel: a send\'s data is the payload\'s value copied into the application\'s realm, once', async () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   const chart = scxml('c', `
     <datamodel><data id="o" expr="({list: [1, 2]})"/></datamodel>
     <state id="s"><onentry><send event="out" type="urn:out" target="x" namelist="o"/></onentry></state>`);
@@ -428,7 +436,8 @@ test('the native datamodel: a send\'s data is the payload\'s value copied into t
   same(seen, [true, true, true], 'the same object each read; an array of the application\'s realm');
 });
 
-test('the native datamodel: a typed method is never called from a chart, which cannot reach the Host', () => {
+test('the node datamodel: a typed method is never called from a chart, which cannot reach the Host', () => {
+  if (DATAMODEL !== 'node') return; // the node datamodel's own, run on its pass
   // A run is the only place core refuses ta_host_post with TA_ERROR_STATE,
   // and on the native datamodel no application code runs inside one: the
   // Host, like every function and class instance, does not cross into a

@@ -147,7 +147,7 @@ async function measure({ defaultMaxOps }) {
     }
   }
   console.log(`another customer's alert waited ${(await neighbourDelay(SANDBOX)).toFixed(1)} ms behind it`);
-  for (const datamodel of ['quickjs', 'native']) {
+  for (const datamodel of ['ecmascript', 'node']) {
     for (const declaring of [false, true]) {
       const cost = await costPerDevice(datamodel, 2000, { declaring });
       console.log(`${datamodel}${declaring ? ', a script that declares' : ''}: per device ${cost.regionPerDevice} B of region ` +

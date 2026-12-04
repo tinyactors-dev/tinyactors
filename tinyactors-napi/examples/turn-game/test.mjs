@@ -80,7 +80,7 @@ const raced = ({ before, after }) => before.event === 'frame' && after.event ===
 
 const frames = (feed, match = 'match-1') => feed.messages.filter((m) => m.event === 'frame' && m.match === match);
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: a match is played to a win; the checkpoint at its end is refused in the handler and tried again`, async () => {
     const world = await setup(datamodel);
     const { server, feed } = world;

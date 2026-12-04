@@ -67,7 +67,7 @@ test('memory leaves out the pages of mapped files the kernel reclaims', { skip: 
   assert.ok(memory() >= before, `memory fell from ${before} B to ${memory()} B`);
 });
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['node', 'ecmascript']) {
   for (const tracing of [true, false]) {
     test(`${datamodel}, tracing ${tracing ? 'on' : 'off'}: each core column is what the core's definitions give`, async () => {
       const directory = mkdtempSync(join(tmpdir(), 'tinyactors-memory-'));
@@ -99,7 +99,7 @@ async function check(image, datamodel, tracing) {
     assert.equal(row.reserved, reservation(image, what, tracing), `${key}: core reserved`);
     // every pool the row fills was sized for it: none grew
     assert.deepEqual(row.grown, [], `${key}: pools that grew`);
-    if (datamodel === 'native') assert.equal(row.quickjs, undefined, `${key}: quickjs on a native host`);
+    if (datamodel === 'node') assert.equal(row.quickjs, undefined, `${key}: quickjs on a node host`);
     else assert.ok(row.quickjs > 0, `${key}: quickjs ${row.quickjs} B`);
     assert.equal(typeof row.process, 'number', `${key}: process`); // the machine's: never asserted
   }
@@ -109,10 +109,10 @@ async function check(image, datamodel, tracing) {
   assert.equal(waiting.used, units.event, 'a message waiting uses its event');
   assert.equal(waiting.reserved, units.event, 'a message reserves its event');
   // quickjs keeps the event an actor handled last, as its _event, in the
-  // core's pool until the next one (the native datamodel detaches it): one
+  // core's pool until the next one (the node datamodel detaches it): one
   // more event on quickjs for the delayed sends' actor, one per actor after
   // an event
-  const kept = datamodel === 'quickjs' ? 1 : 0;
+  const kept = datamodel === 'ecmascript' ? 1 : 0;
   assert.deepEqual(pending.pools, { actors: 0, events: COUNT + kept, timers: COUNT });
   assert.equal(pending.used, units.timer + units.event, 'a delayed send uses its timer and its message');
   assert.equal(pending.reserved, units.timer + units.event, 'a delayed send reserves its timer and its message');

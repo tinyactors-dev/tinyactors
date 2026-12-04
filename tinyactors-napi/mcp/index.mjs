@@ -196,7 +196,7 @@ export function createMCP(systems, options = {}) {
     return snap;
   };
 
-  // A copy of a snapshot: the same system, config and datamodel, stand-ins
+  // A copy of a snapshot: the same system, config and datamodels, stand-ins
   // for the world (tinyactors-core/mcp/README.md, "Copies and stand-ins").
   function copyOf(snap, { record, services = {} } = {}) {
     const s = system(snap.system);
@@ -224,7 +224,7 @@ export function createMCP(systems, options = {}) {
       }]));
     }
     const copyOptions = {
-      system: given.system, config: given.config, datamodel: given.datamodel, quickjs: given.quickjs,
+      system: given.system, config: given.config, datamodels: given.datamodels,
       ...standIns,
       transport: (send) => { record?.sends.push(`transport ${send.event}`); },
       clock: new SimulatedClock(),

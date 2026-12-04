@@ -173,7 +173,7 @@ static napi_value ta_napi_effect_address(napi_env env, const ta_napi_view *view,
     return ta_napi_address_new(env, text);
 }
 
-/* The send's data: undefined without a payload; the native datamodel's
+/* The send's data: undefined without a payload; the node datamodel's
  * the payload row's value (retained by core until the ack) copied into the
  * application's realm on first read, an XML node as its text; quickjs's
  * decoded from its CBOR (a view of quickjs's memory until its next call,
@@ -182,9 +182,8 @@ static napi_value ta_napi_effect_data(napi_env env, const ta_napi_view *view) {
     ta_napi_host *host = view->host;
     ta_payload payload = (ta_payload)ta_host_effect_number(host->host, view->index, TA_EFFECT_FIELD_PAYLOAD);
     uint32_t datamodel = (uint32_t)ta_host_effect_number(host->host, view->index, TA_EFFECT_FIELD_DATAMODEL);
-    if (payload == 0 || datamodel == TA_NIL) return ta_napi_undefined(env);
-    if (host->datamodel == TA_NAPI_DATAMODEL_NATIVE) return ta_napi_native_exported(&host->native, payload);
-    if (host->quickjs == NULL) return ta_napi_undefined(env);
+    if (payload == 0 || datamodel >= host->datamodel_count) return ta_napi_undefined(env);
+    if (host->kinds[datamodel] == TA_NAPI_DATAMODEL_NODE) return ta_napi_native_exported(&host->native, payload);
     ta_bytes cbor;
     ta_status status = ta_datamodel_ecmascript_payload_to_cbor(host->quickjs, payload, &cbor);
     if (status != TA_OK) return ta_napi_throw(env, &(ta_napi_refusal){status, "the send's data could not be read"});
@@ -360,7 +359,7 @@ static ta_napi_replied ta_napi_send_reply(napi_env env, ta_napi_view *view, cons
         return TA_NAPI_REPLY_ENDED;
     }
     ta_napi_replied replied = TA_NAPI_REPLY_REFUSED;
-    ta_napi_payload_for payload = {event.session, {0, 0}, answer->data, 0};
+    ta_napi_payload_for payload = {event.session, {0, 0}, answer->data, 0, TA_NIL};
     if (ok && answer->name == NULL) event.flags = TA_EVENT_IN_ERROR_COMMUNICATION; /* the name is not repeated */
     else if (ok)
         ok = ta_napi_text_of(env, answer->name, &name_text) && ta_napi_optional_text(env, type, &type_text) &&
@@ -376,10 +375,10 @@ static ta_napi_replied ta_napi_send_reply(napi_env env, ta_napi_view *view, cons
         event.data = payload.payload;
         ta_status status = ta_host_send(host->host, &event);
         if (status == TA_ERROR_STALE) { /* the sender ended: nobody to tell */
-            ta_napi_host_payload_release(host, payload.payload); /* still ours */
+            ta_napi_host_payload_release(host, payload.payload, payload.datamodel); /* still ours */
             replied = TA_NAPI_REPLY_ENDED;
         } else if (status != TA_OK) {
-            ta_napi_host_payload_release(host, payload.payload); /* still ours */
+            ta_napi_host_payload_release(host, payload.payload, payload.datamodel); /* still ours */
             ta_napi_throw(env, &(ta_napi_refusal){status, answer->name ? "the answer was refused" : "the failure was refused"});
         } else if (ta_napi_view_flag(env, view, answer->name ? TA_NAPI_VIEW_ANSWERED : TA_NAPI_VIEW_FAILED)) {
             replied = TA_NAPI_REPLY_DELIVERED;
@@ -1043,7 +1042,7 @@ static bool ta_napi_invocation_post(napi_env env, ta_napi_invocation *invocation
               (what->name == NULL || ta_napi_text_of(env, what->name, &name_text)) &&
               ta_napi_optional_text(env, traceparent, &trace_text) &&
               (what->sendid == NULL || ta_napi_optional_text(env, what->sendid, &sendid_text));
-    ta_napi_payload_for payload = {event.session, {0, 0}, what->data, 0};
+    ta_napi_payload_for payload = {event.session, {0, 0}, what->data, 0, TA_NIL};
     if (ok && !failure) ok = ta_napi_host_payload(env, host, &payload);
     if (ok) {
         event.name = name_text.view;
@@ -1052,7 +1051,7 @@ static bool ta_napi_invocation_post(napi_env env, ta_napi_invocation *invocation
         event.data = payload.payload;
         ta_status status = ta_host_send(host->host, &event);
         if (status != TA_OK) {
-            ta_napi_host_payload_release(host, payload.payload); /* still ours */
+            ta_napi_host_payload_release(host, payload.payload, payload.datamodel); /* still ours */
             ta_napi_throw(env, &(ta_napi_refusal){status, what->flags & TA_EVENT_IN_INVOKE_DONE ? "the done was refused"
                                                           : failure                            ? "the failure was refused"
                                                                                                : "the event was refused"});

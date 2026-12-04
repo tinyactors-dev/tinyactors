@@ -42,14 +42,17 @@ module NodeAPI
   # What of that set `mise run test` runs now: the suites (`--suite`) and
   # the datamodels (the differential run), by the driver's names
   # (tinyactors-test/docs/driver.md, "Datamodels"): "node", the runtime
-  # datamodel, and "quickjs". M5 is the whole suite (it adds no case to
-  # M4): every protocol vector and every scenario on both datamodels, and
-  # the W3C suite on quickjs (the runner leaves it out on "node"), and all
-  # of it passes under node and bun (docs/plan.xml, p2-w3c).
-  GATE = { suites: %w[protocol scenarios w3c], datamodels: %w[node quickjs] }.freeze
-  # The datamodels `mise run conform` runs the suite on: both, unless
+  # datamodel, and "quickjs" (the host's "ecmascript"). M5 is the whole
+  # suite (it adds no case to M4): every protocol vector and every scenario
+  # on both datamodels, and the W3C suite on quickjs (the runner leaves it
+  # out on "node"), and all of it passes under node and bun (docs/plan.xml,
+  # p2-w3c). `mise run conform` runs the suite on both, unless
   # TA_NAPI_DATAMODELS names some (the test task's gate does).
-  DATAMODELS = %w[native quickjs].freeze
+  GATE = { suites: %w[protocol scenarios w3c], datamodels: %w[node quickjs] }.freeze
+  # The datamodels the package's own tests, examples and gates run on, by
+  # the names a host registers (TA_NAPI_DATAMODEL, test/runtime.mjs): the
+  # runtime's "node" and QuickJS's "ecmascript".
+  DATAMODELS = %w[node ecmascript].freeze
 
   # Core's libraries the addon links, from its amalgamation: the host and
   # the layers below it, the runtime (the compiler, ta_runtime_malloc) with
@@ -177,7 +180,7 @@ module NodeAPI
       return
     end
     RUNTIMES.each do |runtime|
-      puts "remote-python: #{runtime}, native and quickjs, against #{python}"
+      puts "remote-python: #{runtime}, node and ecmascript, against #{python}"
       run(pinned(runtime), REMOTE_PYTHON.join('test.mjs').to_s, env: env)
     end
   end

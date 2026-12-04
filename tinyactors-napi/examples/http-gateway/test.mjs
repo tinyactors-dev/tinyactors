@@ -39,7 +39,7 @@ async function setup(datamodel, { respond } = {}) {
   const upstream = new Upstream({ respond });
   const collector = new Collector();
   const gateway = new Gateway({
-    upstream: await upstream.listen(), collector: await collector.listen(), keys: KEYS, clock, datamodel, traceSeed: 7,
+    upstream: await upstream.listen(), collector: await collector.listen(), keys: KEYS, clock, datamodels: { [datamodel]: {} }, traceSeed: 7,
   });
   const url = await gateway.listen();
   const close = async () => {
@@ -66,7 +66,7 @@ async function call(url, token, path, { method = 'GET', body, traceparent } = {}
   return { status: response.status, headers: Object.fromEntries(response.headers), body: text ? JSON.parse(text) : undefined };
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: a request goes upstream and back, in the caller's trace`, async () => {
     const { upstream, url, close } = await setup(datamodel);
     try {

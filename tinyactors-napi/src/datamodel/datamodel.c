@@ -1551,7 +1551,7 @@ bool ta_napi_native_restore(ta_napi_native *native, ta_bytes bytes) {
 static const ta_datamodel_vtable ta_napi_vtable = {
     .size = sizeof(ta_datamodel_vtable),
     .flags = TA_DATAMODEL_EVENT_DETACHABLE,
-    .name = "ecmascript",
+    .name = "node",
     .chart_attach = ta_napi_chart_attach,
     .chart_detach = ta_napi_chart_detach,
     .create = ta_napi_create,

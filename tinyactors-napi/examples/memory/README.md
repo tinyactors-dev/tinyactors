@@ -8,7 +8,7 @@ prints whole bytes per thing.
 ```sh
 node examples/memory/main.mjs                       # or: bun examples/memory/main.mjs
 node examples/memory/main.mjs --counts 1000000
-node examples/memory/main.mjs --datamodel quickjs --quickjs-memory-limit 8589934592
+node examples/memory/main.mjs --datamodel ecmascript --quickjs-memory-limit 8589934592
 node examples/memory/main.mjs --chart my-chart.scxml --data '{"text": "a longer message"}'
 ```
 
@@ -132,7 +132,7 @@ heap does not hold a million resident actors after an event:
 | Option | Default | What it changes |
 |---|---|---|
 | `--counts N,N,...` | 100000 | how many of each it makes, one table per count |
-| `--datamodel native\|quickjs` | `native` | the datamodel |
+| `--datamodel node\|ecmascript` | `node` | the datamodel |
 | `--no-tracing` | tracing on | the host's `tracing` |
 | `--chart file.scxml` | a counter | the chart of the actors it measures |
 | `--data JSON` | `{"text": "hello"}` | the data of each message and delayed send |
@@ -175,9 +175,9 @@ machine with nothing else running (2026-11-25; Intel Xeon @ 2.10GHz,
 ```sh
 for runtime in node bun; do
   $runtime examples/memory/main.mjs --counts 10000,100000,1000000,2000000,4000000 \
-    --datamodel native --csv examples/memory/results/2026-11-25.csv
+    --datamodel node --csv examples/memory/results/2026-11-25.csv
   $runtime examples/memory/main.mjs --counts 10000,100000,1000000,2000000,4000000 \
-    --datamodel quickjs --quickjs-memory-limit 8589934592 --csv examples/memory/results/2026-11-25.csv
+    --datamodel ecmascript --quickjs-memory-limit 8589934592 --csv examples/memory/results/2026-11-25.csv
 done
 ```
 

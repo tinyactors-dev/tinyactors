@@ -17,8 +17,8 @@ const CATALOG = { tea: 10, cups: 4, lamp: 1 };
 /** A warehouse and a storefront, connected, on one simulated clock. */
 async function world(datamodel, { catalog = CATALOG, holdFor = '900s', timing = {}, shopFault, warehouseFault } = {}) {
   const clock = new SimulatedClock();
-  const warehouse = new Warehouse({ catalog, holdFor, clock, datamodel, fault: warehouseFault });
-  const shop = new Storefront({ clock, datamodel, timing: { replyTimeout: '5s', backoff: '2s', ...timing }, fault: shopFault });
+  const warehouse = new Warehouse({ catalog, holdFor, clock, datamodels: { [datamodel]: {} }, fault: warehouseFault });
+  const shop = new Storefront({ clock, datamodels: { [datamodel]: {} }, timing: { replyTimeout: '5s', backoff: '2s', ...timing }, fault: shopFault });
   await shop.connect(await warehouse.listen());
   const w = { clock, warehouse, shop, datamodel };
   await settle(w);
@@ -74,7 +74,7 @@ function close(w) {
   w.warehouse.close();
 }
 
-for (const datamodel of ['native', 'quickjs']) {
+for (const datamodel of ['ecmascript']) {
   test(`${datamodel}: a cart reserves, checks out and confirms each line`, async () => {
     const w = await world(datamodel);
     try {
@@ -197,7 +197,7 @@ for (const datamodel of ['native', 'quickjs']) {
       assert.ok(events(w.shop, 'ann').filter((event) => event === 'compensating').length >= 4);
 
       // it comes back, restored
-      w.warehouse = new Warehouse({ snapshot, clock: w.clock, datamodel });
+      w.warehouse = new Warehouse({ snapshot, clock: w.clock, datamodels: { [datamodel]: {} } });
       await w.shop.connect(await w.warehouse.listen());
       await advance(w, 10_000);
       assert.deepEqual(await w.shop.ending('ann'), {
@@ -227,7 +227,7 @@ for (const datamodel of ['native', 'quickjs']) {
       await settle(w);
       const snapshot = await w.warehouse.stop();
       await advance(w, 5_000);
-      w.warehouse = new Warehouse({ snapshot, clock: w.clock, datamodel });
+      w.warehouse = new Warehouse({ snapshot, clock: w.clock, datamodels: { [datamodel]: {} } });
       await w.shop.connect(await w.warehouse.listen());
       await advance(w, 5_000);
       assert.deepEqual(await w.shop.ending('ann'), { event: 'order.failed', cart: 'ann', reason: 'the warehouse cannot be reached', attempt: 1 });

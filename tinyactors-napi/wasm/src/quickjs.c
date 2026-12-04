@@ -24,6 +24,12 @@ TA_WEB_EXPORT int32_t ta_web_quickjs_payload(ta_web_host *host) {
     return status;
 }
 
+/* One reference less on a quickjs payload JavaScript holds (one it made
+ * and core refused, or a record's): quickjs's release. */
+TA_WEB_EXPORT void ta_web_quickjs_drop(ta_web_host *host, uint32_t low, uint32_t high) {
+    ta_web_payload_refused(host, (uint64_t)low | (uint64_t)high << 32, TA_WEB_DATAMODEL_QUICKJS);
+}
+
 /* A payload's value as CBOR (ta_datamodel_ecmascript_payload_to_cbor):
  * its bytes in the record's words 0-1, a view of quickjs's memory until
  * its next call. */

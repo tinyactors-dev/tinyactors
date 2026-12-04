@@ -46,8 +46,12 @@ const MIGRATE_WAKE = 1;
 const NEXT = { YIELD: 0, IDLE: 1, EXHAUSTED: 2, FAULT: 3, REFUSED: 4 };
 const OUTPUT = { METRICS: 1, BLOB: 2, SNAPSHOT: 3, CONFIG: 4, TRACES: 5, LOGS: 6 };
 const TAKE_REFUSED = 0xFFFFFFFF;
-const DATAMODEL_NATIVE = 1, DATAMODEL_QUICKJS = 2;
-const EVENT_WORDS = 20;
+// a datamodel's kind (wasm/src/web.h, TA_WEB_DATAMODEL_*), and the names
+// options.datamodels and a snapshot's state give them
+const DATAMODEL_NONE = 0, DATAMODEL_NODE = 1, DATAMODEL_QUICKJS = 2;
+const DATAMODEL_KINDS = { ecmascript: DATAMODEL_QUICKJS, node: DATAMODEL_NODE };
+const STATE_KEYS = { [DATAMODEL_QUICKJS]: 'quickjs', [DATAMODEL_NODE]: 'node' };
+const EVENT_WORDS = 21;
 const SLICE = 256;
 const CONFIG_ERROR = 8192;
 // The longest delay setTimeout keeps (2^31 - 1 ms); a deadline further away
@@ -65,7 +69,7 @@ const POOLS = [
 ];
 
 const KNOWN_OPTIONS = ['ioProcessors', 'transport', 'log', 'clock', 'telemetry', 'wake', 'migrated', 'migrationDone',
-  'services', 'datamodel', 'quickjs', 'done', 'error', 'handlerError', 'idle'];
+  'services', 'datamodels', 'done', 'error', 'handlerError', 'idle'];
 const HANDLER_FUNCTIONS = ['log', 'transport', 'telemetry', 'wake', 'migrated', 'migrationDone', 'done', 'error', 'handlerError',
   'idle'];
 const HANDLER_MAPS = ['ioProcessors', 'services'];
@@ -149,9 +153,9 @@ class HostState {
     this.telemetry = false;
     this.simulated = null; // a SimulatedClock's state
     this.processors = 0;
-    this.datamodelName = 'native';
-    this.native = null; // the native datamodel (datamodel.mjs)
-    this.quickjs = null; // or quickjs's (quickjs.mjs)
+    this.kinds = []; // the registered datamodels' kinds, in order: an effect's DATAMODEL indexes it
+    this.native = null; // the node datamodel (datamodel.mjs), when registered
+    this.quickjs = null; // quickjs's (quickjs.mjs), when registered
     this.effective = null;
     this.taken = null;
     this.endings = null;
@@ -299,32 +303,44 @@ class HostState {
   // application's realm.
   data(index) {
     const payload = this.number(index, FIELD.PAYLOAD);
-    if (payload === 0n || this.word(index, FIELD.DATAMODEL) === NIL) return undefined;
-    return this.exported(payload);
+    const datamodel = this.word(index, FIELD.DATAMODEL);
+    if (payload === 0n || datamodel === NIL) return undefined;
+    return this.exported(payload, this.kinds[datamodel]);
   }
 
-  exported(payload) {
-    if (this.quickjs !== null) return this.quickjs.exported(payload);
-    return this.native === null ? undefined : this.native.exported(payload);
+  exported(payload, kind) {
+    if (kind === DATAMODEL_QUICKJS) return this.quickjs.exported(payload);
+    return kind === DATAMODEL_NODE ? this.native.exported(payload) : undefined;
   }
 
-  // The payload a value is for the target's datamodel: 0n for none
-  // (undefined), a TypeError for a chart whose datamodel takes no data.
-  // `target` is {session} or {segment, chart}.
-  payload(value, target) {
-    if (value === undefined) return 0n;
+  // The datamodel kind of a session's or a chart's datamodel
+  // (DATAMODEL_NONE for one that takes no data), TA_ERROR_STALE for a
+  // session that does not live. `target` is {session} or {segment, chart}.
+  kindOf(target) {
     const module = this.module;
     module.setWord64(0, target.session ?? 0n);
     module.setWord(2, target.segment ?? 0);
     module.setWord(3, target.chart ?? 0);
-    const takes = this.fn.ta_web_host_takes_data(this.pointer);
-    if (takes === TA_ERROR_STALE) throw refusal('TA_ERROR_STALE', 'no live session takes this data');
-    if (takes !== 1) throw new TypeError('the chart\'s datamodel takes no data');
-    return (this.quickjs ?? this.native).payload(value);
+    return this.fn.ta_web_host_takes_data(this.pointer);
   }
 
-  release(payload) {
-    if (payload !== 0n && this.open) this.fn.ta_web_payload_drop(this.pointer, Number(payload & 0xFFFFFFFFn), Number(payload >> 32n));
+  // The payload a value is for the target's datamodel, and that
+  // datamodel's kind: [0n, NONE] for none (undefined), a TypeError for a
+  // chart whose datamodel takes no data. `target` is {session} or
+  // {segment, chart}.
+  payload(value, target) {
+    if (value === undefined) return [0n, DATAMODEL_NONE];
+    const kind = this.kindOf(target);
+    if (kind === TA_ERROR_STALE) throw refusal('TA_ERROR_STALE', 'no live session takes this data');
+    if (kind === DATAMODEL_QUICKJS) return [this.quickjs.payload(value), kind];
+    if (kind === DATAMODEL_NODE) return [this.native.payload(value), kind];
+    throw new TypeError('the chart\'s datamodel takes no data');
+  }
+
+  release(payload, kind) {
+    if (payload === 0n || !this.open) return;
+    const drop = kind === DATAMODEL_QUICKJS ? 'ta_web_quickjs_drop' : 'ta_web_payload_drop';
+    this.fn[drop](this.pointer, Number(payload & 0xFFFFFFFFn), Number(payload >> 32n));
   }
 
   // ---- promises a handler returned ----
@@ -834,6 +850,7 @@ function eventWords(words, at, event) {
   const invocation = event.invocation ?? 0n;
   words[at + 18] = Number(invocation & 0xFFFFFFFFn);
   words[at + 19] = Number(invocation >> 32n);
+  words[at + 20] = event.kind ?? DATAMODEL_NONE; // the data's datamodel, for its release on a refusal
 }
 
 // ---- thin views ------------------------------------------------------------------------------
@@ -1002,7 +1019,7 @@ function replyTo(send, answer, view = viewOf(send)) {
       event.origintype = module.text(scratch, optionalText(type, 'a processor\'s type is a string'));
       event.origin = module.text(scratch, optionalText(addressText(answer.origin), 'an origin is an address, a string or an Address'));
       event.raw = module.text(scratch, optionalText(answer.raw, 'raw is the message as read, a string'));
-      event.data = state.payload(answer.data, { session });
+      [event.data, event.kind] = state.payload(answer.data, { session });
     }
     eventWords(module.words(), module.record, event);
     const status = state.fn.ta_web_host_send(state.pointer);
@@ -1203,7 +1220,7 @@ function postInvocation(state, what) {
       traceparent: module.text(scratch, optionalText(traceparent, 'a traceparent is W3C text, a string, or null for a new trace')),
       sendid: what.sendid === undefined ? undefined : module.text(scratch, optionalText(what.sendid, 'a sendid is a string')),
     };
-    if (!failure) event.data = host.payload(what.data, { session: state.session });
+    if (!failure) [event.data, event.kind] = host.payload(what.data, { session: state.session });
     eventWords(module.words(), module.record, event);
     const status = host.fn.ta_web_host_send(host.pointer);
     if (status !== TA_OK) {
@@ -1414,17 +1431,38 @@ function readHandlers(options) {
   return handlers;
 }
 
-// The quickjs option's limits, checked as the addon checks them, as the
-// record's words 10-15 of ta_web_host_new (wasm/src/host.c,
+// The ecmascript datamodel's options, checked as the addon checks them, as
+// the record's words 10-15 of ta_web_host_new (wasm/src/host.c,
 // ta_web_quickjs_config): maxOps, memoryLimit, stackLimit, realm.
 function checkQuickjs(given) {
   if (given === undefined) return;
-  if (given === null || typeof given !== 'object') throw new TypeError('quickjs is an object of the sandbox\'s limits');
-  onlyKnown(given, ['maxOps', 'memoryLimit', 'stackLimit', 'realm'], 'quickjs option');
-  if (given.maxOps !== undefined) countOf(given.maxOps, 'quickjs.maxOps is an integer from 0 to 2^32-1');
-  if (given.memoryLimit !== undefined) countOf(given.memoryLimit, 'quickjs.memoryLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
-  if (given.stackLimit !== undefined) countOf(given.stackLimit, 'quickjs.stackLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
-  if (given.realm !== undefined && given.realm !== 'shared' && given.realm !== 'isolated') throw new TypeError('quickjs.realm is "shared" or "isolated"');
+  if (given === null || typeof given !== 'object') throw new TypeError('datamodels.ecmascript is an object of the sandbox\'s limits');
+  onlyKnown(given, ['maxOps', 'memoryLimit', 'stackLimit', 'realm'], 'datamodels.ecmascript option');
+  if (given.maxOps !== undefined) countOf(given.maxOps, 'datamodels.ecmascript.maxOps is an integer from 0 to 2^32-1');
+  if (given.memoryLimit !== undefined) countOf(given.memoryLimit, 'datamodels.ecmascript.memoryLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
+  if (given.stackLimit !== undefined) countOf(given.stackLimit, 'datamodels.ecmascript.stackLimit is a safe integer of bytes, 0 or more', Number.MAX_SAFE_INTEGER);
+  if (given.realm !== undefined && given.realm !== 'shared' && given.realm !== 'isolated') throw new TypeError('datamodels.ecmascript.realm is "shared" or "isolated"');
+}
+
+// options.datamodels as [kind, its options] in the given order: absent,
+// ecmascript alone; otherwise an object naming at least one, each known.
+function datamodelsOf(given) {
+  if (given === undefined) return [[DATAMODEL_QUICKJS, undefined]];
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
+    throw new TypeError('datamodels is an object naming the datamodels a host registers: {ecmascript: {...}, node: {}}');
+  }
+  const names = Object.keys(given);
+  if (names.length === 0) throw new TypeError('datamodels names at least one datamodel');
+  onlyKnown(given, Object.keys(DATAMODEL_KINDS), 'datamodel');
+  return names.map((name) => {
+    const options = given[name];
+    if (name === 'ecmascript') checkQuickjs(options);
+    else if (options !== undefined) {
+      if (options === null || typeof options !== 'object') throw new TypeError(`datamodels.${name} is an object`);
+      onlyKnown(options, [], `datamodels.${name} option`);
+    }
+    return [DATAMODEL_KINDS[name], options];
+  });
 }
 
 function quickjsWords(given) {
@@ -1508,8 +1546,9 @@ function makeHost(state, config, pack, limits) {
     // in no other host (a restore keeps its snapshot's)
     let packed = pack === null ? globalThis.crypto.getRandomValues(new Uint32Array(2)) : [0, 0];
     if (pack !== null) packed = module.copyIn(scratch, pack); // 8-aligned, as a pack's parts need
-    const datamodel = state.quickjs !== null ? DATAMODEL_QUICKJS : DATAMODEL_NATIVE;
-    module.words().set([at, length, state.id, datamodel, room, CONFIG_ERROR, packed[0], packed[1], 0, 0, ...quickjsWords(limits)], module.record);
+    const kinds = state.kinds;
+    module.words().set([at, length, state.id, kinds.length, room, CONFIG_ERROR, packed[0], packed[1], kinds[0] ?? 0, kinds[1] ?? 0,
+      ...quickjsWords(limits)], module.record);
     const pointer = module.call(pack === null ? 'ta_web_host_new' : 'ta_web_host_restore', module.env) >>> 0;
     const w = module.words().slice(module.record, module.record + 9);
     const status = w[0] | 0;
@@ -1518,6 +1557,15 @@ function makeHost(state, config, pack, limits) {
       if (pack !== null && w[2] === 2) {
         throw refusal('TA_ERROR_INVALID', 'a snapshot of @tinyactors/node: a snapshot restores only in the package that made it, ' +
           'of the same version (it is the host\'s memory); move actors between the packages as hibernation blobs');
+      }
+      if (pack !== null && w[2] === 0 && w[8] > 0) { // a restore core refused: a datamodel the host lacks says so
+        let datamodels = null;
+        try {
+          datamodels = cbor.read(module, scratch, w[7], w[8]);
+        } catch {
+          datamodels = null;
+        }
+        if (datamodels !== null) restoreDatamodels(state, datamodels, false);
       }
       if (pack !== null && (w[2] === 1 || (status === TA_ERROR_INVALID && w[1] === 0))) {
         throw refusal('TA_ERROR_INVALID', 'not a snapshot of a Host of @tinyactors/wasm');
@@ -1546,22 +1594,27 @@ function makeHost(state, config, pack, limits) {
   });
 }
 
-const STATE_KEYS = ['native', 'quickjs'];
-
-// The datamodel's state back: {"native": ...} or {"quickjs": bytes}, the
-// key the host's datamodel: the native tables' namespaces and rows
-// (datamodel.mjs, restore), or quickjs's state (quickjs.mjs).
-function restoreDatamodel(state, datamodels) {
-  if (datamodels === null || typeof datamodels !== 'object' || Array.isArray(datamodels) || Object.keys(datamodels).length !== 1) {
+// The datamodels' state back: a map of the host's datamodels in its
+// order, {"quickjs": bytes, "node": ...}: the node tables' namespaces and
+// rows (datamodel.mjs, restore), quickjs's state (quickjs.mjs). Checked
+// first (`restore` false: before anything is made of it), then restored.
+function restoreDatamodels(state, datamodels, restore) {
+  if (datamodels === null || typeof datamodels !== 'object' || Array.isArray(datamodels)) {
     throw refusal('TA_ERROR_INVALID', 'not a snapshot of a Host');
   }
-  const [key] = Object.keys(datamodels);
-  if (key !== state.datamodelName) {
-    throw refusal('TA_ERROR_INVALID', state.datamodelName === 'native'
-      ? 'the snapshot is of a host on quickjs: restore it with datamodel "quickjs"'
-      : 'the snapshot is of a host on the native datamodel: restore it with datamodel "native"');
+  const keys = Object.keys(datamodels);
+  const names = Object.fromEntries(Object.entries(DATAMODEL_KINDS).map(([name, kind]) => [STATE_KEYS[kind], name]));
+  for (const key of keys) {
+    if (!Object.hasOwn(names, key)) throw refusal('TA_ERROR_INVALID', 'not a snapshot of a Host');
+    if (!state.kinds.includes(DATAMODEL_KINDS[names[key]])) {
+      throw refusal('TA_ERROR_INVALID', `the snapshot's charts need the datamodel ${names[key]}: restore it with options.datamodels naming it`);
+    }
   }
-  (state.quickjs ?? state.native).restore(datamodels[key]);
+  if (keys.length !== state.kinds.length || keys.some((key, i) => STATE_KEYS[state.kinds[i]] !== key)) {
+    throw refusal('TA_ERROR_INVALID', `the snapshot's datamodels are ${keys.map((key) => names[key]).join(', ')}: restore it with options.datamodels naming them in the order of the host it was taken from`);
+  }
+  if (!restore) return;
+  for (const key of keys) (key === 'quickjs' ? state.quickjs : state.native).restore(datamodels[key]);
 }
 
 let checked;
@@ -1588,14 +1641,9 @@ export class Host {
       onlyKnown(options, KNOWN_OPTIONS, 'Host option');
     }
     const handlers = readHandlers(options);
-    const datamodel = options?.datamodel;
-    if (datamodel !== undefined && datamodel !== 'native' && datamodel !== 'quickjs') throw new TypeError('datamodel is "native" or "quickjs"');
-    if (datamodel !== 'quickjs' && options?.quickjs !== undefined) {
-      throw new TypeError('quickjs\'s limits are for a host with datamodel "quickjs"');
-    }
-    if (datamodel === 'quickjs') checkQuickjs(options.quickjs);
-    else {
-      const policy = policyRefusal(); // the native datamodel evaluates chart text; quickjs evaluates none
+    const datamodels = datamodelsOf(options?.datamodels);
+    if (datamodels.some(([kind]) => kind === DATAMODEL_NODE)) {
+      const policy = policyRefusal(); // the node datamodel evaluates chart text; quickjs evaluates none
       if (policy !== null) throw refusal('TA_ERROR_UNSUPPORTED', policy);
     }
     const clock = options?.clock;
@@ -1610,17 +1658,18 @@ export class Host {
     const module = instance();
     const state = new HostState(module, this);
     state.telemetry = options?.telemetry !== undefined;
-    if (datamodel === 'quickjs') {
-      state.datamodelName = 'quickjs';
-      state.quickjs = new QuickJSDatamodel(state);
-    } else {
-      state.datamodelName = 'native';
-      state.native = new NativeDatamodel(state);
+    let limits;
+    for (const [kind, options] of datamodels) {
+      state.kinds.push(kind);
+      if (kind === DATAMODEL_QUICKJS) {
+        state.quickjs = new QuickJSDatamodel(state);
+        limits = options;
+      } else state.native = new NativeDatamodel(state);
     }
     state.id = module.register(state);
     let made;
     try {
-      made = makeHost(state, config, restore === null ? null : bytesOf(restore.snapshot, 'restore takes the snapshot\'s bytes: a Uint8Array or an ArrayBuffer'), options?.quickjs);
+      made = makeHost(state, config, restore === null ? null : bytesOf(restore.snapshot, 'restore takes the snapshot\'s bytes: a Uint8Array or an ArrayBuffer'), limits);
     } catch (error) {
       module.unregister(state.id);
       throw error;
@@ -1632,7 +1681,7 @@ export class Host {
     try {
       readEffective(state, handlers);
       if (restore !== null) {
-        restoreDatamodel(state, made.datamodels);
+        restoreDatamodels(state, made.datamodels, true);
         if (state.effective.result.systemID !== made.systemID) {
           throw refusal('TA_ERROR_INVALID', `the snapshot is of system ${made.systemID}: restore it with the config it was taken with`);
         }
@@ -1671,17 +1720,20 @@ export class Host {
 
   get closed() { return !checked(this, false).open; }
   get ticksPerSecond() { return checked(this, false).ticksPerSecond; }
-  // the quickjs engine's heap in bytes (O(1)); undefined on a native host
-  // and on a closed one
+  // the quickjs engine's heap in bytes (O(1)); 0 on a host that does not
+  // register ecmascript, undefined on a closed one
   get quickjsHeapBytes() {
     const state = checked(this, false);
-    return state.quickjs !== null && state.open ? state.quickjs.heapBytes() : undefined;
+    if (!state.open) return undefined;
+    return state.quickjs !== null ? state.quickjs.heapBytes() : 0;
   }
   // the blocks it holds, each with the C library's header beside its bytes
-  // (O(1)); undefined on a native host and on a closed one
+  // (O(1)); 0 on a host that does not register ecmascript, undefined on a
+  // closed one
   get quickjsHeapBlocks() {
     const state = checked(this, false);
-    return state.quickjs !== null && state.open ? state.quickjs.heapBlocks() : undefined;
+    if (!state.open) return undefined;
+    return state.quickjs !== null ? state.quickjs.heapBlocks() : 0;
   }
 
   get nextDeadline() {
@@ -1874,7 +1926,7 @@ export class Host {
       const segment = countOf(ref.segment, usage), chart = countOf(ref.chart, usage);
       const name = module.text(scratch, optionalText(options?.name, 'spawn\'s name is a string'));
       const traceparent = module.text(scratch, optionalText(options?.traceparent, 'a traceparent is W3C text, a string'));
-      const params = state.payload(options?.params, { segment, chart }); // moved to core on success
+      const [params, kind] = state.payload(options?.params, { segment, chart }); // moved to core on success
       state.advance();
       const w = module.words(), r = module.record;
       w[r] = segment;
@@ -1882,6 +1934,7 @@ export class Host {
       w[r + 2] = name[0]; w[r + 3] = name[1];
       w[r + 4] = Number(params & 0xFFFFFFFFn); w[r + 5] = Number(params >> 32n);
       w[r + 6] = traceparent[0]; w[r + 7] = traceparent[1];
+      w[r + 8] = kind;
       const status = state.fn.ta_web_host_spawn(state.pointer);
       if (status !== TA_OK) throw refusal(module.statusName(status), 'the spawn was refused');
       state.schedule();
@@ -1935,11 +1988,11 @@ export class Host {
             try {
               for (let i = 0; i < count; i++) {
                 const event = eventOf(state, messageOf(items[first + i]));
-                if (event.data !== undefined && event.data !== 0n) payloads.push(event.data);
+                if (event.data !== undefined && event.data !== 0n) payloads.push([event.data, event.kind]);
                 eventWords(module.words(), room + i * EVENT_WORDS, event);
               }
             } catch (error) {
-              for (const payload of payloads) state.release(payload); // still ours
+              for (const [payload, kind] of payloads) state.release(payload, kind); // still ours
               throw error;
             }
             module.setWord(0, room << 2);
@@ -2009,7 +2062,7 @@ export class Host {
         let message = status === -6
           ? 'the actor is not at a stable point now (events waiting, in a macrostep, an invoked child), or not resident'
           : 'the hibernation was refused';
-        const reason = state.quickjs !== null ? state.quickjs.reason() : state.reason;
+        const reason = state.kindOf({ session: id }) === DATAMODEL_QUICKJS ? state.quickjs.reason() : state.reason;
         if (status === TA_ERROR_UNSUPPORTED && reason) message = reason;
         throw refusal(state.module.statusName(status), message);
       }
@@ -2091,7 +2144,9 @@ export class Host {
         throw refusal(module.statusName(ready), 'a snapshot needs a quiescent host (TA_ERROR_STATE: from a handler, with an effect or a reply pending, or during a migration)');
       }
       state.advance(); // the snapshot's time is now, not the last turn's
-      const [stateAt, stateLength] = cbor.write(module, state.scratch, { [state.datamodelName]: (state.quickjs ?? state.native).snapshot() });
+      const datamodels = {};
+      for (const kind of state.kinds) datamodels[STATE_KEYS[kind]] = (kind === DATAMODEL_QUICKJS ? state.quickjs : state.native).snapshot();
+      const [stateAt, stateLength] = cbor.write(module, state.scratch, datamodels);
       const [labelAt, labelLength] = module.text(state.scratch, LABEL);
       module.words().set([labelAt, labelLength, stateAt, stateLength], module.record);
       state.taken = null;
@@ -2148,7 +2203,7 @@ function eventOf(state, message) {
   event.sendid = module.text(scratch, optionalText(message.sendid, 'a sendid is a string'));
   event.origin = module.text(scratch, optionalText(addressText(message.origin), 'an origin is an address, a string or an Address'));
   event.traceparent = module.text(scratch, optionalText(message.traceparent, 'a traceparent is W3C text, a string'));
-  event.data = state.payload(message.data, { session });
+  [event.data, event.kind] = state.payload(message.data, { session });
   return event;
 }
 

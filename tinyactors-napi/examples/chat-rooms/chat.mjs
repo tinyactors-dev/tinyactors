@@ -20,10 +20,10 @@ export const charts = compileDir(new URL('./charts/', import.meta.url));
  * @param {number} [options.resident] the most actors kept in memory
  * @param {Database} [options.database] the database, kept across restarts
  * @param {import('@tinyactors/node').SimulatedClock} [options.clock]
- * @param {'native' | 'quickjs'} [options.datamodel]
+ * @param {import('@tinyactors/node').Datamodels} [options.datamodels]
  */
 export class Chat {
-  constructor({ store, resident, database = new Database(), clock, datamodel } = {}) {
+  constructor({ store, resident, database = new Database(), clock, datamodels } = {}) {
     this.gateway = new Gateway();
     this.database = database;
     this.host = new Host(charts, {
@@ -37,7 +37,7 @@ export class Chat {
       store,
       resident,
       clock,
-      datamodel,
+      datamodels,
       // a connection that ended (a missed heartbeat, a closed socket) has
       // no socket any more
       onDone: (actor) => this.gateway.detach(actor.id),

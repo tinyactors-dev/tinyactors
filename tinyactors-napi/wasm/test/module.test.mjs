@@ -135,11 +135,11 @@ test('a closed host answers the destroy of every session: no datamodel call fail
   // TA_ERROR_EXECUTION: a million of them for a million actors.
   const { compileCharts, Host } = await import('../index.mjs');
   const compiled = compileCharts([{ name: 'idle.scxml', text: `
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="idle" initial="s">
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="node" name="idle" initial="s">
   <datamodel><data id="n" expr="0"/></datamodel>
   <state id="s"/>
 </scxml>` }]);
-  const host = new Host(compiled, { system: 'close', datamodel: 'native' });
+  const host = new Host(compiled, { system: 'close', datamodels: { node: {} } });
   compiled.close();
   for (let i = 0; i < 1000; i++) host.spawn('idle');
   await host.idle();

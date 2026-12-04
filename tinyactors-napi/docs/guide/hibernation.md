@@ -205,11 +205,11 @@ import { compileCharts, Host } from '@tinyactors/node';
 
 const compiled = compileCharts([{ name: 'c.scxml', text: `
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="c" initial="s">
+       datamodel="node" name="c" initial="s">
   <datamodel><data id="seen" expr="new Map()"/></datamodel>
   <state id="s"/>
 </scxml>` }]);
-const host = new Host(compiled, { system: 'demo' });
+const host = new Host(compiled, { system: 'demo', datamodels: { node: {} } });
 compiled.close();
 
 const actor = host.spawn('c');
