@@ -1416,25 +1416,13 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         heap.pinned = (ta_heap_block){spill->pinned_main ? spill->main : spill->tail->start, spill->pinned_used};
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
-    if (state->hot.well_known[TA_WELL_KNOWN_FUNCTION_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_FUNCTION_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_FUNCTION_REGISTRY]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_FUNCTION_REGISTRY]));
-    for (unsigned i = 1; i < TA_CTOR_COUNT; ++i)
-        if (state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + i]));
-    if (state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]));
-    for (unsigned i = 0; i < 4; ++i)
-        if (state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + i]));
-    if (state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_BIGINT_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_BIGINT_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_MATH]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_MATH]));
-    if (state->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_SYMBOL_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_SYMBOL_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_BOOLEAN_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_BOOLEAN_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_NUMBER_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_NUMBER_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]));
-    if (state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]));
-    if (state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_SCRIPT_ENVIRONMENT]));
-    for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
-        if (state->hot.well_known[TA_WELL_KNOWN_ERROR_PROTOTYPE + i]) ta_heap_root(&trace, ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_ERROR_PROTOTYPE + i]));
+    /* The slots the image fills name its own objects, which are never traced (ta_mark_id): only the
+     * slots a session keeps can name its heap. */
+    const ta_image_heap *image = &state->module->image;
+    for (uint32_t i = 0; i < image->session_well_known_count; ++i) {
+        uint32_t id = state->hot.well_known[image->session_well_known[i]];
+        if (id) ta_heap_root(&trace, ta_pack_value(TA_RECORD, id));
+    }
     if (state->module->explicit_abi && state->module->mutable_globals) {
         for (uint32_t i = 0; i < state->module->global_count; ++i) {
             const ta_global *g = &state->module->globals[i];
