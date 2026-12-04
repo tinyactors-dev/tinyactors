@@ -49,3 +49,8 @@ export function makeOrder(id: number): { [key: string]: number } {
 export function orderTotal(made: { [key: string]: number }): number {
     return made.id + made.lines + made.total + made.paid;
 }
+
+// A label appended past the heap's gap: the concatenation's buffer takes a block with room to spare.
+export function appended(count: number): string {
+    return "x".repeat(count) + "y";
+}

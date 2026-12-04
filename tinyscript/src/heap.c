@@ -181,8 +181,10 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, b, sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint), false);
         }
         case TA_OBJECT_STRING: {
+            /* Only the bytes written move: the room past them was for appending, and the collection
+             * gives it back (ta_heap_apply leaves the buffer's capacity at its length). */
             const ta_buffer *b = obj->value.string.storage;
-            return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->capacity, 1, false);
+            return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->length, 1, false);
         }
         case TA_OBJECT_LAYOUT: {
             const ta_record_shape *shape = obj->value.shape;
@@ -426,6 +428,7 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
         if (!p->ranges[i].string_buffer) continue;
         ta_buffer *buffer = (ta_buffer *)(p->ranges[i].dest - p->begin + p->base);
         buffer->data = ta_moved(p, buffer->data);
+        buffer->capacity = buffer->length;
     }
     heap->root = ta_moved(p, heap->root);
     heap->symbols = ta_moved(p, heap->symbols);
