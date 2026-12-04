@@ -44,6 +44,8 @@ return
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))
     then error((), 'Invalid Number member')
+  else if (some $n in 1 to count($features[@error-kind]) satisfies count($features[xs:integer(@error-kind) = $n]) != 1)
+    then error((), 'Invalid Error class ID')
   else if (count($root/object-prototype/method) != count(distinct-values($root/object-prototype/method/@name)) or
            (some $i in 1 to count($root/object-prototype/method) satisfies
             xs:integer($root/object-prototype/method[$i]/@id) != $i or

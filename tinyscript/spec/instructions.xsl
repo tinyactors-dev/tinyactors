@@ -42,17 +42,29 @@
       <xsl:for-each select="tokenize(@kinds, ' ')"><xsl:value-of select="'    [TA_' || upper-case(.) || '] = TA_NAME_' || $atom || ' + 1,&#10;'"/></xsl:for-each>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>enum ta_error_kind { TA_ERROR_NONE,&#10;</xsl:text>
+    <xsl:for-each select="features/feature[@error-kind]">
+      <xsl:value-of select="'    TA_ERROR_' || upper-case(@name) || ' = ' || @error-kind || ',&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>    TA_ERROR_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:value-of select="2 * max(features/feature[@error-kind]/@name ! string-length(.))"/>
+    <xsl:text>]; } ta_error_names[TA_ERROR_COUNT] = {&#10;</xsl:text>
+    <xsl:for-each select="features/feature[@error-kind]">
+      <xsl:value-of select="'    [' || @error-kind || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>enum ta_native_id { TA_NATIVE_INVALID = 0,&#10;</xsl:text>
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    TA_NATIVE_' || upper-case(@name) || ' = ' || @id || ',&#10;'"/>
     </xsl:for-each>
-    <xsl:text>    TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
+    <xsl:text>    TA_NATIVE_ERROR_TOSTRING, TA_NATIVE_COUNT };&#10;static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * max(object-prototype/method/@name ! string-length(.))"/>
     <xsl:text>]; } ta_native_methods[TA_NATIVE_COUNT] = {&#10;</xsl:text>
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}},&#10;'"/>
     </xsl:for-each>
-    <xsl:text>};&#10;enum ta_well_known_id {&#10;</xsl:text>
+    <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}},&#10;};&#10;</xsl:text>
+    <xsl:text>enum ta_well_known_id {&#10;</xsl:text>
     <xsl:for-each select="well-known-symbols/symbol">
       <xsl:value-of select="'    TA_WELL_KNOWN_' || upper-case(@name) || ' = -' || @id || ',&#10;'"/>
     </xsl:for-each>

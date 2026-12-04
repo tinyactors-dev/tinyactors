@@ -26,3 +26,8 @@ export function failAfterClock(session: any) {
     finally { session.observed = Date.now(); }
 }
 export function observed(session: any) { return session.observed; }
+export function failWithType() { throw new TypeError("disconnected"); }
+export function inspectError(e: any) {
+    return Error.isError(e) && Object.getPrototypeOf(e) === TypeError.prototype &&
+        e.toString() === "TypeError: disconnected";
+}

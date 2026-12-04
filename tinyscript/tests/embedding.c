@@ -427,6 +427,12 @@ static int retained_realm(regions memory)
                run_export(realm, "observed", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 74,
                "a parked finalizer resumes, mutates, and rethrows the pending object")) return 0;
+    if (!check(run_export(realm, "failWithType", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
+               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
+               run_export(realm, "inspectError", inputs, 1, &out) == TA_TINYSCRIPT_DONE &&
+               ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 1,
+               "error brand, message and realm prototypes survive compaction")) return 0;
     if (!check(run_export(realm, "failWithRecord", NULL, 0, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
