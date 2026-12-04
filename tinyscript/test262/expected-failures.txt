@@ -7267,7 +7267,7 @@ built-ins/Reflect/setPrototypeOf/name.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 built-ins/Reflect/setPrototypeOf/setPrototypeOf.js
 
-# built-ins/RegExp: 1124 failing (compile-error 917, runtime-error 207); most often test: unsupported regular expression (Unicode property escapes or v-mode strings)
+# built-ins/RegExp: 1096 failing (compile-error 917, runtime-error 179); most often test: unsupported regular expression (Unicode property escapes or v-mode strings)
 built-ins/RegExp/15.10.2.15-6-1.js
 built-ins/RegExp/15.10.2.5-3-1.js
 built-ins/RegExp/15.10.4.1-1.js
@@ -7352,7 +7352,6 @@ built-ins/RegExp/S15.10.2.15_A1_T8.js
 built-ins/RegExp/S15.10.2.15_A1_T9.js
 built-ins/RegExp/S15.10.2.8_A3_T15.js
 built-ins/RegExp/S15.10.2.8_A3_T16.js
-built-ins/RegExp/S15.10.2.8_A3_T18.js
 built-ins/RegExp/S15.10.2_A1_T1.js
 built-ins/RegExp/S15.10.3.1_A1_T1.js
 built-ins/RegExp/S15.10.3.1_A1_T2.js
@@ -7420,8 +7419,6 @@ built-ins/RegExp/Symbol.species/symbol-species.js
 built-ins/RegExp/call_with_non_regexp_same_constructor.js
 built-ins/RegExp/call_with_regexp_match_falsy.js
 built-ins/RegExp/call_with_regexp_not_same_constructor.js
-built-ins/RegExp/character-class-escape-non-whitespace-u180e.js
-built-ins/RegExp/character-class-escape-non-whitespace.js
 built-ins/RegExp/duplicate-flags.js
 built-ins/RegExp/duplicate-named-capturing-groups-syntax.js
 built-ins/RegExp/early-err-modifiers-code-point-repeat-i-1.js
@@ -7477,15 +7474,11 @@ built-ins/RegExp/lastIndex.js
 built-ins/RegExp/match-indices/indices-array-non-unicode-match.js
 built-ins/RegExp/match-indices/indices-array-unicode-match.js
 built-ins/RegExp/named-groups/duplicate-names-matchall.js
-built-ins/RegExp/named-groups/duplicate-names-replace.js
-built-ins/RegExp/named-groups/duplicate-names-replaceall.js
 built-ins/RegExp/named-groups/duplicate-names-split.js
 built-ins/RegExp/named-groups/functional-replace-global.js
 built-ins/RegExp/named-groups/functional-replace-non-global.js
 built-ins/RegExp/named-groups/groups-object-subclass-sans.js
 built-ins/RegExp/named-groups/groups-object-subclass.js
-built-ins/RegExp/named-groups/groups-object-undefined.js
-built-ins/RegExp/named-groups/groups-object-unmatched.js
 built-ins/RegExp/named-groups/non-unicode-property-names-invalid.js
 built-ins/RegExp/named-groups/non-unicode-property-names.js
 built-ins/RegExp/named-groups/string-replace-escaped.js
@@ -8019,26 +8012,18 @@ built-ins/RegExp/prototype/Symbol.replace/fn-err.js
 built-ins/RegExp/prototype/Symbol.replace/fn-invoke-args-empty-result.js
 built-ins/RegExp/prototype/Symbol.replace/fn-invoke-args.js
 built-ins/RegExp/prototype/Symbol.replace/fn-invoke-this-strict.js
-built-ins/RegExp/prototype/Symbol.replace/g-init-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.replace/g-init-lastindex.js
 built-ins/RegExp/prototype/Symbol.replace/g-pos-decrement.js
 built-ins/RegExp/prototype/Symbol.replace/g-pos-increment.js
 built-ins/RegExp/prototype/Symbol.replace/get-exec-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js
-built-ins/RegExp/prototype/Symbol.replace/length.js
-built-ins/RegExp/prototype/Symbol.replace/match-failure.js
-built-ins/RegExp/prototype/Symbol.replace/name.js
 built-ins/RegExp/prototype/Symbol.replace/named-groups-fn.js
-built-ins/RegExp/prototype/Symbol.replace/named-groups.js
 built-ins/RegExp/prototype/Symbol.replace/not-a-constructor.js
 built-ins/RegExp/prototype/Symbol.replace/poisoned-stdlib.js
-built-ins/RegExp/prototype/Symbol.replace/prop-desc.js
-built-ins/RegExp/prototype/Symbol.replace/replace-with-trailing.js
-built-ins/RegExp/prototype/Symbol.replace/replace-without-trailing.js
 built-ins/RegExp/prototype/Symbol.replace/result-coerce-capture-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-coerce-capture.js
+built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-prop-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-prop.js
 built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups.js
@@ -8056,18 +8041,6 @@ built-ins/RegExp/prototype/Symbol.replace/result-get-groups-prop-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-get-index-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-get-length-err.js
 built-ins/RegExp/prototype/Symbol.replace/result-get-matched-err.js
-built-ins/RegExp/prototype/Symbol.replace/subst-after.js
-built-ins/RegExp/prototype/Symbol.replace/subst-before.js
-built-ins/RegExp/prototype/Symbol.replace/subst-capture-idx-1.js
-built-ins/RegExp/prototype/Symbol.replace/subst-capture-idx-2.js
-built-ins/RegExp/prototype/Symbol.replace/subst-dollar.js
-built-ins/RegExp/prototype/Symbol.replace/subst-matched.js
-built-ins/RegExp/prototype/Symbol.replace/u-advance-after-empty.js
-built-ins/RegExp/prototype/Symbol.replace/y-fail-global-return.js
-built-ins/RegExp/prototype/Symbol.replace/y-fail-lastindex.js
-built-ins/RegExp/prototype/Symbol.replace/y-fail-return.js
-built-ins/RegExp/prototype/Symbol.replace/y-init-lastindex.js
-built-ins/RegExp/prototype/Symbol.replace/y-set-lastindex.js
 built-ins/RegExp/prototype/Symbol.search/coerce-string-err.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-index.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-invalid.js
@@ -8264,7 +8237,6 @@ built-ins/RegExp/syntax-err-arithmetic-modifiers-should-not-case-fold-m.js
 built-ins/RegExp/syntax-err-arithmetic-modifiers-should-not-case-fold-s.js
 built-ins/RegExp/syntax-err-arithmetic-modifiers-should-not-unicode-case-fold-i.js
 built-ins/RegExp/syntax-err-arithmetic-modifiers-should-not-unicode-case-fold-s.js
-built-ins/RegExp/u180e.js
 built-ins/RegExp/unicodeSets/generated/character-class-difference-character-class-escape.js
 built-ins/RegExp/unicodeSets/generated/character-class-difference-character-class.js
 built-ins/RegExp/unicodeSets/generated/character-class-difference-character-property-escape.js
@@ -8813,7 +8785,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 417 failing (compile-error 34, runtime-error 149, not run 234); most often unsupported runtime operation
+# built-ins/String: 402 failing (compile-error 34, runtime-error 134, not run 234); most often unsupported runtime operation
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -8996,28 +8968,13 @@ built-ins/String/prototype/replace/S15.5.4.11_A1_T5.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T6.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T8.js
 built-ins/String/prototype/replace/S15.5.4.11_A1_T9.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T1.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T10.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T2.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T3.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T4.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T5.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T6.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T7.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T8.js
-built-ins/String/prototype/replace/S15.5.4.11_A2_T9.js
-built-ins/String/prototype/replace/S15.5.4.11_A3_T1.js
-built-ins/String/prototype/replace/S15.5.4.11_A3_T2.js
-built-ins/String/prototype/replace/S15.5.4.11_A3_T3.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T1.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T2.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T3.js
 built-ins/String/prototype/replace/S15.5.4.11_A4_T4.js
-built-ins/String/prototype/replace/S15.5.4.11_A5_T1.js
 built-ins/String/prototype/replace/cstm-replace-get-err.js
 built-ins/String/prototype/replace/cstm-replace-invocation.js
 built-ins/String/prototype/replace/cstm-replace-is-null.js
-built-ins/String/prototype/replace/regexp-capture-by-index.js
 built-ins/String/prototype/replace/regexp-prototype-replace-v-u-flag.js
 built-ins/String/prototype/replace/replaceValue-evaluation-order-regexp-object.js
 built-ins/String/prototype/replace/replaceValue-evaluation-order.js
