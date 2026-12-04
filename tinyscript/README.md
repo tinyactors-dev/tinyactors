@@ -67,16 +67,19 @@ A conventional WASM host must transfer control out of the invocation when
 this import runs. The C runtime implements the protocol through the public
 resume/run API. The current exception support covers numeric generator frames.
 
-`examples/order-id` runs an anchored ASCII regular expression over
-`args[0]`. The compiler constructs a DFA and emits a WASM loop over its
-transition table. The image exports memory with a separate read-only input
-region from the guest's perspective. A conventional WASM host writes the
-little-endian input length at byte 65536 and UTF-8 bytes from 65540 before
-calling `main`. The C runtime takes the same bytes from the invocation
-request and reads them without copying. This profile supports literals,
-positive ASCII classes, selected escapes, simple quantifiers, and an
-optional outer noncapturing alternation. Captures, flags, and general
-`RegExp` objects are planned.
+Regular-expression literal `.test(value)` compiles to a WASM loop and a
+DFA table. Characters that have identical transitions share a table column.
+String expressions are read as UTF-16 code units. Other arguments follow
+JavaScript string coercion. Supported patterns include leading and trailing
+anchors, search anywhere in the input, positive ASCII classes, selected
+escapes, simple quantifiers, flat alternation, and ASCII case folding with
+`i`. General RegExp objects, captures, and Unicode matching remain open.
+
+`examples/order-id` matches the first CLI argument directly in the WASM
+image's input region. A WASM embedder writes the little-endian length at
+byte 65536 and UTF-8 bytes from 65540 before calling `main`. The C runtime
+reads the invocation's input without copying. A missing first argument is
+matched against the string `undefined`.
 
 `examples/bigint` multiplies integers beyond 64 bits, compares signed
 values, and logs decimal results. BigInt literals and local values stay

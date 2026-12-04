@@ -544,7 +544,8 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return state->module->memory_declared && ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
         case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_I32_LT_S: case TA_OP_I32_GT_S:
         case TA_OP_I32_LE_S: case TA_OP_I32_GE_S:
-        case TA_OP_I32_ADD: case TA_OP_I32_SUB: case TA_OP_I32_MUL: case TA_OP_I32_GE_U:
+        case TA_OP_I32_ADD: case TA_OP_I32_SUB: case TA_OP_I32_MUL:
+        case TA_OP_I32_LT_U: case TA_OP_I32_GT_U: case TA_OP_I32_LE_U: case TA_OP_I32_GE_U:
         case TA_OP_I32_DIV_S: case TA_OP_I32_DIV_U: case TA_OP_I32_REM_S: case TA_OP_I32_REM_U:
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR:
@@ -3590,6 +3591,9 @@ static uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right)
         case TA_OP_I32_ADD: return left + right;
         case TA_OP_I32_SUB: return left - right;
         case TA_OP_I32_MUL: return left * right;
+        case TA_OP_I32_LT_U: return left < right;
+        case TA_OP_I32_GT_U: return left > right;
+        case TA_OP_I32_LE_U: return left <= right;
         case TA_OP_I32_GE_U: return left >= right;
         case TA_OP_I32_AND: return left & right;
         case TA_OP_I32_OR: return left | right;
@@ -3780,7 +3784,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
         }
         case TA_OP_I32_DIV_S: case TA_OP_I32_DIV_U: case TA_OP_I32_REM_S: case TA_OP_I32_REM_U:
             return ta_integer_division(invocation, operation->opcode);
-        case TA_OP_I32_ADD: case TA_OP_I32_SUB: case TA_OP_I32_MUL: case TA_OP_I32_GE_U:
+        case TA_OP_I32_ADD: case TA_OP_I32_SUB: case TA_OP_I32_MUL:
+        case TA_OP_I32_LT_U: case TA_OP_I32_GT_U: case TA_OP_I32_LE_U: case TA_OP_I32_GE_U:
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR: {
             uint32_t right = ta_integer_bits(ta_pop(invocation));
@@ -3922,6 +3927,19 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC) return ta_value_arithmetic(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
+                if (intrinsic == TA_INTRINSIC_STRING_CODE_UNIT) {
+                    uint32_t index = (uint32_t)(int32_t)ta_pop(invocation);
+                    ta_string_view view;
+                    if (!ta_string_view_at(invocation, ta_pop(invocation), &view) || index >= view.units.length / 2)
+                        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                    const uint8_t *unit = view.units.data + (size_t)index * 2;
+                    return ta_push(invocation, unit[0] | ((uint32_t)unit[1] << 8));
+                }
+                if (intrinsic == TA_INTRINSIC_STRING_COERCE) {
+                    ta_binary64 value = invocation->values[--invocation->value_count];
+                    return ta_tag_kind(value.bits) == TA_SYMBOL ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
+                        ta_value_string(invocation, value);
+                }
                 if (intrinsic == TA_INTRINSIC_STRING_ITER_ELEMENT) return ta_string_iter_element(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TYPEOF) {
                     unsigned name = ta_type_name(ta_tag_kind(invocation->values[--invocation->value_count].bits));
