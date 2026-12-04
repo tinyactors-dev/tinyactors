@@ -19,7 +19,7 @@ static bool ta_write_string(ta_reader *reader, ta_body *body)
     bool valid = ta_string_decode(token.text, &units);
     bool stored = valid && ta_string_utf8((ta_bytes){units.data, units.length}, &body->program->data);
     scratch->used = used;
-    if (!valid) return ta_error(reader, "invalid string literal");
+    if (!valid) return ta_early_error(reader, "invalid string literal");
     if (!stored) return ta_error(reader, "literal data workspace exhausted");
     ta_write_byte(&body->writer, TA_OP_I32_CONST);
     ta_write_signed(&body->writer, (int32_t)start);
@@ -252,7 +252,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (!ta_module_name(body->program, reader->source_index, ta_peek(reader).text) && ta_take(reader, "console")) return ta_log(reader, body);
     if (ta_take(reader, "throw")) {
         uint32_t keyword = reader->position - 1;
-        if (ta_line_break(reader)) return ta_error(reader, "line break after throw");
+        if (ta_line_break(reader)) return ta_early_error(reader, "line break after throw");
         uint8_t type = ta_compile_expression(reader, body);
         if (!type) return false;
         ta_box_value(body, type);
@@ -263,7 +263,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     }
     if (ta_take(reader, "return")) {
         if (body->function->script || (body->lexical && body->lexical->static_block) ||
-            ta_module_start(body)) return ta_error(reader, "return outside a function");
+            ta_module_start(body)) return ta_early_error(reader, "return outside a function");
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
         uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
         if (type == 0 || !ta_return_value(reader, body, type)) return false;
@@ -298,7 +298,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
         uint8_t opcode;
         if (ta_assignment_opcode(reader->source->tokens[reader->position + 1], &opcode)) {
             if (ta_is(head, "eval") || ta_is(head, "arguments"))
-                return ta_error(reader, "eval and arguments cannot be assigned in strict code");
+                return ta_early_error(reader, "eval and arguments cannot be assigned in strict code");
             if (!binding) {
                 if (!opcode) return ta_error(reader, "unsupported assignment target");
                 if (!ta_global_update_target(reader, body, head, &location)) return false;

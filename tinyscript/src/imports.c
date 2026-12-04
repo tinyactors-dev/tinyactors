@@ -137,7 +137,7 @@ static bool ta_keyword(ta_reader *reader, const char *spelling)
 {
     ta_token token = ta_peek(reader);
     if (!ta_is(token, spelling)) return false;
-    if (token.source_end - token.offset != token.text.length) return ta_error(reader, "escaped contextual keyword");
+    if (token.source_end - token.offset != token.text.length) return ta_early_error(reader, "escaped contextual keyword");
     ++reader->position;
     return true;
 }
@@ -197,7 +197,7 @@ static bool ta_attributes(ta_reader *reader)
             ta_token earlier = reader->source->tokens[at];
             bool is_key = at == first || ta_is(reader->source->tokens[at - 1], ",");
             if (is_key && ta_same_key(ta_key_text(reader, earlier), ta_key_text(reader, key)))
-                return ta_error(reader, "duplicate import attribute key");
+                return ta_early_error(reader, "duplicate import attribute key");
         }
         ++reader->position;
         if (!ta_expect(reader, ":")) return false;
@@ -255,7 +255,7 @@ static ta_bytes ta_namespace_binding(void)
 static bool ta_import_binding(ta_reader *reader, ta_bytes *name)
 {
     if (ta_is(ta_peek(reader), "eval") || ta_is(ta_peek(reader), "arguments"))
-        return ta_error(reader, "eval and arguments cannot be imported bindings");
+        return ta_early_error(reader, "eval and arguments cannot be imported bindings");
     return ta_identifier(reader, name);
 }
 
@@ -436,7 +436,7 @@ bool ta_exports(ta_reader *reader, ta_program *program, bool *handled)
             if (!ta_add_dependency(reader, program, source)) return false;
         }
         if (!ta_attributes(reader)) return false;
-    } else if (star) return ta_error(reader, "export * requires from");
+    } else if (star) return ta_early_error(reader, "export * requires from");
     if (type_only && star) return ta_end_statement(reader);
     if (namespace_export) {
         uint32_t module = ta_namespace_module(reader, program, source);
@@ -516,11 +516,11 @@ static bool ta_module_pattern(ta_reader *r, ta_program *p, const ta_module_bindi
         if (!name.identifier || (!name.lexical && !name.function_var)) continue;
         r->position = i;
         if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
-            return ta_error(r, "eval and arguments cannot be bound in strict code");
+            return ta_early_error(r, "eval and arguments cannot be bound in strict code");
         const ta_module_binding *previous = ta_own_binding(p, r->source_index, name.text);
         if (previous && kind->hoisted && previous->hoisted) continue;
         if (previous || ta_find_function(p, r->source_index, name.text) != UINT32_MAX)
-            return ta_error(r, "duplicate module binding");
+            return ta_early_error(r, "duplicate module binding");
         ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
         if (!b) return ta_error(r, "module bindings exceed workspace");
         *b = *kind;
@@ -557,14 +557,14 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
         uint32_t end_offset = ta_peek(r).declarator_end;
         if (!ta_identifier(r, &b->name)) return false;
         if (ta_equal(b->name, ta_text("eval")) || ta_equal(b->name, ta_text("arguments")))
-            return ta_error(r, "eval and arguments cannot be bound in strict code");
+            return ta_early_error(r, "eval and arguments cannot be bound in strict code");
         /* A var may repeat a var, including one a nested statement hoisted:
          * the step assigns the one binding. */
         const ta_module_binding *previous = ta_own_binding(p, b->source, b->name);
         bool repeated = previous && hoisted && previous->hoisted;
         if (repeated) b->index = previous->index;
         else if (previous || ta_find_function(p, b->source, b->name) != UINT32_MAX)
-            return ta_error(r, "duplicate module binding");
+            return ta_early_error(r, "duplicate module binding");
         uint8_t annotation = ta_annotation(r, 0, NULL);
         uint8_t kind = TA_VOID;
         if (ta_take(r, "=")) {
@@ -622,7 +622,7 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
             i = ta_token_at_byte(&at, name.class_end) - 1;
         } else if (name.kind != TA_LITERAL_STRING && name.text.length > 1 && name.text.data[0] == '#') {
             at.position = i;
-            return ta_error(&at, "private name outside a class body");
+            return ta_early_error(&at, "private name outside a class body");
         }
     }
     for (uint32_t i = first; i < r->position; ++i) {
@@ -641,13 +641,13 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
         at.position = i;
         if (name.kind != TA_WORD || !name.identifier) return ta_error(&at, "unsupported var binding");
         if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
-            return ta_error(&at, "eval and arguments cannot be bound in strict code");
+            return ta_early_error(&at, "eval and arguments cannot be bound in strict code");
         const ta_module_binding *previous = ta_own_binding(p, r->source_index, name.text);
         if (previous) {
-            if (!previous->hoisted) return ta_error(&at, "duplicate module binding");
+            if (!previous->hoisted) return ta_early_error(&at, "duplicate module binding");
             continue;
         }
-        if (ta_find_function(p, r->source_index, name.text) != UINT32_MAX) return ta_error(&at, "duplicate module binding");
+        if (ta_find_function(p, r->source_index, name.text) != UINT32_MAX) return ta_early_error(&at, "duplicate module binding");
         ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
         if (!b) return ta_error(&at, "module bindings exceed workspace");
         *b = (ta_module_binding){.name = name.text, .writable = true, .hoisted = true, .source = r->source_index,
@@ -782,7 +782,7 @@ bool ta_link_exports(ta_reader *reader, ta_program *program)
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || !e->name.length) continue;
         ta_reader at = {reader->compilation, program->sources[e->source], e->source, 0};
-        if (ta_exported_twice(program, e)) return ta_error(&at, "duplicate export name");
+        if (ta_exported_twice(program, e)) return ta_early_error(&at, "duplicate export name");
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
         ta_resolution resolved = ta_resolve_export(program, e->source, e->name);

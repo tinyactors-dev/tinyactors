@@ -126,7 +126,7 @@ bool ta_prepare_script(ta_reader *r, ta_body *body)
         if (b) {
             uint32_t slot = (uint32_t)(b - body->bindings);
             if (slot < first || mode >= TA_ENV_CHECK_LET || modes[slot] >= TA_ENV_CHECK_LET)
-                return ta_error(r, "duplicate script lexical declaration");
+                return ta_early_error(r, "duplicate script lexical declaration");
             if (mode == TA_ENV_CHECK_FUNCTION) modes[slot] = (uint8_t)mode;
             continue;
         }
@@ -295,9 +295,9 @@ bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope)
             if (!declaration && function_scope) {
                 const ta_binding *local = ta_local(body, name);
                 if (local && local->declaration == UINT32_MAX)
-                    return ta_error(reader, "lexical declaration redeclares a var");
+                    return ta_early_error(reader, "lexical declaration redeclares a var");
                 for (uint32_t j = 0; j < source->parameter_count; ++j)
-                    if (ta_equal(source->parameters[j], name)) return ta_error(reader, "lexical declaration redeclares a parameter");
+                    if (ta_equal(source->parameters[j], name)) return ta_early_error(reader, "lexical declaration redeclares a parameter");
             }
             bool early_use = false;
             for (uint32_t j = reader->position; j < i && !early_use; ++j) {
@@ -310,7 +310,7 @@ bool ta_scope_bindings(ta_reader *reader, ta_body *body, bool switch_scope)
             if ((i && reader->source->tokens[i - 1].class_declaration) || switch_scope || declaration || early_use || ta_captured(body, name) || ta_local(body, name)) {
                 if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
                 for (uint32_t j = first; j < body->binding_count; ++j)
-                    if (ta_equal(body->bindings[j].name, name)) return ta_error(reader, "duplicate lexical binding");
+                    if (ta_equal(body->bindings[j].name, name)) return ta_early_error(reader, "duplicate lexical binding");
                 ta_binding *b = &body->bindings[body->binding_count++];
                 *b = (ta_binding){.name = name, .writable = declaration || token.lexical == TA_LEXICAL_LET, .declaration = i + 1};
                 ta_write_byte(&body->writer, TA_OP_I64_CONST);
@@ -371,7 +371,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     bool inferred_local = writable && !expected;
     if (inferred_local && !body->original_intrinsics && reader->source->tokens[declaration - 1].widened) expected = TA_DYNAMIC;
     bool initialized = ta_take(reader, "=");
-    if (!initialized && !writable) return ta_error(reader, "const requires an initializer");
+    if (!initialized && !writable) return ta_early_error(reader, "const requires an initializer");
     uint32_t start = reader->position;
     if (predeclared && !pending->global) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pending->slot);
     uint8_t type = TA_VOID;

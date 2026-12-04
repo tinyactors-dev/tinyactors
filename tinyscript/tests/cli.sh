@@ -711,7 +711,7 @@ test "$("$binary" run "$scratch/graph")" = 12
 test "$("$binary" run "$scratch/graph/index.js")" = 12
 mv "$scratch/graph/policy/base.ts" "$scratch/graph/policy/unused.ts"
 if "$binary" run "$scratch/graph" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'policy/retry.ts:1:22: could not resolve imported source' "$scratch/error"
+grep -q 'policy/retry.ts:1:22: syntax error: could not resolve imported source' "$scratch/error"
 printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
 test -z "$("$binary" run "$scratch/bad-return.js")"
 printf '%s\n' 'export function main(): number { if (false) { return 12; } }' > "$scratch/typed-return.ts"

@@ -320,7 +320,7 @@ static bool ta_prepare_target(ta_reader *reader, ta_body *body, ta_pattern_walk 
     uint32_t split = 0, depth = 0;
     for (uint32_t i = first; i < last; ++i) {
         ta_token token = source->tokens[i];
-        if (ta_is(token, "?.") && !depth) return ta_error(reader, "optional chain is not an assignment target");
+        if (ta_is(token, "?.") && !depth) return ta_early_error(reader, "optional chain is not an assignment target");
         if ((ta_is(token, ".") || ta_is(token, "[")) && !depth && i > first) split = i;
         if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
         else if ((ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) && depth) --depth;
@@ -379,7 +379,7 @@ static bool ta_store_target(ta_reader *reader, ta_body *body, ta_target_store st
     ta_bytes text;
     if (!ta_identifier(&name, &text)) return false;
     if (ta_is(head, "eval") || ta_is(head, "arguments"))
-        return ta_error(reader, "eval and arguments cannot be assigned in strict code");
+        return ta_early_error(reader, "eval and arguments cannot be assigned in strict code");
     ta_binding location;
     ta_binding *binding = ta_resolve_value(reader, body, head.text, &location);
     if (!binding) {
@@ -419,7 +419,7 @@ static bool ta_bind_name(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
     ta_bytes name;
     if (!ta_identifier(reader, &name)) return false;
     if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
-        return ta_error(reader, "eval and arguments cannot be bound in strict code");
+        return ta_early_error(reader, "eval and arguments cannot be bound in strict code");
     ta_writer *w = &body->writer;
     if (bind.kind == TA_PATTERN_MODULE) {
         const ta_module_binding *b = ta_own_binding(body->program, reader->source_index, name);
@@ -565,7 +565,7 @@ bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
     while (walk->depth) {
         ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
         const char *close = frame->array ? "]" : "}";
-        if (frame->ended && !ta_is(ta_peek(reader), close)) return ta_error(reader, "a rest element must be last");
+        if (frame->ended && !ta_is(ta_peek(reader), close)) return ta_early_error(reader, "a rest element must be last");
         if (frame->started && !ta_is(ta_peek(reader), close) && !ta_expect(reader, ",")) return false;
         frame->started = true;
         if (ta_take(reader, close)) {
@@ -724,7 +724,7 @@ static ta_parameter_form *ta_parameter_forms(ta_reader *reader, ta_function *fun
 bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index)
 {
     if (index == 0) function->parameter_head = reader->position;
-    if (function->rest_parameter) return ta_error(reader, "a rest parameter must be last");
+    if (function->rest_parameter) return ta_early_error(reader, "a rest parameter must be last");
     if (ta_take(reader, "...")) function->rest_parameter = (uint8_t)(index + 1);
     if (!ta_pattern_head(ta_peek(reader))) return ta_identifier(reader, &function->parameters[index]);
     ta_parameter_form *forms = ta_parameter_forms(reader, function);
@@ -739,8 +739,8 @@ bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t inde
 bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index)
 {
     if (function->rest_parameter == index + 1) {
-        if (ta_is(ta_peek(reader), "=")) return ta_error(reader, "a rest parameter has no initializer");
-        return ta_is(ta_peek(reader), ")") || ta_error(reader, "a rest parameter must be last");
+        if (ta_is(ta_peek(reader), "=")) return ta_early_error(reader, "a rest parameter has no initializer");
+        return ta_is(ta_peek(reader), ")") || ta_early_error(reader, "a rest parameter must be last");
     }
     if (!ta_take(reader, "=")) return true;
     ta_parameter_form *forms = ta_parameter_forms(reader, function);
@@ -889,7 +889,7 @@ bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *
     if (source->names_arguments && !ta_arguments_object(reader, body, source)) return false;
     if ((source->parameter_forms || source->rest_parameter) && (!body->lexical || !body->lexical->expression) &&
         ta_strict_directive(reader, source))
-        return ta_error(reader, "a function with non-simple parameters cannot say \"use strict\"");
+        return ta_early_error(reader, "a function with non-simple parameters cannot say \"use strict\"");
     uint32_t position = reader->position;
     for (uint32_t i = 0; i < source->parameter_count; ++i) {
         uint32_t slot = i + (body->generic_source != NULL);

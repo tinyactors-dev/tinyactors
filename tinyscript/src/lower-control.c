@@ -387,7 +387,7 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
     } else {
         if (!ta_identifier(reader, &name)) return false;
         if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
-            return ta_error(reader, "eval and arguments cannot be bound in strict code");
+            return ta_early_error(reader, "eval and arguments cannot be bound in strict code");
         location.name = name;
         if (shared) target = ta_var_target(reader, body, &location);
         if ((shared && (!target || !target->writable || target->type != TA_DYNAMIC)) ||
@@ -640,7 +640,7 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_token clause = ta_peek(&at);
         if (cases == TA_MAX_LOCALS) return ta_error(&at, "too many switch clauses");
         if (ta_is(clause, "default")) {
-            if (fallback != UINT32_MAX) return ta_error(&at, "duplicate default clause");
+            if (fallback != UINT32_MAX) return ta_early_error(&at, "duplicate default clause");
             fallback = cases;
         } else if (keys.possible) {
             keys.possible = ta_switch_key(at, clause.case_colon, &keys.keys[cases]);
@@ -712,7 +712,7 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         if (!ta_expect(reader, "{")) return false;
         body->program->exception_tag = true;
         scope->kind = TA_SCOPE_NATIVE_TRY;
-        if (!scope->try_clauses) return ta_error(reader, "try requires catch or finally");
+        if (!scope->try_clauses) return ta_early_error(reader, "try requires catch or finally");
         if (scope->try_clauses & TA_HAS_FINALLY) {
             ta_function *fn = body->function;
             uint32_t slot = fn->parameter_count + fn->local_count;
@@ -802,7 +802,7 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
         if (!ta_identifier(reader, &name) || !ta_expect(reader, ")")) return false;
         if (ta_equal(name, ta_text("console"))) return ta_error(reader, "catch binding shadows host capability");
         if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
-            return ta_error(reader, "eval and arguments cannot be bound in strict code");
+            return ta_early_error(reader, "eval and arguments cannot be bound in strict code");
         /* The catch block may not declare its parameter's name lexically. */
         for (uint32_t i = reader->position + 1, depth = 0; i < reader->source->count; ++i) {
             ta_token token = reader->source->tokens[i];
@@ -1022,10 +1022,10 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
         if (scopes[depth - 1].single && (ta_is(ta_peek(reader), "const") || ta_is(ta_peek(reader), "let") ||
                                          ta_peek(reader).form == TA_FORM_DECLARATION || ta_peek(reader).class_declaration ||
                                          ta_using_declaration(reader)))
-            return ta_error(reader, "lexical declarations require a block here");
+            return ta_early_error(reader, "lexical declarations require a block here");
         if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
             bool stop = ta_is(ta_peek(reader), "break");
-            if (!body->loop || (!stop && !body->loop->next)) return ta_error(reader, "branch has no enclosing target");
+            if (!body->loop || (!stop && !body->loop->next)) return ta_early_error(reader, "branch has no enclosing target");
             ++reader->position;
             ta_exit_loop(body, stop);
             if (!ta_end_statement(reader)) return false;

@@ -21,11 +21,20 @@ bool ta_take(ta_reader *reader, const char *spelling)
     return true;
 }
 
+static bool ta_report(ta_reader *reader, ta_tinyscript_status status, const char *message)
+{
+    ta_fail(reader->compilation, status, (ta_tinyscript_diagnostic){message, reader->source_index, ta_peek(reader).offset});
+    return false;
+}
+
 bool ta_error(ta_reader *reader, const char *message)
 {
-    ta_fail(reader->compilation, TA_TINYSCRIPT_UNSUPPORTED,
-            (ta_tinyscript_diagnostic){message, reader->source_index, ta_peek(reader).offset});
-    return false;
+    return ta_report(reader, TA_TINYSCRIPT_UNSUPPORTED, message);
+}
+
+bool ta_early_error(ta_reader *reader, const char *message)
+{
+    return ta_report(reader, TA_TINYSCRIPT_INVALID, message);
 }
 
 bool ta_expect(ta_reader *reader, const char *spelling)
@@ -43,7 +52,7 @@ bool ta_identifier(ta_reader *reader, ta_bytes *name)
     ta_token token = ta_peek(reader);
     if (token.kind != TA_WORD || token.text.length == 0) return ta_error(reader, "expected identifier");
     for (size_t index = 0; index < sizeof reserved / sizeof reserved[0]; ++index)
-        if (ta_is(token, reserved[index])) return ta_error(reader, "reserved word in binding");
+        if (ta_is(token, reserved[index])) return ta_early_error(reader, "reserved word in binding");
     ++reader->position;
     *name = token.text;
     return true;
@@ -135,7 +144,7 @@ bool ta_statement_extent(ta_reader *reader)
         ta_token head = ta_peek(reader);
         bool complete = true;
         if (ta_using_declaration(reader))
-            return ta_error(reader, nested ? "lexical declarations require a block here" : "unsupported using declaration");
+            return nested ? ta_early_error(reader, "lexical declarations require a block here") : ta_error(reader, "unsupported using declaration");
         if (ta_is(head, "{")) {
             if (!ta_skip_group(reader, "{", "}")) return false;
         } else if (ta_take(reader, "if") || ta_take(reader, "while") || ta_take(reader, "with")) {

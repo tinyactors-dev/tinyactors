@@ -461,7 +461,7 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
     if (marker.kind == TA_FUNCTION_CALL && !expression->wants_operand) ta_call_argument(body, expression, &marker);
     if (marker.kind == TA_ARRAY_LITERAL && marker.function) return ta_close_spread_call(reader, body, expression);
     if (marker.kind == TA_ARRAY_LITERAL || marker.kind == TA_ARRAY_INDEX) return ta_error(reader, "expected closing bracket");
-    if (marker.kind == TA_CONSEQUENT) return ta_error(reader, "conditional needs an alternate");
+    if (marker.kind == TA_CONSEQUENT) return ta_early_error(reader, "conditional needs an alternate");
     if (marker.kind == TA_MATH_CALL && !expression->wants_operand) {
         if (!ta_math_argument(reader, body, expression)) return false;
         marker = expression->operators[expression->count - 1];
