@@ -42,6 +42,11 @@
       <xsl:for-each select="tokenize(@kinds, ' ')"><xsl:value-of select="'    [TA_' || upper-case(.) || '] = TA_NAME_' || $atom || ' + 1,&#10;'"/></xsl:for-each>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
+    <xsl:text>static const struct { const char *name; uint8_t type; } ta_global_names[] = {&#10;</xsl:text>
+    <xsl:for-each select="features/feature[@global-type]">
+      <xsl:value-of select="'    { &quot;' || @name || '&quot;, TA_NAME_' || upper-case(@global-type) || ' },&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>enum ta_error_kind { TA_ERROR_NONE,&#10;</xsl:text>
     <xsl:for-each select="features/feature[@error-kind]">
       <xsl:value-of select="'    TA_ERROR_' || upper-case(@name) || ' = ' || @error-kind || ',&#10;'"/>

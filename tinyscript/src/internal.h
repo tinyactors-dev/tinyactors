@@ -89,6 +89,7 @@ typedef struct {
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
+    bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
     bool widened; /* Unannotated local requires a tagged representation. */
     bool function_var; /* First token of a var binding in the generated grammar. */
 } ta_token;
