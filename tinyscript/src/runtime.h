@@ -209,6 +209,7 @@ struct ta_tinyscript_executor {
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
     bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
+    bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
@@ -217,6 +218,7 @@ struct ta_tinyscript_executor {
      * layouts after a collection, and at its first new layout after it is swapped in. */
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS];
     bool layouts_indexed;
+    bool packing; /* The collection packs the main block to its live bytes (ta_pack_parked). */
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
@@ -278,6 +280,11 @@ struct ta_tinyscript_invocation {
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
  * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
 enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 };
+
+/* A parked session's heap is packed to its live bytes when its gap is above max(held / 4, this); a
+ * packed session's overflow blocks wait for its next park while they hold at most
+ * TA_HEAP_PACKED_OVERFLOW bytes (ta_pack_parked). */
+enum { TA_HEAP_PACK_MINIMUM = 256, TA_HEAP_PACKED_OVERFLOW = 16384 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */

@@ -686,6 +686,71 @@ Callgrind:
   - user −0.15 %;
   - job −0.25 %.
 
+## 2026-12-04: a parked session gives its heap's gap back
+
+A session's main block keeps the gap its last collection sized: its
+live bytes and room to grow (d-heap-sizing-small). Between events no
+session grows, so a population at rest keeps every session's gap. For
+the counter chart that was half of the resident bytes.
+
+`ta_park` now packs a session whose heap came from the allocator and
+that has no values or frames, when one of these holds:
+- its heap took overflow blocks during the run;
+- its gap is above max(held / 4, 256 B), where held counts the heap's
+  bytes, its handles and its linear memory.
+
+The collection sizes the main block to the live bytes and one handle,
+and leaves `collect_below` at 0. The session's next run then takes
+overflow blocks for what it allocates, and a safe point does not settle
+them: they wait for the next park, which packs them in the same
+collection. A run whose overflow passes 16 KiB settles at its next safe
+point as before, so a long run still collects. Without that wait, an
+event cost two collections, one in the run and one at the park, and
+the memory benchmark retired 21 to 28 % more instructions.
+
+Two bounds were measured, with and without the wait:
+
+| Variant | Counter | Policy | User | Job |
+|---|---|---|---|---|
+| max(held / 4, 256), no wait | +21.0 % | +27.6 % | +22.1 % | +18.7 % |
+| always, with the wait | +15.7 % | +12.0 % | +12.1 % | +3.6 % |
+| max(held / 4, 256), with the wait (this change) | +13.1 % | +12.0 % | +12.1 % | +3.6 % |
+
+These are the memory benchmark's instructions at 1,000 sessions
+against the parent commit. Without the wait, max(held / 8, 128) and
+packing at every park cost about as much as max(held / 4, 256), and
+max(held / 2, 512) let policy and job keep their unpacked sizes.
+
+The alternative not built is an allocator `resize` that shrinks the main
+block in place: no collection at the park, only a copy of the handles,
+but a public API change, and only allocators that shrink in place (as
+glibc's `realloc` does) would gain from it.
+
+Same machine and method; 10,000 sessions.
+
+| Chart | Tinyscript resident idle | After one event | Malloc idle | After one event | Engine heap idle | After one event | QuickJS resident idle | After one event |
+|---|---|---|---|---|---|---|---|---|
+| counter | 641 (1,521) | 1,122 (1,521) | 640 | 960 | 530 | 860 | 648 | 1,015 |
+| policy | 988 (1,537) | 1,502 (3,108) | 931 | 1,496 | 820 | 1,332 | 1,048 | 1,590 |
+| user | 785 (1,518) | 1,216 (2,814) | 736 | 1,088 | 633 | 985 | 835 | 1,202 |
+| job | 1,816 (3,620) | 1,816 (3,620) | 1,745 | 1,504 | 1,632 | 1,404 | 2,468 | 2,468 |
+
+Parentheses hold the figures before this change, measured at the same
+commit's parent (03b741aa, which also gave back a string buffer's
+unused room at collection). Every chart is now at or below QuickJS when
+idle. After one event, counter and user stay above it: the event's
+`_event` record and the run's overflow block are kept until the next
+park.
+
+Callgrind:
+- The workloads that run several sessions park, and change a little:
+  requests −0.79 %, telemetry −0.44 %, reduction +0.03 %; the others
+  retire at most 408 more instructions.
+- The memory benchmark at 1,000 sessions: counter 196,450,478 →
+  222,126,702 (+13.1 %), policy 237,234,873 → 265,730,768 (+12.0 %),
+  user 301,098,639 → 337,480,799 (+12.1 %), job 770,452,389 →
+  798,523,543 (+3.6 %).
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
