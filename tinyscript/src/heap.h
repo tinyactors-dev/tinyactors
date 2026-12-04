@@ -4,7 +4,7 @@
 #include "bigint.h"
 #include "collection.h"
 
-enum { TA_OBJECT_TAG_TEXT = 13 };
+enum { TA_OBJECT_TAG_TEXT = 13, TA_ERROR_TEXT = 18 };
 
 typedef struct {
     ta_buffer *storage;
@@ -58,7 +58,7 @@ typedef struct {
         ta_iterator *iterator;
         ta_iteration_result result;
         ta_symbol symbol;
-        ta_record *record;
+        struct { ta_record *record; bool error; } ordinary;
         ta_closure *closure;
         uint64_t cell;
         uint64_t weak_target;

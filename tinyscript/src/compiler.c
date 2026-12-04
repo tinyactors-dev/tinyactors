@@ -1631,6 +1631,15 @@ static bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
 
 /* typeof has a special rule for a bare, unresolvable reference. An
  * operand with a call or property access still evaluates normally. */
+static uint8_t ta_error_class(ta_token token)
+{
+    if (token.kind != TA_WORD || token.text.length < 5 ||
+        !ta_equal((ta_bytes){token.text.data + token.text.length - 5, 5}, ta_text("Error"))) return 0;
+    for (unsigned i = 1; i < TA_ERROR_COUNT; ++i)
+        if (ta_is(token, ta_error_names[i].name)) return (uint8_t)i;
+    return 0;
+}
+
 static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     ta_reader look = *reader;
@@ -1649,7 +1658,7 @@ static bool ta_typeof_reference(ta_reader *reader, ta_body *body, ta_expression 
     if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.")) return false;
     unsigned atom = TA_NAME_UNDEFINED;
     if (ta_callable(body->program, reader->source_index, name.text) != UINT32_MAX ||
-        ta_is(name, "WeakRef") || ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
+        ta_error_class(name) || ta_is(name, "WeakRef") || ta_is(name, "WeakMap") || ta_is(name, "WeakSet") || ta_is(name, "Array") || ta_is(name, "Map") || ta_is(name, "Set") || ta_is(name, "Boolean") || ta_is(name, "Number") ||
         ta_is(name, "BigInt") || ta_is(name, "Date") || ta_is(name, "Object") || ta_is(name, "Symbol") || ta_is(name, "String")) atom = TA_NAME_FUNCTION;
     else if (ta_is(name, "JSON") || ta_is(name, "Reflect") || ta_is(name, "Math") || ta_is(name, "console")) atom = TA_NAME_OBJECT;
     /* A later lexical declaration in this block or an enclosing block is
@@ -1879,6 +1888,38 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     ta_token constructor = token;
     if (ta_is(token, "new") && reader->position + 1 < reader->source->count)
         constructor = reader->source->tokens[reader->position + 1];
+    uint8_t error_kind = ta_error_class(constructor);
+    if (error_kind && !ta_local(body, constructor.text) &&
+        ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX) {
+        bool construct = ta_take(reader, "new");
+        ++reader->position;
+        uint8_t method = TA_INTRINSIC_ERROR_NEW, result = TA_RECORD, arity = 2;
+        if (!construct && ta_take(reader, ".")) {
+            if (ta_take(reader, "prototype")) {
+                ta_integer(&body->writer, error_kind);
+                ta_call_intrinsic(body, TA_INTRINSIC_ERROR_PROTOTYPE);
+                expression->types[expression->depth++] = TA_RECORD;
+                expression->wants_operand = false;
+                return true;
+            }
+            if (!ta_expect(reader, "isError")) return false;
+            method = TA_INTRINSIC_ERROR_IS_ERROR;
+            result = TA_BOOLEAN;
+            arity = 1;
+        } else ta_integer(&body->writer, error_kind);
+        if (construct && !ta_is(ta_peek(reader), "(")) {
+            ta_box_value(body, TA_VOID);
+            ta_box_value(body, TA_VOID);
+            ta_call_intrinsic(body, method);
+            expression->types[expression->depth++] = result;
+            expression->wants_operand = false;
+            return true;
+        }
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .function = method, .opcode = arity, .value_type = result};
+        return true;
+    }
     if (ta_is(constructor, "Array") && !ta_local(body, constructor.text) &&
         ta_callable(body->program, reader->source_index, constructor.text) == UINT32_MAX)
         return ta_array_factory(reader, body, expression);

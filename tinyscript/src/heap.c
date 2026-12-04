@@ -71,7 +71,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         }
         case TA_OBJECT_RECORD: {
-            const ta_record *r = object->value.record;
+            const ta_record *r = object->value.ordinary.record;
             if (r->prototype) ta_mark_id(trace, r->prototype->identity);
             if (r->field_count == TA_RECORD_TABLE) ta_mark_table(trace, &r->properties);
             else for (uint32_t i = 0; i < r->field_count; ++i) {
@@ -141,8 +141,8 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             const ta_buffer *b = obj->value.string.storage;
             return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->capacity, 1, false);
         }
-        case TA_OBJECT_RECORD: return ta_span(p, obj->value.record, sizeof(ta_record), _Alignof(ta_record), false) &&
-            (obj->value.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.record->properties));
+        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record, sizeof(ta_record), _Alignof(ta_record), false) &&
+            (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties));
         case TA_OBJECT_ARRAY: return ta_span(p, obj->value.array, sizeof(ta_array), _Alignof(ta_array), false) &&
             ta_table_spans(p, &obj->value.array->elements);
         case TA_OBJECT_TABLE: return ta_span(p, obj->value.table, sizeof(ta_ordered_table), _Alignof(ta_ordered_table), false) &&
@@ -240,11 +240,11 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
             ta_fix_table(p, o->value.table);
             break;
         case TA_OBJECT_RECORD:
-            o->value.record = ta_moved(p, o->value.record);
-            o->value.record->prototype = ta_moved(p, o->value.record->prototype);
-            if (o->value.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.record->properties);
-            else for (uint32_t i = 0; i < o->value.record->field_count; ++i) {
-                ta_key *key = &o->value.record->fields[i].key;
+            o->value.ordinary.record = ta_moved(p, o->value.ordinary.record);
+            o->value.ordinary.record->prototype = ta_moved(p, o->value.ordinary.record->prototype);
+            if (o->value.ordinary.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.ordinary.record->properties);
+            else for (uint32_t i = 0; i < o->value.ordinary.record->field_count; ++i) {
+                ta_key *key = &o->value.ordinary.record->fields[i].key;
                 if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
             }
             break;
