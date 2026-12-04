@@ -588,6 +588,7 @@ bool session_finish(session *session, const ending *end)
         char message[96];
         snprintf(message, sizeof message, "exit %d, the transcript expects %d", end->exit, replay->exit);
         report(session, message);
+        if (end->uncaught != NULL) fprintf(stderr, "  %s\n", end->uncaught);
     }
     if (replay->has_result && end->exit == 0) {
         static const value missing = {.kind = VALUE_UNDEFINED};

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="cart-failures">
+  <description>Tests that fail: how a failure, a skipped test and a todo read, and the exit
+    status of a test file with failures.</description>
+  <program root="cart" entry="regression.test.ts" runner="vitest"/>
+  <stdout>✓ Cart totals > rounds the discounted total to cents
+× Cart totals > records nothing for a rejected code
+  → AssertionError: expected spy to be called 0 times, it was called 2 times
+× Cart totals > keeps lines in the order they were added
+  → AssertionError: expected [{ sku: "b", quantity: 1, unitPrice: 19.99 }, { sku: "a", quantity: 2, unitPrice: 19.99 }] to deeply equal [{ sku: "a", quantity: 2, unitPrice: 19.99 }, { sku: "b", quantity: 1, unitPrice: 19.99 }]
+↓ Cart totals > splits a cart across warehouses [todo]
+↓ Cart totals > taxes > adds VAT by country [skipped]
+
+Tests  2 failed | 1 passed | 2 skipped (5)
+</stdout>
+  <exit>1</exit>
+</transcript>
