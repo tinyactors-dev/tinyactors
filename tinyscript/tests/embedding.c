@@ -290,6 +290,32 @@ static int weak_collection(regions memory)
                  "trace a reverse-ordered chain of ephemerons through a suspended key");
 }
 
+static int weak_reference_jobs(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/weak-refs.ts");
+    if (!module) return 0;
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *inv;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_collection stats;
+    ta_buffer scratch = {memory.other_frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_end_job(inv) == TA_TINYSCRIPT_INVALID, "a runnable invocation is inside a job")) return 0;
+    const double expected[] = {101, 41, 41};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!check(ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == expected[i],
+                   "constructor and deref keep the target during their job")) return 0;
+        if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect within JS job")) return 0;
+        if (i && !check(ta_tinyscript_end_job(inv) == TA_TINYSCRIPT_OK, "end JavaScript job")) return 0;
+        if (i == 2 && !check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK,
+                             "clear unreachable targets between jobs")) return 0;
+        ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+        if (!check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK, "resume weak reference fixture")) return 0;
+    }
+    return check(ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_DONE && out.number == -1,
+                 "deref returns undefined after target collection");
+}
+
 static int generator_cleanup(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generator-cleanup.js");
@@ -624,7 +650,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !weak_collection(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

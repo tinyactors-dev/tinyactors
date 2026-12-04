@@ -78,11 +78,11 @@ test "$("$binary" run tests/for-of.ts)" = 0
 test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections; do
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs; do
     "$binary" compile --out "$scratch/build/" "tests/$src.ts"
     test "$("$binary" run "$scratch/build/$src.wasm")" = 0
 done
-for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registered"))' 'new WeakMap([[null, 1]])' 'new WeakSet([undefined])'; do
+for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registered"))' 'new WeakMap([[null, 1]])' 'new WeakSet([undefined])' 'new WeakRef()' 'new WeakRef(Symbol.for("registered"))'; do
     echo "export function main(){ $operation; return 0; }" > "$scratch/invalid-weak.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-weak.js"
     if "$binary" run "$scratch/build/invalid-weak.wasm" > "$scratch/error" 2>&1; then exit 1; fi

@@ -45,10 +45,11 @@ typedef struct {
     uint32_t cells[];
 } ta_closure;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_FREE } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_FREE } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
+    uint32_t kept_next; /* Zero when absent from the job keep-alive list, UINT32_MAX at its tail. */
     union {
         const ta_bigint *bigint;
         ta_string_prefix string;
@@ -60,6 +61,7 @@ typedef struct {
         ta_record *record;
         ta_closure *closure;
         uint64_t cell;
+        uint64_t weak_target;
         uint32_t next_free;
     } value;
 } ta_object;
@@ -81,6 +83,14 @@ typedef struct {
     uint32_t *live;
     uint32_t count;
 } ta_heap_trace;
+
+/* Zero denotes an image-resident identity or an empty weak reference. */
+static inline uint32_t ta_weak_id(uint8_t kind, int32_t reference)
+{
+    if (kind == TA_NATIVE || kind == TA_VOID || (kind == TA_SYMBOL && reference < 0)) return 0;
+    if (kind == TA_FUNCTION) return reference < 0 ? 0u - (uint32_t)reference : 0;
+    return (uint32_t)reference;
+}
 
 bool ta_heap_begin(ta_heap_trace *trace, ta_heap heap, ta_buffer scratch);
 void ta_heap_root(ta_heap_trace *trace, ta_binary64 word);

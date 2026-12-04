@@ -131,7 +131,7 @@ struct ta_tinyscript_invocation {
     ta_arena managed;
     size_t collect_below;
     ta_object *objects;
-    uint32_t object_count, free_head;
+    uint32_t object_count, free_head, kept_head;
     ta_ordered_table *symbols;
     ta_record *root;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
@@ -1149,6 +1149,7 @@ static ta_tinyscript_status ta_invoke(const ta_tinyscript_module *module, const 
     state->symbols = NULL;
     state->object_count = 0;
     state->free_head = 0;
+    state->kept_head = 0;
     state->input = request->input.data == NULL ? ta_text("undefined") : request->input;
     for (uint32_t index = 0; index < request->argument_count; ++index) {
         if (arguments.typed) {
@@ -1806,6 +1807,10 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             if (!ta_record_at(state, value)) return false;
             key->bits = (uint32_t)value;
             return true;
+        case TA_WEAK_REF:
+            if (!ta_object_at(state, value, TA_OBJECT_WEAK_REF)) return false;
+            key->bits = (uint32_t)value;
+            return true;
         case TA_ARRAY:
             if (ta_array_at(state, value) == NULL) return false;
             key->bits = (uint32_t)value;
@@ -2131,6 +2136,11 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             if (!ta_record_at(state, a) || (comparing && !ta_record_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
+        case TA_WEAK_REF:
+            if (!ta_object_at(state, a, TA_OBJECT_WEAK_REF) || (comparing && !ta_object_at(state, b, TA_OBJECT_WEAK_REF)))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            result = !comparing || a == b;
+            break;
         case TA_ARRAY:
             if (!ta_array_at(state, a) || (comparing && !ta_array_at(state, b))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
@@ -2264,6 +2274,10 @@ static bool ta_write_value_text(ta_tinyscript_invocation *state, ta_binary64 val
             ta_write_ascii_units(writer, ta_text(ta_native_methods[(unsigned)scalar].name));
             ta_write_ascii_units(writer, ta_text("() { [native code] }"));
             return true;
+        case TA_WEAK_REF:
+            if (!ta_object_at(state, scalar, TA_OBJECT_WEAK_REF)) return false;
+            text = "[object WeakRef]";
+            break;
         case TA_BIGINT: return ta_write_bigint_text(writer, ta_bigint_at(state, scalar));
         case TA_NULL: text = "null"; break;
         case TA_VOID: text = "undefined"; break;
@@ -2413,7 +2427,7 @@ static bool ta_value_convert(ta_tinyscript_invocation *state, uint32_t intrinsic
     }
     switch (kind) {
         case TA_NULL: case TA_NUMBER: case TA_BOOLEAN: return ta_push(state, scalar);
-        case TA_VOID: case TA_FUNCTION: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_WEAK_MAP: case TA_WEAK_SET: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
+        case TA_VOID: case TA_FUNCTION: case TA_NATIVE: case TA_OBJECT_TAG_TEXT: case TA_WEAK_REF: case TA_WEAK_MAP: case TA_WEAK_SET: case TA_SET: case TA_MAP: case TA_ITERATOR: case TA_ITER_RESULT: return ta_push(state, ta_binary64_nan());
         case TA_BIGINT:
             if (intrinsic == TA_INTRINSIC_VALUE_NUMERIC_PLUS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_push(state, scalar)) return false;
@@ -2674,6 +2688,7 @@ static bool ta_own_source_for(ta_tinyscript_invocation *state, ta_binary64 recei
                 ta_pack_value(TA_NUMBER, ref == TA_NATIVE_HASOWNPROPERTY || ref == TA_NATIVE_ISPROTOTYPEOF).bits);
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_NAME, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + ref).bits);
             break;
+        case TA_WEAK_REF: return ta_object_at(state, ref, TA_OBJECT_WEAK_REF) != NULL;
         case TA_WEAK_MAP: case TA_WEAK_SET: case TA_MAP: case TA_SET: return ta_table_at(state, ref, kind) != NULL;
         case TA_ITERATOR: return ta_iterator_object(state, ref, kind) != NULL;
         case TA_BIGINT: return ta_bigint_at(state, ref) != NULL;
@@ -2974,6 +2989,30 @@ static bool ta_map_instruction(ta_tinyscript_invocation *state, uint32_t intrins
             return removed < 0 ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_push(state, removed);
         }
     }
+}
+
+/* Construction and successful dereference keep the target alive until the
+ * embedder ends the JS job. Holding a target adds no heap allocation. */
+static bool ta_weak_ref_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    bool make = intrinsic == TA_INTRINSIC_WEAK_REF_NEW;
+    ta_binary64 target;
+    if (make) {
+        target = state->values[--state->value_count];
+        ta_key key = {.type = ta_tag_kind(target.bits), .value = ta_unpack_scalar(target)};
+        if (!ta_can_be_held_weakly(state, &key) || !ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    } else {
+        const ta_object *ref = ta_object_at(state, ta_pop(state), TA_OBJECT_WEAK_REF);
+        if (!ref) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        target.bits = ref->value.weak_target;
+    }
+    uint32_t id = ta_weak_id(ta_tag_kind(target.bits), (int32_t)(uint32_t)target.bits);
+    if (id && !state->objects[-(ptrdiff_t)id].kept_next) {
+        state->objects[-(ptrdiff_t)id].kept_next = state->kept_head ? state->kept_head : UINT32_MAX;
+        state->kept_head = id;
+    }
+    return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_target = target.bits}) :
+        ta_push_slot(state, target);
 }
 
 static bool ta_weak_instruction(ta_tinyscript_invocation *state, uint32_t intrinsic)
@@ -3845,6 +3884,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) return ta_enumerate(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_CELL_NEW && intrinsic <= TA_INTRINSIC_CELL_INIT)
                     return ta_closure_operation(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_WEAK_REF_NEW || intrinsic == TA_INTRINSIC_WEAK_REF_DEREF)
+                    return ta_weak_ref_instruction(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_WEAK_MAP_NEW && intrinsic <= TA_INTRINSIC_WEAK_SET_CONSUME)
                     return ta_weak_instruction(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_ARGUMENT_LENGTH) return ta_argument_length(invocation);
@@ -4058,6 +4099,8 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         .free_head = state->free_head, .root = state->root, .symbols = state->symbols};
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
+    for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->objects[-(ptrdiff_t)id].kept_next)
+        ta_heap_root(&trace, (ta_binary64){.number = id});
     for (uint32_t i = 0; i < state->frame_count; ++i) {
         const ta_frame *frame = &state->frames[i];
         for (uint32_t j = 0; j < frame->function->local_count; ++j) ta_heap_root(&trace, frame->locals[j]);
@@ -4077,6 +4120,20 @@ static bool ta_collect_paused(ta_tinyscript_invocation *state, ta_buffer scratch
         .after_bytes = state->managed.used + state->object_count * sizeof(ta_object),
         .live_handles = trace.count};
     return true;
+}
+
+ta_tinyscript_status ta_tinyscript_end_job(ta_tinyscript_invocation *state)
+{
+    if (!state || (state->status != TA_TINYSCRIPT_SUSPENDED && state->status != TA_TINYSCRIPT_DONE &&
+                   state->status != TA_TINYSCRIPT_THROWN)) return TA_TINYSCRIPT_INVALID;
+    uint32_t id = state->kept_head;
+    while (id && id != UINT32_MAX) {
+        ta_object *object = state->objects - id;
+        id = object->kept_next;
+        object->kept_next = 0;
+    }
+    state->kept_head = 0;
+    return TA_TINYSCRIPT_OK;
 }
 
 ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *state, ta_tinyscript_buffer scratch,
