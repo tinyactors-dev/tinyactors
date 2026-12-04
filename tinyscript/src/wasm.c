@@ -2409,16 +2409,44 @@ static bool ta_iterator_pair(ta_tinyscript_invocation *state, uint64_t key, uint
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
+static bool ta_array_like_length(ta_tinyscript_invocation *, ta_binary64, uint64_t *);
+
+static unsigned ta_iterator_next_id(const ta_iterator *it)
+{
+    if (it->array_like) return TA_NATIVE_ARRAY_ITERATOR_NEXT;
+    return it->source < sizeof ta_iterator_next_ids ? ta_iterator_next_ids[it->source] : 0;
+}
+
 static bool ta_iterator_advance(ta_tinyscript_invocation *state, ta_iterator *it)
 {
     if (it->done) return true;
     uint64_t key = 0, value = 0;
-    if (it->source == TA_ARRAY) {
+    if (it->array_like) {
+        uint64_t length;
+        if (!ta_array_like_length(state, ta_pack_value(it->source, it->receiver), &length)) return false;
+        if (it->index >= length) it->done = true;
+        else {
+            ta_key index = ta_index_key((double)it->index++);
+            key = index.bits;
+            value = ta_tag_prefix(TA_VOID);
+            if (it->mode != TA_ITER_KEYS) {
+                if (it->source == TA_STRING) {
+                    ta_string_view text;
+                    if (!ta_string_view_at(state, it->receiver, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                    const uint8_t *unit = text.units.data + (size_t)index.value * 2;
+                    value = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256).bits;
+                } else {
+                    const ta_record *record = it->source == TA_RECORD ? ta_record_at(state, it->receiver) : state->root;
+                    ta_record_lookup(record, &index, &value);
+                }
+            }
+        }
+    } else if (it->source == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, it->receiver);
         if (it->index >= array->length) it->done = true;
         else {
-            key = (ta_binary64){.number = it->index}.bits;
-            if (it->mode != TA_ITER_KEYS) value = ta_array_element(state, array, it->index);
+            key = (ta_binary64){.number = (double)it->index}.bits;
+            if (it->mode != TA_ITER_KEYS) value = ta_array_element(state, array, (double)it->index);
             ++it->index;
         }
     } else if (it->source == TA_STRING) {
@@ -3369,6 +3397,26 @@ static bool ta_property_access(ta_tinyscript_invocation *state, uint32_t intrins
         if (value.bits == ta_tag_prefix(0)) value = ta_pack_value(TA_RECORD, prototype);
         return ta_push_slot(state, value);
     }
+    if (!write && (owner == TA_ITERATOR || owner == TA_ITER_RESULT)) {
+        const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(receiver), owner);
+        ta_key key;
+        if (!object || !ta_property_key(state, name, &key)) return false;
+        bool found = false;
+        if (key.type == TA_STRING) {
+            if (owner == TA_ITERATOR && ta_equals_ascii(key.tail, ta_text("next"))) {
+                value = ta_pack_value(TA_NATIVE, ta_iterator_next_id(object->value.iterator));
+                found = true;
+            } else if (owner == TA_ITER_RESULT && ta_equals_ascii(key.tail, ta_text("done"))) {
+                value = ta_pack_value(TA_BOOLEAN, object->value.result.done);
+                found = true;
+            } else if (owner == TA_ITER_RESULT && ta_equals_ascii(key.tail, ta_text("value"))) {
+                value.bits = object->value.result.value;
+                found = true;
+            }
+        }
+        if (!found) found = ta_inherited_method(state, (ta_property_reference){owner, &key}, &value);
+        return has ? ta_push(state, found) : ta_push_slot(state, value);
+    }
     if (!write && (ta_collection_type(owner) || ta_weak_collection_type(owner) || owner == TA_WEAK_REF)) {
         ta_key key;
         if (!ta_property_key(state, name, &key)) return false;
@@ -3986,6 +4034,24 @@ static bool ta_prototype_test(ta_tinyscript_invocation *state, ta_binary64 paren
 
 typedef struct { const ta_binary64 *values; uint32_t count; } ta_native_arguments;
 
+static bool ta_generic_array_iterator(ta_tinyscript_invocation *state, ta_binary64 receiver, uint32_t mode)
+{
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array iterator requires a receiver");
+    if (kind == TA_ARRAY) {
+        if (!ta_push_slot(state, receiver) || !ta_push(state, mode) || !ta_iterator_make(state)) return false;
+    } else {
+        /* Borrowed array iterators read the receiver's current length on next,
+         * including UTF-16 indices on primitive strings. */
+        ta_iterator *it = ta_allocate(&state->managed, sizeof *it, _Alignof(ta_iterator));
+        if (!it) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *it = (ta_iterator){.receiver = ta_unpack_scalar(receiver), .source = kind, .mode = (uint8_t)mode,
+            .array_like = true, .current = ta_tag_prefix(TA_VOID)};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = it})) return false;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
+}
+
 static bool ta_array_from_arguments(ta_tinyscript_invocation *state, ta_native_arguments args, bool constructor)
 {
     uint32_t length = args.count, count = args.count;
@@ -4234,7 +4300,18 @@ static bool ta_invoke_native(ta_tinyscript_invocation *state, ta_binary64 receiv
     if (id == TA_NATIVE_GLOBAL_ISFINITE || id == TA_NATIVE_GLOBAL_ISNAN ||
         id == TA_NATIVE_GLOBAL_PARSEFLOAT || id == TA_NATIVE_GLOBAL_PARSEINT)
         return ta_numeric_global(state, id, arg, second);
+    if (ta_native_methods[id].owner == TA_ITERATOR) {
+        const ta_object *object = ta_tag_kind(receiver.bits) == TA_ITERATOR ?
+            ta_iterator_object(state, ta_unpack_scalar(receiver), TA_ITERATOR) : NULL;
+        if (!object || ta_iterator_next_id(object->value.iterator) != id)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator next called with incompatible receiver");
+        if (!ta_push(state, ta_unpack_scalar(receiver)) || !ta_iter_instruction(state, TA_INTRINSIC_ITER_NEXT)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_ITER_RESULT, ta_pop(state)));
+    }
     if (ta_native_methods[id].owner == TA_ARRAY) {
+        if (id == TA_NATIVE_ARRAY_KEYS) return ta_generic_array_iterator(state, receiver, TA_ITER_KEYS);
+        if (id == TA_NATIVE_ARRAY_VALUES) return ta_generic_array_iterator(state, receiver, TA_ITER_VALUES);
+        if (id == TA_NATIVE_ARRAY_ENTRIES) return ta_generic_array_iterator(state, receiver, TA_ITER_ENTRIES);
         if (id == TA_NATIVE_ARRAY_APPEND || id == TA_NATIVE_ARRAY_POP) return ta_array_mutate(state, id, receiver, args);
         return ta_array_search(state, id, receiver, args);
     }

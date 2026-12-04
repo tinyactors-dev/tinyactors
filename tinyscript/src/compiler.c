@@ -3744,8 +3744,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             bool next_call = reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(");
             bool builtin_field = (receiver == TA_STRING && !ta_is(ta_peek(reader), "length")) ||
                                  (builtin_object && !(ta_collection_type(receiver) && ta_is(ta_peek(reader), "size")));
-            bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length") &&
-                !(next_call && (ta_is(ta_peek(reader), "keys") || ta_is(ta_peek(reader), "values") || ta_is(ta_peek(reader), "entries")));
+            bool array_field = receiver == TA_ARRAY && !ta_is(ta_peek(reader), "length");
             if (receiver == TA_RECORD || receiver == TA_DYNAMIC || receiver == TA_NUMBER || array_field || (builtin_field && !next_call) ||
                 ta_is(ta_peek(reader), "propertyIsEnumerable") || ta_is(ta_peek(reader), "hasOwnProperty") ||
                 ta_is(ta_peek(reader), "isPrototypeOf") || (ta_object_type(receiver) && ta_is(ta_peek(reader), "valueOf")) ||
@@ -3801,7 +3800,7 @@ static uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 continue;
             }
             ta_token member = ta_peek(reader);
-            bool factory = (receiver == TA_ARRAY || ta_collection_type(receiver)) &&
+            bool factory = ta_collection_type(receiver) &&
                 (ta_is(member, "keys") || ta_is(member, "values") || ta_is(member, "entries"));
             if (factory || (receiver == TA_ITERATOR && ta_is(member, "next"))) {
                 ++reader->position;

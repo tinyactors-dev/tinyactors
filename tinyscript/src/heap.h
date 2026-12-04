@@ -21,9 +21,9 @@ typedef struct {
     ta_table_cursor table;
     uint64_t current;
     double receiver;
-    uint32_t index;
+    uint64_t index;
     uint8_t source, mode;
-    bool done;
+    bool done, array_like;
 } ta_iterator;
 
 typedef struct { uint64_t value; bool done; } ta_iteration_result;

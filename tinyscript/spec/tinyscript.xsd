@@ -76,6 +76,9 @@
             <xs:attribute name="name" use="required"/><xs:attribute name="member" use="required"/>
             <xs:attribute name="function-length" type="xs:nonNegativeInteger" use="required"/><xs:attribute name="result-kind" use="required"/>
           </xs:complexType></xs:element>
+          <xs:element name="iterator" maxOccurs="unbounded"><xs:complexType>
+            <xs:attribute name="source" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
+          </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="well-known-symbols"><xs:complexType><xs:sequence>
           <xs:element name="symbol" maxOccurs="unbounded"><xs:complexType>
