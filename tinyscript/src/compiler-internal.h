@@ -184,9 +184,64 @@ typedef struct {
     ta_writer writer;
 } ta_body;
 
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_OPTIONAL_CHAIN, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+
+/* A fallback whose left operand is known to exist is checked by the
+ * compiler, then all contributions from the fallback are discarded. */
+typedef struct {
+    bool addressed[TA_MAX_FUNCTIONS];
+    const ta_image_layout *layouts;
+    size_t arena_used;
+    size_t code_length;
+    size_t data_length;
+    ta_call_site *calls;
+    uint32_t intrinsic_count;
+    uint32_t local_count;
+    uint32_t temporary_slots[4];
+    uint32_t argument_slot_count;
+    bool input_memory;
+    bool export_memory;
+} ta_emission_mark;
+
+typedef struct {
+    uint8_t kind;
+    uint8_t opcode;
+    uint8_t precedence;
+    uint8_t value_type;
+    uint32_t base;
+    uint32_t function;
+    uint32_t commas;
+    uint32_t saved_slot;
+    ta_targets targets;
+    size_t code_start;
+    size_t branch_end;
+    union { ta_emission_mark *fallback; ta_regex_table *matcher; };
+    uint8_t accessor;
+    bool bare_call;
+    ta_class_field *field;
+    bool has_object; /* Object literal under construction on the operand stack. */
+} ta_operator;
+
+typedef struct {
+    ta_operator operators[TA_MAX_LOCALS];
+    uint8_t types[TA_MAX_LOCALS];
+    uint32_t count;
+    uint32_t depth;
+    bool wants_operand;
+    uint32_t shape_field; /* Token immediately after an annotated parameter and dot. */
+    const ta_token *shape;
+    const ta_tinyscript_record_layout *host_layout;
+    uint32_t reference_call; /* One-based opening parenthesis of a delayed method call. */
+} ta_expression;
+
 enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4 };
 extern const uint8_t ta_host_source[];
 
+
+/* compiler.c */
+bool ta_throw_error(ta_reader *reader, ta_body *body, uint32_t kind, ta_bytes message);
+bool ta_argument_locals(ta_reader *reader, ta_body *body, uint32_t count);
+void ta_empty_block(ta_writer *writer, uint8_t opcode);
 
 /* reader.c */
 ta_token ta_peek(const ta_reader *reader);
@@ -237,5 +292,36 @@ bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end);
 bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds);
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name);
 bool ta_captured(const ta_body *body, ta_bytes name);
+
+/* lower-operator.c */
+void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
+void ta_integer(ta_writer *writer, uint32_t number);
+void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
+void ta_call_definition(ta_body *body, uint32_t function);
+bool ta_binary(ta_token token, ta_operator *operator);
+uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode);
+void ta_load(ta_writer *writer, uint8_t opcode);
+void ta_box_value(ta_body *body, uint8_t type);
+bool ta_insert_conversion(ta_body *body, size_t position, size_t end);
+bool ta_box_prior_arm(ta_body *body, size_t position, uint8_t type);
+bool ta_bitwise_operator(uint8_t opcode);
+uint8_t ta_emit_bits(ta_body *body, uint8_t opcode, uint8_t left, uint8_t right, size_t right_start);
+bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input);
+uint32_t ta_scratch_slot(ta_body *body, uint8_t type);
+bool ta_start_logical(ta_reader *reader, ta_body *body, ta_operator *operator);
+ta_emission_mark ta_mark_emission(const ta_body *body);
+bool ta_nullish_condition(ta_reader *reader, ta_body *body, uint32_t *saved);
+bool ta_start_nullish(ta_reader *reader, ta_body *body, ta_operator *operator);
+void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
+void ta_emit_type_name(ta_writer *writer, unsigned name);
+bool ta_super_reflect(ta_reader *r, ta_body *body, bool write, bool keep_reference);
+void ta_compound_value(ta_body *body, uint8_t opcode);
+bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression);
+bool ta_flush(ta_reader *reader, ta_body *body, ta_expression *expression);
+void ta_number_constant(ta_writer *writer, double value);
+bool ta_number_member(ta_reader *reader, ta_body *body, ta_expression *expression);
+void ta_emit_box_object(ta_body *body, uint8_t input, uint8_t mode);
+bool ta_object_conversion(ta_reader *reader, ta_body *body, ta_expression *expr, uint8_t mode);
+bool ta_pending_construct(const ta_expression *expr);
 
 #endif
