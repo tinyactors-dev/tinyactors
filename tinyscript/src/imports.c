@@ -15,15 +15,18 @@ static bool ta_relative_path(ta_bytes path)
     return true;
 }
 
-static uint32_t ta_resolve_source(ta_reader *reader, ta_bytes folder, ta_bytes relative)
+typedef struct { ta_program *program; ta_bytes folder, relative; } ta_source_path;
+
+static uint32_t ta_resolve_source(ta_reader *reader, ta_source_path source)
 {
     ta_compilation *compilation = reader->compilation;
+    ta_bytes folder = source.folder, relative = source.relative;
     const ta_tinyscript_compile_request *request = compilation->request;
     if (request->resolve == NULL || !ta_relative_path(relative) ||
         (folder.length != 0 && !ta_relative_path((ta_bytes){folder.data, folder.length - 1}))) return UINT32_MAX;
     ta_token token = ta_peek(reader);
     uint8_t *path = NULL;
-    if (compilation->source_count < TA_MAX_FUNCTIONS && folder.length <= SIZE_MAX - relative.length)
+    if (ta_reserve_sources(compilation, source.program, compilation->source_count + 1) && folder.length <= SIZE_MAX - relative.length)
         path = ta_allocate(&compilation->arena, folder.length + relative.length, 1);
     if (path == NULL) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT,
@@ -50,7 +53,7 @@ static uint32_t ta_resolve_source(ta_reader *reader, ta_bytes folder, ta_bytes r
 const uint8_t ta_host_source[] =
     "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}";
 
-static uint32_t ta_import_source(ta_reader *reader)
+static uint32_t ta_import_source(ta_reader *reader, ta_program *program)
 {
     ta_token path = ta_peek(reader);
     if (path.kind == TA_LITERAL_STRING && path.text.length >= 2 &&
@@ -59,7 +62,7 @@ static uint32_t ta_import_source(ta_reader *reader)
         ++reader->position;
         for (uint32_t i = 0; i < comp->source_count; ++i)
             if (comp->sources[i].text.data == ta_host_source) return i;
-        if (comp->source_count == TA_MAX_FUNCTIONS) return UINT32_MAX;
+        if (!ta_reserve_sources(comp, program, comp->source_count + 1)) return UINT32_MAX;
         uint32_t source = comp->source_count++;
         comp->sources[source] = (ta_tinyscript_source){ta_text("tinyscript:host.ts"),
             {ta_host_source, sizeof ta_host_source - 1}};
@@ -81,7 +84,7 @@ static uint32_t ta_import_source(ta_reader *reader)
             return index;
         }
     }
-    uint32_t resolved = ta_resolve_source(reader, (ta_bytes){caller.data, parent}, relative);
+    uint32_t resolved = ta_resolve_source(reader, (ta_source_path){program, {caller.data, parent}, relative});
     if (resolved != UINT32_MAX) ++reader->position;
     return resolved;
 }
@@ -227,7 +230,7 @@ static uint32_t ta_namespace_module(ta_reader *reader, ta_program *program, uint
     ta_compilation *compilation = reader->compilation;
     ta_bytes name = compilation->sources[source].name;
     static const char suffix[] = "#namespace";
-    uint8_t *text = compilation->source_count < TA_MAX_FUNCTIONS ?
+    uint8_t *text = ta_reserve_sources(compilation, program, compilation->source_count + 1) ?
         ta_allocate(&compilation->arena, name.length + sizeof suffix - 1, 1) : NULL;
     if (!text) {
         ta_error(reader, "too many modules");
@@ -268,7 +271,7 @@ bool ta_imports(ta_reader *reader, ta_program *program)
     }
     if (ta_peek(reader).kind != TA_LITERAL_STRING) {
         if (!ta_is(ta_peek(reader), "{") && !ta_is(ta_peek(reader), "*")) {
-            if (program->import_count == TA_MAX_FUNCTIONS) return ta_error(reader, "too many imports");
+            if (!ta_reserve_imports(program, program->import_count + 1)) return ta_error(reader, "imports exceed compilation workspace");
             ta_import *item = &program->imports[program->import_count++];
             *item = (ta_import){.source = reader->source_index, .original = ta_text("default")};
             if (!ta_import_binding(reader, &item->name)) return false;
@@ -276,7 +279,7 @@ bool ta_imports(ta_reader *reader, ta_program *program)
             if (!ta_take(reader, ",")) goto from;
         }
         if (ta_take(reader, "*")) {
-            if (program->import_count == TA_MAX_FUNCTIONS) return ta_error(reader, "too many imports");
+            if (!ta_reserve_imports(program, program->import_count + 1)) return ta_error(reader, "imports exceed compilation workspace");
             ta_import *item = &program->imports[program->import_count++];
             *item = (ta_import){.source = reader->source_index, .original = ta_namespace_binding()};
             if (!ta_expect(reader, "as") || !ta_import_binding(reader, &item->name)) return false;
@@ -295,7 +298,7 @@ bool ta_imports(ta_reader *reader, ta_program *program)
                 if (!ta_import_binding(reader, &item.name)) return false;
             } else if (!ta_import_binding(&local, &item.name)) return false;
             if (!type) {
-                if (program->import_count == TA_MAX_FUNCTIONS) return ta_error(reader, "too many imports");
+                if (!ta_reserve_imports(program, program->import_count + 1)) return ta_error(reader, "imports exceed compilation workspace");
                 program->imports[program->import_count++] = item;
             }
             bindings = true;
@@ -315,7 +318,7 @@ from:
         ++reader->position;
         return ta_attributes(reader) && ta_end_statement(reader);
     }
-    uint32_t source = ta_import_source(reader);
+    uint32_t source = ta_import_source(reader, program);
     if (source == UINT32_MAX) return ta_error(reader, "import must name a supplied relative JS or TS file");
     if (!ta_attributes(reader) || !ta_add_dependency(reader, program, source)) return false;
     uint32_t namespace = source;
@@ -428,7 +431,7 @@ bool ta_exports(ta_reader *reader, ta_program *program, bool *handled)
             if (ta_peek(reader).kind != TA_LITERAL_STRING) return ta_error(reader, "expected a module specifier");
             ++reader->position;
         } else {
-            source = ta_import_source(reader);
+            source = ta_import_source(reader, program);
             if (source == UINT32_MAX) return ta_error(reader, "export must name a supplied relative JS or TS file");
             if (!ta_add_dependency(reader, program, source)) return false;
         }
@@ -617,7 +620,7 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
 /* Whether source declares a TypeScript type named name at its top level. */
 static bool ta_declares_type(const ta_program *program, uint32_t source, ta_bytes name)
 {
-    for (const ta_ts_declaration *decl = program->sources[source].type_names; decl; decl = decl->next)
+    for (const ta_ts_declaration *decl = program->sources[source]->type_names; decl; decl = decl->next)
         if (!decl->scope_end && ta_equal(decl->name, name)) return true;
     return false;
 }
@@ -736,7 +739,7 @@ bool ta_link_exports(ta_reader *reader, ta_program *program)
 {
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || !e->name.length) continue;
-        ta_reader at = {reader->compilation, &program->sources[e->source], e->source, 0};
+        ta_reader at = {reader->compilation, program->sources[e->source], e->source, 0};
         if (ta_exported_twice(program, e)) return ta_error(&at, "duplicate export name");
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
@@ -746,14 +749,14 @@ bool ta_link_exports(ta_reader *reader, ta_program *program)
     }
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import *item = &program->imports[index];
-        ta_reader at = {reader->compilation, &program->sources[item->source], item->source, 0};
+        ta_reader at = {reader->compilation, program->sources[item->source], item->source, 0};
         item->resolved = ta_resolve_export(program, item->target, item->original);
         if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_error(&at, "import names an ambiguous export");
         if (item->resolved.kind == TA_RESOLVED_NONE) return ta_error(&at, "import does not name an exported binding");
     }
     for (ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || e->target != UINT32_MAX) continue;
-        ta_reader at = {reader->compilation, &program->sources[e->source], e->source, 0};
+        ta_reader at = {reader->compilation, program->sources[e->source], e->source, 0};
         ta_export_request next = {UINT32_MAX, {0}};
         ta_resolution local = ta_resolve_local(program, e->source, e->local, &next);
         if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) return ta_error(&at, "export does not name a binding");
@@ -767,6 +770,8 @@ bool ta_link_exports(ta_reader *reader, ta_program *program)
 typedef struct {
     ta_bytes *names;
     uint32_t count, capacity;
+    bool *visited; /* Per source: the export * walk's marks and its work list. */
+    uint32_t *work;
 } ta_name_list;
 
 static void ta_add_name(ta_name_list *list, ta_bytes name)
@@ -781,8 +786,9 @@ static void ta_add_name(ta_name_list *list, ta_bytes name)
  * each once; with no storage, only counted (an upper bound). */
 static void ta_export_names(const ta_program *program, uint32_t module, ta_name_list *list)
 {
-    bool visited[TA_MAX_FUNCTIONS] = {false};
-    uint32_t work[TA_MAX_FUNCTIONS], pending = 1;
+    bool *visited = list->visited;
+    uint32_t *work = list->work, pending = 1;
+    for (uint32_t i = 0; i < program->source_capacity; ++i) visited[i] = false;
     work[0] = module;
     visited[module] = true;
     while (pending) {
@@ -867,8 +873,12 @@ static void ta_write_namespace(ta_buffer *text, const ta_name_list *names, ta_by
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module)
 {
     uint32_t target = program->namespace_target[module] - 1;
-    ta_reader at = {compilation, &program->sources[target], target, 0};
-    ta_name_list names = {0};
+    ta_reader at = {compilation, program->sources[target], target, 0};
+    ta_name_list names = {
+        .visited = ta_allocate(program->scratch, program->source_capacity * sizeof(bool), _Alignof(bool)),
+        .work = ta_allocate(program->scratch, program->source_capacity * sizeof(uint32_t), _Alignof(uint32_t)),
+    };
+    if (!names.visited || !names.work) return ta_error(&at, "module namespace exceeds workspace");
     ta_export_names(program, target, &names);
     names.capacity = names.count;
     names.names = ta_allocate(program->scratch, (size_t)names.capacity * sizeof *names.names + 1, _Alignof(ta_bytes));

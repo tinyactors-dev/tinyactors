@@ -970,11 +970,8 @@ bool ta_compile_body(ta_reader *reader, ta_body *body)
 {
     const ta_body entry = *body;
     const ta_reader first = *reader;
-    ta_program *program = body->program;
     ta_emission_mark mark = ta_mark_emission(body);
     uint8_t result_type = body->function->result_type;
-    uint8_t assumptions[TA_MAX_FUNCTIONS];
-    ta_copy(assumptions, program->assumed_results, sizeof assumptions);
     for (;;) {
         ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
         bool ok = ta_compile_scopes(reader, body, scopes);
@@ -984,7 +981,6 @@ bool ta_compile_body(ta_reader *reader, ta_body *body)
         /* Discard the speculative body. The declaration keeps its new fact,
          * so each mutable binding can cause at most one retry. */
         ta_restore_emission(body, &mark);
-        ta_copy(program->assumed_results, assumptions, sizeof assumptions);
         body->function->result_type = result_type;
         *reader = first;
         *body = entry;

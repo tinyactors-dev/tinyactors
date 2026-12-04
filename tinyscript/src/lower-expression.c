@@ -683,7 +683,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 body->program->functions[function].generator)
                 return ta_error(reader, "this entry point is called only by the embedder");
             if (ta_pending_construct(expression) || !ta_is(ta_peek(reader), "(") || body->generic_source) {
-                body->program->addressed[function] = true;
+                if (!ta_address_definition(body->program, function)) body->writer.failed = true;
                 ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + function);
                 expression->types[expression->depth++] = TA_FUNCTION;
                 expression->wants_operand = false;
@@ -901,7 +901,7 @@ static uint32_t ta_template_delimiter(const ta_tokens *source, uint32_t position
 bool ta_template_sites(ta_compilation *compilation, ta_program *program)
 {
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
-        const ta_tokens *source = &program->sources[index];
+        const ta_tokens *source = program->sources[index];
         for (uint32_t site = 1; site < source->count; ++site) {
             if (source->tokens[site].kind != TA_TEMPLATE_BEGIN || !ta_site_follows(source->tokens[site - 1])) continue;
             uint32_t arguments = 1;
@@ -987,7 +987,7 @@ static void ta_builtin_call(ta_body *body, uint32_t argc)
 {
     for (uint32_t i = argc; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
     ta_integer(&body->writer, argc);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
     ta_write_byte(&body->writer, TA_OP_DROP);
 }
 
@@ -1341,7 +1341,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                 int32_t slot = -1;
                 if (expression.shape_field == reader->position - 1) {
                     if (expression.shape)
-                        slot = ta_shape_slot(&body->program->sources[reader->source_index], expression.shape, field, &member);
+                        slot = ta_shape_slot(body->program->sources[reader->source_index], expression.shape, field, &member);
                     int32_t supplied = ta_host_slot(expression.host_layout, field.text);
                     if (supplied >= 0) slot = supplied;
                 }
@@ -1355,7 +1355,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     } else ta_call_intrinsic(body, receiver == TA_RECORD ? TA_INTRINSIC_OBJECT_READ_FIELD : TA_INTRINSIC_VALUE_READ_FIELD);
                     if (member && ta_is(ta_peek(reader), ".")) {
                         ta_reader declaration = *reader;
-                        declaration.source = &body->program->sources[reader->source_index];
+                        declaration.source = body->program->sources[reader->source_index];
                         expression.shape = ta_nested_shape(&declaration, member);
                         expression.shape_field = reader->position + 1;
                     }

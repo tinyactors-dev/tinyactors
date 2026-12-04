@@ -223,7 +223,7 @@ static bool ta_general_arguments(ta_reader *reader, ta_body *body, ta_expression
             ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->argument_slots[i - 1]);
         } else if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
     }
-    body->program->addressed[call.function] = true;
+    if (!ta_address_definition(body->program, call.function)) body->writer.failed = true;
     ta_box_value(body, TA_VOID);
     if (call.targets.first) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, call.saved_slot);
     else ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + call.function);
@@ -233,7 +233,7 @@ static bool ta_general_arguments(ta_reader *reader, ta_body *body, ta_expression
         else ta_box_value(body, TA_VOID);
     }
     ta_integer(&body->writer, count);
-    ta_call_definition(body, TA_MAX_FUNCTIONS);
+    ta_call_definition(body, TA_CALL_DISPATCH);
     expr->depth = call.base;
     expr->types[expr->depth++] = TA_DYNAMIC;
     return true;
@@ -353,7 +353,7 @@ static bool ta_apply_callback(ta_reader *reader, ta_body *body, bool construct, 
         ta_write_byte(&body->writer, TA_OP_END);
     }
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, length);
-    ta_call_definition(body, construct ? UINT32_MAX : TA_MAX_FUNCTIONS);
+    ta_call_definition(body, construct ? UINT32_MAX : TA_CALL_DISPATCH);
     return true;
 }
 
@@ -412,7 +412,7 @@ bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expres
             if (!ta_call_visitor(reader, body, marker, argc)) return false;
         } else if (marker.kind == TA_METHOD_CALL || marker.kind == TA_CONSTRUCT_CALL) {
             ta_integer(&body->writer, actual);
-            ta_call_definition(body, marker.kind == TA_CONSTRUCT_CALL ? UINT32_MAX : TA_MAX_FUNCTIONS);
+            ta_call_definition(body, marker.kind == TA_CONSTRUCT_CALL ? UINT32_MAX : TA_CALL_DISPATCH);
             if (marker.kind == TA_CONSTRUCT_CALL && marker.has_object) {
                 ta_call_intrinsic(body, TA_INTRINSIC_BIND_SUPER);
                 const ta_lexical *scope = ta_nonarrow_scope(body);
@@ -529,10 +529,11 @@ bool ta_close_expression(ta_reader *reader, ta_body *body, ta_expression *expres
         expression->depth = marker.base;
         expression->types[expression->depth++] = function->result_type;
         if (function->infer_result && function->code.data == NULL) {
-            uint8_t *assumed = &body->program->assumed_results[marker.function];
-            if (*assumed != 0 && *assumed != function->result_type)
+            uint8_t assumed = body->program->assumed_results[marker.function];
+            if (assumed != 0 && assumed != function->result_type)
                 return ta_error(reader, "recursive returns require a consistent representation");
-            *assumed = function->result_type;
+            if (!ta_assume_result(body->program, marker.function, function->result_type))
+                return ta_error(reader, "call exceeds compilation workspace");
         }
         if (!marker.targets.first) ta_call_scalar(body, marker.function, marker.code_start);
     }

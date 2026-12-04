@@ -99,7 +99,7 @@ bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_field *fie
             }
             for (unsigned i = argc; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
             ta_integer(&body->writer, argc);
-            ta_call_definition(body, TA_MAX_FUNCTIONS);
+            ta_call_definition(body, TA_CALL_DISPATCH);
         } else ta_box_value(body, TA_VOID);
         if (f->kind == TA_FIELD_BLOCK) ta_write_byte(&body->writer, TA_OP_DROP);
         else {
@@ -162,7 +162,7 @@ bool ta_strict_delete(const ta_reader *reader, const ta_body *body)
     while (owner < p->definitions + p->closure_count) {
         const ta_lexical *child = owner < p->definitions ? NULL : p->closures[owner - p->definitions];
         const ta_function *fn = child ? &child->source : &p->functions[owner];
-        const ta_tokens *source = &p->sources[fn->source];
+        const ta_tokens *source = p->sources[fn->source];
         if (!child || !child->expression) {
             for (uint32_t i = fn->body; i < fn->end && source->tokens[i].kind == TA_LITERAL_STRING; ++i) {
                 ta_token directive = source->tokens[i];

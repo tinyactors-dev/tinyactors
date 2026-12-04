@@ -286,7 +286,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
 {
     bool search = false;
     for (unsigned i = 0; i < compilation->source_count; ++i) {
-        ta_tokens *source = &program->sources[i];
+        ta_tokens *source = program->sources[i];
         for (unsigned j = 0; j < source->count; ++j) {
             ta_token token = source->tokens[j];
             if (ta_is(token, "search") || ta_is(token, "'search'") || ta_is(token, "\"search\"")) search = true;
@@ -300,7 +300,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
     if (!program->arity) program->arity = 1;
     ta_body literals = {.program = program};
     for (unsigned i = 0; i < compilation->source_count; ++i) {
-        ta_tokens *source = &program->sources[i];
+        ta_tokens *source = program->sources[i];
         ta_reader reader = {compilation, source, i, 0};
         if (i == 0 && !ta_collect_pattern(&reader, &literals, (ta_token){.kind = TA_LITERAL_STRING, .text = ta_text("''")})) return false;
         for (; reader.position < source->count; ++reader.position) {

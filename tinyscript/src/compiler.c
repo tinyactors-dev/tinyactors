@@ -1,5 +1,149 @@
 #include "compiler-internal.h"
 
+/* The block comes from the arena's top, below every earlier one: restoring
+ * an emission lowers the arena's used bytes, never its top, so a table
+ * grown inside a speculative emission keeps its block. The old block stays
+ * until the compilation ends; doubling bounds what the copies leave. */
+void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes)
+{
+    size_t room = arena->capacity - arena->used;
+    if (bytes < old.length || bytes > room) return NULL;
+    size_t padding = (size_t)((uintptr_t)(arena->data + arena->capacity - bytes) & 7u);
+    if (padding > room - bytes) return NULL;
+    arena->capacity -= bytes + padding;
+    uint8_t *block = arena->data + arena->capacity;
+    if (old.length) ta_copy(block, old.data, old.length);
+    ta_zero(block + old.length, bytes - old.length);
+    return block;
+}
+
+typedef struct { const void *table; size_t entry; uint32_t used, count; } ta_table_growth;
+
+/* One table of entry-sized entries, grown from used to count entries. */
+static void *ta_grow_entries(ta_arena *arena, ta_table_growth growth)
+{
+    if (growth.count > SIZE_MAX / growth.entry) return NULL;
+    return ta_grow_table(arena, (ta_bytes){growth.table, (size_t)growth.used * growth.entry},
+                         (size_t)growth.count * growth.entry);
+}
+
+static uint32_t ta_doubled(uint32_t capacity, uint32_t count)
+{
+    uint32_t grown = capacity < 8 ? 8 : capacity;
+    while (grown < count && grown <= UINT32_MAX / 2) grown *= 2;
+    return grown < count ? count : grown;
+}
+
+bool ta_reserve_functions(ta_program *program, uint32_t count)
+{
+    if (count <= program->function_capacity) return true;
+    uint32_t used = program->function_capacity, capacity = ta_doubled(used, count);
+    ta_arena *arena = program->scratch;
+    ta_function *functions = ta_grow_entries(arena, (ta_table_growth){program->functions, sizeof *functions, used, capacity});
+    uint8_t *assumed = ta_grow_entries(arena, (ta_table_growth){program->assumed_results, 1, used, capacity});
+    ta_private_worker **workers = ta_grow_entries(arena, (ta_table_growth){program->workers, sizeof *workers, used, capacity});
+    if (!functions || !assumed || !workers) return false;
+    program->functions = functions;
+    program->assumed_results = assumed;
+    program->workers = workers;
+    program->function_capacity = capacity;
+    return true;
+}
+
+bool ta_reserve_imports(ta_program *program, uint32_t count)
+{
+    if (count <= program->import_capacity) return true;
+    uint32_t capacity = ta_doubled(program->import_capacity, count);
+    ta_import *imports = ta_grow_entries(program->scratch,
+        (ta_table_growth){program->imports, sizeof *imports, program->import_capacity, capacity});
+    if (!imports) return false;
+    program->imports = imports;
+    program->import_capacity = capacity;
+    return true;
+}
+
+bool ta_reserve_closures(ta_program *program, uint32_t count)
+{
+    if (count <= program->closure_capacity) return true;
+    uint32_t capacity = ta_doubled(program->closure_capacity, count);
+    ta_lexical **closures = ta_grow_entries(program->scratch,
+        (ta_table_growth){program->closures, sizeof *closures, program->closure_capacity, capacity});
+    if (!closures) return false;
+    program->closures = closures;
+    program->closure_capacity = capacity;
+    return true;
+}
+
+/* Room for count sources: the request's, the host module, namespace
+ * modules, resolved imports, and the visitors' slot past the last. */
+bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32_t count)
+{
+    if (count <= program->source_capacity) return true;
+    ta_arena *arena = &compilation->arena;
+    uint32_t used = program->source_capacity, capacity = ta_doubled(used, count);
+    ta_tokens *tokens = ta_grow_table(arena, (ta_bytes){0}, (size_t)(capacity - used) * sizeof *tokens);
+    ta_tinyscript_source *sources = ta_grow_entries(arena, (ta_table_growth){compilation->sources, sizeof *sources, used, capacity});
+    ta_tokens **scanned = ta_grow_entries(arena, (ta_table_growth){program->sources, sizeof *scanned, used, capacity});
+    ta_module_plan *plans = ta_grow_entries(arena, (ta_table_growth){program->plans, sizeof *plans, used, capacity});
+    uint32_t *modules = ta_grow_entries(arena, (ta_table_growth){program->modules, sizeof *modules, used, capacity});
+    bool *wanted = ta_grow_entries(arena, (ta_table_growth){program->wanted, sizeof *wanted, used, capacity});
+    uint32_t *namespace_module = ta_grow_entries(arena, (ta_table_growth){program->namespace_module, sizeof(uint32_t), used, capacity});
+    uint32_t *namespace_target = ta_grow_entries(arena, (ta_table_growth){program->namespace_target, sizeof(uint32_t), used, capacity});
+    if (!tokens || !sources || !scanned || !plans || !modules || !wanted || !namespace_module || !namespace_target) return false;
+    for (uint32_t index = used; index < capacity; ++index) scanned[index] = &tokens[index - used];
+    compilation->sources = sources;
+    program->sources = scanned;
+    program->plans = plans;
+    program->modules = modules;
+    program->wanted = wanted;
+    program->namespace_module = namespace_module;
+    program->namespace_target = namespace_target;
+    program->source_capacity = capacity;
+    return true;
+}
+
+static bool ta_log_emission(ta_program *program, ta_emission_undo entry)
+{
+    if (program->undo_count == program->undo_capacity) {
+        uint32_t capacity = ta_doubled(program->undo_capacity, program->undo_count + 1);
+        ta_emission_undo *undo = ta_grow_entries(program->scratch,
+            (ta_table_growth){program->undo, sizeof *undo, program->undo_capacity, capacity});
+        if (!undo) return false;
+        program->undo = undo;
+        program->undo_capacity = capacity;
+    }
+    program->undo[program->undo_count++] = entry;
+    return true;
+}
+
+bool ta_address_definition(ta_program *program, uint32_t definition)
+{
+    if (program->addressed[definition]) return true;
+    program->addressed[definition] = true;
+    return ta_log_emission(program, (ta_emission_undo){definition, false});
+}
+
+bool ta_assume_result(ta_program *program, uint32_t function, uint8_t type)
+{
+    if (program->assumed_results[function]) return true;
+    program->assumed_results[function] = type;
+    return ta_log_emission(program, (ta_emission_undo){function, true});
+}
+
+/* Once the closures are known: a mark per definition and closure for
+ * taking its address, and the table slots its generic entry may take. */
+static bool ta_size_definitions(ta_program *program)
+{
+    uint32_t definitions = program->definitions + program->closure_count;
+    program->addressed = ta_allocate(program->scratch, (size_t)definitions + 1, _Alignof(bool));
+    program->table_functions = ta_allocate(program->scratch,
+        ((size_t)definitions + TA_FIRST_GUEST_SLOT) * sizeof(uint32_t), _Alignof(uint32_t));
+    if (!program->addressed || !program->table_functions) return false;
+    ta_zero(program->addressed, (size_t)definitions + 1);
+    ta_zero(program->table_functions, ((size_t)definitions + TA_FIRST_GUEST_SLOT) * sizeof(uint32_t));
+    return ta_reserve_functions(program, program->function_count);
+}
+
 typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
 
 /* Infer unannotated results before compiling callers. The work list keeps
@@ -7,8 +151,11 @@ typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
  * its assumed representation and is checked when that body finishes. */
 static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
 {
-    ta_pending_body pending[TA_MAX_FUNCTIONS];
-    bool active[TA_MAX_FUNCTIONS] = {false};
+    uint32_t count = program->function_count;
+    ta_pending_body *pending = ta_allocate(&compilation->arena, (size_t)count * sizeof *pending + 1, _Alignof(ta_pending_body));
+    bool *active = ta_allocate(&compilation->arena, (size_t)count + 1, _Alignof(bool));
+    if (!pending || !active) return false;
+    ta_zero(active, count);
     for (uint32_t root = 0; root < program->function_count; ++root) {
         if (program->functions[root].code.data != NULL || root + 1 == program->start_function) continue;
         pending[0] = (ta_pending_body){root, program->functions[root].body};
@@ -17,7 +164,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
         while (depth != 0) {
             ta_pending_body *entry = &pending[depth - 1];
             ta_function *function = &program->functions[entry->index];
-            const ta_tokens *source = &program->sources[function->source];
+            const ta_tokens *source = program->sources[function->source];
             uint32_t dependency = UINT32_MAX;
             while (entry->position + 1 < function->end) {
                 uint32_t at = entry->position++;
@@ -62,8 +209,6 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 return ta_error(&reader, "generator completion currently requires a scalar result");
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
-            uint8_t previous_assumptions[TA_MAX_FUNCTIONS];
-            ta_copy(previous_assumptions, program->assumed_results, sizeof previous_assumptions);
             while (!ta_compile_body(&reader, &body)) {
                 if (body.retry_private && !private_disabled) private_disabled = true;
                 else if (body.widen_result) {
@@ -83,7 +228,6 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 } else return false;
                 compilation->status = TA_TINYSCRIPT_OK;
                 *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
-                ta_copy(program->assumed_results, previous_assumptions, sizeof previous_assumptions);
                 ta_restore_emission(&body, &start_body);
                 reader.position = function->body;
                 body = (ta_body){.function = function, .owner = entry->index, .program = program,
@@ -111,10 +255,13 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
     ta_function *fn = &p->functions[p->start_function - 1];
     ta_body body = {.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, false}};
     size_t start = p->code.length;
-    bool visited[TA_MAX_FUNCTIONS] = {false};
-    uint32_t root = compilation->request->entry_source;
+    uint32_t root = compilation->request->entry_source, sources = compilation->source_count;
     struct ta_visit { uint32_t source; const ta_dependency *next; };
-    struct ta_visit stack[TA_MAX_FUNCTIONS] = {{root, p->plans[root].dependency}};
+    bool *visited = ta_allocate(&compilation->arena, sources, _Alignof(bool));
+    struct ta_visit *stack = ta_allocate(&compilation->arena, (size_t)sources * sizeof *stack, _Alignof(struct ta_visit));
+    if (!visited || !stack) return false;
+    ta_zero(visited, sources);
+    stack[0] = (struct ta_visit){root, p->plans[root].dependency};
     visited[root] = true;
     uint32_t depth = 1;
     while (depth) {
@@ -129,7 +276,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
             continue;
         }
         for (const ta_module_step *step = p->plans[top->source].first; step; step = step->next) {
-            ta_tokens span = p->sources[top->source];
+            ta_tokens span = *p->sources[top->source];
             span.count = step->end;
             ta_reader r = {compilation, &span, top->source, step->begin};
             const ta_module_binding *b = step->binding;
@@ -187,7 +334,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
                                               ta_tinyscript_compile_result *result)
 {
     if (request == NULL || result == NULL || request->source_count == 0 ||
-        request->source_count > TA_MAX_FUNCTIONS || request->entry_source >= request->source_count ||
+        request->entry_source >= request->source_count ||
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return TA_TINYSCRIPT_INVALID;
     if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request))
@@ -205,12 +352,13 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
     };
-    /* Room beside the request's sources for the host module and the
-     * namespace modules, up to the limit. */
-    uint32_t capacity_sources = TA_MAX_FUNCTIONS;
-    size_t source_bytes = (size_t)(capacity_sources + 1) * sizeof(ta_tinyscript_source);
-    compilation.sources = ta_allocate(&compilation.arena, source_bytes, _Alignof(ta_tinyscript_source));
-    if (compilation.sources == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
+    if (program == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_zero(program, sizeof *program);
+    program->scratch = &compilation.arena;
+    /* The host module, namespace modules and resolved imports join the
+     * request's sources as the table grows. */
+    if (!ta_reserve_sources(&compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
     for (uint32_t index = 0; index < request->source_count; ++index) {
         ta_tinyscript_source source = request->sources[index];
         if (source.name.length == 0 || source.name.data == NULL || source.name.length > UINT32_MAX ||
@@ -218,18 +366,6 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
             return TA_TINYSCRIPT_INVALID;
         compilation.sources[index] = source;
     }
-    ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
-    if (program == NULL) return TA_TINYSCRIPT_LIMIT;
-    ta_zero(program, sizeof *program);
-    program->scratch = &compilation.arena;
-    size_t sources_size = (size_t)(capacity_sources + 1) * sizeof(ta_tokens);
-    size_t plan_bytes = (size_t)capacity_sources * sizeof *program->plans;
-    program->plans = ta_allocate(&compilation.arena, plan_bytes, _Alignof(ta_module_plan));
-    if (!program->plans) return TA_TINYSCRIPT_LIMIT;
-    ta_zero(program->plans, plan_bytes);
-    program->sources = ta_allocate(&compilation.arena, sources_size, _Alignof(ta_tokens));
-    if (program->sources == NULL) return TA_TINYSCRIPT_LIMIT;
-    ta_zero(program->sources, sources_size);
     if (!compiler) compiler = ta_scanner_open(&compilation.arena, (compilation.arena.capacity - compilation.arena.used) / 2);
     if (!compiler || !ta_inventory(&compilation, program, compiler))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
@@ -243,7 +379,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
-        const ta_tokens *source = &program->sources[i];
+        const ta_tokens *source = program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             ta_token token = source->tokens[j];
@@ -273,26 +409,40 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
         if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
-        ta_reader at = {&compilation, &program->sources[b->source], b->source, 0};
+        ta_reader at = {&compilation, program->sources[b->source], b->source, 0};
         ta_body literals = {.program = program};
         uint32_t offset;
         if (!ta_intern_string(&at, &literals, b->literal, &offset, NULL)) return compilation.status;
         b->bits |= offset;
     }
-    if (!ta_inventory_closures(&compilation, program) || !ta_compile_program(&compilation, program) ||
+    if (!ta_inventory_closures(&compilation, program) || !ta_size_definitions(program) ||
+        !ta_compile_program(&compilation, program) ||
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
-        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_build_visitors(&compilation, program, compiler, capacity_sources) ||
+        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||
+        !ta_build_visitors(&compilation, program, compiler, compilation.source_count) ||
         (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS <= (1 << 14), "two-byte call index");
+    /* A call names its target in a two-byte LEB operand, intrinsics first:
+     * the image format's limit. The runtime loads at most TA_MAX_FUNCTIONS
+     * defined functions (d-runtime-function-limit). */
+    if (program->function_count + program->intrinsic_count >= (1u << 14)) {
+        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+            "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0});
+        return TA_TINYSCRIPT_LIMIT;
+    }
+    if (program->function_count > TA_MAX_FUNCTIONS) {
+        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+            "more than 256 functions: the runtime's limit (TA_MAX_FUNCTIONS)", request->entry_source, 0});
+        return TA_TINYSCRIPT_LIMIT;
+    }
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
-        if (target == TA_MAX_FUNCTIONS && !program->table_count && !program->regex_objects) {
+        if (target == TA_CALL_DISPATCH && !program->table_count && !program->regex_objects) {
             /* With no guest call targets or protocol overrides the dispatcher
              * only forwards the same argument lanes into this import. */
             target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
         } else {
-            if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
+            if (target == TA_CALL_DISPATCH) target = program->dispatch;
             else if (target == UINT32_MAX) target = program->construct;
             target += program->intrinsic_count;
         }

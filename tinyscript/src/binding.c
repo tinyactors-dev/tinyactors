@@ -46,8 +46,8 @@ static bool ta_default_export(ta_reader *reader, ta_program *program, uint32_t s
 static bool ta_inventory_module(ta_compilation *compilation, ta_program *program,
                                 ta_tinyscript_compiler *scanner, uint32_t index)
 {
-    if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[index], index})) return false;
-    ta_reader reader = {compilation, &program->sources[index], index, 0};
+    if (!ta_scan(scanner, (ta_scan_request){compilation, program->sources[index], index})) return false;
+    ta_reader reader = {compilation, program->sources[index], index, 0};
     while (reader.position < reader.source->count) {
         if (ta_take(&reader, ";")) continue;
         if (ta_take(&reader, "debugger")) {
@@ -123,7 +123,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
             continue;
         }
         if (!ta_expect(&reader, "function")) return false;
-        if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&reader, "too many functions");
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&reader, "functions exceed compilation workspace");
         ta_function *function = &program->functions[program->function_count];
         function->source = index;
         function->text_start = reader.source->tokens[reader.position - 1].offset;
@@ -163,11 +163,11 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
         uint32_t index = program->modules[offset];
         if (program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
     }
-    ta_reader linking = {compilation, &program->sources[request->entry_source], request->entry_source, 0};
+    ta_reader linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import item = program->imports[index];
-        ta_reader reader = {compilation, &program->sources[item.source], item.source, 0};
+        ta_reader reader = {compilation, program->sources[item.source], item.source, 0};
         if (ta_own_binding(program, item.source, item.name) || ta_find_function(program, item.source, item.name) != UINT32_MAX)
             return ta_error(&reader, "import shadows a module binding");
         for (uint32_t previous = 0; previous < index; ++previous)
@@ -177,22 +177,22 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
     }
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];
-        ta_reader at = {compilation, &program->sources[unit.source], unit.source, 0};
+        ta_reader at = {compilation, program->sources[unit.source], unit.source, 0};
         if (program->wanted[unit.source]) return ta_error(&at, "source is both a module and a script");
         for (uint32_t j = 0; j < program->function_count; ++j) {
             const ta_function *fn = &program->functions[j];
             if (fn->exported && (fn->script || fn->source == request->entry_source) && ta_equal(fn->name, unit.export_name))
                 return ta_error(&at, "duplicate script export");
         }
-        if (program->function_count == TA_MAX_FUNCTIONS) return ta_error(&at, "too many script entries");
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&at, "script entries exceed compilation workspace");
         program->wanted[unit.source] = true;
-        if (!ta_scan(scanner, (ta_scan_request){compilation, &program->sources[unit.source], unit.source})) return false;
+        if (!ta_scan(scanner, (ta_scan_request){compilation, program->sources[unit.source], unit.source})) return false;
         program->functions[program->function_count++] = (ta_function){.source = unit.source, .exported = true,
             .script = true, .name = unit.export_name, .end = at.source->count, .result_type = TA_VOID};
     }
     if (!ta_template_sites(compilation, program)) return false;
     if (program->evaluate_modules) {
-        if (program->function_count == TA_MAX_FUNCTIONS) return false;
+        if (!ta_reserve_functions(program, program->function_count + 1)) return false;
         ta_function *start = &program->functions[program->function_count++];
         start->name = ta_text("#module.start");
         start->result_type = TA_VOID;
@@ -270,6 +270,12 @@ bool ta_class_named_key(ta_token token, const char *name)
     return ta_equals_ascii((ta_bytes){bytes, units.length}, ta_text(name));
 }
 
+/* Room for one more closure. A token names its closure in 16 bits. */
+static bool ta_reserve_closure(ta_program *program)
+{
+    return program->closure_count < UINT16_MAX && ta_reserve_closures(program, program->closure_count + 1);
+}
+
 /* A field expression runs with the newly constructed receiver. Enter it as
  * a guest closure, just like a method, while scanning computed names in the
  * surrounding class scope. The token before its body owns the nested span. */
@@ -284,7 +290,7 @@ static bool ta_inventory_field(ta_reader *r, ta_program *p, uint32_t owner, ta_t
     ta_token *tokens = r->source->tokens;
     uint32_t begin = block ? start + 1 : start;
     uint32_t end = block || ta_is(tokens[after - 1], ";") ? after - 1 : after;
-    if (!begin || end < begin || p->definitions + p->closure_count >= TA_MAX_FUNCTIONS)
+    if (!begin || end < begin || !ta_reserve_closure(p))
         return ta_error(r, "class initializer exceeds workspace");
     ta_lexical *fn = ta_allocate(p->scratch, sizeof *fn, _Alignof(ta_lexical));
     if (!fn) return false;
@@ -363,7 +369,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
     }
     if (head->constructor_token) tokens[head->constructor_token].fields = head->fields;
     else {
-        if (p->definitions + p->closure_count >= TA_MAX_FUNCTIONS) return ta_error(r, "too many nested functions");
+        if (!ta_reserve_closure(p)) return ta_error(r, "too many nested functions");
         ta_lexical *fn = ta_allocate(p->scratch, sizeof *fn, _Alignof(ta_lexical));
         if (!fn) return ta_error(r, "default constructor exceeds workspace");
         *fn = (ta_lexical){.owner = owner, .after = end, .fields = head->fields, .implicit_derived = derived, .source = {.source = r->source_index,
@@ -381,7 +387,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
 
 static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program, uint32_t owner, const ta_function *fn)
 {
-    ta_tokens *source = &program->sources[fn->source];
+    ta_tokens *source = program->sources[fn->source];
     for (uint32_t i = fn->body; i < fn->end;) {
         ta_token *head = &source->tokens[i++];
         ta_reader reader = {compilation, source, fn->source, i - 1};
@@ -390,7 +396,7 @@ static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program
             if (head->closure) i = program->closures[head->closure - 1]->after;
             continue;
         }
-        if (program->definitions + program->closure_count >= TA_MAX_FUNCTIONS)
+        if (!ta_reserve_closure(program))
             return ta_error(&reader, "too many nested functions");
         ta_lexical *nested = ta_allocate(program->scratch, sizeof *nested, _Alignof(ta_lexical));
         if (!nested) return false;
@@ -477,7 +483,7 @@ bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end)
  * their own binding. Skip their entire token spans, including nested arrows. */
 bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds)
 {
-    const ta_token *tokens = program->sources[source->source].tokens;
+    const ta_token *tokens = program->sources[source->source]->tokens;
     for (uint32_t i = source->body; i < source->end; ++i) {
         if (tokens[i].closure) {
             const ta_lexical *child = program->closures[tokens[i].closure - 1];
@@ -508,7 +514,7 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
     if (!fn->declaration && fn->source.name.length && ta_equal(fn->source.name, name)) return false;
     for (uint32_t i = 0; i < fn->source.parameter_count; ++i)
         if (ta_equal(fn->source.parameters[i], name)) return false;
-    const ta_token *tokens = program->sources[fn->source.source].tokens;
+    const ta_token *tokens = program->sources[fn->source.source]->tokens;
     for (uint32_t i = fn->source.body; i < fn->source.end; ++i) {
         if (tokens[i].closure) { i = program->closures[tokens[i].closure - 1]->after - 1; continue; }
         if (tokens[i].function_var && ta_equal(tokens[i].text, name)) return false;
