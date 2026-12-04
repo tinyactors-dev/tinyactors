@@ -1,0 +1,19 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="cart"
+       datamodel="ecmascript" initial="open">
+  <script src="lib/pricing.mjs"/>
+  <script src="lib/tax.mjs"/>
+  <script src="lib/receipts.mjs"/>
+  <datamodel><data id="net" expr="0"/></datamodel>
+  <state id="open">
+    <transition event="item.added" cond="pricing.valid(_event.data.price)">
+      <assign location="net" expr="pricing.add(net, _event.data.price)"/>
+    </transition>
+    <transition event="checkout" cond="net &gt; 0" target="paid"/>
+  </state>
+  <final id="paid">
+    <donedata>
+      <param name="due" expr="pricing.due(net)"/>
+      <param name="receipt" expr="receipts.next()"/>
+    </donedata>
+  </final>
+</scxml>
