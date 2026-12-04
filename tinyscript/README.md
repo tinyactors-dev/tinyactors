@@ -363,9 +363,9 @@ event reads against the same captured bindings. The runner requires the
 chart to log its passing outcome and finish. A failed guard can take the
 chart to its failure state. Guest exceptions produce error.execution events. A host glue failure still fails the fixture independently of the chart outcome.
 
-The regression target covers 159 official fixtures and three additional charts for nested foreach loops,
+The regression target covers 169 official fixtures and three additional charts for nested foreach loops,
 Unicode system variables and capturing a delayed event before mutation. The full index runs with `make -C tinyscript scxml-survey`.
-It currently passes 142 of 158 mandatory fixtures and 17 of 33 optional
+It currently passes 152 of 158 mandatory fixtures and 17 of 33 optional
 fixtures. The survey exits unsuccessfully while any entry fails.
 
 The adapter queries active states from Core for `In(id)`, exposes session
