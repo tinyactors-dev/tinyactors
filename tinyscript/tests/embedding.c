@@ -485,8 +485,10 @@ int main(void)
 {
     static const uint8_t filename[] = "clock.js";
     static const uint8_t source[] =
-        "export function main() { let now = Date.now(); console.log(now); console.log(-1n); "
-        "return now + Math.random(); }";
+        "function start(){ let now = 0; const read = () => now; "
+        "const fetch = () => { now = Date.now(); }; return {read,fetch}; } "
+        "export function main() { const clock = start(); clock.fetch(); const now = Number(clock.read()); "
+        "console.log(now); console.log(-1n); return now + Math.random(); }";
     static const uint8_t name[] = "main";
     void *compilation = malloc(COMPILE_BYTES);
     void *image = malloc(IMAGE_BYTES);

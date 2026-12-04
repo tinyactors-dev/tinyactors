@@ -47,11 +47,20 @@ static bool ta_scan_one(ta_scan_operation operation)
     const ta_bytes text = compilation->sources[operation.index].text;
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
-    uint32_t depth = 0;
+    uint32_t depth = 0, function_end = 0;
+    uint8_t form = TA_FORM_NONE;
     for (;;) {
         tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
         ta_bytes name = {symbol.pointer, symbol.length};
         bool trivia = ta_trivia(name);
+        uint8_t node = TA_FORM_NONE;
+        if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
+        else if (ta_equal(name, ta_text("function_expression"))) node = TA_FORM_FUNCTION;
+        else if (ta_equal(name, ta_text("function_declaration"))) node = TA_FORM_DECLARATION;
+        if (node) {
+            form = node;
+            function_end = tinyparse_tree_cursor_end_byte(cursor);
+        }
         if (!trivia && tinyparse_tree_cursor_goto_first_child(cursor)) {
             ++depth;
             continue;
@@ -62,7 +71,10 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_bytes bytes = {text.data + start, end - start};
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
-            *token = (ta_token){bytes, start, ta_token_kind(name, bytes)};
+            *token = (ta_token){.text = bytes, .offset = start, .kind = ta_token_kind(name, bytes),
+                .function_end = function_end, .form = form};
+            form = TA_FORM_NONE;
+            function_end = 0;
             ++output->count;
         }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {

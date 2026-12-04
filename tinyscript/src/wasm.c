@@ -145,7 +145,12 @@ typedef struct ta_record {
 
 typedef struct { uint64_t description; bool registered; } ta_symbol;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD } ta_object_kind;
+typedef struct {
+    uint32_t function, capacity, count;
+    uint32_t cells[];
+} ta_closure;
+
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_RESULT, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE } ta_object_kind;
 
 typedef struct {
     ta_object_kind kind;
@@ -158,6 +163,8 @@ typedef struct {
         ta_iteration_result result;
         ta_symbol symbol;
         ta_record *record;
+        ta_closure *closure;
+        uint64_t cell;
     } value;
 } ta_object;
 
@@ -1276,7 +1283,7 @@ static bool ta_store_object(ta_tinyscript_invocation *invocation, ta_object obje
     }
     invocation->objects[invocation->object_count++] = object;
     double handle = invocation->object_count;
-    return ta_push(invocation, object.kind == TA_OBJECT_STRING ? -handle : handle);
+    return ta_push(invocation, (object.kind == TA_OBJECT_STRING || object.kind == TA_OBJECT_CLOSURE) ? -handle : handle);
 }
 
 static bool ta_managed_store(ta_tinyscript_invocation *invocation, const ta_bigint *value)
@@ -1671,6 +1678,67 @@ static bool ta_user_function(const ta_tinyscript_module *module, double referenc
     return module->tables[0].slots[(uint32_t)reference] != 0;
 }
 
+/* Positive function references name image entries. Negative references name
+ * fresh closure objects, including distinct evaluations of the same arrow. */
+static ta_closure *ta_closure_at(const ta_tinyscript_invocation *state, double ref)
+{
+    if (!(ref <= -1 && -ref <= state->object_count)) return NULL;
+    const ta_object *obj = &state->objects[(uint32_t)(-ref) - 1];
+    return obj->kind == TA_OBJECT_CLOSURE ? obj->value.closure : NULL;
+}
+
+static uint32_t ta_function_target(const ta_tinyscript_invocation *state, double ref)
+{
+    if (ref >= 0) return ta_user_function(state->module, ref) ? (uint32_t)ref : 0;
+    const ta_closure *closure = ta_closure_at(state, ref);
+    return closure && closure->count == closure->capacity ? closure->function : 0;
+}
+
+static ta_object *ta_cell_at(ta_tinyscript_invocation *state, double ref)
+{
+    if (!(ref >= 1 && ref <= state->object_count)) return NULL;
+    ta_object *obj = &state->objects[(uint32_t)ref - 1];
+    return obj->kind == TA_OBJECT_CELL ? obj : NULL;
+}
+
+static bool ta_closure_operation(ta_tinyscript_invocation *state, uint32_t intrinsic)
+{
+    if (intrinsic == TA_INTRINSIC_CELL_NEW)
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_CELL,
+            .value.cell = state->values[--state->value_count].bits});
+    if (intrinsic == TA_INTRINSIC_CELL_READ || intrinsic == TA_INTRINSIC_CELL_WRITE || intrinsic == TA_INTRINSIC_CELL_INIT) {
+        uint64_t value = intrinsic != TA_INTRINSIC_CELL_READ ? state->values[--state->value_count].bits : 0;
+        ta_object *obj = ta_cell_at(state, ta_pop(state));
+        if (!obj || (obj->value.cell == ta_tag_prefix(0)) != (intrinsic == TA_INTRINSIC_CELL_INIT))
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (intrinsic == TA_INTRINSIC_CELL_READ) return ta_push_slot(state, (ta_binary64){.bits = obj->value.cell});
+        obj->value.cell = value;
+        return true;
+    }
+    uint32_t index = (uint32_t)(int32_t)ta_pop(state);
+    if (intrinsic == TA_INTRINSIC_CLOSURE_NEW) {
+        double function = ta_pop(state);
+        if (!ta_user_function(state->module, function) || index > TA_MAX_LOCALS)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_closure *closure = ta_allocate(&state->managed, sizeof *closure + index * sizeof(uint32_t), _Alignof(ta_closure));
+        if (!closure) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *closure = (ta_closure){.function = (uint32_t)function, .capacity = index};
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_CLOSURE, .value.closure = closure});
+    }
+    ta_binary64 value = state->values[--state->value_count];
+    bool append = intrinsic == TA_INTRINSIC_CLOSURE_CAPTURE;
+    if (!append && ta_tag_kind(value.bits) != TA_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double ref = append ? value.number : ta_unpack_scalar(value);
+    ta_closure *closure = ta_closure_at(state, ref);
+    if (!closure) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (append) {
+        if (closure->count >= closure->capacity || !ta_cell_at(state, index)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        closure->cells[closure->count++] = index;
+        return ta_push(state, ref);
+    }
+    return index < closure->count ? ta_push(state, closure->cells[index]) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
 static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
 {
     uint8_t type = key->type;
@@ -1717,8 +1785,8 @@ static bool ta_make_key(const ta_tinyscript_invocation *state, ta_key *key)
             key->bits = (uint32_t)value;
             return true;
         case TA_FUNCTION:
-            if (!ta_user_function(state->module, value)) return false;
-            key->bits = (uint32_t)value;
+            if (!ta_function_target(state, value)) return false;
+            key->bits = (uint32_t)(int32_t)value;
             return true;
         case TA_NATIVE:
             if (value <= 0 || value >= TA_NATIVE_COUNT) return false;
@@ -2029,7 +2097,7 @@ static bool ta_value_test(ta_tinyscript_invocation *state, uint32_t intrinsic)
             result = !comparing || a == b;
             break;
         case TA_FUNCTION:
-            if (!ta_user_function(state->module, a) || (comparing && !ta_user_function(state->module, b)))
+            if (!ta_function_target(state, a) || (comparing && !ta_function_target(state, b)))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             result = !comparing || a == b;
             break;
@@ -2943,12 +3011,12 @@ static bool ta_string_operation(ta_tinyscript_invocation *invocation, uint32_t i
     return ta_string_concat(invocation, left, right.units);
 }
 
-static bool ta_add_primitive(ta_tinyscript_invocation *state, ta_binary64 *value)
+static bool ta_binary_primitive(ta_tinyscript_invocation *state, ta_binary64 *value, ta_primitive_hint hint)
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
         const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
-        if (!ta_record_primitive(record, TA_HINT_DEFAULT, value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_record_primitive(record, hint, value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT) return true;
     }
     if (!ta_value_string(state, *value)) return false;
@@ -2966,6 +3034,111 @@ static bool ta_to_numeric(ta_tinyscript_invocation *state, ta_binary64 *value)
     if (!ta_push_slot(state, *value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *value = ta_pack_value(TA_NUMBER, ta_pop(state));
     return true;
+}
+
+static bool ta_value_update(ta_tinyscript_invocation *state)
+{
+    int32_t step = (int32_t)ta_pop(state);
+    ta_binary64 value = state->values[--state->value_count];
+    if (step != 1 && step != -1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_to_numeric(state, &value)) return false;
+    if (ta_tag_kind(value.bits) == TA_NUMBER)
+        return ta_push_slot(state, ta_pack_value(TA_NUMBER, value.number + step));
+    const ta_bigint *old = ta_bigint_at(state, ta_unpack_scalar(value));
+    if (!old) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint8_t bytes[64];
+    ta_arena temporary = {.data = bytes, .capacity = sizeof bytes};
+    ta_bigint *unit;
+    if (ta_bigint_from_number(&temporary, step, &unit) != TA_TINYSCRIPT_OK ||
+        !ta_managed_store(state, ta_bigint_calculate(&state->managed, (ta_bigint_operation){old, unit, TA_BIGINT_ADD})))
+        return false;
+    return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
+}
+
+static int ta_compare_units(ta_bytes left, ta_bytes right)
+{
+    size_t common = left.length < right.length ? left.length : right.length;
+    for (size_t i = 0; i < common; i += 2) {
+        unsigned a = left.data[i] | ((unsigned)left.data[i + 1] << 8);
+        unsigned b = right.data[i] | ((unsigned)right.data[i + 1] << 8);
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return (left.length > right.length) - (left.length < right.length);
+}
+
+enum { TA_UNORDERED = 2 };
+
+/* Compare the exact integer to a string or binary64 without rounding the
+ * BigInt to a double. Intermediate limbs never escape this comparison. */
+static bool ta_compare_integer(ta_tinyscript_invocation *state, const ta_bigint *left, ta_binary64 right, int *order)
+{
+    *order = TA_UNORDERED;
+    uint8_t kind = ta_tag_kind(right.bits);
+    if (kind == TA_BIGINT) {
+        const ta_bigint *b = ta_bigint_at(state, ta_unpack_scalar(right));
+        if (!b) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        *order = ta_bigint_compare(left, b);
+        return true;
+    }
+    ta_bigint *b;
+    ta_arena scratch = state->managed;
+    ta_tinyscript_status status;
+    int fraction = 0;
+    if (kind == TA_STRING) {
+        ta_string_view text;
+        if (!ta_string_view_at(state, ta_unpack_scalar(right), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        status = ta_bigint_from_string(&scratch, text.units, &b);
+        if (status == TA_TINYSCRIPT_TRAP) return true;
+    } else {
+        if (!ta_to_numeric(state, &right)) return false;
+        double number = right.number;
+        if (number != number) return true;
+        if (((right.bits >> 52) & 2047u) == 2047u) {
+            *order = number < 0 ? 1 : -1;
+            return true;
+        }
+        double integral = number;
+        if (number > -0x1p52 && number < 0x1p52) integral = (double)(int64_t)number;
+        fraction = (integral > number) - (integral < number);
+        status = ta_bigint_from_number(&scratch, integral, &b);
+    }
+    if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
+    *order = ta_bigint_compare(left, b);
+    if (!*order) *order = fraction;
+    return true;
+}
+
+static bool ta_value_relational(ta_tinyscript_invocation *state)
+{
+    int32_t op = (int32_t)ta_pop(state);
+    ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
+    if (!ta_binary_primitive(state, &a, TA_HINT_NUMBER) || !ta_binary_primitive(state, &b, TA_HINT_NUMBER)) return false;
+    uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits);
+    int order;
+    if (left == TA_STRING && right == TA_STRING) {
+        ta_string_view x, y;
+        if (!ta_string_view_at(state, ta_unpack_scalar(a), &x) || !ta_string_view_at(state, ta_unpack_scalar(b), &y))
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        order = ta_compare_units(x.units, y.units);
+    } else if (left == TA_BIGINT || right == TA_BIGINT) {
+        bool reverse = left != TA_BIGINT;
+        const ta_bigint *integer = ta_bigint_at(state, ta_unpack_scalar(reverse ? b : a));
+        if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_compare_integer(state, integer, reverse ? a : b, &order)) return false;
+        if (reverse && order != TA_UNORDERED) order = -order;
+    } else {
+        if (!ta_to_numeric(state, &a) || !ta_to_numeric(state, &b)) return false;
+        order = a.number != a.number || b.number != b.number ? TA_UNORDERED :
+            (a.number > b.number) - (a.number < b.number);
+    }
+    if (order == TA_UNORDERED) return ta_push(state, 0);
+    switch (op) {
+        case TA_OP_F64_LT: return ta_push(state, order < 0);
+        case TA_OP_F64_LE: return ta_push(state, order <= 0);
+        case TA_OP_F64_GT: return ta_push(state, order > 0);
+        case TA_OP_F64_GE: return ta_push(state, order >= 0);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
 }
 
 static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
@@ -3000,7 +3173,7 @@ static bool ta_value_arithmetic(ta_tinyscript_invocation *state)
 static bool ta_value_add(ta_tinyscript_invocation *state)
 {
     ta_binary64 b = state->values[--state->value_count], a = state->values[--state->value_count];
-    if (!ta_add_primitive(state, &a) || !ta_add_primitive(state, &b)) return false;
+    if (!ta_binary_primitive(state, &a, TA_HINT_DEFAULT) || !ta_binary_primitive(state, &b, TA_HINT_DEFAULT)) return false;
     uint8_t left = ta_tag_kind(a.bits), right = ta_tag_kind(b.bits), kind;
     if (left == TA_SYMBOL || right == TA_SYMBOL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (left == TA_STRING || right == TA_STRING) {
@@ -3527,13 +3700,17 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic >= TA_INTRINSIC_SYMBOL_NEW && intrinsic <= TA_INTRINSIC_SYMBOL_DESCRIPTION) return ta_symbol_operation(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) return ta_enumerate(invocation, intrinsic);
+                if (intrinsic >= TA_INTRINSIC_CELL_NEW && intrinsic <= TA_INTRINSIC_CELL_INIT)
+                    return ta_closure_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_FUNCTION_SLOT) {
                     ta_binary64 value = invocation->values[--invocation->value_count];
                     uint8_t kind = ta_tag_kind(value.bits);
                     uint32_t slot = (uint32_t)value.bits;
-                    if ((kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) ||
-                        (kind == TA_FUNCTION && ta_user_function(invocation->module, slot)))
-                        return ta_push(invocation, slot);
+                    if (kind == TA_NATIVE && slot > 0 && slot < TA_NATIVE_COUNT) return ta_push(invocation, slot);
+                    if (kind == TA_FUNCTION) {
+                        uint32_t target = ta_function_target(invocation, ta_unpack_scalar(value));
+                        if (target) return ta_push(invocation, target);
+                    }
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
                 }
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE) return ta_call_native(invocation);
@@ -3547,6 +3724,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 }
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN) return ta_property_access(invocation, intrinsic);
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_property_access(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);
+                if (intrinsic == TA_INTRINSIC_VALUE_RELATIONAL) return ta_value_relational(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC) return ta_value_arithmetic(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_ADD) return ta_value_add(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_TO_STRING) return ta_value_string(invocation, invocation->values[--invocation->value_count]);
