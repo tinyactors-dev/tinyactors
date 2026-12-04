@@ -7582,9 +7582,15 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     _Static_assert(TA_MAX_FUNCTIONS + TA_ALL_INTRINSICS + TA_LITERAL_FIELDS <= (1 << 14), "two-byte call index");
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
-        if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
-        else if (target == UINT32_MAX) target = program->construct;
-        target += program->intrinsic_count;
+        if (target == TA_MAX_FUNCTIONS && !program->table_count && !program->regex_objects) {
+            /* With no guest call targets or protocol overrides the dispatcher
+             * only forwards the same argument lanes into this import. */
+            target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
+        } else {
+            if (target == TA_MAX_FUNCTIONS) target = program->dispatch;
+            else if (target == UINT32_MAX) target = program->construct;
+            target += program->intrinsic_count;
+        }
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);
     }
