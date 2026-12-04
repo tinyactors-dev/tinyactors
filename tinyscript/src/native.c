@@ -281,7 +281,22 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
             truth_result = true;
             continue;
         }
-        if (method != TA_NATIVE_PROTO_FUNCTION_CALL && method != TA_NATIVE_PROTO_FUNCTION_APPLY) break;
+        if (method != TA_NATIVE_PROTO_FUNCTION_CALL && method != TA_NATIVE_PROTO_FUNCTION_APPLY) {
+            if (method != TA_NATIVE_STATIC_REFLECT_APPLY) break;
+            /* Reflect.apply(target, thisArgument, argumentsList) forwards as target.apply does,
+             * once its target is callable and its list an object (ECMA-262 28.1.1). */
+            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_binary64 undef = ta_pack_value(TA_VOID, 0), list = count > 2 ? frame[4] : undef;
+            if (!count || !ta_callable(frame[2])) return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.apply target is not callable");
+            if (!ta_object_type(ta_tag_kind(list.bits)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.apply argument list must be an object");
+            frame[0] = frame[2];
+            frame[1] = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_APPLY);
+            frame[2] = frame[3];
+            frame[3] = list;
+            count = 2;
+            continue;
+        }
         if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 target = frame[0], undef = ta_pack_value(TA_VOID, 0);
         if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Function receiver is not callable");

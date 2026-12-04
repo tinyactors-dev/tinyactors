@@ -458,7 +458,7 @@
     <member path="Object.toLocaleString" prototype-length="0" status="partial" evidence="tests/object-group-by.js">Invokes the receiver's toString with the receiver, a primitive unboxed, on a guest frame. Compiled only into programs that name toLocaleString; elsewhere a call is unsupported.</member>
     <member path="Object.getOwnPropertyNames" static-length="1" static-intrinsic="object_names" status="partial" evidence="tests/own-keys.ts">Includes non-enumerable own string keys such as array length.</member>
     <member path="Object.getOwnPropertySymbols" static-length="1" static-intrinsic="object_symbols" status="partial" evidence="tests/own-keys.ts">Returns only own symbol keys in creation order.</member>
-    <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
+    <member path="Reflect.apply" status="partial" evidence="tests/reflect-apply.ts" static-length="3">Calls a guest or native function with an explicit receiver and arguments from a data-property array or array-like object.</member>
     <member path="Reflect.construct" status="partial" evidence="tests/reflect-construct.js">Constructs a guest or Array with array-like data arguments and an optional distinct newTarget. Selects newTarget.prototype, preserves the target identity through nested arrows, and retains the native Array brand. First-class Reflect access, accessors and argument lists beyond the frame limit remain open.</member>
     <member path="Reflect.ownKeys" static-length="1" status="partial" evidence="tests/reflect-properties.js">Enumerates own string and symbol keys, including non-enumerable properties. Rejects primitive targets. Callable through a detached reference. Exotic property enumeration follows the corresponding object implementation.</member>
     <member path="Reflect.get" static-length="2" status="partial" evidence="tests/reflect-properties.js">Reads inherited and own data, numeric indices and symbols. Built-in prototype, RegExp and collection size accessors use the optional receiver. Guest-defined accessors and Proxy traps remain open.</member>
@@ -1440,6 +1440,7 @@ while (true) {
     <entry id="520" name="GLOBAL_ITERATOR"/>
     <entry id="521" name="STATIC_DATE_NOW"/>
     <entry id="522" name="CONSOLE_LOG"/>
+    <entry id="523" name="STATIC_REFLECT_APPLY"/>
     <entry id="545" name="THROW_TYPE_ERROR"/>
     <entry id="553" name="GENERATOR_NEXT"/>
     <entry id="554" name="GENERATOR_RETURN"/>

@@ -37,8 +37,8 @@ uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringif
 }
 
 /* Whether ta_read_builtin lowers what starts at the reader's position: a static function's
- * member, JSON.parse and JSON.stringify (a call, or a value it refuses), Reflect.apply(,
- * Reflect.construct( and Reflect.ownKeys(. Any other use of the name reads the global binding. */
+ * member, JSON.parse, JSON.stringify and Reflect.construct (a call, or a value it refuses),
+ * Reflect.apply( and Reflect.ownKeys(. Any other use of the name reads the global binding. */
 bool ta_lowered_builtin(const ta_reader *reader)
 {
     const ta_token *tokens = reader->source->tokens + reader->position;
@@ -48,6 +48,8 @@ bool ta_lowered_builtin(const ta_reader *reader)
         if (ta_is(tokens[0], ta_static_functions[i].owner) && ta_is(tokens[2], ta_static_functions[i].member)) return true;
     /* JSON.parse and JSON.stringify as values are refused by name (d-effect-natives). */
     if (ta_is(tokens[0], "JSON")) return ta_is(tokens[2], "parse") || ta_is(tokens[2], "stringify");
+    /* So is Reflect.construct, whose call needs a construct path of its own. */
+    if (ta_is(tokens[0], "Reflect") && ta_is(tokens[2], "construct")) return true;
     if (left < 4 || !ta_is(tokens[3], "(")) return false;
     if (ta_is(tokens[0], "Reflect"))
         return ta_is(tokens[2], "apply") || ta_is(tokens[2], "construct") || ta_is(tokens[2], "ownKeys");
@@ -63,8 +65,10 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
             if (!ta_is(builtin, ta_static_functions[i].owner) || !ta_is(member, ta_static_functions[i].member)) continue;
             for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k) /* Array.from, Object.groupBy */
                 if (ta_is(member, ta_wide_visitor_names[k])) body->program->extended_visitors = true;
-            /* Date.now( lowers to the clock intrinsic; Date.now read as a value is its effect native. */
-            bool lowered = ta_static_functions[i].direct_lowering || (ta_is(builtin, "Date") && ta_is(member, "now"));
+            /* Date.now( lowers to the clock intrinsic and Reflect.apply( to the apply call; read as
+             * values they are their natives. */
+            bool lowered = ta_static_functions[i].direct_lowering || (ta_is(builtin, "Date") && ta_is(member, "now")) ||
+                (ta_is(builtin, "Reflect") && ta_is(member, "apply"));
             if (lowered && !ta_pending_construct(expression) && reader->position + 3 < reader->source->count &&
                 ta_is(reader->source->tokens[reader->position + 3], "(")) break;
             ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};
@@ -107,6 +111,10 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         if (reflect && (ta_is(ta_peek(reader), "apply") || ta_is(ta_peek(reader), "construct"))) {
             bool construct = ta_take(reader, "construct");
             if (!construct) ++reader->position;
+            if (construct && !ta_is(ta_peek(reader), "(")) {
+                --reader->position;
+                return ta_error(reader, "Reflect.construct as a value waits for the library image (d-effect-natives)");
+            }
             if (!ta_expect(reader, "(")) return false;
             expression->operators[expression->count++] = (ta_operator){
                 .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .function = construct, .value_type = TA_DYNAMIC};
