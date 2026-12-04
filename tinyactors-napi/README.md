@@ -163,11 +163,17 @@ Read these in order the first time. Each builds on the one before.
 A chart is an SCXML document. Its parts, from the outside in:
 
 - **`<scxml>`** names the chart (`name`), its first state (`initial`) and
-  its language for data and expressions. Write `datamodel="ecmascript"`,
-  JavaScript, on every chart. A chart without the attribute gets SCXML's
-  null datamodel, which evaluates no expression and says nothing about it:
-  its `<log>`s and `<data>` do nothing. Another value is refused when the
-  image is added (`host.addImage` throws `TA_ERROR_INVALID`).
+  its language for data and expressions, JavaScript of one of two kinds.
+  `datamodel="ecmascript"` is a **portable chart**: it runs on QuickJS,
+  sandboxed and limited, the same in every host and binding, its logic in
+  `.mjs` modules the image carries ([the quickjs sandbox](docs/guide/quickjs.md)).
+  `datamodel="node"` is a **runtime chart**: it runs in your own engine,
+  trusted, its logic in the host's [modules](#modules). A host runs the
+  kinds its `datamodels` option registers (`ecmascript` alone when it is
+  absent), and `addImage` refuses a chart of another. A chart without
+  the attribute gets SCXML's null datamodel, which evaluates no
+  expression and says nothing about it: its `<log>`s and `<data>` do
+  nothing.
 - **`<state id>`** is a state the actor can be in. States nest (a
   compound state has children, one of them active), and `<parallel>`
   holds regions that are all active at once. **`<final>`** ends the
@@ -647,13 +653,26 @@ TA_ERROR_INVALID - the host has no chart of that name
 
 ## Before you use it
 
-- **A `"node"` chart's code is trusted code.** A chart that declares
-  `datamodel="node"` runs its expressions and scripts in a `node:vm`
-  context of your own engine, and a `vm` context is not a security
-  boundary. An `"ecmascript"` chart runs on QuickJS, the sandbox, with
-  limits: `new Host(charts, { system, datamodels: { ecmascript: { maxOps,
-  memoryLimit } } })` ([the quickjs sandbox](docs/guide/quickjs.md)). A
-  host registers `ecmascript` alone unless `datamodels` names `node`.
+- **A `"node"` chart's code is trusted code, and `datamodels` is the
+  sandbox's boundary.** A chart that declares `datamodel="node"` runs its
+  expressions and scripts in a `node:vm` context of your own engine, and
+  a `vm` context is not a security boundary. An `"ecmascript"` chart runs
+  on QuickJS, the sandbox, with limits: `new Host(charts, { system,
+  datamodels: { ecmascript: { maxOps, memoryLimit } } })` ([the quickjs
+  sandbox](docs/guide/quickjs.md)). A host registers `ecmascript` alone
+  unless `datamodels` names `node`, so a host for charts you do not trust
+  leaves `node` out, and `addImage` refuses their `"node"` charts.
+- **A module runs inside the host's run, and may not call its host.**
+  A host module's function, and a portable chart's `.mjs`, returns its
+  result there and then; a call into the module's own host throws
+  `TA_ERROR_STATE`. Asynchronous work (a database, a request, a timer)
+  belongs to an [invoked service](docs/guide/services.md) or an
+  [I/O processor](docs/guide/io-processors.md), which answer with an
+  event.
+- **State that must survive belongs in `<data>`.** Hibernation,
+  migration and a snapshot keep an actor's `<data>` (and the names its
+  `<foreach>`es bind), never a module's own state or a `"node"` script's
+  locals.
 - **An open host with a pending deadline keeps the process alive, and
   only then** (a delayed `<send>`, a timeout, the telemetry flush): the host arms one
   timer at its next deadline, as `setTimeout` does, and `host.close()`

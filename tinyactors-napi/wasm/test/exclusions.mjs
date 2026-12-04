@@ -63,7 +63,7 @@ export const EXCLUDED = {
     "a Host posted to a worker arrives as a plain object, which every method refuses": ['workerThreads', 'browser'],
     "a worker that ends with its hosts open frees them at its teardown, with no call of JavaScript": ['workerThreads', 'browser'],
     "every rule in AGENTS.md names tests that exist": ['fs', 'browser'],
-    "the README says what no test can show: charts are trusted, deadlines keep a process alive, errors end it, using": ['fs', 'browser'],
+    "the README says what no test can show: charts are trusted, datamodels the sandbox boundary, modules inside the run, state in <data>, deadlines keep a process alive, errors end it, using": ['fs', 'browser'],
     "the services guide says a handler returns the service, or a promise of it": ['fs', 'browser'],
   },
   'scale.test.mjs': {

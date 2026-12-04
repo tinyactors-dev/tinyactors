@@ -306,6 +306,8 @@ every pong and done datum was right, every cancelled service was stopped
 exactly once and no other, and the host held only the 66,666 services
 still running.
 
+In the table, `native` is the `"node"` datamodel (its name when this was measured) and `quickjs` the `"ecmascript"` one.
+
 | runtime, datamodel | start 200,000 invocations | 1,000,000 round trips | end (done, cancel) | peak resident | core's region |
 |---|---|---|---|---|---|
 | node, native | 4.4 s (45,000 a second) | 23.0 s (43,000 a second) | 1.8 s | 516 MB (2578 B per actor and service) | 54.6 MB (273 B per actor) |

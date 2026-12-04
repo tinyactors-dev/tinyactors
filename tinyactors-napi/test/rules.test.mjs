@@ -288,10 +288,14 @@ test('a SimulatedClock\'s methods on another object are refused by its type tag'
   equal(clock.now, 0, 'the clock untouched');
 });
 
-test('the README says what no test can show: charts are trusted, deadlines keep a process alive, errors end it, using', () => {
+test('the README says what no test can show: charts are trusted, datamodels the sandbox boundary, modules inside the run, state in <data>, deadlines keep a process alive, errors end it, using', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   for (const [what, said] of [
-    ['a node chart\'s code is trusted, a vm context no boundary, an ecmascript chart sandboxed', /`"node"` chart's code is trusted code\..*not a security boundary.*`"ecmascript"` chart runs on QuickJS, the sandbox/],
+    ['a node chart\'s code is trusted, a vm context no boundary, an ecmascript chart sandboxed', /`"node"` chart's code is trusted code, .*not a security boundary.*`"ecmascript"` chart runs on QuickJS, the sandbox/],
+    ['datamodels is the sandbox\'s boundary: ecmascript alone unless it names node', /`datamodels` is the sandbox's boundary\..*registers `ecmascript` alone unless `datamodels` names `node`/],
+    ['a module runs inside the run, may not call its host; async work belongs to services and I/O processors',
+      /A module runs inside the host's run, and may not call its host\..*`TA_ERROR_STATE`.*Asynchronous work.*invoked service.*I\/O processor/],
+    ['state that must survive belongs in <data>', /State that must survive belongs in `<data>`\./],
     ['a pending deadline keeps the process alive until close()', /pending deadline keeps the process alive.*host\.close\(\)/],
     ['a handler\'s error ends the process by default', /A handler's error ends the process by default.*uncaughtException.*unhandledRejection/],
     ['a node chart\'s script is a function body, its declarations its run\'s, a session\'s state its <data>',

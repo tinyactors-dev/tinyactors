@@ -19,10 +19,13 @@ the 0.2.0 package in git history) or the proposals' sketches.
 
 ## Whom it serves
 
-First the **application developer writing JavaScript** on Node.js or Bun:
-chart logic in ECMAScript (the native `"ecmascript"` datamodel, in the
-application's own engine), a `Host` on the runtime's event loop, values
-that are JavaScript values. Then the **binding author**, held to the guide
+First the **application developer writing JavaScript** on Node.js or Bun,
+with two kinds of chart: portable charts (`"ecmascript"`, QuickJS, the
+sandbox, their logic in `.mjs` modules the image carries) and runtime
+charts (`"node"`, the application's own engine, their logic in the
+host's `modules`); `datamodels` registers the kinds a host runs
+(`ecmascript` alone by default), so it is the sandbox's boundary. A
+`Host` on the runtime's event loop, values that are JavaScript values. Then the **binding author**, held to the guide
 by the conformance suite, and the **maintainers**, who run one suite
 against every implementation. Every API item is a host input, a typed
 method over a posted message, or the handling of an effect
@@ -1050,7 +1053,11 @@ file.
   (`ta_napi_turn_error` in `src/loop.c`, `ta_napi_typed` in
   `src/methods.c`).
 - **The README says** chart code is trusted (a `vm` context is not a
-  security boundary; untrusted charts belong on quickjs), that a pending
+  security boundary; untrusted charts belong on quickjs), that
+  `datamodels` is the sandbox's boundary (`ecmascript` alone unless it
+  names `node`), that a module runs inside the host's run and may not
+  call its host, asynchronous work belonging to services and I/O
+  processors, that state which must survive belongs in `<data>`, that a pending
   deadline keeps the process alive while the host is open (bindings.md,
   section 11), that a handler's error ends the process by default, and
   that `using` needs a runtime that parses it (bun 1.4 does, node 22 does
@@ -1061,8 +1068,9 @@ file.
   service handler returns the service or a promise of it, with the
   pattern of a service whose methods await its own start.
   Tests: `test/rules.test.mjs: 'the README says what no test can
-  show: charts are trusted, deadlines keep a process alive, errors end
-  it, using'` and `'the services guide says a handler returns the
+  show: charts are trusted, datamodels the sandbox boundary, modules
+  inside the run, state in <data>, deadlines keep a process alive,
+  errors end it, using'` and `'the services guide says a handler returns the
   service, or a promise of it'`; `test/liveness.test.mjs: 'a pending deadline keeps the
   process alive until it comes'` and `'close() lets a process with a
   pending deadline exit'`; `test/loop.test.mjs: 'a handler's error, with
@@ -1128,8 +1136,9 @@ not packed or published yet.
 - No subscription; `DONE` and `ERROR` reach the application only as an
   actor's end (`onDone`, `onError`, `actor.done`).
 - No defaults, limits, methods, events or messages of our own (the
-  exceptions, the maintainer's: a host that names no datamodel gets the
-  native one; and step 8.6's, as the Python binding's: the reserved system
+  exceptions: a host that names no datamodel registers `ecmascript`
+  alone, the sandbox, never the runtime's (ADR 0022); and step 8.6's, as
+  the Python binding's: the reserved system
   `tinyactors-ask` of `actor.ask`, the `Spawner`'s `spawned` answer, and
   the resident trim's sweep of 1024 sessions at a time); nothing C
   does done again in JavaScript (bindings.md section 2); no JavaScript
@@ -1166,7 +1175,10 @@ manages its development dependencies; the C toolchain is the root's.
   acronyms.
 - `mise run conform [-- runner options]`: the suite against
   `conform.mjs`, with `--kind binding`, under node and under bun, each on
-  the native datamodel and on quickjs (both must pass); `-- --milestone
+  the driver's `"node"` (the runtime datamodel, `ecmascript` beside it
+  for the portable charts, the charts converted by
+  `tinyactors-test/suites/w3c/confNode.xsl`) and on `"quickjs"` (both
+  must pass); `-- --milestone
   <M>` runs one of the suite's sets (`tinyactors-test/suites/milestones.txt`).
 - `mise run test`: lint, build, both runtimes, and the suite's set named
   by `MILESTONE` in `mise/napi.rb` once the adapter exists. Its `#MISE

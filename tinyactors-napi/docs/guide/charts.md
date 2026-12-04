@@ -1,10 +1,12 @@
 # Writing charts
 
-A chart is an SCXML document whose data and expressions are JavaScript.
-This guide covers what a chart can hold on this package's datamodel: the
-variables and expressions, scripts, XML data, how several charts become
-one image, a chart that starts another, and a system that starts its
-actors itself. The README's [Concepts](../../README.md#concepts) come
+A chart is an SCXML document whose data and expressions are JavaScript,
+of one of two kinds: a portable chart (`datamodel="ecmascript"`, on
+QuickJS, the sandbox) or a runtime chart (`datamodel="node"`, in your
+own engine). This guide covers what a chart can hold on either: the
+variables and expressions, scripts, modules, XML data, how several charts
+become one image, a chart that starts another, and a system that starts
+its actors itself. The README's [Concepts](../../README.md#concepts) come
 first.
 
 ## Variables and expressions
@@ -147,6 +149,26 @@ total 15
 The chart is `"ecmascript"`, so `price` is a global of each actor. In a
 `"node"` chart it would be the chart-level script's own, gone when the
 script returns.
+
+## Modules
+
+A chart's logic beyond a few expressions goes in modules, and where they
+come from depends on the chart's kind:
+
+- **A portable chart** declares `.mjs` files with a chart-level
+  `<script src="lib/pricing.mjs"/>`; the compile call stores them in the
+  image, and the chart calls `pricing.due(net)`. They run on QuickJS with
+  the chart, the same in every host ([the quickjs
+  sandbox](quickjs.md#modules)).
+- **A runtime chart** calls the host's `modules`, your own synchronous
+  functions given to `new Host` (`modules: { pricing }`), by the same
+  kind of name ([README](../../README.md#modules)). A `"node"` chart that
+  declares a `.mjs` is refused at `addImage`, naming the file.
+
+Either way a module's function returns its result inside the run: work
+that waits (a request, a database) belongs to a
+[service](services.md) or an [I/O processor](io-processors.md), and
+state that must survive belongs in `<data>`.
 
 ## Sending events
 

@@ -159,7 +159,7 @@ without an error. On a host [restored](snapshots.md) from a snapshot, a
 blob of a hibernation made after the snapshot was taken is accepted too,
 so a store that keeps one blob per session goes on working there.
 
-On the native datamodel the variables are written as values of the
+On the `"node"` datamodel the variables are written as values of the
 value table ([README](../../README.md#values)): numbers, `bigint`s,
 strings, `Uint8Array`s, arrays, plain objects, `true`, `false`, `null`
 and `undefined`. A variable holding something else (a function, a `Map`,
@@ -169,7 +169,7 @@ holds the actor's `<data>` and its `_event` only, and a blob written
 before scripts were function bodies that holds another name is refused
 naming it. On quickjs the engine writes its
 own values, so a `Date`, a `Map`, a `Set` or a typed array is stored too
-([The quickjs sandbox](quickjs.md#what-differs-from-the-native-datamodel)).
+([The quickjs sandbox](quickjs.md#what-differs-from-the-node-datamodel)).
 
 What stays in the host: a hibernated actor uses 81 B of core records
 ([Capacity and memory](capacity.md#what-an-actor-costs)), and the data of its pending delayed sends and of
@@ -247,6 +247,8 @@ random, so nearly every event wakes one from the store and the sweep
 sends another back (199,870 wakes in each run). Every sampled actor's
 count matched the events it was sent, and after every eviction at most
 1000 actors were resident.
+
+In the table, `native` is the `"node"` datamodel (its name when this was measured) and `quickjs` the `"ecmascript"` one.
 
 | runtime, datamodel | populate (spawn and hibernate 2,000,000) | 200,000 events (woken, swept back) | peak resident | core's region | SQLite file |
 |---|---|---|---|---|---|

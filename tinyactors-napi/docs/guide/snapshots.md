@@ -115,7 +115,7 @@ The host must be quiescent. `snapshot()` throws a `TinyactorsError` with
 `TA_ERROR_STATE` when it is called from a handler, while an effect or a
 typed method's reply has not been handled yet (`await host.idle()`
 first), and while a migration runs. It throws `TA_ERROR_UNSUPPORTED` when
-an actor holds what hibernation cannot store (on the native datamodel a
+an actor holds what hibernation cannot store (on the `"node"` datamodel a
 function, a `Map`, a `Date`, ...); the message names the variable.
 The host goes on either way.
 
@@ -176,6 +176,8 @@ million). Every sampled actor had its count, delayed send and version on
 both hosts, the live store held only the live host's blobs, and after
 every turn at most R actors were resident.
 
+In the table, `native` is the `"node"` datamodel (its name when this was measured) and `quickjs` the `"ecmascript"` one.
+
 | runtime, datamodel | actors, resident | snapshot | taken | restored | migrate on the copy | peak resident (both hosts) |
 |---|---|---|---|---|---|---|
 | node, native | 2,000,000, 1000 | 165.0 MB (82 B per actor) | 0.14 s | 0.14 s | 244.9 s | 1261 MB |
@@ -188,7 +190,7 @@ every turn at most R actors were resident.
 | bun, quickjs | 100,000, 100,000 | 63.7 MB (637 B per actor) | 1.06 s | 0.71 s | 3.5 s | 800 MB |
 
 Core's region is 82 B an actor with most of them hibernated and 490 B
-all resident; the native datamodel's rows take about 58 B an actor more
+all resident; the `"node"` datamodel's rows take about 58 B an actor more
 than quickjs's state in a snapshot of resident actors. The logs are in
 `tools/results/2026-11-20/` in the repository (`snapshot.log`,
 `snapshot-resident.log`), and the root `AGENTS.md` ("Published

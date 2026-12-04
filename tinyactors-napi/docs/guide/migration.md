@@ -228,7 +228,7 @@ reaches `migrationDone`.
 An actor that cannot be written out stays on its version and is in
 the result's `failed`, with its session and the reason,
 `'TA_ERROR_UNSUPPORTED'` for a state that cannot be written out (`host.hibernate`
-of the actor names the variable). On the native datamodel that is one whose variables hold a value
+of the actor names the variable). On the `"node"` datamodel that is one whose variables hold a value
 outside the value table (a function, a `Map`, a `Date`, ...), the same
 actors [hibernation](hibernation.md) refuses.
 
@@ -308,6 +308,8 @@ migration ended with every actor migrated, none failed and none left;
 all 25,000 sampled actors had their count and version 2; version 1's
 segment was retired; and after every eviction at most 1000 actors were
 resident.
+
+In the table, `native` is the `"node"` datamodel (its name when this was measured) and `quickjs` the `"ecmascript"` one.
 
 | runtime, datamodel | populate (2,000,000 and 200,000 events) | migrate (2,000,000 moved, 200,000 events) | peak resident | core's region, both versions / after | SQLite file |
 |---|---|---|---|---|---|

@@ -141,8 +141,11 @@ beside its regions, and quickjs's heap. Run it for your runtime,
 datamodel, chart and data:
 
 ```sh
-node examples/memory/main.mjs --counts 1000000 --datamodel native
+node examples/memory/main.mjs --counts 1000000 --datamodel node
 ```
+
+In the tables, `native` is the `"node"` datamodel (the name it had when
+they were measured) and `quickjs` the `"ecmascript"` one.
 
 One run of it (2026-11-25; Intel Xeon @ 2.10GHz, 4 CPUs, 16 GiB, Linux;
 node 22.23.5, bun 1.4.1; a counter chart with one `<data>`, messages of
@@ -159,7 +162,7 @@ store. What the process holds more for each thing, at a million:
 
 What the parts account for, at a million, the same on node and bun: the
 core's reservation, what the host allocates beside it (0 B per thing in
-a host sized up front) and, on quickjs, its heap. On the native
+a host sized up front) and, on quickjs, its heap. On the `"node"`
 datamodel an actor's variables and a message's data are in your
 engine's heap, which only the process column sees.
 
@@ -170,7 +173,7 @@ engine's heap, which only the process column sees.
 
 The fixed costs of a host and of the engine spread over the population,
 so an actor costs less of the process in a larger one. Node on the
-native datamodel:
+`"node"` datamodel:
 
 | | 10,000 | 100,000 | 1,000,000 | 2,000,000 | 4,000,000 |
 |---|---|---|---|---|---|
@@ -190,7 +193,7 @@ part, is in
 - **After an event** an actor keeps that event as `_event` until the
   next one. On quickjs the event's record, 106 B, stays in the core too.
 - **A hibernated actor** uses 81 B of core records (the reservation is
-  81 B to 83 B), and its blob is in your store (145 B on the native datamodel, 147 B on
+  81 B to 83 B), and its blob is in your store (145 B on the `"node"` datamodel, 147 B on
   quickjs, for this chart).
 - **A message** costs 106 B in the core (57 B with tracing off) and its
   data in the datamodel. **A delayed send** holds its message until it
