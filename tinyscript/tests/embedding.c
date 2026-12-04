@@ -607,6 +607,52 @@ static int exact_wasm_words(regions memory)
     return 1;
 }
 
+/* Each body takes one f64 and returns one f64. Construct the standard
+ * WASM directly so these checks cover validation and execution as well
+ * as the JavaScript compiler's choice of operators. */
+static int wasm_numbers(regions memory)
+{
+    static const struct {
+        double input, expected;
+        uint8_t count, ops[5];
+        bool trap;
+    } cases[] = {
+        {0.5, 0, 1, {0x9e}, false}, {-0.5, -0.0, 1, {0x9e}, false},
+        {2.5, 2, 1, {0x9e}, false}, {-3.5, -4, 1, {0x9e}, false},
+        {0x1p-1074, 0x1p-537, 1, {0x9f}, false}, {-0.0, -0.0, 1, {0x9f}, false},
+        {-3, 3, 4, {0x41,0x01,0xb7,0xa6}, false},
+        {-2147483648.9, -2147483648.0, 2, {0xaa,0xb7}, false},
+        {-0.99, 0, 2, {0xab,0xb8}, false}, {4294967295.9, 4294967295.0, 2, {0xab,0xb8}, false},
+        {0x1p31, 0, 2, {0xaa,0xb7}, true}, {-1.0, 0, 2, {0xab,0xb8}, true},
+        {-0x1p63, -0x1p63, 2, {0xb0,0xb9}, false}, {0x1p63, 0, 2, {0xb0,0xb9}, true},
+        {0x1.fffffffffffffp63, 0x1.fffffffffffffp63, 2, {0xb1,0xba}, false}, {0x1p64, 0, 2, {0xb1,0xba}, true},
+        {255, -1, 3, {0xaa,0xc0,0xb7}, false}, {32768, -32768, 3, {0xaa,0xc1,0xb7}, false},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint8_t image[] = {0,97,115,109,1,0,0,0,1,6,1,96,1,124,1,124,3,2,1,0,
+                          7,8,1,4,'m','a','i','n',0,0,10,0,1,0,0,0x20,0,0,0,0,0,0,0};
+        size_t body = 37;
+        unsigned n = cases[i].count;
+        image[31] = (uint8_t)(6 + n);
+        image[33] = (uint8_t)(4 + n);
+        ta_copy(image + body, cases[i].ops, n);
+        image[body + n] = 0x0b;
+        ta_tinyscript_prepare_request prepare = {{image, body + n + 1}, {memory.module, RUN_BYTES, 0}};
+        ta_tinyscript_prepare_result module;
+        ta_tinyscript_invoke_request request = {.name = ta_text("main"), .arguments = &cases[i].input,
+            .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}};
+        ta_tinyscript_invocation *state;
+        if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_invoke(module.module, &request, &state) == TA_TINYSCRIPT_OK, "invoke WASM numeric case")) return 0;
+        ta_tinyscript_outcome result;
+        ta_tinyscript_status status = ta_tinyscript_run(state, 20, &result);
+        if (!check(cases[i].trap ? status == TA_TINYSCRIPT_TRAP :
+                   status == TA_TINYSCRIPT_DONE && (ta_binary64){.number=result.number}.bits == (ta_binary64){.number=cases[i].expected}.bits,
+                   "WASM rounding, truncation or sign extension")) return 0;
+    }
+    return 1;
+}
+
 /* Table 1 contains an ordinary function, an imported clock, a mismatched
  * signature, and null slots. Type indices 0 and 1 are structurally equal. */
 static int indirect_calls(regions memory)
@@ -728,7 +774,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !retained_realm(memory) || !indirect_calls(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

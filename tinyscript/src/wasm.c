@@ -553,13 +553,17 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         case TA_OP_I32_AND: case TA_OP_I32_OR: case TA_OP_I32_XOR: case TA_OP_I32_SHL:
         case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U: case TA_OP_I32_ROTL: case TA_OP_I32_ROTR:
             return ta_pop_type(state, TA_BOOLEAN) && ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
-        case TA_OP_F64_CONVERT_I32_S: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_I32_TRUNC_F64_S: case TA_OP_I32_TRUNC_F64_U: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_I64_TRUNC_F64_S: case TA_OP_I64_TRUNC_F64_U: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_I64);
+        case TA_OP_F64_CONVERT_I64_S: case TA_OP_F64_CONVERT_I64_U: return ta_pop_type(state, TA_I64) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_I32_EXTEND8_S: case TA_OP_I32_EXTEND16_S: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_BOOLEAN);
+        case TA_OP_F64_CONVERT_I32_U: case TA_OP_F64_CONVERT_I32_S: return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, TA_NUMBER);
         case TA_OP_F64_ABS: case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC:
-        case TA_OP_F64_NEG: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
+        case TA_OP_F64_NEAREST: case TA_OP_F64_SQRT: case TA_OP_F64_NEG: return ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
         case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_LE:
         case TA_OP_F64_GT: case TA_OP_F64_GE:
             return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_BOOLEAN);
-        case TA_OP_F64_MIN: case TA_OP_F64_MAX:
+        case TA_OP_F64_COPYSIGN: case TA_OP_F64_MIN: case TA_OP_F64_MAX:
         case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
             return ta_pop_type(state, TA_NUMBER) && ta_pop_type(state, TA_NUMBER) && ta_push_type(state, TA_NUMBER);
         default: return false;
@@ -3975,8 +3979,45 @@ static double ta_round_integral(uint8_t opcode, double number)
         (UINT64_C(1) << (1023 + 52 - exponent)) - 1;
     if ((value.bits & mask) == 0) return number;
     value.bits &= ~mask;
+    if (opcode == TA_OP_F64_NEAREST) {
+        double fraction = number - value.number;
+        double distance = fraction < 0 ? -fraction : fraction;
+        if (distance > 0.5 || (distance == 0.5 && (int64_t)value.number % 2 != 0))
+            return value.number + (fraction < 0 ? -1 : 1);
+    }
     if (opcode == TA_OP_F64_FLOOR && number < 0) return value.number - 1;
     if (opcode == TA_OP_F64_CEIL && number > 0) return value.number + 1;
+    return value.number;
+}
+
+/* Take the integer square root of the significand followed by 52 zero
+ * bits. Bring down two bits at a time: the trial difference between
+ * neighboring squares is 4 * root + 1. The final remainder determines the
+ * one binary64 rounding decision, including for subnormal inputs. */
+static double ta_square_root(double number)
+{
+    ta_binary64 value = {.number = number};
+    if (number == 0) return number;
+    if (!(number > 0)) return ta_binary64_nan();
+    int exponent = (int)(value.bits >> 52) - 1023;
+    if (exponent == 1024) return number;
+    const uint64_t hidden = UINT64_C(1) << 52;
+    uint64_t significand = value.bits & (hidden - 1);
+    if (exponent == -1023) {
+        ++exponent;
+        while (significand < hidden) { significand <<= 1; --exponent; }
+    } else significand |= hidden;
+    if (exponent % 2 != 0) { significand <<= 1; --exponent; }
+    uint64_t root = 0, remainder = 0;
+    for (int pair = 52; pair >= 0; --pair) {
+        remainder <<= 2;
+        if (pair >= 26) remainder |= (significand >> (2 * (pair - 26))) & 3u;
+        uint64_t trial = (root << 2) | 1u;
+        root <<= 1;
+        if (remainder >= trial) { remainder -= trial; ++root; }
+    }
+    if (remainder > root) ++root;
+    value.bits = ((uint64_t)(exponent / 2 + 1023) << 52) + (root - hidden);
     return value.number;
 }
 
@@ -4018,6 +4059,21 @@ static double ta_integer_value(uint32_t bits)
     int32_t number;
     ta_copy(&number, &bits, sizeof bits);
     return (double)number;
+}
+
+static bool ta_truncate_integer(ta_tinyscript_invocation *state, uint8_t opcode)
+{
+    ta_binary64 *top = &state->values[state->value_count - 1];
+    double value = ta_round_integral(TA_OP_F64_TRUNC, top->number);
+    bool wide = opcode == TA_OP_I64_TRUNC_F64_S || opcode == TA_OP_I64_TRUNC_F64_U;
+    bool signed_lane = opcode == TA_OP_I32_TRUNC_F64_S || opcode == TA_OP_I64_TRUNC_F64_S;
+    double upper = wide ? 0x1p64 : 0x1p32;
+    if (signed_lane) upper *= 0.5;
+    if (!(value >= (signed_lane ? -upper : 0) && value < upper)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint64_t bits = value < 0 ? UINT64_C(0) - (uint64_t)(-value) : (uint64_t)value;
+    if (wide) top->bits = bits;
+    else top->number = ta_integer_value((uint32_t)bits);
+    return true;
 }
 
 static uint8_t ta_memory_byte(const ta_tinyscript_invocation *invocation, uint64_t address)
@@ -4294,6 +4350,37 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             break;
         }
         case TA_OP_I32_EQZ: invocation->values[invocation->value_count - 1].number = invocation->values[invocation->value_count - 1].number == 0; break;
+        case TA_OP_I32_TRUNC_F64_S: case TA_OP_I32_TRUNC_F64_U:
+        case TA_OP_I64_TRUNC_F64_S: case TA_OP_I64_TRUNC_F64_U: return ta_truncate_integer(invocation, operation->opcode);
+        case TA_OP_I32_EXTEND8_S: case TA_OP_I32_EXTEND16_S: {
+            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            top->number = ta_integer_value((uint32_t)ta_extend_sign(ta_integer_bits(top->number),
+                operation->opcode == TA_OP_I32_EXTEND8_S ? 8u : 16u));
+            break;
+        }
+        case TA_OP_F64_CONVERT_I64_S: case TA_OP_F64_CONVERT_I64_U: {
+            ta_binary64 *top = &invocation->values[invocation->value_count - 1];
+            uint64_t bits = top->bits;
+            top->number = operation->opcode == TA_OP_F64_CONVERT_I64_S && bits >> 63
+                ? -(double)(UINT64_C(0) - bits) : (double)bits;
+            break;
+        }
+        case TA_OP_F64_CONVERT_I32_U: {
+            double *top = &invocation->values[invocation->value_count - 1].number;
+            *top = ta_integer_bits(*top);
+            break;
+        }
+        case TA_OP_F64_SQRT: {
+            double *top = &invocation->values[invocation->value_count - 1].number;
+            *top = ta_square_root(*top);
+            break;
+        }
+        case TA_OP_F64_COPYSIGN: {
+            uint64_t sign = invocation->values[--invocation->value_count].bits & (UINT64_C(1) << 63);
+            uint64_t *bits = &invocation->values[invocation->value_count - 1].bits;
+            *bits = (*bits & (UINT64_MAX >> 1)) | sign;
+            break;
+        }
         case TA_OP_F64_CONVERT_I32_S: break; /* The scalar stack already stores signed i32 exactly as double. */
         case TA_OP_F64_ABS: {
             double *slot = &invocation->values[invocation->value_count - 1].number;
@@ -4302,7 +4389,7 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
             *slot = value.number;
             break;
         }
-        case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: {
+        case TA_OP_F64_NEAREST: case TA_OP_F64_CEIL: case TA_OP_F64_FLOOR: case TA_OP_F64_TRUNC: {
             double *slot = &invocation->values[invocation->value_count - 1].number;
             *slot = ta_round_integral(operation->opcode, *slot);
             break;

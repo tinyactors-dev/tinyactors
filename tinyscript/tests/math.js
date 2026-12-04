@@ -4,6 +4,8 @@ function observe(value) {
 }
 
 export function main() {
+  if (Math.sqrt(2) !== Math.SQRT2 || Math.sqrt(Number.MIN_VALUE) !== 2.2227587494850775e-162 ||
+      1 / Math.sqrt(-0) !== -Infinity || !Number.isNaN(Math.sqrt(-1)) || Math.sqrt(Infinity) !== Infinity) return 1;
   console.log(Math.max(Math.floor(-0.75), Math.ceil(-1.5), false));
   console.log(1 / Math.trunc(-0.75));
   console.log(1 / Math.max(-0, -0));
