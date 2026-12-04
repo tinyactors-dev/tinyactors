@@ -766,6 +766,75 @@ and the log fix above (603f2ed5). Same machine and method.
 Every chart is at or below QuickJS when idle. After one event, only
 counter stays above it: 1,146 against 1,027 B.
 
+## 2026-12-04: `_event`'s name and type are the module's literals
+
+The SCXML datamodel (`tests/scxml.c`) passed `_event.name` and
+`_event.type` to the realm as text, so every session's `_event` held
+two strings of its own. `bind_event` now passes the type as a number
+and, when the event's name is one of the image's event names (core's
+`name_id` names exactly it), that id; the module's `event()` returns
+string literals of the module image for both, as QuickJS shares atoms.
+Any other name is passed as text. `_event` keeps its eight own
+properties (c2961af6).
+
+Resident bytes per session, idle and after one event, against QuickJS:
+
+| Chart | 10,000 | QuickJS | 100,000 | QuickJS |
+|---|---|---|---|---|
+| counter | 641 / 994 | 648 / 1,015 | 652 / 1,018 | 660 / 1,027 |
+| policy | 988 / 1,373 | 1,048 / 1,590 | 949 / 1,391 | 1,056 / 1,593 |
+| user | 785 / 1,076 | 835 / 1,202 | 771 / 1,068 | 848 / 1,214 |
+| job | 1,686 / 1,686 | 2,468 / 2,468 | 1,653 / 1,653 | 2,451 / 2,451 |
+
+The 18 Callgrind workloads do not use the adapter and are unchanged.
+
+## 2026-12-04: a packed heap's pinned payloads stay at its parks
+
+A packed session's next park moved every live payload into a new exact
+block and freed the old main block. glibc keeps that freed block, of a
+size class nothing else uses, as a hole: counter's 152 B a session.
+Now the park after a packing pins the packed payloads and moves only
+the others (the young payloads) into one exact block. At rest the heap
+is its main block and at most one tail beside it:
+
+- the handles still in the pinned block: it stays the main block, and
+  the young payloads go to a tail of payloads only;
+- the handles moved out during the run (a relocation): the young
+  payloads and the handles go to a new exact main block, and the pinned
+  block is the tail.
+
+The trace is still whole, so references between pinned and young
+payloads need no barrier; only the move skips the pinned payloads
+(`ta_heap_keep_pinned`; d-pinned-main). A park packs the whole heap again, as before,
+once the pinned block's dead bytes (its payloads that died, and the
+handles' old room once they left it) pass max(held / 8, 64). The record
+keeps the tail (8 B more a session).
+
+Resident bytes per session, idle and after one event:
+
+| Chart | 10,000 | QuickJS | 100,000 | QuickJS |
+|---|---|---|---|---|
+| counter | 641 / 850 | 648 / 1,015 | 652 / 860 | 660 / 1,027 |
+| policy | 988 / 1,373 | 1,048 / 1,590 | 949 / 1,391 | 1,056 / 1,593 |
+| user | 785 / 1,053 | 835 / 1,202 | 771 / 1,026 | 848 / 1,214 |
+| job | 1,714 / 1,714 | 2,468 / 2,468 | 1,697 / 1,697 | 2,451 / 2,451 |
+
+Counter keeps a tail (main 144 B, tail 200 B); policy and job pack
+whole at their event's park, as before; job's idle sessions pay 28 B
+(10,000) and 44 B (100,000) for tails kept during their create. The
+bound max(held / 4, 256) kept up to a quarter of a small heap dead:
+policy 1,010 / 1,459 and user 814 / 1,100 at 10,000.
+
+Callgrind over the memory benchmark (1,000 sessions), against packing
+every payload: counter 222,796,468 → 222,900,204 (+0.05 %), policy
+266,777,820 → 267,128,773 (+0.13 %), user 336,345,598 → 336,068,664
+(−0.08 %), job 801,409,265 → 799,908,672 (−0.19 %). A park's collection
+is its trace (roots, plan, the handles' sweep); the copy it saves is
+under 100 instructions for these heaps, so packing's +13 % stays. The
+18 workloads are unchanged (requests −157 instructions). Only a young
+collection that does not trace the pinned objects (a remembered set or
+a write barrier) would remove that cost; it is not built.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

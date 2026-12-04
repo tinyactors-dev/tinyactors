@@ -64,6 +64,13 @@ size_t ta_memory_realm_bytes(const ta_tinyscript_invocation *realm) {
 
 size_t ta_memory_realm_reserved(const ta_tinyscript_invocation *realm) { return realm->spill.total; }
 
+ta_memory_blocks ta_memory_realm_blocks(const ta_tinyscript_invocation *realm) {
+    ta_memory_realm parts = ta_memory_realm_of(realm);
+    return (ta_memory_blocks){.record = realm->record_bytes, .main = realm->spill.main_bytes,
+        .live = parts.heap + parts.handles,
+        .overflow = realm->spill.total - realm->spill.main_bytes - realm->record_bytes};
+}
+
 size_t ta_memory_invocation_bytes(void) { return sizeof(ta_tinyscript_invocation); } /* the session's record */
 
 static void copy_name(char *out, const uint8_t *name, size_t length) {

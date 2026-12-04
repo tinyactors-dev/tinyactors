@@ -27,6 +27,7 @@
  *                (the <data> values), bind_event (_event), evaluations
  *
  * The last line is one CSV row for the report. */
+#include <malloc.h>
 #define main ta_memory_adapter_main
 #include "../../tests/scxml.c"
 #undef main
@@ -281,6 +282,24 @@ static memory_sample memory_sample_now(void) {
                            memory_engine_total()};
 }
 
+/* Every realm's blocks, summed, and glibc's free bytes (in its arenas and their top), at a moment. */
+typedef struct { ta_memory_blocks blocks; int64_t free; } memory_blocks_sample;
+
+static memory_blocks_sample memory_blocks_now(const memory_options *options) {
+    memory_blocks_sample sample = {{0}, 0};
+    struct mallinfo2 info = mallinfo2();
+    sample.free = (int64_t)info.fordblks;
+    if (options->engine != MEMORY_TINYSCRIPT) return sample;
+    for (size_t i = 0; i < measured.instance_count; ++i) {
+        ta_memory_blocks one = ta_memory_realm_blocks(((chart_instance *)(uintptr_t)measured.instances[i])->realm);
+        sample.blocks.record += one.record;
+        sample.blocks.main += one.main;
+        sample.blocks.live += one.live;
+        sample.blocks.overflow += one.overflow;
+    }
+    return sample;
+}
+
 static int memory_settle(memory_host *host) {
     for (unsigned turn = 0; turn < 1000000; ++turn) {
         ta_run result = ta_system_run(host->system, 1u << 20);
@@ -445,6 +464,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     memory_sample baseline = memory_sample_now();
+    int64_t baseline_free = (int64_t)mallinfo2().fordblks;
     measured.counting = 1;
 
     measured.phase = MEMORY_SPAWN;
@@ -456,6 +476,7 @@ int main(int argc, char **argv) {
         done += batch;
     }
     memory_sample idle = memory_sample_now();
+    memory_blocks_sample idle_blocks = memory_blocks_now(&options);
 
     measured.phase = MEMORY_EVENT;
     for (uint32_t done = 0; done < options.count;) {
@@ -466,6 +487,7 @@ int main(int argc, char **argv) {
         done += batch;
     }
     memory_sample evented = memory_sample_now();
+    memory_blocks_sample evented_blocks = memory_blocks_now(&options);
     measured.counting = 0;
 
     ta_system_stats system_stats = {.size = sizeof system_stats};
@@ -519,6 +541,15 @@ int main(int argc, char **argv) {
                memory_per(measured.engine_added[e][MEMORY_EVENT], n),
                memory_per(measured.heap_added[e][MEMORY_SPAWN], n),
                memory_per(measured.heap_added[e][MEMORY_EVENT], n));
+    printf("  malloc free (glibc)           %10.0f %10.0f\n", memory_per(idle_blocks.free - baseline_free, n),
+           memory_per(evented_blocks.free - baseline_free, n));
+    if (options.engine == MEMORY_TINYSCRIPT) {
+        printf("  realm blocks: record %.0f %.0f; main %.0f %.0f (live %.0f %.0f); overflow %.0f %.0f\n",
+               memory_per((int64_t)idle_blocks.blocks.record, n), memory_per((int64_t)evented_blocks.blocks.record, n),
+               memory_per((int64_t)idle_blocks.blocks.main, n), memory_per((int64_t)evented_blocks.blocks.main, n),
+               memory_per((int64_t)idle_blocks.blocks.live, n), memory_per((int64_t)evented_blocks.blocks.live, n),
+               memory_per((int64_t)idle_blocks.blocks.overflow, n), memory_per((int64_t)evented_blocks.blocks.overflow, n));
+    }
     if (options.engine == MEMORY_TINYSCRIPT) {
         ta_memory_realm parts = {0};
         int64_t heap = 0, handles = 0;

@@ -27,6 +27,10 @@ size_t ta_memory_realm_bytes(const struct ta_tinyscript_invocation *realm);
 /* Every block a realm holds from its executor's allocator: record, main and overflow blocks. */
 size_t ta_memory_realm_reserved(const struct ta_tinyscript_invocation *realm);
 size_t ta_memory_invocation_bytes(void);
+/* A realm's blocks as they stand: its record block, its main block and what of it is live (payloads
+ * and handles), and its overflow blocks. */
+typedef struct { size_t record, main, live, overflow; } ta_memory_blocks;
+ta_memory_blocks ta_memory_realm_blocks(const struct ta_tinyscript_invocation *realm);
 
 /* What the adapter's calls add to a realm while `ta_memory_calls_watch` is
  * set (during the datamodel's create), by the export's name ("create": the

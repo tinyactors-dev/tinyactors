@@ -61,3 +61,43 @@ export function noted(id: number): number {
     console.log(id);
     return id;
 }
+
+// A ledger kept between calls, its heap packed at each park: its entries refer to it, and it to
+// its last entry and to its entries (tests/embedding.c, pinned_and_young).
+export function openLedger(sum: number): { [key: string]: unknown } {
+    const ledger: { [key: string]: unknown } = { name: "ledger", entries: [], last: null, sum, posted: 0 };
+    return ledger;
+}
+
+// Posts the ledger's next entry, whose amount is its number.
+export function post(ledger: { [key: string]: unknown }): number {
+    const amount = (ledger.posted as number) + 1;
+    ledger.posted = amount;
+    const entries = ledger.entries as { [key: string]: unknown }[];
+    const entry: { [key: string]: unknown } = { amount, ledger, note: "entry" };
+    entries.push(entry);
+    ledger.last = entry;
+    ledger.sum = (ledger.sum as number) + amount;
+    return entries.length;
+}
+
+// The sum of the entries, each checked to refer to its ledger; -1 when one does not.
+export function audit(ledger: { [key: string]: unknown }): number {
+    let sum = 0;
+    for (const entry of ledger.entries as { [key: string]: unknown }[]) {
+        if (entry.ledger !== ledger || entry.note !== "entry") return -1;
+        sum += entry.amount as number;
+    }
+    const last = ledger.last as { [key: string]: unknown };
+    return sum === ledger.sum && last.ledger === ledger ? sum : -1;
+}
+
+// Drops all but the last entry, and the ledger's first name: dead bytes among the old payloads.
+export function settle(ledger: { [key: string]: unknown }): number {
+    const entries = ledger.entries as { [key: string]: unknown }[];
+    const last = entries[entries.length - 1];
+    ledger.entries = [last];
+    ledger.sum = last.amount;
+    ledger.name = "settled " + "x".repeat(64);
+    return 1;
+}
