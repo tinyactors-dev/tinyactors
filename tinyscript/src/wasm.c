@@ -97,6 +97,7 @@ struct ta_tinyscript_invocation {
     uint32_t object_count;
     uint32_t object_capacity;
     uint32_t pending_intrinsic;
+    uint32_t resume_kind;
 };
 
 typedef struct {
@@ -713,6 +714,7 @@ ta_tinyscript_status ta_tinyscript_invoke(const ta_tinyscript_module *module,
     state->status = TA_TINYSCRIPT_YIELD;
     state->effect = (ta_tinyscript_outcome){0};
     state->next_request = 1;
+    state->resume_kind = TA_TINYSCRIPT_NEXT;
     state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
     for (uint32_t index = 0; index < request->cli_argument_count; ++index) {
         ta_bytes argument = request->cli_arguments[index];
@@ -829,6 +831,19 @@ static bool ta_managed_log(ta_tinyscript_invocation *invocation, ta_wire_request
     return true;
 }
 
+static bool ta_generator_complete(ta_tinyscript_invocation *invocation)
+{
+    double kind = ta_pop(invocation);
+    double value = ta_pop(invocation);
+    if (kind != TA_TINYSCRIPT_RETURN && kind != TA_TINYSCRIPT_THROW && kind != TA_RETURN_EMPTY)
+        return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+    invocation->frame_count = 0;
+    invocation->value_count = 0;
+    invocation->effect = (ta_tinyscript_outcome){.has_result = kind != TA_RETURN_EMPTY, .number = value};
+    invocation->status = kind == TA_TINYSCRIPT_THROW ? TA_TINYSCRIPT_THROWN : TA_TINYSCRIPT_DONE;
+    return false;
+}
+
 static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
 {
     if (invocation->next_request == UINT64_MAX) {
@@ -836,7 +851,8 @@ static bool ta_effect(ta_tinyscript_invocation *invocation, uint32_t intrinsic)
         return false;
     }
     uint64_t request_id = invocation->next_request++;
-    if (intrinsic == TA_INTRINSIC_YIELD_NUMBER) {
+    if (intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
+        invocation->pending_intrinsic = intrinsic;
         invocation->effect = (ta_tinyscript_outcome){
             .number = ta_pop(invocation), .has_result = 1, .request = request_id,
         };
@@ -1141,6 +1157,8 @@ static bool ta_step(ta_tinyscript_invocation *invocation, ta_frame *frame, const
                 uint32_t intrinsic = invocation->module->imports[operation->argument];
                 if (intrinsic >= TA_INTRINSIC_BIGINT_LITERAL && intrinsic <= TA_INTRINSIC_BIGINT_COMPARE)
                     return ta_bigint_instruction(invocation, intrinsic);
+                if (intrinsic == TA_INTRINSIC_RESUME_KIND) return ta_push(invocation, invocation->resume_kind);
+                if (intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE) return ta_generator_complete(invocation);
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {
@@ -1267,7 +1285,8 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
     if (invocation == NULL || request == NULL || invocation->status != TA_TINYSCRIPT_SUSPENDED ||
         invocation->effect.request != request->request || request->kind > TA_TINYSCRIPT_THROW)
         return TA_TINYSCRIPT_INVALID;
-    if (request->kind == TA_TINYSCRIPT_NEXT) {
+    if (request->kind == TA_TINYSCRIPT_NEXT || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED) {
+        invocation->resume_kind = request->kind;
         if (!ta_push(invocation, request->number)) return TA_TINYSCRIPT_LIMIT;
         invocation->effect = (ta_tinyscript_outcome){0};
         invocation->status = TA_TINYSCRIPT_YIELD;

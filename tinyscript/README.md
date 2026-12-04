@@ -42,6 +42,17 @@ invocation on `yield` and lets the host choose when and with what value to
 resume it. On a conventional WASM host, the `yield_number` import is an
 ordinary call whose return value becomes the value of the `yield` expression.
 
+Inside a protected generator region the image calls `yield_guarded(value)`.
+The host returns the numeric resume payload and `resume_kind()` supplies 0
+for next, 1 for return or 2 for throw. The WASM instructions route that
+completion through catch and finally. Each protected region keeps its own
+pending kind and value in locals, including across nested yields and host
+requests. The terminal import `generator_complete(value, kind)` exits the
+invocation with a numeric return (1), throw (2), or empty return (3).
+A conventional WASM host must transfer control out of the invocation when
+this import runs. The C runtime implements the protocol through the public
+resume/run API. The current exception support covers numeric generator frames.
+
 `examples/order-id` runs an anchored ASCII regular expression over
 `args[0]`. The compiler constructs a DFA and emits a WASM loop over its
 transition table. The image exports memory with a separate read-only input

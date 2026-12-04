@@ -14,6 +14,9 @@ enum {
     TA_NUMBER = 0x7c,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
+    TA_RETURN_EMPTY = TA_TINYSCRIPT_THROW + 1,
+    TA_BREAK_LOOP,
+    TA_CONTINUE_LOOP,
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_MAX_PARAMETERS = 16,
     TA_MAX_LOCALS = 128,

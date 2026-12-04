@@ -152,6 +152,126 @@ static int check_request(ta_tinyscript_outcome outcome, const char *method, ta_w
             request.argument.number == wanted.value.number);
 }
 
+typedef struct {
+    uint32_t kind;
+    double input;
+    ta_tinyscript_status status;
+    double expected;
+} generator_step;
+
+typedef struct {
+    const char *name;
+    const generator_step *steps;
+    size_t count;
+    bool returns_empty;
+} generator_case;
+
+static int run_generator_case(const ta_tinyscript_module *module, regions memory, generator_case test)
+{
+    ta_tinyscript_invoke_request request = {
+        .name = ta_text(test.name), .workspace = {memory.frames, RUN_BYTES, 0},
+    };
+    ta_tinyscript_invocation *invocation;
+    if (!check(ta_tinyscript_invoke(module, &request, &invocation) == TA_TINYSCRIPT_OK, test.name)) return 0;
+    ta_tinyscript_outcome outcome = {0};
+    for (size_t index = 0; index < test.count; ++index) {
+        generator_step step = test.steps[index];
+        if (index != 0 && test.steps[index - 1].status == TA_TINYSCRIPT_EFFECT) {
+            ta_wire_reply response = {
+                .value = {.kind = TA_WIRE_NUMBER, .number = step.input},
+            };
+            ta_wire_request effect;
+            if (!check(ta_wire_read_request(outcome.message, &effect) &&
+                       ta_equal(effect.method, ta_text("clock.now")), "cleanup clock request")) return 0;
+            response.id = effect.id;
+            if (!check(reply(invocation, response) == TA_TINYSCRIPT_OK, "reply to cleanup effect")) return 0;
+        } else if (index != 0) {
+            const ta_tinyscript_resume_request resume = {step.kind, outcome.request, step.input};
+            if (!check(ta_tinyscript_resume(invocation, &resume) == TA_TINYSCRIPT_OK, test.name)) return 0;
+        }
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        for (uint32_t fuel = 0; fuel < 4096 && status == TA_TINYSCRIPT_YIELD; ++fuel)
+            status = ta_tinyscript_run(invocation, 1, &outcome);
+        bool has_result = status != TA_TINYSCRIPT_EFFECT && !(status == TA_TINYSCRIPT_DONE && test.returns_empty);
+        if (!check(status == step.status && (outcome.has_result != 0) == has_result &&
+                   outcome.number == step.expected, test.name)) return 0;
+    }
+    return 1;
+}
+
+static int generator_cleanup(regions memory)
+{
+    FILE *fixture = fopen("tests/generator-cleanup.js", "rb");
+    if (fixture == NULL) return 0;
+    uint8_t *source = memory.other_frames;
+    size_t length = fread(source, 1, RUN_BYTES, fixture);
+    bool complete = feof(fixture) && !ferror(fixture);
+    fclose(fixture);
+    if (!complete) return 0;
+    ta_tinyscript_source input = {ta_text("cleanup.js"), {source, length}};
+    ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile cleanup cases")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare cleanup cases")) return 0;
+
+    static const generator_step nested[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 11}, {TA_TINYSCRIPT_RETURN, 40, TA_TINYSCRIPT_SUSPENDED, 22},
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 33}, {0, 0, TA_TINYSCRIPT_DONE, 40},
+    };
+    static const generator_step replaced[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 11}, {TA_TINYSCRIPT_RETURN, 40, TA_TINYSCRIPT_SUSPENDED, 22},
+        {TA_TINYSCRIPT_THROW, 51, TA_TINYSCRIPT_SUSPENDED, 33}, {0, 0, TA_TINYSCRIPT_THROWN, 51},
+    };
+    static const generator_step override[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 4}, {0, 80, TA_TINYSCRIPT_THROWN, 81},
+    };
+    static const generator_step clock[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {TA_TINYSCRIPT_THROW, 41, TA_TINYSCRIPT_EFFECT, 0},
+        {0, 1234, TA_TINYSCRIPT_SUSPENDED, 1234}, {0, 0, TA_TINYSCRIPT_THROWN, 41},
+    };
+    static const generator_step loops[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {0, 0, TA_TINYSCRIPT_SUSPENDED, 11},
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 12}, {0, 0, TA_TINYSCRIPT_SUSPENDED, 22},
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 23}, {0, 0, TA_TINYSCRIPT_SUSPENDED, 33},
+        {0, 0, TA_TINYSCRIPT_DONE, 33},
+    };
+    static const generator_step replaced_return[] = {{0, 0, TA_TINYSCRIPT_DONE, 2}};
+    static const generator_step operand[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {0, 2, TA_TINYSCRIPT_SUSPENDED, 8},
+        {TA_TINYSCRIPT_RETURN, 90, TA_TINYSCRIPT_SUSPENDED, 99}, {0, 0, TA_TINYSCRIPT_DONE, 90},
+    };
+    static const generator_step discarded_operand[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {TA_TINYSCRIPT_THROW, 90, TA_TINYSCRIPT_SUSPENDED, 99},
+        {0, 0, TA_TINYSCRIPT_THROWN, 90},
+    };
+    static const generator_step recover[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {TA_TINYSCRIPT_THROW, 50, TA_TINYSCRIPT_SUSPENDED, 50},
+        {0, 6, TA_TINYSCRIPT_SUSPENDED, 9}, {0, 0, TA_TINYSCRIPT_DONE, 66},
+    };
+    static const generator_step escape_catch[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {0, 0, TA_TINYSCRIPT_SUSPENDED, 3},
+        {TA_TINYSCRIPT_RETURN, 79, TA_TINYSCRIPT_SUSPENDED, 9}, {0, 0, TA_TINYSCRIPT_DONE, 79},
+    };
+    static const generator_step ignore[] = {
+        {0, 0, TA_TINYSCRIPT_SUSPENDED, 1}, {TA_TINYSCRIPT_THROW, 37, TA_TINYSCRIPT_SUSPENDED, 2},
+        {0, 0, TA_TINYSCRIPT_DONE, 3},
+    };
+    static const generator_step empty[] = {{0, 0, TA_TINYSCRIPT_SUSPENDED, 8}, {0, 0, TA_TINYSCRIPT_DONE, 0}};
+    static const generator_case cases[] = {
+        {"nested", nested, 4, false}, {"nested", replaced, 4, false}, {"override", override, 2, false},
+        {"clock", clock, 4, false}, {"loops", loops, 7, false}, {"replaceReturn", replaced_return, 1, false},
+        {"operand", operand, 4, false}, {"operand", discarded_operand, 3, false}, {"empty", empty, 2, true},
+        {"recover", recover, 4, false}, {"recover", escape_catch, 4, false}, {"ignore", ignore, 3, false},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index)
+        if (!run_generator_case(prepared.module, memory, cases[index])) return 0;
+    return 1;
+}
+
 int main(void)
 {
     static const uint8_t filename[] = "clock.js";
@@ -227,7 +347,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!generator(memory) || !fuel(memory)) return 1;
+    if (!generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
