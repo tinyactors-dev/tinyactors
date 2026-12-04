@@ -245,6 +245,10 @@ typedef struct { uint32_t slots[TA_MAX_PARAMETERS]; uint32_t count; } ta_argumen
 typedef enum { TA_NO_INLINE, TA_FALLTHROUGH, TA_RETURN_BLOCK } ta_inline_exit;
 
 enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };
+
+typedef enum {
+    TA_SCOPE_FUNCTION, TA_SCOPE_SWITCH, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_TRY, TA_SCOPE_CATCH, TA_SCOPE_FINALLY, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
+} ta_scope_kind;
 extern const uint8_t ta_host_source[];
 
 
@@ -425,5 +429,8 @@ void ta_close_label(ta_body *body);
 void ta_exit_loop(ta_body *body, bool stop);
 void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop);
 bool ta_condition(ta_reader *reader, ta_body *body);
+
+/* lower-control.c */
+bool ta_compile_body(ta_reader *reader, ta_body *body);
 
 #endif
