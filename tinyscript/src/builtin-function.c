@@ -229,6 +229,14 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
+        } else if (kind == TA_ITERATOR) { /* Iterator.prototype is %IteratorPrototype%. */
+            if (!ta_ensure_iterator_species(state, 0)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE));
+        } else if (kind == TA_VOID) { /* Date: no instance exists, so no runtime type reaches its prototype. */
+            if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+            ta_record *date = ta_new_record_at(state, ta_pop(state));
+            if (!ta_hidden_field(state, date, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, native))) return false;
+            prototype = ta_pack_value(TA_RECORD, date->identity);
         } else if (ta_collection_type((uint8_t)kind) || ta_weak_collection_type((uint8_t)kind) || kind == TA_WEAK_REF) {
             if (!ta_collection_prototype(state, kind, native)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -423,6 +431,11 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
     }
     if (id == TA_NATIVE_GLOBAL_OBJECT) {
         if (!alternate) return ta_box_object(state, first, TA_BOX_TO_OBJECT);
+        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+    }
+    if (id == TA_NATIVE_GLOBAL_DATE) return ta_unsupported(state, "Date");
+    if (id == TA_NATIVE_GLOBAL_ITERATOR) { /* Abstract: only a subclass constructs, an ordinary object. */
+        if (!alternate) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator cannot be constructed directly");
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
     if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF)

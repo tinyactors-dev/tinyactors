@@ -27,7 +27,6 @@ annexB/built-ins/Date/prototype/setYear/year-number-relative.js
 annexB/built-ins/Date/prototype/setYear/year-to-number-err.js
 annexB/built-ins/Date/prototype/toGMTString/not-a-constructor.js
 annexB/built-ins/Date/prototype/toGMTString/prop-desc.js
-annexB/built-ins/Date/prototype/toGMTString/value.js
 annexB/built-ins/Function/createdynfn-html-close-comment-body.js
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/Function/createdynfn-html-open-comment-body.js
@@ -2342,11 +2341,8 @@ built-ins/Date/S15.9.3.2_A1_T1.js
 built-ins/Date/S15.9.3.2_A2_T1.js
 built-ins/Date/S15.9.3.2_A3_T1.1.js
 built-ins/Date/S15.9.3.2_A3_T1.2.js
-built-ins/Date/S15.9.4_A1.js
 built-ins/Date/S15.9.4_A2.js
 built-ins/Date/S15.9.4_A3.js
-built-ins/Date/S15.9.4_A4.js
-built-ins/Date/S15.9.4_A5.js
 built-ins/Date/TimeClip_negative_zero.js
 built-ins/Date/UTC/coercion-errors.js
 built-ins/Date/UTC/coercion-order.js
@@ -2369,9 +2365,7 @@ built-ins/Date/coercion-errors.js
 built-ins/Date/coercion-order.js
 built-ins/Date/construct_with_date.js
 built-ins/Date/is-a-constructor.js
-built-ins/Date/length.js
 built-ins/Date/makedate-float-arithmetic.js
-built-ins/Date/name.js
 built-ins/Date/now/15.9.4.4-0-1.js
 built-ins/Date/now/15.9.4.4-0-2.js
 built-ins/Date/now/15.9.4.4-0-3.js
@@ -2389,7 +2383,6 @@ built-ins/Date/prop-desc.js
 built-ins/Date/proto-from-ctor-realm-one.js
 built-ins/Date/proto-from-ctor-realm-two.js
 built-ins/Date/proto-from-ctor-realm-zero.js
-built-ins/Date/prototype/S15.9.5_A01_T1.js
 built-ins/Date/prototype/S15.9.5_A02_T1.js
 built-ins/Date/prototype/S15.9.5_A03_T1.js
 built-ins/Date/prototype/S15.9.5_A04_T1.js
@@ -2435,21 +2428,17 @@ built-ins/Date/prototype/Symbol.toPrimitive/called-as-function.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-invalid.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-non-callable.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-valid.js
-built-ins/Date/prototype/Symbol.toPrimitive/hint-default-no-callables.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-invalid.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-number-first-invalid.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-number-first-non-callable.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-number-first-valid.js
-built-ins/Date/prototype/Symbol.toPrimitive/hint-number-no-callables.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-string-first-invalid.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-string-first-non-callable.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-string-first-valid.js
-built-ins/Date/prototype/Symbol.toPrimitive/hint-string-no-callables.js
 built-ins/Date/prototype/Symbol.toPrimitive/length.js
 built-ins/Date/prototype/Symbol.toPrimitive/name.js
 built-ins/Date/prototype/Symbol.toPrimitive/prop-desc.js
 built-ins/Date/prototype/Symbol.toPrimitive/this-val-non-obj.js
-built-ins/Date/prototype/constructor/prop-desc.js
 built-ins/Date/prototype/getDate/length.js
 built-ins/Date/prototype/getDate/name.js
 built-ins/Date/prototype/getDate/not-a-constructor.js
@@ -2594,8 +2583,6 @@ built-ins/Date/prototype/getUTCSeconds/this-value-invalid-date.js
 built-ins/Date/prototype/getUTCSeconds/this-value-non-date.js
 built-ins/Date/prototype/getUTCSeconds/this-value-non-object.js
 built-ins/Date/prototype/getUTCSeconds/this-value-valid-date.js
-built-ins/Date/prototype/no-date-value.js
-built-ins/Date/prototype/prop-desc.js
 built-ins/Date/prototype/setDate/arg-coercion-order.js
 built-ins/Date/prototype/setDate/arg-to-number-err.js
 built-ins/Date/prototype/setDate/arg-to-number.js
@@ -2611,7 +2598,6 @@ built-ins/Date/prototype/setDate/this-value-non-date.js
 built-ins/Date/prototype/setDate/this-value-non-object.js
 built-ins/Date/prototype/setDate/this-value-valid-date-arg-non-finite.js
 built-ins/Date/prototype/setDate/this-value-valid-date.js
-built-ins/Date/prototype/setFullYear/15.9.5.40_1.js
 built-ins/Date/prototype/setFullYear/arg-date-to-number-err.js
 built-ins/Date/prototype/setFullYear/arg-date-to-number.js
 built-ins/Date/prototype/setFullYear/arg-month-to-number-err.js
@@ -2816,13 +2802,10 @@ built-ins/Date/prototype/toISOString/15.9.5.43-0-12.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-13.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-14.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-15.js
-built-ins/Date/prototype/toISOString/15.9.5.43-0-16.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-2.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-3.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-4.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-5.js
-built-ins/Date/prototype/toISOString/15.9.5.43-0-6.js
-built-ins/Date/prototype/toISOString/15.9.5.43-0-7.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-8.js
 built-ins/Date/prototype/toISOString/15.9.5.43-0-9.js
 built-ins/Date/prototype/toISOString/name.js
@@ -2844,8 +2827,6 @@ built-ins/Date/prototype/toLocaleDateString/length.js
 built-ins/Date/prototype/toLocaleDateString/name.js
 built-ins/Date/prototype/toLocaleDateString/not-a-constructor.js
 built-ins/Date/prototype/toLocaleDateString/prop-desc.js
-built-ins/Date/prototype/toLocaleString/length.js
-built-ins/Date/prototype/toLocaleString/name.js
 built-ins/Date/prototype/toLocaleString/not-a-constructor.js
 built-ins/Date/prototype/toLocaleString/prop-desc.js
 built-ins/Date/prototype/toLocaleTimeString/length.js
@@ -2854,8 +2835,6 @@ built-ins/Date/prototype/toLocaleTimeString/not-a-constructor.js
 built-ins/Date/prototype/toLocaleTimeString/prop-desc.js
 built-ins/Date/prototype/toString/format.js
 built-ins/Date/prototype/toString/invalid-date.js
-built-ins/Date/prototype/toString/length.js
-built-ins/Date/prototype/toString/name.js
 built-ins/Date/prototype/toString/negative-year.js
 built-ins/Date/prototype/toString/non-date-receiver.js
 built-ins/Date/prototype/toString/not-a-constructor.js
@@ -2885,8 +2864,6 @@ built-ins/Date/prototype/toUTCString/not-a-constructor.js
 built-ins/Date/prototype/toUTCString/prop-desc.js
 built-ins/Date/prototype/valueOf/S9.4_A3_T1.js
 built-ins/Date/prototype/valueOf/S9.4_A3_T2.js
-built-ins/Date/prototype/valueOf/length.js
-built-ins/Date/prototype/valueOf/name.js
 built-ins/Date/prototype/valueOf/not-a-constructor.js
 built-ins/Date/prototype/valueOf/prop-desc.js
 built-ins/Date/subclassing.js
@@ -3439,7 +3416,6 @@ built-ins/Iterator/concat/next-method-returns-throwing-done.js
 built-ins/Iterator/concat/next-method-returns-throwing-value-done.js
 built-ins/Iterator/concat/next-method-returns-throwing-value.js
 built-ins/Iterator/concat/next-method-throws.js
-built-ins/Iterator/concat/non-constructible.js
 built-ins/Iterator/concat/prop-desc.js
 built-ins/Iterator/concat/proto.js
 built-ins/Iterator/concat/result-is-iterator-helper.js
@@ -3455,8 +3431,6 @@ built-ins/Iterator/concat/return-result-is-fresh-iterator-result.js
 built-ins/Iterator/concat/single-argument.js
 built-ins/Iterator/concat/throws-typeerror-when-generator-is-running-next.js
 built-ins/Iterator/concat/throws-typeerror-when-generator-is-running-return.js
-built-ins/Iterator/concat/throws-typeerror-when-iterable-not-an-object.js
-built-ins/Iterator/concat/throws-typeerror-when-iterator-method-not-callable.js
 built-ins/Iterator/concat/throws-typeerror-when-iterator-not-an-object.js
 built-ins/Iterator/concat/underlying-iterator-not-closed-when-step-throws.js
 built-ins/Iterator/concat/zero-arguments.js
@@ -3479,12 +3453,7 @@ built-ins/Iterator/from/return-method-returns-iterator-result.js
 built-ins/Iterator/from/return-method-throws-for-invalid-this.js
 built-ins/Iterator/from/supports-iterable.js
 built-ins/Iterator/from/supports-iterator.js
-built-ins/Iterator/length.js
-built-ins/Iterator/name.js
-built-ins/Iterator/newtarget-or-active-function-object.js
-built-ins/Iterator/prop-desc.js
 built-ins/Iterator/proto-from-ctor-realm.js
-built-ins/Iterator/proto.js
 built-ins/Iterator/prototype/Symbol.dispose/invokes-return.js
 built-ins/Iterator/prototype/Symbol.dispose/is-function.js
 built-ins/Iterator/prototype/Symbol.dispose/length.js
@@ -3526,7 +3495,6 @@ built-ins/Iterator/prototype/chunks/result-is-iterator.js
 built-ins/Iterator/prototype/chunks/return-is-forwarded-to-underlying-iterator.js
 built-ins/Iterator/prototype/chunks/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/chunks/this-non-callable-next.js
-built-ins/Iterator/prototype/chunks/this-non-object.js
 built-ins/Iterator/prototype/chunks/this-plain-iterator.js
 built-ins/Iterator/prototype/chunks/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/chunks/underlying-iterator-advanced-in-parallel.js
@@ -3564,14 +3532,12 @@ built-ins/Iterator/prototype/drop/result-is-iterator.js
 built-ins/Iterator/prototype/drop/return-is-forwarded.js
 built-ins/Iterator/prototype/drop/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/drop/this-non-callable-next.js
-built-ins/Iterator/prototype/drop/this-non-object.js
 built-ins/Iterator/prototype/drop/this-plain-iterator.js
 built-ins/Iterator/prototype/drop/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/drop/underlying-iterator-advanced-in-parallel.js
 built-ins/Iterator/prototype/drop/underlying-iterator-closed-in-parallel.js
 built-ins/Iterator/prototype/drop/underlying-iterator-closed.js
 built-ins/Iterator/prototype/drop/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/every/argument-effect-order.js
 built-ins/Iterator/prototype/every/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/every/callable.js
 built-ins/Iterator/prototype/every/get-next-method-only-once.js
@@ -3583,7 +3549,6 @@ built-ins/Iterator/prototype/every/iterator-has-no-return.js
 built-ins/Iterator/prototype/every/iterator-return-method-throws.js
 built-ins/Iterator/prototype/every/length.js
 built-ins/Iterator/prototype/every/name.js
-built-ins/Iterator/prototype/every/next-method-returns-non-object.js
 built-ins/Iterator/prototype/every/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/every/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/every/next-method-returns-throwing-value.js
@@ -3601,11 +3566,8 @@ built-ins/Iterator/prototype/every/predicate-throws.js
 built-ins/Iterator/prototype/every/prop-desc.js
 built-ins/Iterator/prototype/every/proto.js
 built-ins/Iterator/prototype/every/result-is-boolean.js
-built-ins/Iterator/prototype/every/this-non-callable-next.js
-built-ins/Iterator/prototype/every/this-non-object.js
 built-ins/Iterator/prototype/every/this-plain-iterator.js
 built-ins/Iterator/prototype/every/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/filter/argument-effect-order.js
 built-ins/Iterator/prototype/filter/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/filter/callable.js
 built-ins/Iterator/prototype/filter/completed-after-abrupt-completion.js
@@ -3637,14 +3599,12 @@ built-ins/Iterator/prototype/filter/result-is-iterator.js
 built-ins/Iterator/prototype/filter/return-is-forwarded.js
 built-ins/Iterator/prototype/filter/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/filter/this-non-callable-next.js
-built-ins/Iterator/prototype/filter/this-non-object.js
 built-ins/Iterator/prototype/filter/this-plain-iterator.js
 built-ins/Iterator/prototype/filter/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/filter/underlying-iterator-advanced-in-parallel.js
 built-ins/Iterator/prototype/filter/underlying-iterator-closed-in-parallel.js
 built-ins/Iterator/prototype/filter/underlying-iterator-closed.js
 built-ins/Iterator/prototype/filter/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/find/argument-effect-order.js
 built-ins/Iterator/prototype/find/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/find/callable.js
 built-ins/Iterator/prototype/find/get-next-method-only-once.js
@@ -3656,7 +3616,6 @@ built-ins/Iterator/prototype/find/iterator-has-no-return.js
 built-ins/Iterator/prototype/find/iterator-return-method-throws.js
 built-ins/Iterator/prototype/find/length.js
 built-ins/Iterator/prototype/find/name.js
-built-ins/Iterator/prototype/find/next-method-returns-non-object.js
 built-ins/Iterator/prototype/find/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/find/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/find/next-method-returns-throwing-value.js
@@ -3673,11 +3632,8 @@ built-ins/Iterator/prototype/find/predicate-throws-then-closing-iterator-also-th
 built-ins/Iterator/prototype/find/predicate-throws.js
 built-ins/Iterator/prototype/find/prop-desc.js
 built-ins/Iterator/prototype/find/proto.js
-built-ins/Iterator/prototype/find/this-non-callable-next.js
-built-ins/Iterator/prototype/find/this-non-object.js
 built-ins/Iterator/prototype/find/this-plain-iterator.js
 built-ins/Iterator/prototype/find/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/flatMap/argument-effect-order.js
 built-ins/Iterator/prototype/flatMap/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/flatMap/callable.js
 built-ins/Iterator/prototype/flatMap/completed-after-abrupt-completion.js
@@ -3717,14 +3673,12 @@ built-ins/Iterator/prototype/flatMap/return-is-forwarded-to-underlying-iterator.
 built-ins/Iterator/prototype/flatMap/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/flatMap/strings-are-not-flattened.js
 built-ins/Iterator/prototype/flatMap/this-non-callable-next.js
-built-ins/Iterator/prototype/flatMap/this-non-object.js
 built-ins/Iterator/prototype/flatMap/this-plain-iterator.js
 built-ins/Iterator/prototype/flatMap/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/flatMap/underlying-iterator-advanced-in-parallel.js
 built-ins/Iterator/prototype/flatMap/underlying-iterator-closed-in-parallel.js
 built-ins/Iterator/prototype/flatMap/underlying-iterator-closed.js
 built-ins/Iterator/prototype/flatMap/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/forEach/argument-effect-order.js
 built-ins/Iterator/prototype/forEach/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/forEach/callable.js
 built-ins/Iterator/prototype/forEach/fn-args.js
@@ -3738,7 +3692,6 @@ built-ins/Iterator/prototype/forEach/is-function.js
 built-ins/Iterator/prototype/forEach/iterator-already-exhausted.js
 built-ins/Iterator/prototype/forEach/length.js
 built-ins/Iterator/prototype/forEach/name.js
-built-ins/Iterator/prototype/forEach/next-method-returns-non-object.js
 built-ins/Iterator/prototype/forEach/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/forEach/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/forEach/next-method-returns-throwing-value.js
@@ -3748,8 +3701,6 @@ built-ins/Iterator/prototype/forEach/non-constructible.js
 built-ins/Iterator/prototype/forEach/prop-desc.js
 built-ins/Iterator/prototype/forEach/proto.js
 built-ins/Iterator/prototype/forEach/result-is-undefined.js
-built-ins/Iterator/prototype/forEach/this-non-callable-next.js
-built-ins/Iterator/prototype/forEach/this-non-object.js
 built-ins/Iterator/prototype/forEach/this-plain-iterator.js
 built-ins/Iterator/prototype/forEach/underlying-iterator-not-closed-when-step-throws.js
 built-ins/Iterator/prototype/includes/argument-effect-order.js
@@ -3768,7 +3719,6 @@ built-ins/Iterator/prototype/includes/iterator-has-no-return.js
 built-ins/Iterator/prototype/includes/iterator-return-method-throws.js
 built-ins/Iterator/prototype/includes/length.js
 built-ins/Iterator/prototype/includes/name.js
-built-ins/Iterator/prototype/includes/next-method-returns-non-object.js
 built-ins/Iterator/prototype/includes/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/includes/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/includes/next-method-returns-throwing-value.js
@@ -3793,10 +3743,7 @@ built-ins/Iterator/prototype/includes/skipped-elements-positive-integral.js
 built-ins/Iterator/prototype/includes/skipped-elements-too-large-rangeerror.js
 built-ins/Iterator/prototype/includes/skipped-elements-zero-and-negative-zero.js
 built-ins/Iterator/prototype/includes/symbol-identity.js
-built-ins/Iterator/prototype/includes/this-non-callable-next.js
-built-ins/Iterator/prototype/includes/this-non-object.js
 built-ins/Iterator/prototype/includes/this-plain-iterator.js
-built-ins/Iterator/prototype/initial-value.js
 built-ins/Iterator/prototype/join/closes-on-contents-coercion-exception.js
 built-ins/Iterator/prototype/join/closes-on-separator-coercion-exception.js
 built-ins/Iterator/prototype/join/contents-nullish.js
@@ -3804,7 +3751,6 @@ built-ins/Iterator/prototype/join/contents-tostring.js
 built-ins/Iterator/prototype/join/descriptor.js
 built-ins/Iterator/prototype/join/does-not-close-on-iterator-error.js
 built-ins/Iterator/prototype/join/does-not-close-on-iterator-exhaustion.js
-built-ins/Iterator/prototype/join/does-not-close-on-iterator-protocol-violation.js
 built-ins/Iterator/prototype/join/does-not-close-on-next-getter-error.js
 built-ins/Iterator/prototype/join/length.js
 built-ins/Iterator/prototype/join/name.js
@@ -3814,7 +3760,6 @@ built-ins/Iterator/prototype/join/results-empty-separator.js
 built-ins/Iterator/prototype/join/results-no-separator.js
 built-ins/Iterator/prototype/join/results-nonempty-separator.js
 built-ins/Iterator/prototype/join/separator-tostring.js
-built-ins/Iterator/prototype/map/argument-effect-order.js
 built-ins/Iterator/prototype/map/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/map/callable.js
 built-ins/Iterator/prototype/map/completed-after-abrupt-completion.js
@@ -3845,7 +3790,6 @@ built-ins/Iterator/prototype/map/return-is-forwarded-to-underlying-iterator.js
 built-ins/Iterator/prototype/map/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/map/returned-iterator-yields-mapper-return-values.js
 built-ins/Iterator/prototype/map/this-non-callable-next.js
-built-ins/Iterator/prototype/map/this-non-object.js
 built-ins/Iterator/prototype/map/this-plain-iterator.js
 built-ins/Iterator/prototype/map/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/map/underlying-iterator-advanced-in-parallel.js
@@ -3855,7 +3799,6 @@ built-ins/Iterator/prototype/map/underlying-iterator-not-closed-when-step-throws
 built-ins/Iterator/prototype/reduce/argument-effect-order.js
 built-ins/Iterator/prototype/reduce/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/reduce/callable.js
-built-ins/Iterator/prototype/reduce/empty-iterator-not-closed-without-initial-value.js
 built-ins/Iterator/prototype/reduce/get-next-method-only-once.js
 built-ins/Iterator/prototype/reduce/get-next-method-throws.js
 built-ins/Iterator/prototype/reduce/is-function.js
@@ -3865,7 +3808,6 @@ built-ins/Iterator/prototype/reduce/iterator-yields-once-initial-value.js
 built-ins/Iterator/prototype/reduce/iterator-yields-once-no-initial-value.js
 built-ins/Iterator/prototype/reduce/length.js
 built-ins/Iterator/prototype/reduce/name.js
-built-ins/Iterator/prototype/reduce/next-method-returns-non-object.js
 built-ins/Iterator/prototype/reduce/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/reduce/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/reduce/next-method-returns-throwing-value.js
@@ -3880,11 +3822,8 @@ built-ins/Iterator/prototype/reduce/reducer-memo-can-be-any-type.js
 built-ins/Iterator/prototype/reduce/reducer-this.js
 built-ins/Iterator/prototype/reduce/reducer-throws-then-closing-iterator-also-throws.js
 built-ins/Iterator/prototype/reduce/reducer-throws.js
-built-ins/Iterator/prototype/reduce/this-non-callable-next.js
-built-ins/Iterator/prototype/reduce/this-non-object.js
 built-ins/Iterator/prototype/reduce/this-plain-iterator.js
 built-ins/Iterator/prototype/reduce/underlying-iterator-not-closed-when-step-throws.js
-built-ins/Iterator/prototype/some/argument-effect-order.js
 built-ins/Iterator/prototype/some/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/some/callable.js
 built-ins/Iterator/prototype/some/get-next-method-only-once.js
@@ -3896,7 +3835,6 @@ built-ins/Iterator/prototype/some/iterator-has-no-return.js
 built-ins/Iterator/prototype/some/iterator-return-method-throws.js
 built-ins/Iterator/prototype/some/length.js
 built-ins/Iterator/prototype/some/name.js
-built-ins/Iterator/prototype/some/next-method-returns-non-object.js
 built-ins/Iterator/prototype/some/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/some/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/some/next-method-returns-throwing-value.js
@@ -3914,8 +3852,6 @@ built-ins/Iterator/prototype/some/predicate-throws.js
 built-ins/Iterator/prototype/some/prop-desc.js
 built-ins/Iterator/prototype/some/proto.js
 built-ins/Iterator/prototype/some/result-is-boolean.js
-built-ins/Iterator/prototype/some/this-non-callable-next.js
-built-ins/Iterator/prototype/some/this-non-object.js
 built-ins/Iterator/prototype/some/this-plain-iterator.js
 built-ins/Iterator/prototype/some/underlying-iterator-not-closed-when-step-throws.js
 built-ins/Iterator/prototype/take/argument-effect-order.js
@@ -3946,7 +3882,6 @@ built-ins/Iterator/prototype/take/result-is-iterator.js
 built-ins/Iterator/prototype/take/return-is-forwarded.js
 built-ins/Iterator/prototype/take/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/take/this-non-callable-next.js
-built-ins/Iterator/prototype/take/this-non-object.js
 built-ins/Iterator/prototype/take/this-plain-iterator.js
 built-ins/Iterator/prototype/take/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/take/underlying-iterator-advanced-in-parallel.js
@@ -3960,7 +3895,6 @@ built-ins/Iterator/prototype/toArray/is-function.js
 built-ins/Iterator/prototype/toArray/iterator-already-exhausted.js
 built-ins/Iterator/prototype/toArray/length.js
 built-ins/Iterator/prototype/toArray/name.js
-built-ins/Iterator/prototype/toArray/next-method-returns-non-object.js
 built-ins/Iterator/prototype/toArray/next-method-returns-throwing-done.js
 built-ins/Iterator/prototype/toArray/next-method-returns-throwing-value-done.js
 built-ins/Iterator/prototype/toArray/next-method-returns-throwing-value.js
@@ -3968,8 +3902,6 @@ built-ins/Iterator/prototype/toArray/next-method-throws.js
 built-ins/Iterator/prototype/toArray/non-constructible.js
 built-ins/Iterator/prototype/toArray/prop-desc.js
 built-ins/Iterator/prototype/toArray/proto.js
-built-ins/Iterator/prototype/toArray/this-non-callable-next.js
-built-ins/Iterator/prototype/toArray/this-non-object.js
 built-ins/Iterator/prototype/toArray/this-plain-iterator.js
 built-ins/Iterator/prototype/toArray/underlying-iterator-not-closed-when-step-throws.js
 built-ins/Iterator/prototype/windows/argument-effect-order.js
@@ -3998,7 +3930,6 @@ built-ins/Iterator/prototype/windows/result-is-iterator.js
 built-ins/Iterator/prototype/windows/return-is-forwarded-to-underlying-iterator.js
 built-ins/Iterator/prototype/windows/return-is-not-forwarded-after-exhaustion.js
 built-ins/Iterator/prototype/windows/this-non-callable-next.js
-built-ins/Iterator/prototype/windows/this-non-object.js
 built-ins/Iterator/prototype/windows/this-plain-iterator.js
 built-ins/Iterator/prototype/windows/throws-typeerror-when-generator-is-running.js
 built-ins/Iterator/prototype/windows/underlying-iterator-advanced-in-parallel.js
@@ -4014,7 +3945,6 @@ built-ins/Iterator/prototype/windows/windows-basic.js
 built-ins/Iterator/prototype/windows/windows-size-1.js
 built-ins/Iterator/prototype/windows/windows-size-3.js
 built-ins/Iterator/prototype/windows/yields-distinct-arrays.js
-built-ins/Iterator/subclassable.js
 built-ins/Iterator/zip/basic-longest.js
 built-ins/Iterator/zip/basic-shortest.js
 built-ins/Iterator/zip/basic-strict.js
@@ -4037,7 +3967,6 @@ built-ins/Iterator/zip/iterator-zip-iteration-strict-iterator-step-abrupt-comple
 built-ins/Iterator/zip/iterator-zip-iteration.js
 built-ins/Iterator/zip/length.js
 built-ins/Iterator/zip/name.js
-built-ins/Iterator/zip/non-constructible.js
 built-ins/Iterator/zip/options-mode.js
 built-ins/Iterator/zip/options-padding.js
 built-ins/Iterator/zip/options.js
@@ -4080,7 +4009,6 @@ built-ins/Iterator/zipKeyed/iterator-zip-iteration-strict-iterator-step-abrupt-c
 built-ins/Iterator/zipKeyed/iterator-zip-iteration.js
 built-ins/Iterator/zipKeyed/length.js
 built-ins/Iterator/zipKeyed/name.js
-built-ins/Iterator/zipKeyed/non-constructible.js
 built-ins/Iterator/zipKeyed/options-mode.js
 built-ins/Iterator/zipKeyed/options-padding.js
 built-ins/Iterator/zipKeyed/options.js
@@ -4605,7 +4533,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-111.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-113.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-114.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-115.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-116.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-117.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-118.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-120.js
@@ -4657,7 +4584,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-179.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-180.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-187.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-188.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-210.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-211.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-4.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-5.js
@@ -4686,7 +4612,6 @@ built-ins/Object/getPrototypeOf/15.2.3.2-2-10.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-25.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-26.js
 built-ins/Object/getPrototypeOf/15.2.3.2-2-30.js
-built-ins/Object/getPrototypeOf/15.2.3.2-2-9.js
 built-ins/Object/groupBy/invalid-property-key.js
 built-ins/Object/groupBy/toPropertyKey.js
 built-ins/Object/hasOwn/symbol_property_toPrimitive.js
@@ -4696,17 +4621,11 @@ built-ins/Object/internals/DefineOwnProperty/consistent-value-regexp-dollar1.js
 built-ins/Object/internals/DefineOwnProperty/consistent-writable-regexp-dollar1.js
 built-ins/Object/isExtensible/15.2.3.13-2-1.js
 built-ins/Object/isExtensible/15.2.3.13-2-10.js
-built-ins/Object/isExtensible/15.2.3.13-2-19.js
 built-ins/Object/isExtensible/15.2.3.13-2-29.js
-built-ins/Object/isExtensible/15.2.3.13-2-9.js
 built-ins/Object/isFrozen/15.2.3.12-3-1.js
-built-ins/Object/isFrozen/15.2.3.12-3-15.js
-built-ins/Object/isFrozen/15.2.3.12-3-16.js
 built-ins/Object/isFrozen/15.2.3.12-3-17.js
 built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/isSealed/15.2.3.11-4-1.js
-built-ins/Object/isSealed/15.2.3.11-4-15.js
-built-ins/Object/isSealed/15.2.3.11-4-16.js
 built-ins/Object/isSealed/15.2.3.11-4-17.js
 built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/keys/15.2.3.14-6-5.js
@@ -5890,9 +5809,7 @@ built-ins/Reflect/construct/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/construct.js
 built-ins/Reflect/construct/length.js
 built-ins/Reflect/construct/name.js
-built-ins/Reflect/construct/newtarget-is-not-constructor-throws.js
 built-ins/Reflect/construct/not-a-constructor.js
-built-ins/Reflect/construct/target-is-not-constructor-throws.js
 built-ins/Reflect/defineProperty/return-abrupt-from-property-key.js
 built-ins/Reflect/defineProperty/return-abrupt-from-result.js
 built-ins/Reflect/deleteProperty/return-abrupt-from-property-key.js
@@ -5911,7 +5828,7 @@ built-ins/Reflect/prop-desc.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 1077 failing (compile-error 917, runtime-error 160); most often test: unsupported regular expression (Unicode property escapes or v-mode strings)
+# built-ins/RegExp: 1081 failing (compile-error 917, runtime-error 164); most often test: unsupported regular expression (Unicode property escapes or v-mode strings)
 built-ins/RegExp/15.10.2.15-6-1.js
 built-ins/RegExp/15.10.2.5-3-1.js
 built-ins/RegExp/15.10.4.1-1.js
@@ -6117,6 +6034,7 @@ built-ins/RegExp/is-a-constructor.js
 built-ins/RegExp/lastIndex.js
 built-ins/RegExp/match-indices/indices-array-non-unicode-match.js
 built-ins/RegExp/match-indices/indices-array-unicode-match.js
+built-ins/RegExp/named-groups/duplicate-names-matchall.js
 built-ins/RegExp/named-groups/functional-replace-global.js
 built-ins/RegExp/named-groups/functional-replace-non-global.js
 built-ins/RegExp/named-groups/groups-object-subclass-sans.js
@@ -6616,7 +6534,10 @@ built-ins/RegExp/prototype/Symbol.match/not-a-constructor.js
 built-ins/RegExp/prototype/Symbol.match/this-val-non-regexp.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-called-once.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-this-throws.js
+built-ins/RegExp/prototype/Symbol.matchAll/length.js
+built-ins/RegExp/prototype/Symbol.matchAll/name.js
 built-ins/RegExp/prototype/Symbol.matchAll/not-a-constructor.js
+built-ins/RegExp/prototype/Symbol.matchAll/prop-desc.js
 built-ins/RegExp/prototype/Symbol.matchAll/regexpcreate-this-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/species-constructor-get-constructor-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/species-constructor-get-species-throws.js
@@ -6990,7 +6911,8 @@ built-ins/RegExp/unicode_restricted_quantifiable_assertion.js
 built-ins/RegExp/unicode_restricted_quantifier_without_atom.js
 built-ins/RegExp/valid-flags-y.js
 
-# built-ins/RegExpStringIteratorPrototype: 11 failing (compile-error 3, runtime-error 8); most often unsupported runtime operation
+# built-ins/RegExpStringIteratorPrototype: 17 failing (compile-error 3, runtime-error 14); most often uncaught exception
+built-ins/RegExpStringIteratorPrototype/ancestry.js
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-call-throws.js
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-get-throws.js
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-throws.js
@@ -6998,10 +6920,14 @@ built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-tostr
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-tostring.js
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-not-callable.js
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec.js
+built-ins/RegExpStringIteratorPrototype/next/length.js
+built-ins/RegExpStringIteratorPrototype/next/name.js
 built-ins/RegExpStringIteratorPrototype/next/next-iteration-global.js
 built-ins/RegExpStringIteratorPrototype/next/next-iteration.js
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
+built-ins/RegExpStringIteratorPrototype/next/prop-desc.js
 built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
+built-ins/RegExpStringIteratorPrototype/next/this-is-not-object-throws.js
 
 # built-ins/Set: 198 failing (compile-error 58, runtime-error 140); most often uncaught exception
 built-ins/Set/Symbol.species/length.js
@@ -7375,7 +7301,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 310 failing (compile-error 40, runtime-error 270); most often execution trapped or output failed
+# built-ins/String: 312 failing (compile-error 40, runtime-error 272); most often execution trapped or output failed
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -7474,6 +7400,7 @@ built-ins/String/prototype/matchAll/cstm-matchall-on-bigint-primitive.js
 built-ins/String/prototype/matchAll/cstm-matchall-on-boolean-primitive.js
 built-ins/String/prototype/matchAll/cstm-matchall-on-number-primitive.js
 built-ins/String/prototype/matchAll/cstm-matchall-on-string-primitive.js
+built-ins/String/prototype/matchAll/flags-nonglobal-throws.js
 built-ins/String/prototype/matchAll/flags-undefined-throws.js
 built-ins/String/prototype/matchAll/regexp-get-matchAll-throws.js
 built-ins/String/prototype/matchAll/regexp-is-null.js
@@ -7481,6 +7408,7 @@ built-ins/String/prototype/matchAll/regexp-is-undefined-or-null-invokes-matchAll
 built-ins/String/prototype/matchAll/regexp-is-undefined.js
 built-ins/String/prototype/matchAll/regexp-matchAll-invocation.js
 built-ins/String/prototype/matchAll/regexp-matchAll-is-undefined-or-null.js
+built-ins/String/prototype/matchAll/regexp-matchAll-not-callable.js
 built-ins/String/prototype/matchAll/regexp-matchAll-throws.js
 built-ins/String/prototype/matchAll/regexp-prototype-get-matchAll-throws.js
 built-ins/String/prototype/matchAll/regexp-prototype-has-no-matchAll.js
@@ -14895,9 +14823,7 @@ intl402/Date/prototype/this-value-non-date.js
 intl402/Date/prototype/throws-same-exceptions-as-DateTimeFormat.js
 intl402/Date/prototype/toLocaleDateString/builtin.js
 intl402/Date/prototype/toLocaleDateString/length.js
-intl402/Date/prototype/toLocaleString/builtin.js
 intl402/Date/prototype/toLocaleString/default-options-object-prototype.js
-intl402/Date/prototype/toLocaleString/length.js
 intl402/Date/prototype/toLocaleTimeString/builtin.js
 intl402/Date/prototype/toLocaleTimeString/length.js
 

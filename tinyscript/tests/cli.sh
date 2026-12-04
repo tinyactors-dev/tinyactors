@@ -54,6 +54,12 @@ grep -qx 'tinyscript: unsupported runtime operation: Promise' "$scratch/error"
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string' "$scratch/error"
+# Date is a value whose call and construct are refused, naming it.
+for date in 'new Date(0).getTime()' 'Date()'; do
+    echo "export function main() { return $date; }" > "$scratch/date.js"
+    if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    grep -qx 'tinyscript: unsupported runtime operation: Date' "$scratch/error"
+done
 for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
     printf '%s\n' 'function later() { console.log(17); }' \
         "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"
