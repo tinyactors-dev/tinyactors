@@ -13,7 +13,7 @@ static ta_tinyscript_executor *executor(void)
     static void *memory;
     if (!shared) {
         memory = malloc(RUN_BYTES);
-        if (!memory || ta_tinyscript_open_executor((ta_tinyscript_buffer){memory, RUN_BYTES, 0}, &shared) != TA_TINYSCRIPT_OK)
+        if (!memory || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory, RUN_BYTES, 0}}, &shared) != TA_TINYSCRIPT_OK)
             exit(1);
     }
     return shared;
@@ -585,6 +585,108 @@ static int retained_session_records(regions memory, const char *build, const cha
         ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
         run_export(realm, inspect, &slot, 1, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
         "retained records share a layout while each keeps its own values and prototype after collection");
+}
+
+
+/* A host allocator over malloc that counts its blocks and bytes, as tinyactors-core's would. */
+typedef struct { size_t blocks, bytes, most; } heap_count;
+
+static void *counted_allocate(void *context, size_t size, size_t align)
+{
+    heap_count *count = context;
+    (void)align;
+    void *block = malloc(size);
+    if (block) {
+        ++count->blocks;
+        count->bytes += size;
+        if (count->bytes > count->most) count->most = count->bytes;
+    }
+    return block;
+}
+
+static void counted_release(void *context, void *pointer, size_t size)
+{
+    heap_count *count = context;
+    --count->blocks;
+    count->bytes -= size;
+    free(pointer);
+}
+
+static ta_tinyscript_status run_to_end(ta_tinyscript_invocation *realm, const char *name, uint32_t slot,
+                                       ta_tinyscript_outcome *out)
+{
+    ta_tinyscript_call_request call = {ta_text(name), &slot, 1};
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    do status = ta_tinyscript_run(realm, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
+/* A realm opened without a workspace takes its heap from the executor's allocator: it opens at 16
+ * KiB, a built-in that needs far more than its gap still succeeds (overflow blocks, compacted into
+ * one main block at the next safe point), it stops at its ceiling with LIMIT, and closing it gives
+ * every block back. */
+static int growing_heap(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){{memory.other_frames, RUN_BYTES, 0},
+        {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor with an allocator"))
+        return 0;
+    /* A response of 4,000 choices: about 160 KB of JSON, ten times the opening heap, in UTF-16. */
+    enum { CHOICES = 4000 };
+    size_t capacity = 64 + CHOICES * 48, length = 0;
+    char *text = malloc(capacity);
+    uint8_t *units = malloc(capacity * 2);
+    if (!text || !units) return 0;
+    length += (size_t)snprintf(text + length, capacity - length, "{\"model\":\"m\",\"choices\":[");
+    for (uint32_t i = 0; i < CHOICES; ++i)
+        length += (size_t)snprintf(text + length, capacity - length, "%s{\"index\":%u,\"text\":\"done\"}", i ? "," : "", i);
+    length += (size_t)snprintf(text + length, capacity - length, "]}");
+    for (size_t i = 0; i < length; ++i) { units[2 * i] = (uint8_t)text[i]; units[2 * i + 1] = 0; }
+    ta_tinyscript_value response = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, length * 2}};
+    ta_tinyscript_invocation *realm = NULL;
+    ta_tinyscript_outcome out;
+    size_t opened = 0;
+    int parsed = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+            .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+        (opened = count.bytes) < 24 * 1024 &&
+        ta_tinyscript_write_slot(realm, 0, &response) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "parse", 0, &out) == TA_TINYSCRIPT_DONE &&
+        out.number == (double)CHOICES * (CHOICES - 1) / 2 + (double)CHOICES &&
+        length * 2 > 10 * 16384,
+        "JSON.parse of a document ten times the opening heap succeeds in one call");
+    const ta_tinyscript_value rows = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3000};
+    parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, &rows) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "keep", 0, &out) == TA_TINYSCRIPT_DONE && count.most > 4 * opened,
+        "a heap that grows past its opening size keeps every row through its moves");
+    double expected = 0;
+    for (uint32_t i = 0; i < 3000; ++i) {
+        char label[32];
+        expected += (double)i + i + 1 - snprintf(label, sizeof label, "order %u", i);
+    }
+    parsed = parsed && check(out.number == expected, "the rows' values after the heap moved");
+    ta_tinyscript_collection gc;
+    parsed = parsed && check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, (ta_buffer){memory.frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        count.bytes < count.most / 4, "a collection of a heap that went idle shrinks it");
+    if (realm) ta_tinyscript_close_realm(realm);
+    parsed = parsed && check(count.blocks == 0 && count.bytes == 0, "closing a realm gives back every block");
+    ta_tinyscript_invocation *bounded = NULL;
+    const ta_tinyscript_value many = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1000000};
+    int limited = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+            .workspace = {NULL, 256 * 1024, 0}, .slot_count = 1}, &bounded) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(bounded, 0, &many) == TA_TINYSCRIPT_OK &&
+        run_to_end(bounded, "keep", 0, &out) == TA_TINYSCRIPT_LIMIT && count.most <= 16u << 20,
+        "a realm past its ceiling stops with LIMIT");
+    if (bounded) ta_tinyscript_close_realm(bounded);
+    limited = limited && check(count.blocks == 0, "closing a realm stopped at its ceiling gives back every block");
+    free(text);
+    free(units);
+    return parsed && limited;
 }
 
 static int function_property_roots(regions memory)
@@ -1525,7 +1627,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !global_environment(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !script_lexicals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !wasm_globals(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

@@ -33,7 +33,7 @@ static void ta_link_key(ta_ordered_table *set, ta_key_entry entry)
 
 static bool ta_set_allocate(ta_ordered_table *set, uint32_t capacity, ta_arena *arena)
 {
-    size_t available = arena->capacity - arena->used;
+    size_t available = ta_arena_room(arena);
     size_t entry_bytes = sizeof *set->entries + sizeof *set->buckets + (set->mapped ? sizeof *set->values : 0);
     if (set->ordinals) entry_bytes += sizeof *set->ordinals;
     if (capacity > available / entry_bytes) return false;
@@ -165,7 +165,7 @@ bool ta_table_observe(ta_ordered_table *table, ta_arena *arena)
     if (table->ordinals) return true;
     if (table->dense && !ta_materialize(table, arena)) return false;
     if (!table->capacity && !ta_set_allocate(table, 8, arena)) return false;
-    if (table->capacity > (arena->capacity - arena->used) / sizeof *table->ordinals) return false;
+    if (table->capacity > ta_arena_room(arena) / sizeof *table->ordinals) return false;
     table->ordinals = ta_allocate(arena, (size_t)table->capacity * sizeof *table->ordinals, _Alignof(uint64_t));
     if (!table->ordinals) return false;
     for (uint32_t i = 0; i < table->used; ++i) table->ordinals[i] = (uint64_t)i + 1;
@@ -200,7 +200,7 @@ static bool ta_dense_append(ta_ordered_table *map, uint64_t value, ta_arena *are
     if (map->size == map->capacity) {
         if (map->capacity > UINT32_MAX / 2) return false;
         uint32_t capacity = map->capacity ? map->capacity * 2 : 8;
-        if (capacity > (arena->capacity - arena->used) / sizeof *map->values) return false;
+        if (capacity > ta_arena_room(arena) / sizeof *map->values) return false;
         uint64_t *values = ta_allocate(arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t));
         if (values == NULL) return false;
         ta_copy(values, map->values, (size_t)map->size * sizeof *values);

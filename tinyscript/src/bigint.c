@@ -593,7 +593,7 @@ ta_tinyscript_status ta_bigint_from_string(ta_arena *arena, ta_bytes utf16, ta_b
         if (!ta_bigint_append_digit(value, radix, digit)) return TA_TINYSCRIPT_LIMIT;
     }
     value->negative = negative && value->count != 0;
-    arena->used -= (capacity - value->count) * sizeof(uint32_t);
+    ta_arena_trim(arena, &value->limbs[capacity], (capacity - value->count) * sizeof(uint32_t));
     *out = value;
     return TA_TINYSCRIPT_OK;
 }

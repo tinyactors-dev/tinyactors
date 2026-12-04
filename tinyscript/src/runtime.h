@@ -178,6 +178,7 @@ struct ta_tinyscript_executor {
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot; int32_t name; } layout_fields[TA_FIELD_CACHE_SIZE];
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
+    ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
 };
@@ -188,15 +189,51 @@ enum {
     TA_SESSION_REST_BYTES = offsetof(ta_tinyscript_executor, layout_fields) - TA_SESSION_REST_START,
 };
 
+/* A heap's overflow block: this header, then payloads. */
+/* A block of payloads beside the main block: an overflow block, whose header this is, or a main
+ * block retired when handles outgrew it, whose header lies at its free end. */
+typedef struct ta_overflow { struct ta_overflow *next; size_t bytes; uint8_t *start; } ta_overflow;
+
+/* A heap from the host's allocator: its main block and the overflow blocks allocations that did not
+ * fit its gap took between safe points. The next safe point (ta_heap_safe_point) compacts them all
+ * into one main block. Empty (no allocate) for a heap in a caller's workspace. */
+struct ta_arena_spill {
+    ta_tinyscript_allocator allocator;
+    uint8_t *main;        /* The main block: payloads, gap, handles, then linear memory. */
+    size_t main_bytes;
+    ta_overflow *blocks;  /* Newest first. */
+    ta_arena room;        /* The newest overflow block's free part. */
+    size_t total, ceiling; /* Bytes in all blocks, and their most. */
+    size_t floor;         /* Once closed, where the main block's payloads end: the gap above is the handles'. */
+    bool closed;          /* Payloads go to overflow blocks until the next collection. */
+};
+
 /* A session: what of the executor's state it owns, kept here while another session runs. A parked
- * session's live values and frames lie above its heap's bump pointer (parked bytes) until it runs
- * again; nothing allocates there meanwhile, since every call swaps the session in first. */
+ * session's live values and frames lie above its heap's bump pointer (parked bytes), or in a block
+ * of their own (parked_block) when they did not fit there, until it runs again; nothing allocates
+ * there meanwhile, since every call swaps the session in first. A session never moves: its heap's
+ * blocks do. */
 struct ta_tinyscript_invocation {
     ta_tinyscript_executor *executor;
     size_t parked;
+    uint8_t *parked_block;
+    size_t record_bytes;  /* This record with its slots and globals, when the allocator's. */
+    ta_arena_spill spill;
     _Alignas(8) uint8_t hot[TA_SESSION_HOT_BYTES];
     _Alignas(8) uint8_t rest[TA_SESSION_REST_BYTES];
 };
+
+enum { TA_HEAP_INITIAL = 16384, TA_HEAP_MINIMUM_FREE = 16384 };
+
+/* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
+ * gap fell below its threshold or that took overflow blocks. */
+bool ta_heap_settle(ta_tinyscript_executor *state);
+static inline __attribute__((always_inline)) void ta_heap_safe_point(ta_tinyscript_executor *state)
+{
+    if (__builtin_expect(state->hot.managed.spill != NULL, 0) &&
+        state->hot.managed.capacity - state->hot.managed.used < state->collect_below)
+        ta_heap_settle(state);
+}
 
 /* The executor running `session`, which it swaps in first; NULL when the executor's current
  * session could not park its live frames (LIMIT). ta_swap_in always swaps. */

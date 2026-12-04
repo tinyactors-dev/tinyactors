@@ -45,7 +45,7 @@ static const ta_hot_state *hot_of(const ta_tinyscript_invocation *realm) {
 ta_memory_realm ta_memory_realm_of(const ta_tinyscript_invocation *realm) {
     const ta_hot_state *hot = hot_of(realm);
     return (ta_memory_realm){
-        .header = (size_t)(hot->managed.data - (const uint8_t *)realm),
+        .header = realm->record_bytes ? realm->record_bytes : (size_t)(hot->managed.data - (const uint8_t *)realm),
         .heap = hot->managed.used,
         .handles = (size_t)hot->object_count * sizeof *hot->objects,
     };
@@ -55,6 +55,8 @@ size_t ta_memory_realm_bytes(const ta_tinyscript_invocation *realm) {
     ta_memory_realm parts = ta_memory_realm_of(realm);
     return parts.header + parts.heap + parts.handles;
 }
+
+size_t ta_memory_realm_reserved(const ta_tinyscript_invocation *realm) { return realm->spill.total; }
 
 size_t ta_memory_invocation_bytes(void) { return sizeof(ta_tinyscript_invocation); } /* the session's record */
 

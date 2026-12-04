@@ -646,10 +646,8 @@ static inline bool ta_store_object(ta_tinyscript_executor *invocation, ta_object
         hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
         if (hot->importing_data) object.kept_next = hot->free_head;
     } else {
-        if (hot->object_count == INT32_MAX ||
-            sizeof object > hot->managed.capacity - hot->managed.used)
+        if (hot->object_count == INT32_MAX || !ta_arena_lower_top(&hot->managed, sizeof object))
             return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        hot->managed.capacity -= sizeof object;
         id = ++hot->object_count;
     }
     hot->objects[-(ptrdiff_t)id] = object;

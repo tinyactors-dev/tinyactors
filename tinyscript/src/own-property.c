@@ -229,7 +229,7 @@ bool ta_order_properties(ta_tinyscript_executor *state, const ta_own_source *sou
         }
     }
     uint32_t count = limit - counts[TA_SKIP_KEY];
-    if (count > (state->hot.managed.capacity - state->hot.managed.used) / sizeof(uint64_t))
+    if (count > ta_arena_room(&state->hot.managed) / sizeof(uint64_t))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint64_t *output = count ? ta_allocate(&state->hot.managed, (size_t)count * sizeof *output, _Alignof(uint64_t)) : NULL;
     if (count && !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

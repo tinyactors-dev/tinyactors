@@ -877,7 +877,7 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
     if (request == NULL || result == NULL || request->image.data == NULL ||
         request->workspace.data == NULL) return TA_TINYSCRIPT_INVALID;
     *result = (ta_tinyscript_prepare_result){0};
-    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0};
+    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0, NULL};
     ta_tinyscript_module *module = ta_allocate(&arena, sizeof *module, _Alignof(ta_tinyscript_module));
     if (module == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(module, sizeof *module);

@@ -235,6 +235,43 @@ built-ins, about 9 KB of each live heap (step 3); the closures and
 dictionaries `create()` makes per session (`bind_global` 10.8 KB,
 `dictionary` 5.0 KB for the counter; steps 4 and 5).
 
+## 2026-12-04: heaps from the allocator, grown at safe points
+
+Step 2 of p1-sessions opens a session's heap in blocks from the
+executor's allocator (d-session-allocator, d-heap-moves): a record block
+for the session record, slots and globals, which never moves, and a main
+block that opens at 16 KiB. An allocation that does not fit takes an
+overflow block, and handles that outgrow the main block move to a new
+one; the next safe point compacts everything into one main block sized
+so that its free gap is at least the larger of its live bytes and 16
+KiB. The adapter (tests/scxml.c) now opens every realm this way, with
+core's allocator, instead of a 512 KiB workspace from malloc. Same
+machine and method as above; 10,000 sessions, load under 1.
+
+| Chart | Engine | Resident idle | Resident after one event | Malloc idle | Engine heap idle | Engine heap after | Live heap after collection | Blocks reserved |
+|---|---|---|---|---|---|---|---|---|
+| counter | QuickJS | 648 | 1,015 | 654 | 527 | 892 | 892 | |
+| counter | Tinyscript | 21,300 | 21,685 | 38,688 | 12,768 | 13,152 | 11,432 | 34,488 |
+| policy | QuickJS | 1,048 | 1,590 | 1,055 | 927 | 1,437 | 1,437 | |
+| policy | Tinyscript | 22,458 | 23,037 | 38,688 | 13,928 | 14,502 | 12,718 | 34,488 |
+| user | QuickJS | 835 | 1,202 | 841 | 714 | 1,079 | 1,079 | |
+| user | Tinyscript | 22,712 | 23,960 | 38,688 | 14,164 | 15,420 | 13,268 | 34,488 |
+| job | QuickJS | 2,468 | 2,468 | 2,440 | 2,270 | 2,269 | 2,269 | |
+| job | Tinyscript | 35,553 | 35,824 | 71,457 | 27,152 | 27,480 | 24,376 | 67,256 |
+
+Malloc per session fell from 528,496 B to 38,688 (71,457 for the job
+chart), and resident by 5.9 to 9.4 KB (27,157 to 21,300 B for the
+counter). The engine heap is now the record block (1,720 B: the record
+is 1,016 B, its heap bounds and overflow list included) and the main
+block's used bytes and handles. Every chart's heap doubled once while
+`create()` ran: 11 to 13 KB live plus the 16 KiB free gap the growth rule
+keeps is more than 16 KiB, so the counter holds 32 KiB and the job chart
+64 KiB, about two thirds of it untouched. What is left: the built-ins in
+every heap (step 3), the closures and dictionaries `create()` makes per
+session (steps 4 and 5), and the free gap itself, which at these live
+sizes costs more than the live bytes; a gap proportional to the live
+bytes alone, or a shrink when a session goes idle, would take it.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
