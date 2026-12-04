@@ -1,3 +1,8 @@
+function scalarWithArray() {
+  const values = [,];
+  const n = values[0];
+  return Math.max(3, 4) + Number(n);
+}
 function read() { return this.value; }
 function write(v) { this.value = v; return 1000; }
 function fail() { throw new RangeError("access"); }
@@ -39,5 +44,9 @@ export function main() {
   const marker = {};
   define(child,"rethrow",{get:() => { throw marker; }});
   try { const ignored = Reflect.get(child,"rethrow"); return 18; } catch (e) { if(e !== marker) return 19; }
+  define(Array.prototype, 0, {
+    configurable: true, get: () => { Math.max = () => 40; return 2; }
+  });
+  if (scalarWithArray() !== 42) return 20;
   return 0;
 }
