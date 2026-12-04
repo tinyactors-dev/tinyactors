@@ -112,8 +112,9 @@ The upgrader in this repository, run as mise run upgrade -- PATH (tools/upgrade/
 - QuickJS's runtime is made at the first chart attached (1763f95)
 
 <details>
-<summary>Internal (12)</summary>
+<summary>Internal (13)</summary>
 
+- drop the torture dashboard's headless Chrome layout test (17c6722)
 - the torture dashboard's test stops its bench before Chrome (6bd808b)
 - the torture dashboard's test ends Chrome's whole process group (5b5815d)
 - the torture dashboard's test retries removing Chrome's profile (adc9888)
