@@ -132,7 +132,7 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 2 failing (0 run now: none; 2 not run)
+# annexB/language: 2 failing (unsupported 1, runtime-error 1); most often uncaught exception: ReferenceError: Identifier is not defined
 annexB/language/eval-code/direct/script-decl-lex-no-collision.js
 annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js
 
@@ -145,7 +145,7 @@ built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 408 failing (wrong-output 88, unsupported 3, runtime-error 317); most often unsupported runtime operation
+# built-ins/Array: 409 failing (wrong-output 88, unsupported 3, runtime-error 318); most often unsupported runtime operation
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -488,6 +488,7 @@ built-ins/Array/prototype/sort/call-with-primitive.js
 built-ins/Array/prototype/sort/comparefn-grow.js
 built-ins/Array/prototype/sort/comparefn-resizable-buffer.js
 built-ins/Array/prototype/sort/comparefn-shrink.js
+built-ins/Array/prototype/sort/delete-holes.js
 built-ins/Array/prototype/sort/precise-getter-appends-elements.js
 built-ins/Array/prototype/sort/precise-getter-decreases-length.js
 built-ins/Array/prototype/sort/precise-getter-deletes-predecessor.js
@@ -1975,11 +1976,12 @@ built-ins/Number/proto-from-ctor-realm.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 150 failing (1 run now: runtime-error 1; 149 not run); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
+# built-ins/Object: 151 failing (runtime-error 151); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/assign/source-own-prop-desc-missing.js
 built-ins/Object/assign/source-own-prop-error.js
 built-ins/Object/assign/source-own-prop-keys-error.js
 built-ins/Object/assign/strings-and-symbol-order-proxy.js
+built-ins/Object/assign/target-Array.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -2336,7 +2338,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 21 failing (0 run now: none; 21 not run)
+# built-ins/Reflect: 21 failing (unsupported 3, runtime-error 18); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -2359,7 +2361,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 593 failing (0 run now: none; 593 not run)
+# built-ins/RegExp: 593 failing (runtime-error 593); most often execution resource limit exceeded
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js
@@ -2979,7 +2981,7 @@ built-ins/Set/set-iterable-throws-when-add-is-not-callable.js
 built-ins/Set/set-iterator-close-after-add-failure.js
 built-ins/Set/valid-values.js
 
-# built-ins/String: 45 failing (unsupported 3, runtime-error 42); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/String: 45 failing (timeout 1, unsupported 3, runtime-error 41); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.2.1_A1_T10.js
 built-ins/String/S15.5.2.1_A1_T11.js
@@ -4881,6 +4883,10 @@ harness/wellKnownIntrinsicObjects.js
 # language/arguments-object: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 language/arguments-object/10.6-14-c-4-s.js
 
+# language/block-scope: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: function_declaration
+language/block-scope/syntax/function-declarations/in-statement-position-case-expression-statement-list.js
+language/block-scope/syntax/function-declarations/in-statement-position-default-statement-list.js
+
 # language/comments: 6 failing (timeout 2, unsupported 1, runtime-error 3); most often uncaught exception: SyntaxError: invalid source compiled at run time
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
@@ -4922,7 +4928,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 184 failing (wrong-output 1, unsupported 96, runtime-error 87); most often test: outside the supported profile: import() of a specifier other than a string literal is not supported
+# language/expressions: 178 failing (wrong-output 1, unsupported 96, runtime-error 81); most often test: outside the supported profile: import() of a specifier other than a string literal is not supported
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/async-arrow-function/prototype.js
@@ -5064,14 +5070,8 @@ language/expressions/dynamic-import/usage/nested-while-import-then-specifier-tos
 language/expressions/dynamic-import/usage/syntax-nested-block-labeled-specifier-tostring.js
 language/expressions/dynamic-import/usage/top-level-import-then-specifier-tostring.js
 language/expressions/generators/eval-body-proto-realm.js
-language/expressions/import.meta/not-accessible-from-direct-eval.js
-language/expressions/import.meta/syntax/goal-async-function-params-or-body.js
-language/expressions/import.meta/syntax/goal-async-generator-params-or-body.js
-language/expressions/import.meta/syntax/goal-function-params-or-body.js
-language/expressions/import.meta/syntax/goal-generator-params-or-body.js
 language/expressions/import.meta/syntax/invalid-assignment-target-array-destructuring-expr.js
 language/expressions/import.meta/syntax/invalid-assignment-target-array-rest-destructuring-expr.js
-language/expressions/import.meta/syntax/invalid-assignment-target-for-await-of-loop.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-destructuring-expr.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-rest-destructuring-expr.js
 language/expressions/in/private-field-invalid-assignment-reference.js
@@ -5108,7 +5108,11 @@ language/expressions/this/S11.1.1_A4.1.js
 language/expressions/this/S11.1.1_A4.2.js
 language/expressions/typeof/proxy.js
 
-# language/global-code: 12 failing (runtime-error 12); most often uncaught exception: ReferenceError: Identifier is not defined
+# language/function-code: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: function_declaration
+language/function-code/switch-case-decl-onlystrict.js
+language/function-code/switch-dflt-decl-onlystrict.js
+
+# language/global-code: 14 failing (unsupported 2, runtime-error 12); most often uncaught exception: ReferenceError: Identifier is not defined
 language/global-code/script-decl-func-dups.js
 language/global-code/script-decl-func-err-non-configurable.js
 language/global-code/script-decl-func-err-non-extensible.js
@@ -5121,6 +5125,8 @@ language/global-code/script-decl-lex.js
 language/global-code/script-decl-var-collision.js
 language/global-code/script-decl-var-err.js
 language/global-code/script-decl-var.js
+language/global-code/switch-case-decl-strict.js
+language/global-code/switch-dflt-decl-strict.js
 
 # language/identifiers: 56 failing (unsupported 56); most often prelude: outside the supported profile: too many script bindings
 language/identifiers/start-unicode-10.0.0-class-escaped.js
@@ -5183,7 +5189,7 @@ language/identifiers/start-unicode-9.0.0.js
 # language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
 language/import/dup-bound-names.js
 
-# language/literals: 24 failing (1 run now: runtime-error 1; 23 not run); most often uncaught exception: Test262: This statement should not be evaluated.
+# language/literals: 24 failing (unsupported 18, runtime-error 6); most often test: outside the supported profile: not lowered yet: string
 language/literals/numeric/numeric-followed-by-ident.js
 language/literals/regexp/S7.8.5_A1.1_T2.js
 language/literals/regexp/S7.8.5_A1.4_T2.js
@@ -5209,7 +5215,7 @@ language/literals/string/unicode-escape-nls-err-single.js
 language/literals/string/unicode-escape-no-hex-err-double.js
 language/literals/string/unicode-escape-no-hex-err-single.js
 
-# language/module-code: 32 failing (unreadable-import 2, unsupported 22, runtime-error 8); most often test: outside the supported profile: import() in a program with top-level await is not supported
+# language/module-code: 30 failing (unreadable-import 2, unsupported 23, runtime-error 5); most often test: outside the supported profile: import() in a program with top-level await is not supported
 language/module-code/comment-multi-line-html-close.js
 language/module-code/comment-single-line-html-close.js
 language/module-code/comment-single-line-html-open.js
@@ -5224,8 +5230,6 @@ language/module-code/import-attributes/import-attribute-empty.js
 language/module-code/instn-iee-err-circular-as.js
 language/module-code/instn-named-bndng-dflt-fun-anon.js
 language/module-code/instn-named-bndng-dflt-gen-anon.js
-language/module-code/parse-err-decl-pos-export-generator-decl.js
-language/module-code/parse-err-decl-pos-import-generator-decl.js
 language/module-code/parse-err-export-dflt-const.js
 language/module-code/parse-err-export-dflt-let.js
 language/module-code/parse-err-export-dflt-var.js
@@ -5253,7 +5257,7 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 158 failing (8 run now: unsupported 3, runtime-error 5; 150 not run); most often test: outside the supported profile: a closure in a for-in or for-of head's expression that reads the head's binding
+# language/statements: 166 failing (unsupported 35, runtime-error 131); most often uncaught exception: SyntaxError: invalid source compiled at run time
 language/statements/await-using/initializer-Symbol.asyncDispose-called-at-end-of-forstatement.js
 language/statements/await-using/initializer-Symbol.asyncDispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
 language/statements/await-using/initializer-Symbol.dispose-called-at-end-of-forstatement.js
@@ -5270,6 +5274,7 @@ language/statements/block/tco-stmt.js
 language/statements/class/arguments/default-constructor.js
 language/statements/class/definition/methods-restricted-properties.js
 language/statements/class/definition/prototype-getter.js
+language/statements/class/definition/prototype-setter.js
 language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-1.js
 language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-2.js
 language/statements/class/elements/arrow-body-direct-eval-err-contains-arguments.js
@@ -5376,6 +5381,10 @@ language/statements/if/tco-else-body.js
 language/statements/if/tco-if-body.js
 language/statements/labeled/tco.js
 language/statements/return/tco.js
+language/statements/switch/S12.11_A2_T1.js
+language/statements/switch/scope-lex-async-function.js
+language/statements/switch/scope-lex-async-generator.js
+language/statements/switch/scope-lex-generator.js
 language/statements/switch/tco-case-body-dflt.js
 language/statements/switch/tco-case-body.js
 language/statements/switch/tco-dftl-body.js
@@ -5384,6 +5393,7 @@ language/statements/try/cptn-catch-finally-empty-break.js
 language/statements/try/cptn-catch-finally-empty-continue.js
 language/statements/try/cptn-finally-empty-break.js
 language/statements/try/cptn-finally-empty-continue.js
+language/statements/try/scope-catch-block-lex-open.js
 language/statements/try/tco-catch-finally.js
 language/statements/try/tco-catch.js
 language/statements/try/tco-finally.js
@@ -5412,6 +5422,8 @@ language/statements/while/S12.6.2_A5.js
 language/statements/while/S12.6.2_A7.js
 language/statements/while/S12.6.2_A8.js
 language/statements/while/tco-body.js
+language/statements/with/12.10.1-11gs.js
+language/statements/with/strict-script.js
 
 # language/types: 3 failing (runtime-error 3); most often uncaught exception: ReferenceError: Identifier is not defined
 language/types/reference/get-value-prop-base-primitive-realm.js
