@@ -690,7 +690,6 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         /* yield* delegates (15.5.5); a yield with nothing after it on its line yields undefined. */
         bool delegate = ta_is(ta_peek(reader), "*") && !ta_line_break(reader);
         if (delegate && !body->generator) return ta_error(reader, "yield* needs a generator object");
-        if (delegate && ta_async_generator_body(body)) return ta_error(reader, "yield* in an async generator is not supported yet");
         ta_token next = ta_peek(reader);
         bool bare = !delegate && (reader->position == reader->source->count || ta_line_break(reader) ||
             ta_is(next, ";") || ta_is(next, "}") || ta_is(next, ")") || ta_is(next, "]") || ta_is(next, ",") || ta_is(next, ":"));
