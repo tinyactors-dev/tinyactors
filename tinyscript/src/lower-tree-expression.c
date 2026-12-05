@@ -427,8 +427,9 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
         ta_tree_name module_name = ta_tree_module_name(lowering, node);
         if (module_name.kind == TA_TREE_NAME_MODULE && !ta_module_name(lowering->program, lowering->place->source_index, entry->name))
             return ta_tree_name_read(lowering, &module_name);
-        if (entry->kind == TA_BIND_FUNCTION) return 0;
         const ta_module_binding *module = ta_module_name(lowering->program, lowering->place->source_index, entry->name);
+        /* A function declaration is read as its binding only when rebound (d-module-function-binding). */
+        if (entry->kind == TA_BIND_FUNCTION && (module == NULL || !module->function)) return 0;
         return module ? ta_tree_module_read(ir, module, site) : 0;
     }
     /* An escaped identifier (\u0061sync) is its name's code points, decoded in the scratch arena; a

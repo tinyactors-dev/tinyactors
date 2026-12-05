@@ -76,6 +76,7 @@ typedef struct {
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
+    bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the

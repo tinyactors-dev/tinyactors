@@ -96,8 +96,8 @@ static const ta_module_binding *ta_tree_module_own(const ta_tree_lowering *lower
     if (binding == TA_RESOLVE_NONE) return NULL;
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
-    if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE || entry->kind == TA_BIND_FUNCTION ||
-        entry->kind == TA_BIND_IMPORT) return NULL;
+    /* A function declaration has a binding only when rebound (d-module-function-binding). */
+    if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE || entry->kind == TA_BIND_IMPORT) return NULL;
     return ta_own_binding(lowering->program, lowering->place->source_index, entry->name);
 }
 

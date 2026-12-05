@@ -1075,6 +1075,11 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     out->references[index] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
     if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)
         out->bindings[binding].captured = true;
+    if (binding != TA_RESOLVE_NONE &&
+        ((view->parent == TA_GRAMMAR_assignment_expression && view->field == TA_GRAMMAR_FIELD_left) ||
+         view->parent == TA_GRAMMAR_update_expression ||
+         (view->parent == TA_GRAMMAR_for_in_of && view->field == TA_GRAMMAR_FIELD_left)))
+        out->bindings[binding].assigned = true;
     ta_note_call(walk, view, index);
     ta_note_members(walk, view, binding);
 }

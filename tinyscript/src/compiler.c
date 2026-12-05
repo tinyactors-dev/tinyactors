@@ -250,6 +250,21 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         ta_call_intrinsic(&body, TA_INTRINSIC_ASYNC_START);
         ta_index_instruction(&body.writer, TA_OP_LOCAL_SET, self);
     }
+    /* The rebound module functions' bindings, set before any module runs, as InitializeEnvironment
+     * makes function declarations (16.2.1.6.4): an importer in a cycle may call one early. */
+    for (const ta_module_binding *b = p->bindings; b; b = b->next) {
+        if (!b->function || !ta_address_definition(p, b->function - 1)) {
+            if (b->function) return false;
+            continue;
+        }
+        ta_integer(&body.writer, TA_FIRST_GUEST_SLOT + b->function - 1);
+        if (p->linked) {
+            ta_integer(&body.writer, 0);
+            ta_call_intrinsic(&body, TA_INTRINSIC_CLOSURE_NEW);
+        }
+        ta_box_value(&body, TA_FUNCTION);
+        ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
+    }
     uint32_t root = compilation->request->entry_source, sources = compilation->source_count;
     struct ta_visit { uint32_t source; const ta_dependency *next; };
     bool *visited = ta_allocate(&compilation->arena, sources, _Alignof(bool));

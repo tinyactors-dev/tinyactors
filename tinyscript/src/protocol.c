@@ -473,6 +473,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             const ta_function *source = lexical ? &lexical->source : &program->functions[i];
             fn->source = source->source;
             fn->name = source->name;
+            fn->rebound = source->rebound; /* A rebound function's entry is no name to call by either. */
             fn->end = source->end;
             program->table_functions[slot] = program->function_count;
             if (slot >= program->table_count) program->table_count = slot + 1;

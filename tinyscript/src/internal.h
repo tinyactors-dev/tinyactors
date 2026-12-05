@@ -260,6 +260,9 @@ typedef struct {
     uint32_t end; /* The byte its function ends at. */
     uint8_t result_type;
     bool exported;
+    /* A module's function declaration whose name is written (d-module-function-binding): a module
+     * binding holds it, which the start sets before any module runs; ta_find_function skips it. */
+    bool rebound;
     bool infer_result;
     bool arguments_main;
     bool generator;
@@ -284,6 +287,7 @@ typedef struct ta_module_binding {
     ta_literal literal;
     uint64_t bits;
     uint32_t source, index, begin, end, flag;
+    uint32_t function; /* One-based: the rebound function whose value the start stores in it, or 0. */
     uint8_t type;
     bool writable, exported, hoisted;
 } ta_module_binding;

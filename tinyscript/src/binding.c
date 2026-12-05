@@ -76,6 +76,25 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
         return ta_early_error(&place, "duplicate declaration");
     if (kind.default_export && !ta_add_export(reader, (ta_export_entry){.target = UINT32_MAX,
             .name = ta_text("default"), .local = function->name})) return false;
+    /* A function whose name the module writes is held by a module binding of that name, which its
+     * reads, calls and exports use (d-module-function-binding). */
+    const ta_resolved_source *resolved = &reader->tree->facts->tree_facts->resolved;
+    for (uint32_t i = 0; i < resolved->binding_count; ++i) {
+        const ta_resolved_binding *named = &resolved->bindings[i];
+        if (named->kind != TA_BIND_FUNCTION || !named->assigned || resolved->scopes[named->scope].kind != TA_SCOPE_MODULE ||
+            !ta_equal(named->name, function->name)) continue;
+        ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+        if (!binding) return ta_error(&place, "module bindings exceed workspace");
+        *binding = (ta_module_binding){.name = function->name, .source = source, .index = program->binding_count,
+            .function = program->function_count + 1, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID),
+            .writable = true, .exported = function->exported, .hoisted = true};
+        ta_append_binding(program, binding);
+        ++program->binding_count;
+        program->evaluate_modules = true;
+        function->rebound = true;
+        function->exported = false;
+        break;
+    }
     ++program->function_count;
     return true;
 }

@@ -1558,6 +1558,21 @@ grep -q '^tinyscript: new-import.js:1:24: syntax error: new cannot take an impor
 printf '%s\n' 'export const rate = 5;' 'export { rate as \u03bc };' > "$scratch/chain/escaped.js"
 printf '%s\n' 'import * as ns from "./escaped.js";' 'import { μ } from "./escaped.js";' 'console.log(μ, Object.keys(ns).join(","));' > "$scratch/chain/unescaped.js"
 test "$("$binary" run "$scratch/chain/unescaped.js")" = '5 rate,μ'
+# A module function whose name is written is a mutable binding (d-module-function-binding), set before
+# any module runs: an importer in a cycle calls it before its module's top level has run (Node's output).
+mkdir -p "$scratch/rebound"
+printf '%s\n' 'export default function fn() {' '  fn = 2;' '  return 1;' '}' > "$scratch/rebound/fixture.js"
+printf '%s\n' 'import { charge } from "./b.js";' 'export const early = charge();' > "$scratch/rebound/a.js"
+printf '%s\n' 'import { early } from "./a.js";' 'export function charge() { charge = null; return "charged early"; }' > "$scratch/rebound/b.js"
+cat > "$scratch/rebound/main.js" <<'JS'
+import fn from "./fixture.js";
+import * as ns from "./fixture.js";
+import { early } from "./a.js";
+let count = 0;
+function counter() { count++; counter = () => "replaced"; return count; }
+console.log(early, typeof fn, fn(), fn, ns.default, counter(), counter());
+JS
+test "$("$binary" run "$scratch/rebound/main.js")" = 'charged early function 1 2 2 1 replaced'
 # # specifiers through package.json's imports field (its conditions matched as import, then default;
 # a pattern's *); the CLI's root is the nearest package.json's folder, so a module below it sees it.
 mkdir -p "$scratch/package/src/checkout" "$scratch/package/src/taxes"
