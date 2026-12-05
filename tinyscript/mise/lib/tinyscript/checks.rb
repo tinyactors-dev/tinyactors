@@ -71,7 +71,7 @@ class Checks
       FileUtils.rm_rf(@directory)
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
-      return false unless core_libraries
+      return false unless core_libraries && w3c_fixtures
       passed = if @fast
                  # --fast: the C build and the suites that take seconds (the command-line cases,
                  # the embedding and datamodel tests), counted; no gates, no sanitizers. A compile
@@ -104,6 +104,19 @@ def core_libraries
   started = Time.now
   passed = File.open(log, 'w') { |file| system('mise', 'run', 'build', '--release', chdir: core.to_s, out: file, err: file) }
   report('core.release', passed, log, started)
+end
+
+# The W3C suite's fixtures, which count-w3c reads from the workspace's
+# repository (Tinyscript.make_variables' W3C_ECMASCRIPT). Built once when
+# missing, so a container without them never counts w3c.passed as 0.
+def w3c_fixtures
+  test = @workspace.repository.join('tinyactors-test')
+  return true if test.join('build/w3c/ecmascript').directory?
+
+  log = @directory.join('w3c-fixtures.log')
+  started = Time.now
+  passed = File.open(log, 'w') { |file| system('mise', 'run', 'w3c', chdir: test.to_s, out: file, err: file) }
+  report('w3c.fixtures', passed, log, started)
 end
 
 # The counted suites: each runs to its end and is counted, never refused here.
