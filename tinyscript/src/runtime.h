@@ -340,12 +340,13 @@ enum {
  * caller's workspace. */
 struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. */
     uint8_t *main;        /* The main block: payloads, gap, handles, then linear memory. */
-    size_t main_bytes;
-    size_t total, ceiling; /* Bytes in all blocks, the record's included, and their most. */
     /* A packed heap (ta_pack_parked) keeps its payloads pinned: the first pinned_used bytes of the
      * main block when pinned_main, else of tail's. At rest the heap is its main block and at most
      * tail beside it, an exact block of payloads, which a run's overflow blocks follow. */
     ta_overflow *tail;
+    /* Bytes of the main block; in all blocks, the record's included; and their most, at most
+     * TA_HEAP_CEILING (the ceiling bounds the others). */
+    uint32_t main_bytes, total, ceiling;
     uint32_t pinned_used;
     bool pinned_main;
     bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
@@ -360,7 +361,7 @@ typedef struct {
     ta_ordered_table *symbols;
     uint64_t result_bits, next_request;
     double result_number;
-    size_t used, capacity, collect_below; /* Of its heap's main block. */
+    uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
     uint32_t nonextensible_natives, pending_intrinsic, iterator_result_layout, overrides;
     uint8_t status, result_type, flags;
@@ -374,10 +375,10 @@ typedef struct {
  * in first. A session never moves: its heap's blocks do. */
 struct ta_tinyscript_invocation {
     ta_tinyscript_executor *executor;
-    size_t parked; /* Bytes at parked_at; 0 for a session at rest. */
     uint8_t *parked_at;
-    size_t record_bytes;  /* This record with its slots and globals, when the allocator's. */
     const ta_tinyscript_time_zone *time_zone; /* The realm request's, borrowed; NULL: UTC. */
+    uint32_t parked; /* Bytes at parked_at; 0 for a session at rest. */
+    uint32_t record_bytes;  /* This record with its slots and globals, when the allocator's. */
     union {
         ta_arena_spill spill; /* A heap from the allocator. */
         struct { uint8_t *heap, *start, *end; } workspace; /* A heap in the caller's workspace, at rest. */
@@ -389,6 +390,9 @@ struct ta_tinyscript_invocation {
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
  * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
 enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 };
+/* The most a session's heap takes, its record included: a larger workspace or ceiling is used up to
+ * it, so the session record counts its heap in 32 bits. */
+static const size_t TA_HEAP_CEILING = UINT32_MAX - 4095;
 
 /* A parked session's heap is packed to its live bytes when its gap is above max(held / 4, this); a
  * packed session's overflow blocks wait for its next park while they hold at most

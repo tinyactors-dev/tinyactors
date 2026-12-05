@@ -73,7 +73,7 @@ void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment)
     if (!block) return NULL;
     *block = (ta_overflow){overflow->blocks, bytes, (uint8_t *)block};
     overflow->blocks = block;
-    spill->total += bytes;
+    spill->total += (uint32_t)bytes; /* At most left: the ceiling bounds it. */
     overflow->room = (ta_arena){(uint8_t *)block + TA_OVERFLOW_HEADER, bytes - TA_OVERFLOW_HEADER, 0, NULL};
     ta_tinyscript_invocation *session = ta_spill_session(spill);
     if (session->executor->current == session && ta_settle_soon(session->executor, spill))
@@ -93,7 +93,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     size_t handles = (size_t)count * sizeof(ta_object), keep = handles + memory;
     if (bytes > SIZE_MAX / 4 - keep - TA_HEAP_MINIMUM_FREE) return false;
     size_t need = keep + bytes + TA_HEAP_MINIMUM_FREE; /* The collection sizes it afterwards. */
-    size_t total = spill->main_bytes > SIZE_MAX / 2 ? need : spill->main_bytes * 2;
+    size_t total = (size_t)spill->main_bytes * 2;
     if (total < need) total = need;
     size_t left = spill->ceiling - spill->total;
     if (total > left) total = left - left % 8;
@@ -120,8 +120,8 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     }
     spill->pinned_main = false;
     spill->main = block;
-    spill->main_bytes = total;
-    spill->total += total;
+    spill->main_bytes = (uint32_t)total; /* At most left: the ceiling bounds it. */
+    spill->total += (uint32_t)total;
     state->overflow.closed = false;
     *arena = (ta_arena){block, (size_t)((uint8_t *)(objects - count) - block), 0, spill};
     state->hot.objects = objects;
@@ -198,8 +198,10 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
     const ta_hot_state *hot = &executor->hot;
     *kept = (ta_session_kept){.module = executor->module, .root = hot->root, .symbols = executor->symbols,
         .result_bits = executor->result_bits, .next_request = executor->next_request,
-        .result_number = executor->effect.number, .used = hot->managed.used, .capacity = hot->managed.capacity,
-        .collect_below = executor->collect_below, .object_count = hot->object_count, .free_head = hot->free_head,
+        .result_number = executor->effect.number, .used = (uint32_t)hot->managed.used,
+        .capacity = (uint32_t)hot->managed.capacity, /* A heap's capacity is at most TA_HEAP_CEILING. */
+        /* Settle next (SIZE_MAX) keeps its meaning as UINT32_MAX: the gap is always below it. */
+        .collect_below = executor->collect_below > UINT32_MAX ? UINT32_MAX : (uint32_t)executor->collect_below, .object_count = hot->object_count, .free_head = hot->free_head,
         .slot_count = executor->slot_count, .pages = executor->pages, .kept_head = executor->kept_head,
         .initializing = executor->initializing, .nonextensible_natives = executor->nonextensible_natives,
         .pending_intrinsic = executor->pending_intrinsic, .iterator_result_layout = executor->iterator_result_layout,
@@ -318,7 +320,7 @@ static bool ta_park(ta_tinyscript_executor *executor)
     ta_copy(parked, executor->hot.values, values);
     ta_copy(parked + values, executor->frames, frames);
     session->parked_at = parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES;
-    session->parked = bytes;
+    session->parked = (uint32_t)bytes; /* The executor's session part, its values and frames. */
     executor->current = NULL;
     return true;
 }
@@ -463,6 +465,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     state->resume_kind = TA_TINYSCRIPT_NEXT;
     uint8_t *heap = setup.heap ? setup.heap : arena.data + arena.used;
     size_t heap_bytes = setup.heap ? setup.heap_bytes : arena.capacity - arena.used;
+    /* A heap in a caller's workspace uses at most TA_HEAP_CEILING of it: the session record counts it in 32 bits. */
+    if (heap_bytes > TA_HEAP_CEILING) heap_bytes = TA_HEAP_CEILING;
     uintptr_t end = (uintptr_t)(heap + heap_bytes);
     size_t padding = end % _Alignof(ta_object);
     if (padding > heap_bytes) return TA_TINYSCRIPT_LIMIT;
@@ -499,7 +503,7 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     /* The record, its slots aligned after it (the allocator's blocks are 8-aligned), and globals. */
     size_t record = ((ta_session_bytes(module) + 7) & ~(size_t)7) + ((size_t)request->slot_count + module->mutable_globals) * 8;
     size_t heap = TA_HEAP_INITIAL + (module->memory_writable ? (size_t)module->pages * TA_PAGE_BYTES : 0);
-    size_t ceiling = request->workspace.capacity;
+    size_t ceiling = request->workspace.capacity < TA_HEAP_CEILING ? request->workspace.capacity : TA_HEAP_CEILING;
     if (record > ceiling || heap > ceiling - record) return TA_TINYSCRIPT_LIMIT;
     uint8_t *record_block = allocator.allocate(allocator.context, record, 8);
     uint8_t *heap_block = record_block ? allocator.allocate(allocator.context, heap, 8) : NULL;
@@ -513,9 +517,9 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
         return status;
     }
     ta_tinyscript_invocation *session = *realm;
-    session->record_bytes = record;
-    session->spill = (ta_arena_spill){.main = heap_block, .main_bytes = heap,
-        .total = record + heap, .ceiling = ceiling};
+    session->record_bytes = (uint32_t)record; /* record + heap is at most the ceiling. */
+    session->spill = (ta_arena_spill){.main = heap_block, .main_bytes = (uint32_t)heap,
+        .total = (uint32_t)(record + heap), .ceiling = (uint32_t)ceiling};
     executor->hot.managed.spill = &session->spill;
     executor->collect_below = TA_HEAP_INITIAL / 4;
     return TA_TINYSCRIPT_OK;
@@ -1830,14 +1834,14 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
         keep->next = NULL;
         spill->tail = keep;
         spill->main = block;
-        spill->main_bytes = bytes;
+        spill->main_bytes = (uint32_t)bytes; /* Within the ceiling, as total below. */
         trace->heap.end = objects;
         trace->heap.payload = (ta_arena){block, (size_t)((uint8_t *)(objects - high) - block), young, spill};
         state->hot.objects = objects;
         state->workspace_start = block;
         state->workspace_end = block + bytes;
     }
-    spill->total = spill->total - freed + bytes;
+    spill->total = (uint32_t)(spill->total - freed + bytes);
     spill->oversized = false;
     state->overflow = (ta_heap_overflow){.blocks = spill->tail};
     state->packed = true;
@@ -1920,9 +1924,9 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         ta_spill_allocator(spill)->release(context, old->start, old->bytes);
     }
     ta_spill_allocator(spill)->release(context, spill->main, spill->main_bytes);
-    spill->total = spill->ceiling - room + total;
+    spill->total = (uint32_t)(spill->ceiling - room + total); /* total is at most room. */
     spill->main = block;
-    spill->main_bytes = total;
+    spill->main_bytes = (uint32_t)total;
     state->overflow.blocks = NULL;
     state->overflow.room = (ta_arena){0};
     state->overflow.closed = false;
