@@ -503,12 +503,12 @@ The rebuild replaces this in steps, each in a packet of the plan (phase
 | `p1-grammar-tables` | makes tinyparse generate the grammar as constant tables, so a run-time compile loads nothing |
 | `p1-grammar-upstream` | moves the grammar fixes into tinyparse's standard grammars |
 | `p1-drivers`, `p1-tables` | generate the drivers and the operator tables, with byte-identical images |
-| `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source |
+| `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source; it first settles what an object shape is in the new compiler |
 | `p1-lower-expressions` to `p1-lower-modules` | lower from the tree through the IR, one family of constructs after another |
 | `p1-summaries` | compiles callees first against summaries, replacing recompilation |
 | `p1-retire` | deletes the token compiler |
 | `p1-estree` | generates the ESTree projection |
-| `p1-baseline` | measures instructions and memory against QuickJS-ng, which every workload must beat |
+| `p1-baseline` | measures instructions and memory against QuickJS-ng, which every workload must beat; this is where object shapes become more than runtime-checked hints |
 
 During the migration both compilers are in the build. A function whose
 constructs the new lowering covers is compiled the new way, and any other
