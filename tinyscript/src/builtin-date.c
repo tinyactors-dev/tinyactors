@@ -228,8 +228,9 @@ static bool ta_date_string(ta_tinyscript_executor *state, double time, unsigned 
     return ta_ascii_value(state, (ta_bytes){(const uint8_t *)text.characters, text.length});
 }
 
-/* Parsing (21.4.3.2): the date time string format (21.4.1.32) and the forms toString and toUTCString
- * write. A cursor over the string's ASCII characters. */
+/* Parsing (21.4.3.2, d-date-policy): the date time string format (21.4.1.32), which toISOString
+ * writes, and the forms toString and toUTCString write; any other string is NaN. A cursor over the
+ * string's ASCII characters. */
 typedef struct { const char *characters; uint32_t length, at; } ta_date_cursor;
 
 static bool ta_date_take(ta_date_cursor *cursor, char expected)
@@ -277,22 +278,21 @@ static int ta_days_in_month(int64_t year, int month)
 /* Whether a parsed time is local, UTC, or carries its offset in minutes. */
 typedef struct { ta_date_parts parts; bool local; double offset; } ta_date_reading;
 
-/* HH:mm, HH:mm:ss or HH:mm:ss.sss; the parts' hour to millisecond. */
-static bool ta_date_clock(ta_date_cursor *cursor, ta_date_reading *reading, bool seconds_required)
+/* The times the parser reads: 21.4.1.32's (HH:mm, HH:mm:ss or HH:mm:ss.sss) or the one toString and
+ * toUTCString write (HH:mm:ss). */
+typedef enum { TA_DATE_CLOCK_ISO, TA_DATE_CLOCK_TEXT } ta_date_clock_form;
+
+/* A time of the form; the parts' hour to millisecond. */
+static bool ta_date_clock(ta_date_cursor *cursor, ta_date_reading *reading, ta_date_clock_form form)
 {
     int64_t hour, minute, second = 0, fraction = 0;
     if (!ta_date_digits(cursor, (ta_digit_count){2, 2}, &hour) || !ta_date_take(cursor, ':') ||
         !ta_date_digits(cursor, (ta_digit_count){2, 2}, &minute)) return false;
     if (ta_date_take(cursor, ':')) {
         if (!ta_date_digits(cursor, (ta_digit_count){2, 2}, &second)) return false;
-        if (ta_date_take(cursor, '.')) {
-            unsigned start = cursor->at;
-            if (!ta_date_digits(cursor, (ta_digit_count){1, 3}, &fraction)) return false;
-            for (unsigned taken = cursor->at - start; taken < 3; ++taken) fraction *= 10;
-            while (cursor->at < cursor->length && cursor->characters[cursor->at] >= '0' &&
-                   cursor->characters[cursor->at] <= '9') ++cursor->at; /* Digits past milliseconds. */
-        }
-    } else if (seconds_required) return false;
+        if (form == TA_DATE_CLOCK_ISO && ta_date_take(cursor, '.') &&
+            !ta_date_digits(cursor, (ta_digit_count){3, 3}, &fraction)) return false;
+    } else if (form == TA_DATE_CLOCK_TEXT) return false;
     if (minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute || second || fraction))) return false;
     reading->parts.field[3] = (double)hour;
     reading->parts.field[4] = (double)minute;
@@ -325,7 +325,7 @@ static bool ta_date_read_iso(ta_date_cursor *cursor, ta_date_reading *reading)
     reading->parts = (ta_date_parts){{(double)year, (double)(month - 1), (double)day, 0, 0, 0, 0}};
     reading->local = false;
     if (ta_date_take(cursor, 'T')) {
-        if (!ta_date_clock(cursor, reading, false)) return false;
+        if (!ta_date_clock(cursor, reading, TA_DATE_CLOCK_ISO)) return false;
         reading->local = true;
         if (ta_date_take(cursor, 'Z')) reading->local = false;
         else if (cursor->at < cursor->length && (cursor->characters[cursor->at] == '+' || cursor->characters[cursor->at] == '-')) {
@@ -350,8 +350,8 @@ static bool ta_date_read_year(ta_date_cursor *cursor, double *year)
     return true;
 }
 
-/* Www Mmm DD YYYY[ HH:mm:ss[ GMT+hhmm[ (name)]]], local without an offset; or
- * Www, DD Mmm YYYY HH:mm:ss GMT, which toUTCString writes. */
+/* Www Mmm DD YYYY HH:mm:ss GMT+hhmm, which toString writes, or Www, DD Mmm YYYY HH:mm:ss GMT, which
+ * toUTCString writes: every part present, no zone name (d-date-policy). */
 static bool ta_date_read_text(ta_date_cursor *cursor, ta_date_reading *reading)
 {
     if (ta_date_name(cursor, ta_weekday_names, 7) < 0) return false;
@@ -365,29 +365,18 @@ static bool ta_date_read_text(ta_date_cursor *cursor, ta_date_reading *reading)
     } else if ((month = ta_date_name(cursor, ta_month_names, 12)) < 0 || !ta_date_take(cursor, ' ') ||
                !ta_date_digits(cursor, (ta_digit_count){2, 2}, &day)) return false;
     reading->parts = (ta_date_parts){{0, (double)month, (double)day, 0, 0, 0, 0}};
-    if (!ta_date_take(cursor, ' ') || !ta_date_read_year(cursor, &reading->parts.field[0])) return false;
-    reading->local = true;
-    if (ta_date_take(cursor, ' ')) {
-        if (!ta_date_clock(cursor, reading, true)) return false;
-        if (ta_date_take(cursor, ' ')) {
-            if (!ta_date_take(cursor, 'G') || !ta_date_take(cursor, 'M') || !ta_date_take(cursor, 'T')) return false;
-            reading->local = false;
-            if (!utc && cursor->at < cursor->length && cursor->characters[cursor->at] != ' ') {
-                bool negative = cursor->characters[cursor->at] == '-';
-                int64_t hours, minutes;
-                if ((!ta_date_take(cursor, '+') && !ta_date_take(cursor, '-')) ||
-                    !ta_date_digits(cursor, (ta_digit_count){2, 2}, &hours) ||
-                    !ta_date_digits(cursor, (ta_digit_count){2, 2}, &minutes) || minutes > 59) return false;
-                reading->offset = (double)((negative ? -1 : 1) * (hours * 60 + minutes));
-            }
-            if (!utc && ta_date_take(cursor, ' ')) { /* A parenthesised name: ignored. */
-                if (!ta_date_take(cursor, '(') || cursor->at >= cursor->length ||
-                    cursor->characters[cursor->length - 1] != ')') return false;
-                cursor->at = cursor->length;
-            }
-        }
-    } else if (utc) return false;
-    if (utc && reading->local) return false;
+    reading->local = false;
+    if (!ta_date_take(cursor, ' ') || !ta_date_read_year(cursor, &reading->parts.field[0]) || !ta_date_take(cursor, ' ') ||
+        !ta_date_clock(cursor, reading, TA_DATE_CLOCK_TEXT) || !ta_date_take(cursor, ' ') ||
+        !ta_date_take(cursor, 'G') || !ta_date_take(cursor, 'M') || !ta_date_take(cursor, 'T')) return false;
+    if (!utc) {
+        bool negative = cursor->at < cursor->length && cursor->characters[cursor->at] == '-';
+        int64_t hours, minutes;
+        if ((!ta_date_take(cursor, '+') && !ta_date_take(cursor, '-')) ||
+            !ta_date_digits(cursor, (ta_digit_count){2, 2}, &hours) ||
+            !ta_date_digits(cursor, (ta_digit_count){2, 2}, &minutes) || minutes > 59) return false;
+        reading->offset = (double)((negative ? -1 : 1) * (hours * 60 + minutes));
+    }
     return cursor->at == cursor->length && ta_date_valid_day(reading);
 }
 

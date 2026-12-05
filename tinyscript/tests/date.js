@@ -71,7 +71,15 @@ export function main() {
       if (!(error instanceof TypeError)) return 20;
     }
   }
-  // Digits past the milliseconds are read and dropped, however many (21.4.3.2).
-  if (Date.parse("2020-01-01T00:00:00.123" + "9".repeat(30) + "Z") !== Date.UTC(2020, 0, 1, 0, 0, 0, 123)) return 21;
+  // Only 21.4.1.32 and what toString, toUTCString and toISOString write parse (d-date-policy): a
+  // toDateString, a time without its zone, a zone's name and a fraction of other than three digits
+  // (however many) are NaN.
+  for (const text of ["Sat Feb 29 2020", "Sat Feb 29 2020 12:30:15", "Sat Feb 29 2020 12:30:15 GMT",
+                      "Sat Feb 29 2020 12:30:15 GMT+0000 (Coordinated Universal Time)", "Sat, 29 Feb 2020 12:30 GMT",
+                      "Sat Feb 29 2020 12:30:15.250 GMT+0000", "2020-02-29T12:30:15.2Z", "2020-02-29T12:30:15.2500Z",
+                      "2020-01-01T00:00:00.123" + "9".repeat(30) + "Z"])
+    if (!Number.isNaN(Date.parse(text))) return 21;
+  if (Date.parse("Sat Feb 29 2020 13:30:15 GMT+0100") !== 1582979415000 || Date.parse("2020T12:30Z") !== Date.UTC(2020, 0, 1, 12, 30))
+    return 22;
   return 0;
 }
