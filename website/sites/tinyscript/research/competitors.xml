@@ -737,6 +737,7 @@
   </competitor>
   <competitor id="duktape" href="https://duktape.org" kind="interpreter">
     <name>Duktape</name>
+    <logo file="logos/duktape.png" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/website/logo/duktape-logo-600x400.png" alt="Duktape logo">Official Duktape logo PNG from svaarala/duktape (website/logo/duktape-logo-600x400.png).</logo>
     <maker>Sami Vaarala</maker>
     <licence>MIT</licence>
     <maturity>Latest release 2.7.0 on 2022-02-19 (a maintenance release); master is undergoing incompatible changes for 3.x.</maturity>
