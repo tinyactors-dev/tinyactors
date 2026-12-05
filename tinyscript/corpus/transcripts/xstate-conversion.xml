@@ -1,8 +1,9 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-conversion">
   <description>c-xstate: packages/core/test/conversion.test.ts</description>
   <program root="../upstream/c-xstate/packages/core/test/" entry="conversion.test.ts" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
     <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/machineFromJSON.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/transition.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ machineFromJSON &gt; should create a machine from a JSON config
 

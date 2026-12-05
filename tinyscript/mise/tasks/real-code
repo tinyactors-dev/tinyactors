@@ -21,9 +21,11 @@
 #USAGE
 #USAGE   mise run real-code
 #USAGE   mise run real-code --json build/real-code.json
+#USAGE   mise run real-code --programs
 #USAGE """
 #USAGE flag "--json <file>" help="write the numbers to FILE as JSON"
 #USAGE flag "--build <dir>" help="the build directory (default build)"
+#USAGE flag "--programs" help="the entries and tests only, without the per-file pass"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
@@ -99,6 +101,7 @@ def parallel(items)
 end
 
 json = (index = ARGV.index('--json')) && ARGV.slice!(index, 2).last
+programs_only = !ARGV.delete('--programs').nil?
 build = Tinyscript.build_directory
 workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
 sxml = Tinyscript.sxml(workspace)
@@ -137,6 +140,7 @@ def replay_both(transcript, data, drivers:, sxml:)
 end
 
 quickjs_failures = 0
+programs_run = 0
 report = {}
 libraries.each do |library, inputs|
   entries = parallel(inputs[:entries]) do |entry|
@@ -157,9 +161,10 @@ libraries.each do |library, inputs|
   end
   rows = entries + tests
   quickjs_failures += rows.count { |row| row[:quickjs] != 'ok' && row[:kind] == 'test' }
+  programs_run += rows.count { |row| row[:tinyscript] == 'ok' }
 
   # The share of lines in files that compile alone.
-  files = inputs[:directories].flat_map { |directory| Dir.glob("#{directory}/**/*.js", base: root.to_s).sort }
+  files = programs_only ? [] : inputs[:directories].flat_map { |directory| Dir.glob("#{directory}/**/*.js", base: root.to_s).sort }
   isolated = work.join("isolated-#{library.gsub(/[^A-Za-z0-9.-]+/, '-')}")
   files.each_slice(200).with_index do |slice, batch|
     out = isolated.join(batch.to_s)
@@ -192,9 +197,11 @@ libraries.each do |library, inputs|
   puts format('  entries: %d of %d compile, %d of %d run on Tinyscript (QuickJS-ng %d); tests: %d of %d pass on Tinyscript (QuickJS-ng %d)',
               count.(:compile, 'entry'), entries.size, count.(:tinyscript, 'entry'), entries.size, count.(:quickjs, 'entry'),
               count.(:tinyscript, 'test'), tests.size, count.(:quickjs, 'test'))
-  puts format('  files that compile alone: %d of %d, %d of %d lines (%.1f %%)',
-              compiled.size, files.size, compiled.sum { |f| f[:lines] }, lines, share)
-  blockers.first(5).each { |cause, files_count, weight| puts format('    %6d lines, %3d files: %s', weight, files_count, cause[0, 110]) }
+  unless programs_only
+    puts format('  files that compile alone: %d of %d, %d of %d lines (%.1f %%)',
+                compiled.size, files.size, compiled.sum { |f| f[:lines] }, lines, share)
+    blockers.first(5).each { |cause, files_count, weight| puts format('    %6d lines, %3d files: %s', weight, files_count, cause[0, 110]) }
+  end
   puts
   report[library] = { entries: entries, tests: tests,
                       share: { files: files.size, files_compiled: compiled.size, lines: lines,
@@ -207,6 +214,8 @@ if json
   File.write(json, JSON.pretty_generate({ gate: 'g-real-code', libraries: report }) + "\n")
   puts "real-code: #{json}"
 end
+# The last line: land counts it (real.passed, mise/lib/tinyscript/checks.rb).
+puts "real-code: #{programs_run} programs run on Tinyscript"
 if quickjs_failures.positive?
   warn "real-code: #{quickjs_failures} selected test(s) do not pass on QuickJS-ng: their transcripts or the corpus are wrong"
   exit 1

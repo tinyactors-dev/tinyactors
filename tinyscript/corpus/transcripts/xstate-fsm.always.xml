@@ -1,7 +1,7 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-fsm.always">
   <description>c-xstate: packages/core/test/fsm.always.test.ts</description>
   <program root="../programs/" entry="xstate-fsm.always.js" runner="vitest">
-    <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/createActor.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
     <import specifier="../upstream/c-xstate/packages/core/src/fsm.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate-fsm.development.esm.js"/>
   </program>
   <stdout>✓ compact FSM eventless transitions &gt; settles initialization through string and object targets

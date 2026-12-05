@@ -2,6 +2,7 @@
   <description>c-xstate: packages/core/test/microstep.v6.test.ts</description>
   <program root="../programs/" entry="xstate-microstep.v6.js" runner="vitest">
     <import specifier="#is-development" to="../upstream/c-xstate/packages/core/src/true.ts"/>
+    <import specifier="../upstream/c-xstate/packages/core/src/createActor.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
     <import specifier="../upstream/c-xstate/packages/core/src/index.ts" to="../vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js"/>
   </program>
   <stdout>✓ machine.microstep() &gt; should return an array of states from all microsteps

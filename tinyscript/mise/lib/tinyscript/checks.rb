@@ -13,12 +13,12 @@ module Tinyscript
 # are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,
 # the datamodel test, the SCXML fixtures, the W3C suite, the transcripts
 # and a sample of test262 (every Test262::SAMPLE-th test, run as mise run
-# t262 runs it) are counted, and Land refuses a commit that makes a count worse than
+# t262 runs it) and g-real-code's programs (mise run real-code --programs) are counted, and Land refuses a commit that makes a count worse than
 # tests/counts.txt on origin, and writes the file into the commit when a
 # count changes. With sanitizers, the embedding and regexp tests, the
 # datamodel test, the fixtures and the W3C suite under ASan and UBSan: the
 # build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
-# touching the change's files): the transcripts and test262 are not counted again.
+# touching the change's files): the transcripts, test262 and the real-code programs are not counted again.
 class Checks
   # The counts origin holds; a name ending in .failures may not rise, any
   # other may not fall.
@@ -131,6 +131,13 @@ def counted
     count('transcripts.passed') do |log|
       make(log, 'count-transcripts')
       log.read.scan(/^ok   /).size
+    end
+    # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
+    # entries and selected tests that run on Tinyscript, without the per-file pass.
+    count('real.passed') do |log|
+      run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/real-code',
+                 '--programs', '--build', 'build/v', chdir: tinyscript)
+      log.read[/^real-code: (\d+) programs run on Tinyscript$/, 1].to_i
     end
   end
   true
