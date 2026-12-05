@@ -619,6 +619,11 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
         for (uint32_t i = 0; specialized && i < count; ++i)
             specialized = function->parameter_types[i] == expression->types[marker.base + i];
         if (specialized && marker.targets.first) specialized = ta_selected_call(body, &marker);
+        /* Another body whose result is still being inferred (mutual
+         * recursion) may settle on any representation: call its general
+         * entry, which returns a tagged value whatever it settles on. */
+        if (specialized && function->infer_result && function->code.data == NULL && marker.function != body->owner)
+            specialized = false;
         if (!specialized) {
             if (!ta_general_arguments(reader, body, expression)) return false;
             expression->wants_operand = false;
@@ -629,8 +634,14 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
         expression->types[expression->depth++] = function->result_type;
         if (function->infer_result && function->code.data == NULL) {
             uint8_t assumed = body->program->assumed_results[marker.function];
-            if (assumed != 0 && assumed != function->result_type)
-                return ta_error(reader, "recursive returns require a consistent representation");
+            if (assumed != 0 && assumed != function->result_type) {
+                /* A return changed the representation an earlier recursive
+                 * call took: compile the body again with tagged results. */
+                if (marker.function != body->owner)
+                    return ta_error(reader, "recursive returns require a consistent representation");
+                body->widen_result = true;
+                return false;
+            }
             if (!ta_assume_result(body->program, marker.function, function->result_type))
                 return ta_error(reader, "call exceeds compilation workspace");
         }

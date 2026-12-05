@@ -494,6 +494,38 @@ bool ta_duplicate_receiver(ta_reader *reader, ta_body *body)
 /* Keep the evaluated reference below its old value while evaluating the
  * right-hand side. Shared scratch slots hold no state across that evaluation,
  * so nested member assignments and calls can reuse them. */
+/* A reference that is read and then written converts its key once, after
+ * the receiver's check (GetValue, 6.2.5.5): a null or undefined receiver
+ * throws its TypeError before the key's toString runs. The receiver and
+ * the key are on the stack, and stay there with the key converted. */
+static bool ta_reference_key(ta_reader *reader, ta_body *body)
+{
+    if (!ta_argument_locals(reader, body, 2)) return false;
+    uint32_t receiver = body->argument_slots[0], key = body->argument_slots[1];
+    ta_writer *w = &body->writer;
+    ta_index_instruction(w, TA_OP_LOCAL_SET, key);
+    ta_index_instruction(w, TA_OP_LOCAL_SET, receiver);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, receiver);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_VOID));
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, receiver);
+    ta_write_byte(w, TA_OP_I64_CONST);
+    ta_write_signed64(w, ta_tag_prefix(TA_NULL));
+    ta_write_byte(w, TA_OP_I64_EQ);
+    ta_write_byte(w, TA_OP_I32_OR);
+    ta_empty_block(w, TA_OP_IF);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, receiver); /* Throws the read's TypeError. */
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    ta_write_byte(w, TA_OP_DROP);
+    ta_write_byte(w, TA_OP_END);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, receiver);
+    ta_index_instruction(w, TA_OP_LOCAL_GET, key);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_NAME);
+    return true;
+}
+
 bool ta_read_for_write(ta_reader *reader, ta_body *body)
 {
     if (!ta_argument_locals(reader, body, 2)) return false;
@@ -508,6 +540,74 @@ bool ta_read_for_write(ta_reader *reader, ta_body *body)
     ta_box_value(body, TA_VOID);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, key);
     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    return true;
+}
+
+/* ++ and -- on a property reference (13.4.2-13.4.5): the receiver and the
+ * boxed key are on the stack. The old value is read once and converted with
+ * ToNumeric, which keeps BigInt; the new value is written with the strict
+ * [[Set]]; the expression is the new value, or the converted old one. */
+bool ta_member_update(ta_reader *reader, ta_body *body, ta_member_update_operation operation)
+{
+    uint32_t saved = 0;
+    if (operation.result == TA_POSTFIX_UPDATE) {
+        saved = ta_scratch_slot(body, TA_DYNAMIC);
+        if (saved == UINT32_MAX) return ta_error(reader, "update exceeds local limit");
+    }
+    if (!ta_read_for_write(reader, body)) return false;
+    if (operation.result == TA_POSTFIX_UPDATE) {
+        ta_integer(&body->writer, 0);
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, saved);
+    }
+    ta_write_byte(&body->writer, TA_OP_I32_CONST);
+    ta_write_signed(&body->writer, operation.opcode == TA_OP_F64_ADD ? 1 : -1);
+    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_UPDATE);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
+    if (operation.result != TA_POSTFIX_UPDATE) return true;
+    ta_write_byte(&body->writer, TA_OP_DROP);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+    return true;
+}
+
+/* A prefix ++ or -- whose operand is the reference that ends at the reader:
+ * o.x, a[i] or o.#p, possibly parenthesized. An optional chain is no reference. */
+static ta_operator *ta_update_subject(const ta_reader *reader, ta_expression *expr)
+{
+    uint32_t count = expr->count, after = reader->position + 1;
+    while (count && expr->operators[count - 1].kind == TA_GROUP) {
+        if (after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) return NULL;
+        --count;
+        ++after;
+    }
+    if (!count || expr->operators[count - 1].kind != TA_UPDATE_EXPRESSION) return NULL;
+    if (after < reader->source->count) {
+        ta_token next = reader->source->tokens[after];
+        if (ta_is(next, ".") || ta_is(next, "[") || ta_is(next, "(") || ta_is(next, "?.") ||
+            next.kind == TA_TEMPLATE_BEGIN) return NULL;
+    }
+    return &expr->operators[count - 1];
+}
+
+/* The member reference ending at the reader (its last token), with the
+ * operators above its receiver popped, is updated: by a prefix operator
+ * waiting for it, or by a postfix one after it on the same line. Returns
+ * false with no error when neither applies. */
+bool ta_update_operation(ta_reader *reader, ta_expression *expr, ta_member_update_operation *out)
+{
+    ta_operator *prefix = ta_update_subject(reader, expr);
+    if (prefix) {
+        prefix->function = 1;
+        *out = (ta_member_update_operation){prefix->opcode, TA_PREFIX_UPDATE};
+        return true;
+    }
+    if (reader->position + 1 >= reader->source->count) return false;
+    ta_token follow = reader->source->tokens[reader->position + 1];
+    if (!ta_update_token(follow) || !ta_same_line_after(reader)) return false;
+    *out = (ta_member_update_operation){ta_is(follow, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB, TA_POSTFIX_UPDATE};
+    /* An optional chain is no reference (13.4.1); the caller sees the status. */
+    if (expr->count && expr->operators[expr->count - 1].kind == TA_OPTIONAL_CHAIN)
+        ta_early_error(reader, "an optional chain is not an update target");
     return true;
 }
 
@@ -532,7 +632,15 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
         uint32_t delayed = ta_delayed_call(reader, expr, expr->count - 1, reader->position + 1);
         if (assignment && expr->count > 1 && expr->operators[expr->count - 2].kind == TA_OPTIONAL_CHAIN)
             return ta_early_error(reader, "optional chain is not an assignment target");
-        bool indexed = !deletion && !delayed && !call && !opcode && marker.value_type == TA_ARRAY && key == TA_NUMBER;
+        ta_member_update_operation update = {0};
+        bool updating = false;
+        if (!deletion && !delayed && !call && !assignment) {
+            --expr->count; /* The update waits below this index's marker. */
+            updating = ta_update_operation(reader, expr, &update);
+            ++expr->count;
+            if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
+        }
+        bool indexed = !deletion && !delayed && !call && !opcode && !updating && marker.value_type == TA_ARRAY && key == TA_NUMBER;
         if (!indexed) {
             size_t previous = body->writer.output->length;
             if (!ta_box_prior_arm(body, marker.code_start, marker.value_type)) return ta_error(reader, "property access exceeds workspace");
@@ -542,6 +650,8 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
                 if (!ta_duplicate_receiver(reader, body) || !ta_insert_conversion(body, insert, end)) return false;
             }
             ta_box_value(body, key);
+            if ((updating || opcode) && (ta_object_type(key) || key == TA_DYNAMIC) &&
+                !ta_reference_key(reader, body)) return false;
         }
         if (delayed) {
             uint32_t saved = ta_scratch_slot(body, TA_DYNAMIC);
@@ -572,7 +682,11 @@ bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
             reader->position += 2;
             return true;
         }
-        if (deletion) {
+        if (updating) {
+            if (!ta_member_update(reader, body, update)) return false;
+            expr->types[expr->depth - 1] = TA_DYNAMIC;
+            if (update.result == TA_POSTFIX_UPDATE) ++reader->position;
+        } else if (deletion) {
             ta_integer(&body->writer, deletion->opcode);
             ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_DELETE);
             deletion->function = 1;

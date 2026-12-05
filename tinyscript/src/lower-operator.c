@@ -694,6 +694,13 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
         expression->types[operator.base] = TA_BOOLEAN;
         return true;
     }
+    if (operator.kind == TA_UPDATE_EXPRESSION) {
+        /* The member reference has applied the update (ta_member_update); any other operand is no reference. */
+        if (!operator.function || expression->depth != operator.base + 1)
+            return ta_early_error(reader, "invalid update expression operand");
+        expression->types[operator.base] = TA_DYNAMIC;
+        return true;
+    }
     if (operator.kind == TA_ARRAY_WRITE) {
         if (expression->depth != operator.base + 1) return ta_error(reader, "expected array assignment value");
         if (operator.function == TA_INTRINSIC_ARRAY_SET_LENGTH) {

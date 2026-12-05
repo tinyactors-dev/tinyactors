@@ -215,6 +215,7 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
             }
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
+        compile_body:
             while (!ta_compile_body(&reader, &body)) {
                 if (body.retry_private && !private_disabled) private_disabled = true;
                 else if (body.widen_result) {
@@ -240,8 +241,22 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                     .private_disabled = private_disabled, .writer = {&program->code, false}};
             }
             uint8_t assumed = program->assumed_results[entry->index];
-            if (assumed != 0 && assumed != function->result_type)
-                return ta_error(&reader, "recursive returns require a consistent representation");
+            if (assumed != 0 && assumed != function->result_type) {
+                /* A recursive call took the result's representation before a
+                 * return settled it. Compile the body again returning tagged
+                 * values, which every return can give. An assumption that
+                 * outlives the restore was made by a body already emitted
+                 * (mutual recursion), which cannot change. */
+                ta_restore_emission(&body, &start_body);
+                if (program->assumed_results[entry->index] != 0 || !function->infer_result)
+                    return ta_error(&reader, "recursive returns require a consistent representation");
+                function->result_type = TA_DYNAMIC;
+                function->infer_result = false;
+                reader.position = function->body;
+                body = (ta_body){.function = function, .owner = entry->index, .program = program,
+                    .private_disabled = private_disabled, .writer = {&program->code, false}};
+                goto compile_body;
+            }
             ta_version_intrinsic_kernel(&reader, &body, start);
             function->code = (ta_bytes){program->code.data + start, program->code.length - start};
             ta_prepare_worker(compilation, program, entry->index);

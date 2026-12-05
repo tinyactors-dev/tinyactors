@@ -316,7 +316,7 @@ static inline bool ta_awaits(const ta_body *body)
     return (body->generic_source ? body->generic_source : body->function)->async;
 }
 
-enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_OPTIONAL_CHAIN, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE };
+enum { TA_GROUP, TA_TEMPLATE_GROUP, TA_FUNCTION_CALL, TA_PRIVATE_CALL, TA_MATH_CALL, TA_NUMBER_CALL, TA_CONVERSION_CALL, TA_OBJECT_CALL, TA_METHOD_CALL, TA_BUILTIN_CALL, TA_CONSTRUCT_CALL, TA_VISITOR_CALL, TA_CONCAT_CALL, TA_APPLY_CALL, TA_REDUCER_CALL, TA_REGEX_CALL, TA_COLLECTION_CONSTRUCTOR, TA_COLLECTION_CALL, TA_RECEIVER_CALL, TA_ARRAY_CALL, TA_CLASS_HERITAGE, TA_CLASS_LITERAL, TA_OBJECT_LITERAL, TA_SUPER_KEY, TA_ARRAY_LITERAL, TA_ARRAY_INDEX, TA_OPTIONAL_CHAIN, TA_NEW_TARGET, TA_CONSEQUENT, TA_UNARY, TA_BINARY, TA_YIELD_EXPRESSION, TA_SHORT_CIRCUIT, TA_ALTERNATE, TA_DELETE_EXPRESSION, TA_VOID_EXPRESSION, TA_NUMERIC_PLUS, TA_TYPEOF, TA_NULLISH, TA_ARRAY_WRITE, TA_UPDATE_EXPRESSION };
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -370,6 +370,8 @@ typedef struct {
 enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4 };
 
 typedef enum { TA_DISCARD_UPDATE, TA_PREFIX_UPDATE, TA_POSTFIX_UPDATE } ta_update_result;
+/* ++ or -- on a property reference: TA_OP_F64_ADD or _SUB, and which value it gives. */
+typedef struct { uint8_t opcode; ta_update_result result; } ta_member_update_operation;
 
 typedef struct { uint32_t slots[TA_MAX_PARAMETERS]; uint32_t count; } ta_arguments;
 
@@ -561,6 +563,8 @@ const ta_namespace_plan *ta_namespace_plan_of(const ta_program *program, uint32_
 bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
 bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
 bool ta_read_for_write(ta_reader *reader, ta_body *body);
+bool ta_member_update(ta_reader *reader, ta_body *body, ta_member_update_operation operation);
+bool ta_update_operation(ta_reader *reader, ta_expression *expr, ta_member_update_operation *out);
 bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);
 uint8_t ta_accessor_prefix(ta_reader *r);
 bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor);

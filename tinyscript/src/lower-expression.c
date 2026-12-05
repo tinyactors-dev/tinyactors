@@ -419,13 +419,19 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_token next = reader->source->tokens[reader->position + 1];
         bool prefix = ta_update_token(token);
         if (prefix || (token.kind == TA_WORD && ta_update_token(next) && ta_same_line_after(reader))) {
-            ta_binding location;
-            ta_binding *binding = ta_resolve_value(reader, body, prefix ? next.text : token.text, &location);
             if (prefix && reader->position + 2 < reader->source->count) {
                 ta_token tail = reader->source->tokens[reader->position + 2];
-                if (ta_is(tail, ".") || ta_is(tail, "[") || ta_is(tail, "(") || ta_is(tail, "?."))
-                    return ta_error(reader, "member update is unsupported");
+                if (ta_is(tail, ".") || ta_is(tail, "[") || ta_is(tail, "(") || ta_is(tail, "?.") ||
+                    tail.kind == TA_TEMPLATE_BEGIN) {
+                    /* ++o.x: the member reference that follows takes the update (ta_update_operation). */
+                    ++reader->position;
+                    expression->operators[expression->count++] = (ta_operator){.kind = TA_UPDATE_EXPRESSION,
+                        .precedence = 11, .base = expression->depth, .opcode = ta_is(token, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB};
+                    return true;
+                }
             }
+            ta_binding location;
+            ta_binding *binding = ta_resolve_value(reader, body, prefix ? next.text : token.text, &location);
             uint8_t opcode = ta_is(prefix ? token : next, "++") ? TA_OP_F64_ADD : TA_OP_F64_SUB;
             if (!binding) {
                 if (!ta_global_update_target(reader, body, prefix ? next : token, &location)) return false;
@@ -1562,6 +1568,20 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                     if (supplied >= 0) slot = supplied;
                 }
                 expression.host_layout = NULL;
+                ta_member_update_operation update;
+                ta_reader at_field = *reader;
+                --at_field.position; /* The field ends the reference. */
+                if (!call && !assignment && ta_update_operation(&at_field, &expression, &update)) {
+                    if (reader->compilation->status != TA_TINYSCRIPT_OK) return 0;
+                    ta_box_value(body, receiver);
+                    if (!ta_emit_string(reader, body, field)) return 0;
+                    ta_box_value(body, TA_STRING);
+                    if (!ta_member_update(reader, body, update)) return 0;
+                    if (update.result == TA_POSTFIX_UPDATE) ++reader->position;
+                    expression.types[expression.depth - 1] = TA_DYNAMIC;
+                    expression.host_layout = NULL;
+                    continue;
+                }
                 if (!call && !assignment) {
                     if (slot >= 0 || (receiver != TA_RECORD && receiver != TA_DYNAMIC)) ta_box_value(body, receiver);
                     if (!ta_emit_string(reader, body, field)) return 0;
