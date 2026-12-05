@@ -440,9 +440,18 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
 {
     uint32_t definitions = program->function_count;
     /* A generator's or async function's body is lowered only as its generic entry (lower-tree.c),
-     * so one nothing calls gets an entry too: its early errors are reported like any function's. */
-    for (uint32_t i = 0; i < program->definitions; ++i)
-        if (program->functions[i].generator && !program->functions[i].exported) program->addressed[i] = true;
+     * so one of the program's that nothing calls gets an entry too: its early errors are reported
+     * like any function's. Not a body the compiler makes (the module steps' async body has no source
+     * text of its own), nor the library's (the drivers' modules, a builtin module's wrapper). */
+    for (uint32_t i = 0; i < program->definitions; ++i) {
+        const ta_function *fn = &program->functions[i];
+        if (!fn->generator || fn->exported || !fn->body) continue;
+        uint32_t source = fn->source + 1;
+        const uint8_t *text = compilation->sources[fn->source].text.data;
+        if (source == program->promise_source || source == program->async_generator_source ||
+            text == ta_host_source || text == ta_compiler_source) continue;
+        program->addressed[i] = true;
+    }
     bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function >= TA_CALL_DISPATCH) needs_dispatch = true;

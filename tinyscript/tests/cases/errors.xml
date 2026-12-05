@@ -907,7 +907,7 @@ export function main() { return `${Symbol()}${later()}`; }
     <file name="await.js">(await 1) = 1;</file>
     <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
   </case>
-  <case id="error-await-4" fails="(await 1) += 1 inside an async function compiles and runs with exit 0; no syntax error">
+  <case id="error-await-4">
 
     <description>await misused in a module is a syntax error: async function f() { (await 1) += 1; }</description>
     <file name="await.js">async function f() { (await 1) += 1; }</file>
