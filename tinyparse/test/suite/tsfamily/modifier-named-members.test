@@ -1,0 +1,19 @@
+# A modifier word names a type member when no other name follows it
+# (`override?: T`, `readonly(): T`); before a name it is still a modifier
+# (corpus transcripts ai-provider-utils-array, -default, -intersection).
+<<<grammar
+std.typescript
+<<<input
+type Options = {
+  override?: OverrideCallback;
+  public: boolean;
+  readonly(): void;
+  static?<T>(): T;
+  readonly total: number;
+};
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 property_signature
+out-count 2 method_signature
+out-count 1 kw_readonly

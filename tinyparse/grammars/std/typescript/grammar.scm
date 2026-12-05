@@ -719,23 +719,30 @@
       method_signature
       property_signature))
 
+  ; A modifier word can itself be the member's name (`override?: T`,
+  ; `readonly(): T`): when the modifiers leave no name, the whole prefix is
+  ; retried as a bare name, as field_definition does.
   (rule property_signature
-    (seq (optional accessibility_modifier)
-         (optional kw_static)
-         (optional kw_override)
-         (optional kw_readonly)
-         (field name: property_key)
+    (seq (choice
+           (seq (optional accessibility_modifier)
+                (optional kw_static)
+                (optional kw_override)
+                (optional kw_readonly)
+                (field name: property_key))
+           (field name: property_key))
          (optional "?")
          (optional (field type: type_annotation))))
 
   (rule method_signature
-    (seq (optional accessibility_modifier)
-         (optional kw_static)
-         (optional kw_override)
-         (optional kw_readonly)
-         (optional kw_async)
-         (optional (choice kw_get kw_set "*"))
-         (field name: property_key)
+    (seq (choice
+           (seq (optional accessibility_modifier)
+                (optional kw_static)
+                (optional kw_override)
+                (optional kw_readonly)
+                (optional kw_async)
+                (optional (choice kw_get kw_set "*"))
+                (field name: property_key))
+           (field name: property_key))
          (optional "?")
          call_signature))
 
