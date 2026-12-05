@@ -10,13 +10,15 @@
 
 enum ta_promise_operation {
     TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
-    TA_PROMISE_RESUMER
+    TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD,
+    TA_PROMISE_DRIVER = 16 /* 16 + mode: the promise driver in that mode, as a call (the async generator driver's). */
 };
 
 enum ta_promise_mode {
     TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
     TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
-    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE
+    TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE,
+    TA_PROMISE_AWAIT_MODE, TA_PROMISE_MODES
 };
 
 /* The driver's mode for each native from PROMISE_THEN on, in native-abi order. */
@@ -43,13 +45,15 @@ bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value)
     return ta_promise_at(state, value) != NULL;
 }
 
-/* Starts the driver in mode over (list, callback); its result is the call's (d-native-reentry). */
-typedef struct { ta_binary64 list, callback; unsigned mode; } ta_promise_call;
+/* Starts the driver in mode over (list, callback); its result is the call's (d-native-reentry). The
+ * async generator driver, the promise driver's sibling, takes the request's kind as its mode. */
+typedef struct { ta_binary64 list, callback; unsigned mode; bool async_generator; } ta_promise_call;
 
 static bool ta_promise_start(ta_tinyscript_executor *state, const ta_promise_call *call)
 {
-    if (!state->module->promise_driver) return ta_unsupported(state, "Promise");
-    const ta_prepared_function *driver = &state->module->functions[state->module->promise_driver - 1];
+    uint32_t index = call->async_generator ? state->module->async_generator_driver : state->module->promise_driver;
+    if (!index) return ta_unsupported(state, call->async_generator ? "AsyncGenerator" : "Promise");
+    const ta_prepared_function *driver = &state->module->functions[index - 1];
     if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) ||
         !ta_push_slot(state, (ta_binary64){.number = call->mode}) || !ta_start_frame(state, driver))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -60,11 +64,23 @@ static bool ta_promise_start(ta_tinyscript_executor *state, const ta_promise_cal
  * driver's callback. The operand window from base is the caller's and is given back here. */
 bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call)
 {
+    if (call->id >= TA_NATIVE_ASYNC_GENERATOR_NEXT && call->id <= TA_NATIVE_ASYNC_ITERATOR) {
+        /* %AsyncIteratorPrototype%[@@asyncIterator] returns its receiver (27.1.3.1); next, return and
+         * throw enqueue a request with the async generator driver (27.6.1.2-4), kind 0, 2 or 1. */
+        ta_binary64 value = call->arguments.count ? call->arguments.values[0] : ta_pack_value(TA_VOID, 0);
+        state->hot.value_count = call->base;
+        if (call->id == TA_NATIVE_ASYNC_ITERATOR)
+            return ta_push_slot(state, call->receiver) && (!call->truth_result || ta_boolean_result(state));
+        unsigned kind = call->id == TA_NATIVE_ASYNC_GENERATOR_NEXT ? 0 : call->id == TA_NATIVE_ASYNC_GENERATOR_THROW ? 1 : 2;
+        if (!ta_promise_start(state, &(ta_promise_call){call->receiver, value, kind, true})) return false;
+        state->frames[state->frame_count - 1].truth_result = call->truth_result;
+        return true;
+    }
     if (!ta_array_from_arguments(state, call->arguments, false)) return false;
     ta_binary64 arguments = ta_pop_slot(state);
     state->hot.value_count = call->base;
     unsigned mode = call->id == TA_NATIVE_GLOBAL_PROMISE ? TA_PROMISE_CONSTRUCT : ta_promise_modes[call->id - TA_NATIVE_PROMISE_THEN];
-    if (!ta_promise_start(state, &(ta_promise_call){call->receiver, arguments, mode})) return false;
+    if (!ta_promise_start(state, &(ta_promise_call){call->receiver, arguments, mode, false})) return false;
     state->frames[state->frame_count - 1].truth_result = call->truth_result;
     return true;
 }
@@ -73,7 +89,7 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
  * mode, whose result, the promise, is the call's. */
 bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result)
 {
-    if (!ta_promise_start(state, &(ta_promise_call){generator, ta_pack_value(TA_VOID, 0), TA_PROMISE_ASYNC_MODE})) return false;
+    if (!ta_promise_start(state, &(ta_promise_call){generator, ta_pack_value(TA_VOID, 0), TA_PROMISE_ASYNC_MODE, false})) return false;
     state->frames[state->frame_count - 1].truth_result = truth_result;
     return true;
 }
@@ -138,7 +154,8 @@ static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
 bool ta_promise_operation(ta_tinyscript_executor *state)
 {
     ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
-    (void)second;
+    unsigned mode = (unsigned)operation.number - TA_PROMISE_DRIVER;
+    if (mode < TA_PROMISE_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, false});
     switch ((unsigned)operation.number) {
         case TA_PROMISE_TAKE: return ta_promise_take(state);
         case TA_PROMISE_QUEUE: return ta_promise_queue(state, first);
@@ -149,8 +166,18 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
         case TA_PROMISE_NEW: return ta_promise_new(state, first);
         case TA_PROMISE_INTRINSIC: return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE));
         case TA_PROMISE_IS_CONSTRUCTOR: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_constructor(state, first)));
-        case TA_PROMISE_RESUMER: /* What resumes an async function's generator: next, or throw for a rejection. */
-            return ta_push_slot(state, ta_pack_value(TA_NATIVE, first.number == 0 ? TA_NATIVE_GENERATOR_NEXT : TA_NATIVE_GENERATOR_THROW));
+        case TA_PROMISE_RESUMER: /* What resumes an async function's generator: next, throw for a rejection, or return. */
+            return ta_push_slot(state, ta_pack_value(TA_NATIVE, first.number == 0 ? TA_NATIVE_GENERATOR_NEXT :
+                first.number == 1 ? TA_NATIVE_GENERATOR_THROW : TA_NATIVE_GENERATOR_RETURN));
+        case TA_PROMISE_REQUESTS: { /* An async generator's request queue, or undefined for another receiver. */
+            const ta_object *object = ta_tag_kind(first.bits) == TA_RECORD ?
+                ta_object_at(state, ta_unpack_scalar(first), TA_OBJECT_RECORD) : NULL;
+            uint32_t requests = object && object->value.ordinary.brand == TA_BRAND_GENERATOR ?
+                ((const ta_generator_record *)object->value.ordinary.record)->requests : 0;
+            return ta_push_slot(state, requests ? ta_pack_value(TA_ARRAY, (int32_t)requests) : ta_pack_value(TA_VOID, 0));
+        }
+        case TA_PROMISE_IS_YIELD: /* An async generator's body gives its driver a yield as [value], an await as a result object. */
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(first.bits) == TA_ARRAY));
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -190,7 +217,7 @@ bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *o
     if (!ta_push_slot(state, outcome->value) || !ta_push(state, kept)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->promise_draining = true;
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
-    return ta_promise_start(state, &(ta_promise_call){undefined, undefined, TA_PROMISE_RUN});
+    return ta_promise_start(state, &(ta_promise_call){undefined, undefined, TA_PROMISE_RUN, false});
 }
 
 /* The driver has run every job: the outcome it kept is the invocation's. */

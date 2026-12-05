@@ -170,9 +170,10 @@ typedef struct {
     ta_import *imports;
     ta_tokens **sources; /* Each source's tokens stay where they are as the table grows. */
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
-    uint32_t definitions, closure_count, array_visitor, species_result, promise_driver;
+    uint32_t definitions, closure_count, array_visitor, species_result, promise_driver, async_generator_driver;
     bool uses_promise; /* The program names Promise: it links the promise driver. */
     uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
+    uint32_t async_generator_source; /* One-based: the async generator driver's module, when the program has an async generator. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
     uint64_t wide_named; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
     bool names_string; /* The program names the String global. */
@@ -288,6 +289,19 @@ static inline bool ta_generator_body(const ta_body *body)
 
 /* Whether the body is an async function's, whose generator the promise driver steps (27.7). */
 static inline bool ta_async_body(const ta_body *body)
+{
+    const ta_function *function = body->generic_source ? body->generic_source : body->function;
+    return function->async && !function->async_generator;
+}
+
+/* Whether the body is an async generator's, whose requests the async generator driver queues (27.6). */
+static inline bool ta_async_generator_body(const ta_body *body)
+{
+    return (body->generic_source ? body->generic_source : body->function)->async_generator;
+}
+
+/* Whether await is an operator in the body: an async function's or an async generator's. */
+static inline bool ta_awaits(const ta_body *body)
 {
     return (body->generic_source ? body->generic_source : body->function)->async;
 }

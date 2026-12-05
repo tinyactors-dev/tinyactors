@@ -181,6 +181,7 @@ struct ta_tinyscript_module {
     uint32_t array_visitor;
     uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
     uint32_t promise_driver; /* One-based WASM function index of the promise driver (tinyscript.promise), or zero. */
+    uint32_t async_generator_driver; /* The async generator driver's, its sibling in tinyscript.promise version 2, or zero. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     bool explicit_abi;

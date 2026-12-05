@@ -503,15 +503,26 @@ static bool ta_host_yield(ta_reader *reader, ta_body *body, ta_expression *expre
     return true;
 }
 
-static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression)
+/* An async generator's yield (27.6.3.8) gives its driver [value], told apart from an await's result
+ * object: the driver awaits the value, settles next's promise with it and resumes the body with the
+ * next request's kind and value (a return's value awaited first). */
+static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression, bool await)
 {
     ta_writer *w = &body->writer;
     ta_box_value(body, expression->types[--expression->depth]);
     uint32_t self = body->generator - 1, value = self + 1, kind = self + 2;
     ta_index_instruction(w, TA_OP_LOCAL_SET, value);
     ta_index_instruction(w, TA_OP_LOCAL_GET, self);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
-    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_YIELD);
+    if (!await && ta_async_generator_body(body)) {
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+        ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+        ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        ta_box_value(body, TA_ARRAY);
+        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_DELEGATE);
+    } else {
+        ta_index_instruction(w, TA_OP_LOCAL_GET, value);
+        ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_YIELD);
+    }
     ta_index_instruction(w, TA_OP_LOCAL_SET, value);
     ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
     ta_index_instruction(w, TA_OP_LOCAL_TEE, kind);
@@ -975,7 +986,8 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
         return true;
     }
     if (operator.kind == TA_YIELD_EXPRESSION)
-        return body->generator ? (operator.has_object ? ta_yield_star(reader, body, expression) : ta_yield(reader, body, expression)) : ta_host_yield(reader, body, expression, operator.opcode);
+        return body->generator ? (operator.has_object ? ta_yield_star(reader, body, expression) :
+            ta_yield(reader, body, expression, operator.function == 1)) : ta_host_yield(reader, body, expression, operator.opcode);
     for (uint32_t index = 0; index < operands; ++index)
         if (expression->types[--expression->depth] != input)
             return ta_error(reader, "operand types are outside the scalar profile");

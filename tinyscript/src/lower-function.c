@@ -249,7 +249,7 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
  * WASM signature includes the receiver, callee and actual argument count. */
 bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry)
 {
-    entry->callable_kind = source->async ? TA_JS_ASYNC : source->generator ? TA_JS_GENERATOR : source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
+    entry->callable_kind = source->async_generator ? TA_JS_ASYNC_GENERATOR : source->async ? TA_JS_ASYNC : source->generator ? TA_JS_GENERATOR : source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
     entry->source_arity = (uint8_t)ta_parameter_length(source);
     entry->text_start = source->text_start;
     entry->text_end = source->text_end;

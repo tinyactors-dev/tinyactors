@@ -86,7 +86,9 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         ta_mark_id(trace, ((const ta_promise_record *)object->value.ordinary.record)->slots);
         return;
     }
-    const ta_generator_frame *frame = ((const ta_generator_record *)object->value.ordinary.record)->frame;
+    const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
+    if (generator->requests) ta_mark_id(trace, generator->requests);
+    const ta_generator_frame *frame = generator->frame;
     if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
 }
 

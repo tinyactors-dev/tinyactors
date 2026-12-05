@@ -402,7 +402,7 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR) {
         /* A promise native starts the promise driver, and resuming a generator switches frames: the run
          * loop runs the guest code (d-native-reentry). */
-        if (ta_native_methods[id].owner == TA_PROMISE)
+        if (ta_native_methods[id].owner >= TA_PROMISE)
             return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], {frame + 2, count}, base, truth_result});
         ta_generator_call call = {.receiver = frame[0], .value = count ? frame[2] : ta_pack_value(TA_VOID, 0), .method = id,
                                   .truth_result = truth_result};

@@ -147,11 +147,14 @@ typedef struct {
 } ta_generator_frame;
 
 /* A generator object: an ordinary object, and its frame while it is suspended (NULL otherwise).
- * depth is the frame's index on the executor's stack while it runs. */
+ * depth is the frame's index on the executor's stack while it runs. An async generator's requests
+ * is the guest array its driver keeps (its queue and state, 27.6.3), zero for any other; it takes
+ * the room state and depth left, so a generator record is no larger. */
 typedef struct {
     ta_record ordinary;
     ta_generator_frame *frame;
-    uint32_t state, depth;
+    uint16_t state, depth;
+    uint32_t requests;
 } ta_generator_record;
 
 enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_EXECUTING, TA_GENERATOR_COMPLETED };
