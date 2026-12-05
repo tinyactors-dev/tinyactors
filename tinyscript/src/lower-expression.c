@@ -325,6 +325,31 @@ bool ta_update_local(ta_reader *reader, ta_body *body, const ta_binding *binding
     return true;
 }
 
+/* The early errors of an AwaitExpression (15.8.1, 13.15.1): a keyword spelled with escapes, one
+ * with no operand, one a new expression would take as its constructor, and one in parentheses
+ * an assignment takes as its target. */
+static bool ta_await_operand(ta_reader *reader, const ta_expression *expression)
+{
+    const ta_tokens *source = reader->source;
+    uint32_t at = reader->position;
+    if (source->tokens[at].escaped_identifier) return ta_early_error(reader, "await cannot contain escapes");
+    if (ta_pending_construct(expression)) return ta_early_error(reader, "new cannot take an await expression");
+    static const char *const ends[] = {";", ")", "]", "}", ",", ":", "=", "?", "=>"};
+    if (at + 1 >= source->count) return ta_early_error(reader, "await needs an operand");
+    for (size_t i = 0; i < sizeof ends / sizeof ends[0]; ++i)
+        if (ta_is(source->tokens[at + 1], ends[i])) return ta_early_error(reader, "await needs an operand");
+    if (at == 0 || !ta_is(source->tokens[at - 1], "(")) return true;
+    uint32_t depth = 1, close = at;
+    while (++close < source->count && depth) {
+        if (ta_is(source->tokens[close], "(") || ta_is(source->tokens[close], "[") || ta_is(source->tokens[close], "{")) ++depth;
+        else if (ta_is(source->tokens[close], ")") || ta_is(source->tokens[close], "]") || ta_is(source->tokens[close], "}")) --depth;
+    }
+    uint8_t opcode;
+    if (!depth && close < source->count && ta_assignment_opcode(source->tokens[close], &opcode))
+        return ta_early_error(reader, "an await expression is not an assignment target");
+    return true;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
@@ -667,11 +692,14 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->types[expression->depth++] = ta_is(token, "null") ? TA_NULL : TA_BOOLEAN;
         expression->wants_operand = false;
     } else if (ta_is(token, "await") && ta_awaits(body)) {
+        if (!ta_await_operand(reader, expression)) return false;
         /* await (27.7.5.3): the generator's yield, which the promise driver answers when the
          * awaited promise settles; a UnaryExpression. */
         expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .precedence = 11, .function = 1};
     } else if (ta_is(token, "yield")) {
-        if (!ta_generator_body(body) || ta_async_body(body) || (expression->count != 0 &&
+        /* Outside a generator, yield is a reserved word of strict code (13.1.1). */
+        if (!ta_generator_body(body)) return ta_early_error(reader, "yield is reserved in strict code");
+        if (ta_async_body(body) || (expression->count != 0 &&
             expression->operators[expression->count - 1].kind >= TA_UNARY &&
             expression->operators[expression->count - 1].kind != TA_ALTERNATE &&
             expression->operators[expression->count - 1].kind != TA_YIELD_EXPRESSION &&

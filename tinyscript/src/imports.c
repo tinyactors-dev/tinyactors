@@ -616,13 +616,14 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
 /* A var inside a top-level statement belongs to the module's scope, as
  * one in a function body belongs to the function. Nested functions and
  * classes keep their own. The statement's step assigns it when it runs. */
-bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
+/* A private name outside every class body is an early error (AllPrivateNamesValid,
+ * 16.1.1 and 16.2.1.1), in a Script as in a module: the tokens from first to
+ * the reader's position. */
+bool ta_private_names_valid(const ta_reader *r, uint32_t first)
 {
-    const ta_token *tokens = r->source->tokens;
     ta_reader at = *r;
-    /* A private name outside every class body is an early error. */
     for (uint32_t i = first; i < r->position; ++i) {
-        ta_token name = tokens[i];
+        ta_token name = r->source->tokens[i];
         if (name.class_end && ta_is(name, "class")) {
             at.position = i;
             i = ta_token_at_byte(&at, name.class_end) - 1;
@@ -631,6 +632,14 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
             return ta_early_error(&at, "private name outside a class body");
         }
     }
+    return true;
+}
+
+bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first)
+{
+    const ta_token *tokens = r->source->tokens;
+    ta_reader at = *r;
+    if (!ta_private_names_valid(r, first)) return false;
     for (uint32_t i = first; i < r->position; ++i) {
         ta_token name = tokens[i];
         if (name.form) {

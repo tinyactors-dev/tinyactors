@@ -252,6 +252,8 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     }
     if (ta_take(reader, ";")) return true;
     if (ta_take(reader, "debugger")) return ta_end_statement(reader);
+    /* Strict code has no with statement (14.11.1): all code Tinyscript compiles is strict. */
+    if (ta_is(ta_peek(reader), "with")) return ta_early_error(reader, "a with statement is not allowed in strict code");
     ta_token head = ta_peek(reader);
     if (head.class_declaration) {
         ta_binding *outer = ta_local(body, reader->source->tokens[reader->position + 1].text);
