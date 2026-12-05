@@ -109,9 +109,14 @@ static void ta_tree_eval_zones(ta_bytes text, ta_resolved_source *resolved)
         at += 4;
         while (at < text.length && (text.data[at] == ' ' || text.data[at] == '\t' || text.data[at] == '\n' || text.data[at] == '\r')) ++at;
         if (at >= text.length || text.data[at] != '(') continue;
-        for (uint32_t binding = 0; binding < resolved->binding_count; ++binding)
-            if (resolved->scopes[resolved->bindings[binding].scope].function == reference->function)
-                resolved->bindings[binding].captured = true;
+        /* The function and those around it: each keeps its bindings in cells, and each closure on the
+         * way captures every name in scope (ta_tree_capture), so the eval reaches them all. */
+        for (uint32_t function = reference->function; function != TA_RESOLVE_NONE; function = resolved->functions[function].parent)
+            resolved->functions[function].sees_eval = true;
+        for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
+            uint32_t owner = resolved->scopes[resolved->bindings[binding].scope].function;
+            if (owner != TA_RESOLVE_NONE && resolved->functions[owner].sees_eval) resolved->bindings[binding].captured = true;
+        }
     }
 }
 

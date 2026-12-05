@@ -96,6 +96,7 @@ typedef struct {
     uint32_t inferred_name; /* Start byte of the name it gets from where it is assigned (named evaluation), */
     bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
     bool has_inferred_name;
+    bool sees_eval; /* It or a function inside it makes a direct eval: its closure captures every name in scope. */
     uint32_t parent; /* The enclosing function; TA_RESOLVE_NONE at the top level. */
     uint32_t scope;
 } ta_resolved_function;

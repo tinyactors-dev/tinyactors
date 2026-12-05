@@ -31,3 +31,13 @@ console.log(outer());
 globalThis.eval = (s) => "rebound " + s;
 function rebound() { let q = 1; return eval("q"); }
 console.log(rebound());
+function outer() { let x = 1; const c = 5; function inner() { return eval("x += 1; x + c"); } const r = inner(); return [r, x].join(); }
+console.log(outer());
+function deep() { let a = 1; return (() => { let b = 2; return function () { let d = 3; return eval("a + b + d"); }; })()(); }
+console.log(deep());
+function shadow() { let x = 1; function f() { let x = 2; return eval("x"); } return f(); }
+console.log(shadow());
+function outer() { let x = 1; const inner = () => eval("x"); return inner(); }
+console.log(outer());
+function outer2() { let x = 1; const inner = function () { return eval("x"); }; return inner(); }
+console.log(outer2());

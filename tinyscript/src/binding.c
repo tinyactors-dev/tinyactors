@@ -579,6 +579,11 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     *added = *fn;
     uint32_t capacity = ta_references_within(walk->resolved, fn->source.text_start, fn->source.text_end) +
         (fn->arrow ? 7u : fn->fields ? 1u : 0u);
+    /* A function around a direct eval captures every name in scope (ta_tree_capture). */
+    const ta_resolved_source *resolved = walk->resolved;
+    uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
+        fn->source.text_start);
+    if (function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval) capacity = TA_MAX_LOCALS;
     if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
     added->capture_capacity = capacity;
     if (capacity && !(added->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture))))
@@ -1128,7 +1133,9 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         if (ta_node_next(&tail) && (first = tail, ta_node_first(&first)) && ta_node_symbol(&first) == TA_GRAMMAR_arguments)
             use = TA_FRAME_SUPER_CALL;
         ta_frame_use(walk, start, use);
-    } else if (symbol == TA_GRAMMAR_kw_this) {
+    } else if (symbol == TA_GRAMMAR_kw_this ||
+               (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "eval"))) {
+        /* A direct eval's code may read this: an arrow around eval keeps its this as an arrow naming it does. */
         ta_names_this(walk, start);
     } else if (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "arguments") &&
                ta_field(node->syntax, (const tinyparse_tree_cursor *)&node->storage) != TA_GRAMMAR_FIELD_label) {

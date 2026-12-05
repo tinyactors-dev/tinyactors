@@ -313,11 +313,10 @@ function AsyncGeneratorFunction 1 true true true false false false false false t
 test "$("$binary" run --script tests/indirect-eval.js)" = "$(cat tests/indirect-eval.expected)"
 test "$("$binary" run --script tests/linked-generators.js)" = "$(cat tests/linked-generators.expected)"
 test "$("$binary" run --script tests/direct-eval.js)" = "$(cat tests/direct-eval.expected)"
-# A direct eval reaches its function's bindings and those it captures: an enclosing function's
-# binding it does not capture is refused where the eval code reads it, never read wrong.
-printf '%s\n' 'function outer() { let x = 1; function inner() { return eval("x"); } return inner(); }' 'outer();' > "$scratch/direct-eval.js"
-if "$binary" run --script "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
-grep -q "a direct eval reading a binding of an enclosing function" "$scratch/direct-eval.err"
+# A module's bindings are out of a direct eval's reach: refused where the eval code reads one, never read wrong.
+printf '%s\n' 'let x = 1;' 'export function main() { return (function () { return eval("x"); })(); }' > "$scratch/direct-eval.js"
+if "$binary" run "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
+grep -q "a direct eval reading a binding of" "$scratch/direct-eval.err"
 # At a module's top level its bindings are out of a direct eval's reach: refused where it runs.
 printf '%s\n' 'export function main() { return eval("1 + 1"); }' 'if (false) eval("2");' > "$scratch/direct-eval.js"
 test "$("$binary" run "$scratch/direct-eval.js")" = 2

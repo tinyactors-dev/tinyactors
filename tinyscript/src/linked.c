@@ -46,9 +46,9 @@ static const char ta_eval_tail[] = "\n}.call(globalThis);}";
  * or a const when it is read-only, holding its index in the records), so every read of one checks its
  * dead zone and every write of a const throws; ta_direct_eval_link then gives the closure the
  * caller's cells for them. */
-static const char ta_direct_head[] = "export function main(){const f = function(){";
+static const char ta_direct_head[] = "export function main(){const $tinyscript$eval = function(){";
 static const char ta_direct_middle[] = "\n};";
-static const char ta_direct_tail[] = "return f;}";
+static const char ta_direct_tail[] = "return $tinyscript$eval;}";
 /* The heads of the other kinds CreateDynamicFunction makes (20.2.1.1.1), by TA_LINKED_KIND_ minus the
  * async kind's: the same prefix, then the kind's keywords. */
 static const char *const ta_linked_kind_heads[] = {
@@ -187,7 +187,7 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
             ++line;
         }
         if (kind == 'u')
-            return ta_unsupported(state, "a direct eval reading a binding of an enclosing function its function does not capture, or of a module");
+            return ta_unsupported(state, "a direct eval reading a binding of a module, which its code cannot reach yet");
         if ((kind != 'l' && kind != 'c') || cell_index + 2 >= cells->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         closure->cells[k] = cells->cells[cell_index + 2];
     }
@@ -585,7 +585,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         if (direct) {
             ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
             text.length = sizeof ta_direct_head - 1;
-            wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const f = " - 1, (uint32_t)text.length - 3,
+            wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3,
                 (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false,
                 source->parameters.length >= 2 && source->parameters.data[0] == '1'};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};

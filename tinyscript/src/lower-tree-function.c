@@ -211,6 +211,24 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
+    /* A function around a direct eval captures every name in scope where it is made, not only those it
+     * names (ta_tree_eval_zones): the eval's code may name any of them. */
+    uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
+        tinyparse_tree_cursor_start_byte(cursor));
+    for (uint32_t i = lowering->local_count; function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval && i > 0; --i) {
+        const ta_tree_local *local = &lowering->locals[i - 1];
+        if (local->binding == TA_RESOLVE_NONE || !local->cell) continue;
+        const ta_resolved_binding *entry = &resolved->bindings[local->binding];
+        if (resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE) continue;
+        bool seen = false;
+        for (uint32_t j = 0; j < count && !seen; ++j) seen = ta_equal(fn->captures[j].name, entry->name);
+        if (seen) continue;
+        if (count == capacity || fn->captures == NULL) return 0;
+        fn->captures[count++] = (ta_capture){.name = entry->name, .writable = entry->kind != TA_BIND_CONST};
+        uint32_t arguments[2] = {closure, ta_tree_cell_handle(lowering, local->slot)};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {arguments, 2}});
+    }
     /* An arrow's this, new.target and arguments are its parent's (10.2.1.2 OrdinaryCallBindThis,
      * 9.4.5 GetNewTarget, 10.2.11 step 15: lexical), shared through cells captured last under those
      * names: the parent's own when it keeps one (a derived constructor's this, whose dead zone the
@@ -431,6 +449,11 @@ static uint32_t ta_tree_outer_binding(const ta_tree_lowering *lowering, ta_bytes
         uint32_t start = resolved->scopes[resolved->bindings[binding].scope].start;
         if (start < function->start || start >= function->end) return binding;
     }
+    /* A function around a direct eval captures names it does not refer to: the scopes around it. */
+    for (uint32_t at = function->sees_eval ? resolved->scopes[function->scope].parent : TA_RESOLVE_NONE; at != TA_RESOLVE_NONE;
+         at = resolved->scopes[at].parent)
+        for (uint32_t binding = resolved->scopes[at].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next)
+            if (ta_equal(resolved->bindings[binding].name, name)) return binding;
     return TA_RESOLVE_NONE;
 }
 

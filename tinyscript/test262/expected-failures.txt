@@ -14057,8 +14057,6 @@ language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
 language/eval-code/direct/new.target-arrow.js
 language/eval-code/direct/new.target-fn.js
-language/eval-code/direct/super-call-arrow.js
-language/eval-code/direct/super-prop-arrow.js
 language/eval-code/direct/super-prop-method.js
 language/eval-code/direct/switch-case-decl-eval-source-is-strict-onlystrict.js
 language/eval-code/direct/switch-case-decl-onlystrict.js
@@ -14493,7 +14491,6 @@ language/expressions/class/elements/nested-private-derived-cls-indirect-eval-con
 language/expressions/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall-1.js
 language/expressions/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall-2.js
 language/expressions/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall.js
-language/expressions/class/elements/nested-private-direct-eval-err-contains-arguments.js
 language/expressions/class/elements/nested-private-direct-eval-err-contains-newtarget.js
 language/expressions/class/elements/nested-private-indirect-eval-err-contains-newtarget.js
 language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js
@@ -15205,7 +15202,6 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 language/literals/regexp/mongolian-vowel-separator-eval.js
-language/literals/regexp/named-groups/invalid-lone-surrogate-groupname.js
 language/literals/string/S7.8.4_A4.3_T1.js
 language/literals/string/S7.8.4_A4.3_T2.js
 language/literals/string/S7.8.4_A7.1_T4.js
@@ -15288,7 +15284,6 @@ language/statementList/eval-block-regexp-literal-flags.js
 language/statementList/eval-block-regexp-literal.js
 language/statementList/eval-block-with-statment-regexp-literal-flags.js
 language/statementList/eval-block-with-statment-regexp-literal.js
-language/statementList/eval-class-array-literal.js
 language/statementList/eval-class-regexp-literal-flags.js
 language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
@@ -15405,7 +15400,6 @@ language/statements/class/elements/nested-private-derived-cls-indirect-eval-cont
 language/statements/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall-1.js
 language/statements/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall-2.js
 language/statements/class/elements/nested-private-derived-cls-indirect-eval-err-contains-supercall.js
-language/statements/class/elements/nested-private-direct-eval-err-contains-arguments.js
 language/statements/class/elements/nested-private-direct-eval-err-contains-newtarget.js
 language/statements/class/elements/nested-private-indirect-eval-err-contains-newtarget.js
 language/statements/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js

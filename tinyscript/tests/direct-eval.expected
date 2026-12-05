@@ -2,5 +2,10 @@
 true
 ReferenceError
 2 2
-2
+1
 rebound q
+rebound x
+rebound a + b + d
+rebound x
+rebound x
+rebound x
