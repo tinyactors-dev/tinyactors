@@ -405,6 +405,11 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
     ta_tinyscript_status status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
+    /* The pool reuses its freed chunks without merging them, so after many sources a parse can run out
+     * of a grant it fits: no parser is alive between scans (a lowering releases its tree first), and the
+     * engine starts over. */
+    if (status == TA_TINYSCRIPT_LIMIT && ta_scanner_reset(scanner))
+        status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
     if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
         !ta_wrapped_parts(&(ta_syntax){tinyparse_parser_tree(parser), ta_typescript_source(&compilation->sources[index]) ?
                                        &ta_typescript_grammar : &ta_javascript_grammar}, &compilation->wrapped)) {
