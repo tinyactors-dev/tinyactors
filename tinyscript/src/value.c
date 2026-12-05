@@ -306,10 +306,25 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         case TA_WEAK_MAP: name = "WeakMap"; break;
         case TA_WEAK_SET: name = "WeakSet"; break;
         case TA_NAMESPACE: custom = ta_pack_value(TA_STRING, TA_FIELD_MODULE).bits; name = "Module"; break;
+        case TA_FUNCTION: {
+            /* A generator's or an async function's prototype carries its tag (GeneratorFunction,
+             * AsyncFunction, AsyncGeneratorFunction): read through the function's own record, made
+             * at its first use; a plain function's chain names none above Object.prototype. */
+            uint8_t callable = ta_function_info(state, receiver).callable_kind;
+            if (callable == TA_JS_GENERATOR || callable == TA_JS_ASYNC || callable == TA_JS_ASYNC_GENERATOR) {
+                ta_binary64 properties = receiver;
+                if (!ta_function_properties(state, &properties)) return false;
+                const ta_object *object = ta_object_at(state, ta_unpack_scalar(properties), TA_OBJECT_RECORD);
+                if (!object) return false;
+                ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
+            } else ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &custom);
+            name = "Function";
+            break;
+        }
         default:
             ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &custom);
             switch (kind) {
-                case TA_NATIVE: case TA_FUNCTION: name = "Function"; break;
+                case TA_NATIVE: name = "Function"; break;
                 default: return false;
             }
     }
