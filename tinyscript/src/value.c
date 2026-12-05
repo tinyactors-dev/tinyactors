@@ -505,6 +505,7 @@ again:;
         } else if (!frame || frame->error || (kind != TA_VOID && kind != TA_NULL)) {
             if (!ta_write_value_text(state, value, &writer)) {
                 if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                if (ta_module_namespace_converts(state, value)) return ta_unsupported(state, "a module namespace's own toString or valueOf");
                 arena->used = before; /* No @@toPrimitive, toString or valueOf: a namespace has no prototype. */
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");
             }
@@ -588,7 +589,9 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (!ta_push(state, scalar)) return false;
             return ta_convert_bigint(state, TA_INTRINSIC_BIGINT_TO_NUMBER);
         case TA_SYMBOL: return ta_numeric_type_error(state, value, "Cannot convert Symbol to Number");
-        case TA_NAMESPACE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");
+        case TA_NAMESPACE:
+            if (ta_module_namespace_converts(state, value)) return ta_unsupported(state, "a module namespace's own toString or valueOf");
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");
         case TA_STRING: {
             ta_string_view text;
             if (!ta_string_view_at(state, scalar, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

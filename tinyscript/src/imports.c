@@ -517,6 +517,90 @@ static bool ta_named_import(const ta_module_reader *reader, const ta_syntax_node
     return true;
 }
 
+/* ---- import() (ECMA-262 13.3.10): the module it names is read with the program, and evaluated
+ * only when an import() of it runs, in a job: dynamicImport, a generated module's function, calls
+ * the namespace module's evaluator (ta_plan_dynamic_imports) from a reaction. An evaluation that
+ * threw throws again for its own module; after it, any other import() refuses (traps), since a
+ * module it shares may be left half evaluated. */
+static const char ta_import_helper_name[] = "tinyscript:import.ts";
+static const char ta_import_helper_text[] =
+    "export function dynamicImport(evaluate: any, refuse: any): any {\n"
+    "  return Promise.resolve().then(() => {\n"
+    "    if (evaluate.failed) throw evaluate.error;\n"
+    "    if (dynamicImport.failed) refuse();\n"
+    "    try {\n"
+    "      return evaluate();\n"
+    "    } catch (error) {\n"
+    "      evaluate.failed = true;\n"
+    "      evaluate.error = error;\n"
+    "      dynamicImport.failed = true;\n"
+    "      throw error;\n"
+    "    }\n"
+    "  });\n"
+    "}\n";
+
+/* The helper module, made the first time an import() is read. */
+static bool ta_import_helper(const ta_module_reader *reader)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_program *program = reader->program;
+    if (program->import_helper) return true;
+    ta_place place = ta_reader_place(reader, reader->offset);
+    if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return ta_error(&place, "too many modules");
+    uint32_t index = compilation->source_count++;
+    compilation->sources[index] = (ta_tinyscript_source){ta_text(ta_import_helper_name),
+        {(const uint8_t *)ta_import_helper_text, sizeof ta_import_helper_text - 1}};
+    program->import_helper = index + 1;
+    ta_include_module(program, index);
+    return true;
+}
+
+bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node)
+{
+    ta_program *program = reader->program;
+    ta_place place = ta_reader_place(reader, ta_node_start(node));
+    ta_syntax_node phase = *node, arguments = *node;
+    bool phased = ta_node_field(&phase, TA_GRAMMAR_FIELD_phase);
+    if (!ta_node_field(&arguments, TA_GRAMMAR_FIELD_arguments)) return ta_error(&place, "expected import() arguments");
+    ta_syntax_node argument = arguments, specifier = arguments;
+    bool spread = false;
+    uint32_t count = 0;
+    for (bool more = ta_node_first(&argument); more; more = ta_node_next(&argument)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&argument);
+        if (symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS ||
+            symbol == TA_GRAMMAR_TOKEN_COMMA || ta_trivia_symbol(symbol)) continue;
+        if (!count++) specifier = argument;
+        spread = spread || symbol == TA_GRAMMAR_spread_element;
+    }
+    /* ImportCall (13.3.10): one AssignmentExpression and an optional second, no spread; an import
+     * phase's call takes exactly one. */
+    if (spread || count == 0 || count > (phased ? 1u : 2u))
+        return ta_early_error(&place, phased ? "import.defer() and import.source() take one argument" :
+            "import() takes a specifier and an optional options argument");
+    if (phased) return ta_error(&place, "import.defer() and import.source() are not supported");
+    if (count > 1) return ta_error(&place, "import() options are not supported");
+    if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
+        place.offset = ta_node_start(&specifier);
+        return ta_error(&place, "import() of a specifier other than a string literal is not supported");
+    }
+    uint32_t source = ta_import_source(reader, &specifier);
+    place.offset = ta_node_start(&specifier);
+    if (source == UINT32_MAX) return ta_error(&place, "import() must name a supplied relative JS or TS file");
+    ta_module_request request = {.offset = place.offset};
+    source = ta_requested_module(reader, source, &request);
+    if (source == UINT32_MAX || !ta_import_helper(reader)) return false;
+    uint32_t namespace = ta_namespace_module(reader, source);
+    ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
+    if (namespace == UINT32_MAX || !entry) return namespace != UINT32_MAX ? ta_error(&place, "imports exceed compilation workspace") : false;
+    ta_include_module(program, source);
+    ta_include_module(program, namespace);
+    *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace};
+    program->dynamic_imports = entry;
+    program->evaluate_modules = true;
+    return true;
+}
+
+
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
 {
     ta_program *program = reader->program;
@@ -1099,6 +1183,35 @@ static bool ta_exported_twice(const ta_program *program, const ta_export_entry *
     return function != UINT32_MAX && program->functions[function].exported;
 }
 
+/* Whether the entry's imports reach source: the start evaluates it, and links it before anything
+ * runs. A module only an import() reaches links when that import() runs. */
+bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t source)
+{
+    uint32_t sources = program->source_capacity;
+    bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
+    if (!seen || !work) return true;
+    ta_zero(seen, sources);
+    uint32_t pending = 0;
+    work[pending++] = entry;
+    seen[entry] = true;
+    while (pending) {
+        uint32_t at = work[--pending];
+        if (at == source) return true;
+        for (const ta_dependency *d = program->plans[at].dependency; d; d = d->next)
+            if (!seen[d->source]) { seen[d->source] = true; work[pending++] = d->source; }
+    }
+    return false;
+}
+
+/* A link error (16.2.1.6.3): a SyntaxError of the program in a module the start links; in a module
+ * only an import() reaches, the rejection of that import(), which is not built: refused. */
+static bool ta_link_error(const ta_program *program, const ta_place *at, const char *message)
+{
+    if (ta_statically_reached(program, at->compilation->request->entry_source, at->source_index)) return ta_early_error(at, message);
+    return ta_error(at, "an import()ed module that does not link rejects its import(), which is not supported");
+}
+
 bool ta_link_exports(ta_place *reader, ta_program *program)
 {
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
@@ -1108,22 +1221,22 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
         ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
-        if (resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_early_error(&at, "export names an ambiguous export");
-        if (resolved.kind == TA_RESOLVED_NONE) return ta_early_error(&at, "export does not name an exported binding");
+        if (resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_link_error(program, &at, "export names an ambiguous export");
+        if (resolved.kind == TA_RESOLVED_NONE) return ta_link_error(program, &at, "export does not name an exported binding");
     }
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import *item = &program->imports[index];
         ta_place at = {reader->compilation, program->sources[item->source], item->source, item->offset};
         item->resolved = ta_resolve_export(program, item->target, item->original);
-        if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_early_error(&at, "import names an ambiguous export");
-        if (item->resolved.kind == TA_RESOLVED_NONE) return ta_early_error(&at, "import does not name an exported binding");
+        if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_link_error(program, &at, "import names an ambiguous export");
+        if (item->resolved.kind == TA_RESOLVED_NONE) return ta_link_error(program, &at, "import does not name an exported binding");
     }
     for (ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || e->target != UINT32_MAX) continue;
         ta_place at = {reader->compilation, program->sources[e->source], e->source, e->offset};
         ta_export_request next = {UINT32_MAX, {0}};
         ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local}, &next);
-        if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) return ta_early_error(&at, "export does not name a binding");
+        if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) return ta_link_error(program, &at, "export does not name a binding");
         if (!ta_equal(e->name, e->local)) continue;
         if (local.function != UINT32_MAX) program->functions[local.function].exported = true;
         else if (local.binding) ((ta_module_binding *)local.binding)->exported = true;

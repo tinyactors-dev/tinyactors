@@ -149,6 +149,20 @@ the resolver is asked for it. The built-in modules `tinyscript:host` and
 `tinyscript:compiler` are part of the library. Each module's top level
 runs after its dependencies' top levels, depth first from the entry.
 
+An `import()` with a string literal names a module that is read with the
+program but evaluated only when the `import()` runs. Each module that only
+an `import()` reaches, and the namespace module of each imported module,
+gets an evaluator: a generated function that runs the module's top level
+once (a flag global marks it), its dependencies' evaluators first. The
+`import()` itself calls `dynamicImport`, a generated module's function,
+which calls the evaluator from a promise reaction, so the module runs in a
+later job and its namespace object fulfills the promise. An evaluation
+that throws rejects that `import()`, and a later `import()` of the same
+module, with its error; any other `import()` after it traps, since a module
+the two share may be left half evaluated. A JSON module (`with { type:
+"json" }`) is a generated module whose default export is `JSON.parse` of
+its text, which is checked at compile time.
+
 ## The scan
 
 Right after a source is parsed, the scan (`ta_scan` in `src/source.c`)

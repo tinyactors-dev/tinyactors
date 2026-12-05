@@ -66,6 +66,23 @@ const ta_namespace_entry *ta_module_namespace_find(const ta_tinyscript_executor 
     return NULL;
 }
 
+bool ta_module_namespace_converts(const ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    const ta_namespace_descriptor *descriptor = ta_module_namespace_at(state, receiver);
+    static const char *const names[] = {"toString", "valueOf"};
+    for (uint32_t i = 0; descriptor && i < descriptor->count; ++i) {
+        ta_bytes units = descriptor->exports[i].units;
+        for (size_t n = 0; n < sizeof names / sizeof names[0]; ++n) {
+            ta_bytes name = ta_text(names[n]);
+            bool same = units.length == 2 * name.length;
+            for (size_t k = 0; same && k < name.length; ++k)
+                same = units.data[2 * k] == name.data[k] && units.data[2 * k + 1] == 0;
+            if (same) return true;
+        }
+    }
+    return false;
+}
+
 /* An export's value: its function, or its binding's global boxed by its type. An uninitialized
  * binding is a ReferenceError, as reading it in its module would be. */
 static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_namespace_entry *entry, ta_binary64 *value)

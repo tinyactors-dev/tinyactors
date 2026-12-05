@@ -26,7 +26,8 @@ const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_fr
 void ta_tree_case_table(const ta_tree_case **cases)
 {
     const ta_tree_cases *families[] = {&ta_tree_frame_cases, &ta_tree_expression_cases, &ta_tree_statement_cases,
-                                       &ta_tree_pattern_cases, &ta_tree_function_cases, &ta_tree_class_cases};
+                                       &ta_tree_pattern_cases, &ta_tree_function_cases, &ta_tree_class_cases,
+                                       &ta_tree_module_cases};
     for (uint32_t symbol = 0; symbol < TA_GRAMMAR_SYMBOL_COUNT; ++symbol) cases[symbol] = NULL;
     for (size_t family = 0; family < sizeof families / sizeof families[0]; ++family)
         for (uint32_t row = 0; row < families[family]->count; ++row) {
@@ -670,6 +671,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
      * its captures (body->lexical). */
     const ta_function *source = body->generic_source ? body->generic_source : function;
     const ta_lexical *lexical = body->lexical;
+    if (source->evaluator) return ta_tree_evaluator(unit, reader, body);
     /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). */
     if (source->script && !body->generic_source) return ta_tree_script(unit, reader, body);
     const ta_source_facts *facts = reader->source;

@@ -478,7 +478,8 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_kw_default) deflt = true;
-        ta_module_role role = ta_module_role_of(symbol);
+        /* export default name: the name is the default's value, not a skipped name of an export clause. */
+        ta_module_role role = deflt && symbol == TA_GRAMMAR_identifier ? TA_MODULE_LOWER : ta_module_role_of(symbol);
         if (role == TA_MODULE_SKIP) continue;
         if (role != TA_MODULE_LOWER) return ta_tree_unsupported(lowering, &child, "export = is CommonJS's, not a module's");
         if (!(deflt ? ta_module_default(walk, &child) : ta_module_statement(walk, &child))) return false;
@@ -602,3 +603,87 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     body->function->result_type = TA_VOID;
     return ta_module_lower(unit, &(ta_module_target){reader, body, true});
 }
+
+/* ---- import()'s bodies (ta_plan_dynamic_imports). */
+
+/* An evaluator: unless its flag says the module is evaluated, it marks it so (before its
+ * dependencies, which closes a cycle as InnerModuleEvaluation does), runs the evaluators of the
+ * dependencies the start leaves, then the module's steps. Then it returns the namespace object when
+ * the module is a namespace module, else undefined. The refusal traps. */
+bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
+{
+    const ta_function *source = body->generic_source ? body->generic_source : body->function;
+    ta_writer *writer = &body->writer;
+    if (source->evaluator == TA_EVALUATOR_REFUSAL) {
+        ta_write_byte(writer, TA_OP_UNREACHABLE);
+        ta_write_byte(writer, TA_OP_END);
+        return !writer->failed;
+    }
+    ta_program *program = body->program;
+    uint32_t module = source->source;
+    const ta_module_plan *plan = &program->plans[module];
+    if (plan->evaluated) {
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, plan->evaluated - 1);
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+        ta_empty_block(writer, TA_OP_IF);
+        ta_integer(writer, 1);
+        ta_index_instruction(writer, TA_OP_GLOBAL_SET, plan->evaluated - 1);
+        for (const ta_dependency *d = plan->dependency; d; d = d->next) {
+            if (!program->plans[d->source].evaluated) continue;
+            ta_call_definition(body, program->plans[d->source].evaluator - 1);
+            ta_write_byte(writer, TA_OP_DROP);
+        }
+        ta_place at = {reader->compilation, program->sources[module], module, 0};
+        if (plan->first && !ta_module_lower(unit, &(ta_module_target){&at, body, false})) return false;
+        ta_write_byte(writer, TA_OP_END);
+    }
+    const ta_module_binding *namespace = program->namespace_target[module] ?
+        ta_own_binding(program, module, ta_text("namespace")) : NULL;
+    if (namespace) {
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, namespace->index);
+        if (namespace->type != TA_DYNAMIC) ta_box_value(body, namespace->type);
+    } else ta_dynamic_constant(writer, TA_VOID);
+    ta_write_byte(writer, TA_OP_END);
+    return !writer->failed;
+}
+
+/* A definition as a value: its one closure (ta_tree_function_value's). */
+static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t definition, uint32_t site)
+{
+    ta_program *program = lowering->program;
+    if (!ta_address_definition(program, definition)) return 0;
+    ta_ir *ir = &lowering->ir;
+    int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
+    uint32_t value = !program->linked ? ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}) :
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
+            .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN}),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})}, 2}});
+    return ta_ir_box(ir, value, site);
+}
+
+/* import(specifier): dynamicImport(the namespace module's evaluator, the refusal), a promise of the
+ * module's namespace object (the helper's text, imports.c). */
+static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_program *program = lowering->program;
+    uint32_t source = lowering->place->source_index;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    const ta_dynamic_import *entry = program->dynamic_imports;
+    while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
+    uint32_t helper = program->import_helper ? ta_find_function(program, program->import_helper - 1, ta_text("dynamicImport")) : UINT32_MAX;
+    if (entry == NULL || helper == UINT32_MAX || !program->plans[entry->namespace].evaluator || !program->import_refusal)
+        return ta_tree_unsupported(lowering, &frame->node, "import() outside the inventory");
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    uint32_t arguments[2] = {
+        ta_tree_definition_value(lowering, program->plans[entry->namespace].evaluator - 1, site),
+        ta_tree_definition_value(lowering, program->import_refusal - 1, site)};
+    if (!arguments[0] || !arguments[1]) return false;
+    frame->visit = TA_TREE_NONE;
+    return ta_tree_push(lowering, ta_ir_call_definition(&lowering->ir, (ta_ir_call_definition_fields){.definition = helper,
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 2}}));
+}
+
+static const ta_tree_case ta_tree_module_rows[] = {
+    {TA_GRAMMAR_import_expression, TA_TREE_OPAQUE, ta_tree_import_call, NULL},
+};
+const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};

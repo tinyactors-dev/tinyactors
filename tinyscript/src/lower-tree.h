@@ -76,6 +76,7 @@ extern const ta_tree_cases ta_tree_pattern_cases;
 extern const ta_tree_cases ta_tree_function_cases;
 extern const ta_tree_cases ta_tree_class_cases;
 extern const ta_tree_cases ta_tree_frame_cases;
+extern const ta_tree_cases ta_tree_module_cases; /* import() (lower-tree-module.c). */
 
 /* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
  * of the function being lowered, or a top-level function it calls directly. */
@@ -479,6 +480,8 @@ bool ta_tree_module(const ta_tree_unit *unit, ta_place *place, ta_body *body);
  * (ECMA-262 16.1.7), then its statements, or its declarations only (declarations_only). Its
  * top-level bindings are the realm's, read and written by name as module bindings are by global. */
 bool ta_tree_script(const ta_tree_unit *unit, ta_place *place, ta_body *body);
+/* An import()'s generated body (ta_function.evaluator): a module's evaluator, or the refusal. */
+bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body);
 /* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
 bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read

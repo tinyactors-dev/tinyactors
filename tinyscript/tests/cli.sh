@@ -1103,6 +1103,43 @@ grep -q '^tinyscript: bad-json.js:1:17: syntax error: ' "$scratch/error"
 printf '%s\n' 'import { missing } from "./lib.js";' > "$scratch/namespace/missing.js"
 if "$binary" run "$scratch/namespace/missing.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: missing.js:1:10: syntax error: import does not name an exported binding$' "$scratch/error"
+# import(): the module is evaluated when the import() runs, in a job, its dependencies first and once;
+# an evaluation that threw rejects again with its error. export default name, and a default
+# anonymous function named default.
+mkdir -p "$scratch/dynamic"
+printf '%s\n' 'console.log("ledger");' 'export let entries = 0;' 'export function post() { return ++entries; }' > "$scratch/dynamic/ledger.js"
+printf '%s\n' 'import { post } from "./ledger.js";' 'console.log("invoice", post());' 'const total = 42;' \
+    'export default total;' 'export const render = (function () { return 1; });' > "$scratch/dynamic/invoice.js"
+printf '%s\n' 'console.log("refund");' 'throw new Error("refund declined");' > "$scratch/dynamic/refund.js"
+printf '%s\n' 'export default (function () {});' > "$scratch/dynamic/handler.js"
+cat > "$scratch/dynamic/index.js" <<'JS'
+console.log("start");
+const first = import("./invoice.js");
+console.log("end");
+first.then((invoice) => import("./invoice.js").then((again) => {
+  console.log(invoice === again, invoice.default, invoice.render());
+  return import("./handler.js");
+})).then((handler) => {
+  console.log(handler.default.name);
+  return import("./refund.js");
+}).catch((error) => {
+  console.log(error.message);
+  return import("./refund.js");
+}).catch((error) => console.log("again", error.message));
+JS
+test "$("$binary" run "$scratch/dynamic/index.js")" = 'start
+end
+ledger
+invoice 1
+true 42 1
+default
+refund
+refund declined
+again refund declined'
+test "$("$binary" run --script "$scratch/dynamic/index.js")" = "$("$binary" run "$scratch/dynamic/index.js")"
+printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
+if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"
 printf '%s\n' 'export default null;' > "$scratch/script-export.js"
 if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"

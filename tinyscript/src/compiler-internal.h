@@ -110,7 +110,17 @@ typedef struct {
     ta_module_step *first, *last;
     ta_dependency *dependency, *last_dependency;
     bool awaits; /* The module's top level awaits ([[HasTLA]], ta_top_level_await). */
+    /* A module evaluated only when an import() asks for it (ta_plan_dynamic_imports): one-based, its
+     * evaluator function and the global that marks it evaluated; 0 for a module the start evaluates. */
+    uint32_t evaluator, evaluated;
 } ta_module_plan;
+
+/* An import() of a module (ECMA-262 13.3.10): where it is, and the namespace module of what it loads. */
+typedef struct ta_dynamic_import {
+    struct ta_dynamic_import *next;
+    uint32_t source, offset;
+    uint32_t namespace; /* The generated namespace module of the imported module. */
+} ta_dynamic_import;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or one of these (a visitor adds its key to TA_CALL_VISITOR). */
@@ -161,6 +171,9 @@ typedef struct {
     uint32_t namespace_count;
     ta_bytes namespace_section; /* tinyscript.namespace's body after its version (ta_image.namespaces). */
     ta_bytes position_section; /* tinyscript.positions's body after its version (ta_image.positions). */
+    ta_dynamic_import *dynamic_imports;
+    uint32_t import_helper; /* One-based: the generated module whose dynamicImport an import() calls. */
+    uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. addressed and table_functions are sized once the closures
      * are known. */
@@ -343,6 +356,10 @@ bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32
 /* offset: the statement's start, where a refusal without a node of its own points. */
 typedef struct { ta_compilation *compilation; const ta_source_tree *tree; ta_program *program; uint32_t offset; } ta_module_reader;
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
+/* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
+bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
+/* Whether the entry's static imports reach source (the start links and evaluates it). */
+bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t source);
 /* An export statement: handled is set when it was all of the statement (no declaration follows). */
 bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement, bool *handled);
 bool ta_add_export(const ta_module_reader *reader, ta_export_entry entry);

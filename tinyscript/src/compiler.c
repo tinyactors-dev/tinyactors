@@ -519,7 +519,7 @@ static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, cons
     return compilation->status;
 }
 
-static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
+static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, ta_program **made)
 {
     ta_tinyscript_compiler *compiler = compile->compiler;
     const ta_tinyscript_compile_request *request = compile->request;
@@ -553,6 +553,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
+    *made = program;
     program->scratch = &compilation.arena;
     program->literal_base = compile->literal_base;
     program->linked = compile->linked;
@@ -674,6 +675,21 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     return TA_TINYSCRIPT_OK;
 }
 
+
+/* An early error in a module only an import() reaches rejects that import() when it runs, which is
+ * not built: the program is refused, not reported invalid. */
+static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
+{
+    ta_program *program = NULL;
+    ta_tinyscript_status status = ta_compile_program(compile, &program);
+    ta_tinyscript_diagnostic *diagnostic = &compile->result->diagnostic;
+    if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
+        !ta_statically_reached(program, compile->request->entry_source, diagnostic->source)) {
+        diagnostic->message = "an import()ed module with an early error rejects its import(), which is not supported";
+        status = TA_TINYSCRIPT_UNSUPPORTED;
+    }
+    return status;
+}
 
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result)

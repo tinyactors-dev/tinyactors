@@ -62,11 +62,11 @@ for test in "$@"; do
     : > "$program"
     : > "$work/segments"
     lines=0
-    if test "$module" = yes; then
-        for fixture in "$(dirname "$source")"/*_FIXTURE.js "$(dirname "$source")"/*_FIXTURE.json; do
-            test -f "$fixture" && ln -s "$fixture" "$work/case/"
-        done
-    else
+    # A module, or a script's import(), finds its fixtures beside it.
+    for fixture in "$(dirname "$source")"/*_FIXTURE.js "$(dirname "$source")"/*_FIXTURE.json; do
+        test -f "$fixture" && ln -s "$fixture" "$work/case/"
+    done
+    if test "$module" != yes; then
         # INTERPRETING.md: a strict run starts the test with the directive.
         printf '"use strict";\n' > "$program"
         lines=1
