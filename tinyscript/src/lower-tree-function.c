@@ -228,7 +228,7 @@ uint32_t ta_tree_member_closure(ta_tree_lowering *lowering, const ta_tree_member
     ta_program *program = lowering->program;
     if (site->id == 0 || site->id > program->closure_count) return 0;
     const ta_lexical *fn = program->closures[site->id - 1];
-    if (fn->owner != lowering->body->owner || fn->fields) return 0;
+    if (fn->owner != lowering->body->owner) return 0;
     return ta_tree_closure_new(lowering, site);
 }
 
@@ -246,6 +246,15 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
         .type = TA_FUNCTION, .arguments = {arguments, 2}});
     if (site->node == NULL) fn->capture_count = 0;
     else closure = ta_tree_capture(lowering, &(ta_tree_closure_site){fn, site->node, closure});
+    /* A class constructor's instance fields: the list of their keys and initializers, a cell its
+     * class made (lowering->fields_cell), captured after the others under the name class.fields. */
+    if (closure != 0 && fn->fields != NULL && lowering->fields_cell != 0) {
+        if (fn->captures == NULL) return 0;
+        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("class.fields")};
+        uint32_t cell[2] = {closure, ta_tree_cell_handle(lowering, lowering->fields_cell - 1)};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {cell, 2}});
+    }
     /* A method that reads super has one cell more, last: its home object, which installing the
      * method fills (ta_install_home). */
     if (closure != 0 && fn->home) {

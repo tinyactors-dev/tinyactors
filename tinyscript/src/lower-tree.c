@@ -356,7 +356,13 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
     uint32_t base = lowering->body->generic_source ? 1 : 0;
     uint32_t scope = resolved->functions[lowering->function].scope;
-    for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+    /* A field's initializer (not a static block's) returns its value. Its value node may be a
+     * function of its own (an arrow, a function expression), which resolve records at the same
+     * start: that function's parameters are its own, and the initializer creates its closure. */
+    const ta_lexical *lexical = lowering->body->lexical;
+    bool initializer = lexical != NULL && lexical->initializer && !lexical->static_block;
+    for (uint32_t binding = initializer ? TA_RESOLVE_NONE : resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE;
+         binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (entry->kind != TA_BIND_PARAMETER) continue;
         /* A name a pattern, a default or a rest binds is the prologue's (lower-tree-function.c); a
@@ -378,11 +384,13 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * whose value it returns. */
     tinyparse_tree_cursor_storage body = *declaration;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&body;
-    bool arrow = ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arrow_function, expression = false;
+    bool arrow = !initializer && ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arrow_function, expression = initializer;
     if (arrow) {
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
         while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arrow_body)
             if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return 0;
+    } else if (initializer) {
+        /* A field's initializer: its value, returned (lower-tree-class.c). */
     } else if (!ta_goto_field(lowering->syntax, cursor, TA_GRAMMAR_FIELD_body)) return 0;
     if (arrow) {
         if (!ta_goto_field(lowering->syntax, (tinyparse_tree_cursor *)&body, TA_GRAMMAR_FIELD_body)) return 0;
@@ -490,7 +498,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
         source->script ? "script function" : source->names_arguments ? "function naming arguments" :
         function->local_count != 0 ? "function with locals before its body" :
         lexical && !member && (lexical->method || lexical->home) ? "method" :
-        lexical && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :
+        lexical && !member && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :
         lexical && !member && lexical->implicit_derived ? "derived class constructor" :
         body->generic_source && !member && source->callable_kind >= TA_JS_CLASS ? "class used as a value" :
         body->generic_source && body->library ? "library function used as a value" : NULL;

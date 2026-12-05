@@ -121,6 +121,7 @@ struct ta_tree_lowering {
     const char *early; /* A message a case refused with (ta_tree_early_error, ta_tree_unsupported), reported at refused, */
     ta_tinyscript_status early_status; /* with this status. */
     uint32_t this_cell; /* A derived constructor's this: its cell's local + 1, or 0 (lower-tree-class.c). */
+    uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
@@ -194,7 +195,11 @@ bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t
 /* lower-tree-class.c. What a nested function is to its class: a method (of a class, or of an
  * object literal), the explicit constructor, or the default one, whose node is the class itself;
  * none for every other function. */
-typedef enum { TA_TREE_MEMBER_NONE, TA_TREE_MEMBER_METHOD, TA_TREE_MEMBER_CONSTRUCTOR, TA_TREE_MEMBER_DEFAULT } ta_tree_member_kind;
+typedef enum {
+    TA_TREE_MEMBER_NONE, TA_TREE_MEMBER_METHOD, TA_TREE_MEMBER_CONSTRUCTOR, TA_TREE_MEMBER_DEFAULT,
+    TA_TREE_MEMBER_INITIALIZER, /* A field's value, an expression its unit returns. */
+    TA_TREE_MEMBER_BLOCK, /* A static block. */
+} ta_tree_member_kind;
 typedef struct {
     const ta_syntax *syntax;
     ta_reader *reader;
