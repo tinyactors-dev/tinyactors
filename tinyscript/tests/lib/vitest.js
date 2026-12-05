@@ -7,10 +7,12 @@
 // line, ✓ or ×, its failure on the next; the runner's finish() prints the
 // summary and throws when a test failed, so the program exits 1.
 //
-// Not here yet: async tests, fake timers and vi.waitFor, which need
-// promises (packet p2-async); module mocking (vi.mock); snapshots.
-// Tinyscript has no rest parameters or arguments object, so a mock records
-// at most eight arguments and drops trailing undefined ones.
+// A test or hook that returns a promise is awaited: the tests after it, and
+// the hooks and summary of the describe around it, wait for it in order, as
+// vitest runs them. The promise jobs run when the module's evaluation ends,
+// so finish() sees every test that waits only on promises. Not here yet:
+// fake timers and vi.waitFor; module mocking (vi.mock); snapshots. A mock
+// records at most eight arguments and drops trailing undefined ones.
 
 class AssertionError extends Error {
     constructor(message) {
@@ -19,7 +21,50 @@ class AssertionError extends Error {
     }
 }
 
-const state = {path: [], scopes: [], passed: 0, failed: 0, skipped: 0, spies: []};
+const state = {path: [], scopes: [], passed: 0, failed: 0, skipped: 0, spies: [], pending: undefined};
+
+function thenable(value) {
+    return isObject(value) && typeof value.then === "function";
+}
+
+// The work waiting, until it settles: a hook's rejection there counts as a failure.
+function track(promise) {
+    const tracked = promise.then(() => {
+        if (state.pending === tracked) state.pending = undefined;
+        return undefined;
+    }, (error) => {
+        if (state.pending === tracked) state.pending = undefined;
+        state.failed += 1;
+        console.log("× " + (state.path.length === 0 ? "hook" : label("hook")));
+        console.log("  → " + failure(error));
+        return undefined;
+    });
+    state.pending = tracked;
+}
+
+// Runs step now, or after the work already waiting, so tests keep their order.
+function schedule(step) {
+    if (state.pending !== undefined) {
+        track(state.pending.then(step));
+        return;
+    }
+    const result = step();
+    if (thenable(result)) track(result);
+}
+
+// Calls each hook in turn; a hook that returns a promise is awaited before the next.
+function runHooks(list, index) {
+    for (let at = index; at < list.length; at++) {
+        const result = list[at]();
+        if (thenable(result)) return result.then(() => runHooks(list, at + 1));
+    }
+    return undefined;
+}
+
+// then, or at once for a value that is not a promise.
+function after(value, step) {
+    return thenable(value) ? value.then(step) : step(value);
+}
 
 function joined(parts, separator) {
     let result = "";
@@ -38,6 +83,7 @@ function show(value, depth) {
     if (typeof value === "string") return JSON.stringify(value);
     if (typeof value === "bigint") return String(value) + "n";
     if (typeof value === "function") return value.mock ? "[MockFunction]" : "[Function]";
+    if (asymmetric(value)) return value.toString();
     if (typeof value !== "object" || value === null) return Object.is(value, -0) ? "-0" : String(value);
     if (value instanceof Error) return value.name + ": " + value.message;
     if (level > 3) return Array.isArray(value) ? "[Array]" : "[Object]";
@@ -63,7 +109,12 @@ function definedKeys(value, strict) {
     return keys;
 }
 
+function asymmetric(value) {
+    return isObject(value) && typeof value.asymmetricMatch === "function";
+}
+
 function equals(left, right, strict) {
+    if (asymmetric(right)) return right.asymmetricMatch(left);
     if (Object.is(left, right)) return true;
     if (!isObject(left) || !isObject(right)) return false;
     if (Array.isArray(left) !== Array.isArray(right)) return false;
@@ -85,6 +136,7 @@ function equals(left, right, strict) {
 
 // toMatchObject: every property of the pattern, recursively, arrays element by element.
 function matches(actual, pattern) {
+    if (asymmetric(pattern)) return pattern.asymmetricMatch(actual);
     if (!isObject(pattern) || !isObject(actual)) return equals(actual, pattern, false);
     if (Array.isArray(pattern)) {
         if (!Array.isArray(actual) || actual.length !== pattern.length) return false;
@@ -229,8 +281,132 @@ function assertion(actual, negated) {
     return matchers;
 }
 
+// expect(promise).resolves and .rejects: each matcher waits for the promise and
+// returns a promise of its check, which a test awaits.
+function settled(actual, rejects, negated) {
+    const matchers = {};
+    for (const name of Object.keys(assertion(undefined, negated))) {
+        if (name === "not") continue;
+        matchers[name] = (a0, a1) => Promise.resolve(actual).then(
+            (value) => {
+                if (rejects) throw new AssertionError("expected promise to reject, it resolved to " + show(value));
+                return assertion(value, negated)[name](a0, a1);
+            },
+            (error) => {
+                if (!rejects) throw new AssertionError("expected promise to resolve, it rejected with " + show(error));
+                /* rejects.toThrow matches the reason as toThrow matches what a function throws. */
+                return assertion(name === "toThrow" ? () => { throw error; } : error, negated)[name](a0, a1);
+            });
+    }
+    if (!negated) matchers.not = settled(actual, rejects, true);
+    return matchers;
+}
+
 export function expect(actual) {
-    return assertion(actual, false);
+    const matchers = assertion(actual, false);
+    matchers.resolves = settled(actual, false, false);
+    matchers.rejects = settled(actual, true, false);
+    return matchers;
+}
+
+function constructorMatches(value, constructor) {
+    if (constructor === String) return typeof value === "string" || value instanceof String;
+    if (constructor === Number) return typeof value === "number" || value instanceof Number;
+    if (constructor === Boolean) return typeof value === "boolean" || value instanceof Boolean;
+    if (constructor === BigInt) return typeof value === "bigint";
+    if (constructor === Symbol) return typeof value === "symbol";
+    if (constructor === Function) return typeof value === "function";
+    if (constructor === Object) return typeof value === "object" && value !== null;
+    return value instanceof constructor;
+}
+
+// expect.any(Constructor) and expect.anything(), matched inside toEqual, toMatchObject and toHaveBeenCalledWith.
+expect.any = function (constructor) {
+    if (typeof constructor !== "function") throw new TypeError("expect.any needs a constructor, got " + show(constructor));
+    return {
+        asymmetricMatch: (value) => constructorMatches(value, constructor),
+        toString: () => "Any<" + String(constructor.name) + ">",
+    };
+};
+
+expect.anything = function () {
+    return {asymmetricMatch: (value) => value !== undefined && value !== null, toString: () => "Anything"};
+};
+
+// assert: chai's assert as vitest exports it, its common members.
+function fail(message, fallback) {
+    throw new AssertionError(message === undefined ? fallback : String(message));
+}
+
+export function assert(value, message) {
+    if (!value) fail(message, "expected " + show(value) + " to be truthy");
+}
+
+assert.ok = assert;
+assert.isOk = assert;
+assert.notOk = (value, message) => { if (value) fail(message, "expected " + show(value) + " to be falsy"); };
+assert.isTrue = (value, message) => { if (value !== true) fail(message, "expected " + show(value) + " to be true"); };
+assert.isFalse = (value, message) => { if (value !== false) fail(message, "expected " + show(value) + " to be false"); };
+assert.isDefined = (value, message) => { if (value === undefined) fail(message, "expected value to be defined"); };
+assert.isUndefined = (value, message) => { if (value !== undefined) fail(message, "expected " + show(value) + " to be undefined"); };
+assert.isNull = (value, message) => { if (value !== null) fail(message, "expected " + show(value) + " to be null"); };
+assert.isNotNull = (value, message) => { if (value === null) fail(message, "expected value not to be null"); };
+assert.equal = (actual, expected, message) => {
+    if (actual != expected) fail(message, "expected " + show(actual) + " to equal " + show(expected));
+};
+assert.notEqual = (actual, expected, message) => {
+    if (actual == expected) fail(message, "expected " + show(actual) + " not to equal " + show(expected));
+};
+assert.strictEqual = (actual, expected, message) => {
+    if (!Object.is(actual, expected)) fail(message, "expected " + show(actual) + " to be " + show(expected));
+};
+assert.notStrictEqual = (actual, expected, message) => {
+    if (Object.is(actual, expected)) fail(message, "expected " + show(actual) + " not to be " + show(expected));
+};
+assert.deepEqual = (actual, expected, message) => {
+    if (!equals(actual, expected, false)) fail(message, "expected " + show(actual) + " to deeply equal " + show(expected));
+};
+assert.notDeepEqual = (actual, expected, message) => {
+    if (equals(actual, expected, false)) fail(message, "expected " + show(actual) + " not to deeply equal " + show(expected));
+};
+assert.include = (haystack, needle, message) => {
+    let found = false;
+    if (typeof haystack === "string") found = haystack.includes(needle);
+    else for (const item of haystack) if (item === needle) found = true;
+    if (!found) fail(message, "expected " + show(haystack) + " to include " + show(needle));
+};
+assert.lengthOf = (value, length, message) => {
+    if (value.length !== length) fail(message, "expected " + show(value) + " to have length " + String(length));
+};
+assert.instanceOf = (value, constructor, message) => {
+    if (!(value instanceof constructor)) fail(message, "expected " + show(value) + " to be an instance of " + String(constructor.name));
+};
+assert.throws = (body, expected, message) => {
+    let thrown = false;
+    let error = undefined;
+    try { body(); } catch (caught) { thrown = true; error = caught; }
+    if (!thrown || !thrownMatches(error, expected)) fail(message, "expected function to throw " + show(expected));
+};
+assert.fail = (message) => fail(message, "assert.fail()");
+
+// expectTypeOf checks types only, which TypeScript did before the types were erased: every
+// matcher accepts and returns the chain again.
+function typeChain() {
+    const chain = {};
+    const accept = () => chain;
+    for (const name of ["toEqualTypeOf", "toMatchTypeOf", "toExtend", "toMatchObjectType", "toBeAny", "toBeUnknown",
+        "toBeNever", "toBeFunction", "toBeObject", "toBeArray", "toBeString", "toBeNumber", "toBeBoolean", "toBeBigInt",
+        "toBeSymbol", "toBeNull", "toBeUndefined", "toBeNullable", "toBeVoid", "toBeCallableWith", "toBeConstructibleWith",
+        "toHaveProperty", "toBeTypeOf", "branded", "parameter", "extract", "exclude", "pick", "omit"])
+        chain[name] = accept;
+    for (const name of ["not", "returns", "resolves", "parameters", "constructorParameters", "instance", "items",
+        "thisParameter", "guards", "asserts"])
+        chain[name] = chain;
+    return chain;
+}
+
+export function expectTypeOf() {
+    return typeChain();
 }
 
 // --- describe, it and their hooks ---
@@ -249,68 +425,156 @@ function failure(error) {
     return "thrown: " + show(error);
 }
 
-export function describe(name, body) {
+// describe(name, body), describe(name, options, body) or describe(name, body, options): options.skip
+// skips it, as describe.skip does. Its body runs at once and declares its tests.
+function describeWith(name, body, skip) {
     const outer = scope();
     state.path.push(String(name));
-    state.scopes.push({before: [], after: [], afterAll: [], skip: outer !== undefined && outer.skip});
-    try {
-        body();
-    } finally {
-        const finished = state.scopes.pop();
-        state.path.pop();
-        for (const hook of finished.afterAll) hook();
-    }
-}
-
-describe.skip = function (name, body) {
-    state.path.push(String(name));
-    state.scopes.push({before: [], after: [], afterAll: [], skip: true});
+    const current = {before: [], after: [], afterAll: [], skip: skip || (outer !== undefined && outer.skip)};
+    state.scopes.push(current);
     try {
         body();
     } finally {
         state.scopes.pop();
         state.path.pop();
+        schedule(() => runHooks(current.afterAll, 0));
     }
+}
+
+export function describe(name, second, third) {
+    const options = typeof second === "function" ? third : second;
+    const body = typeof second === "function" ? second : third;
+    describeWith(name, body, isObject(options) && options.skip === true);
+}
+
+describe.skip = function (name, second, third) {
+    describeWith(name, typeof second === "function" ? second : third, true);
 };
+
+// A test's run: the hooks around it, from the outer describe in, its body, then the after
+// hooks back out; each awaited when it returns a promise. It settles to nothing and
+// records the outcome itself.
+function runTest(title, scopes, body) {
+    const before = [];
+    const afterward = [];
+    for (const level of scopes) for (const hook of level.before) before.push(hook);
+    for (let index = scopes.length - 1; index >= 0; index--) for (const hook of scopes[index].after) afterward.push(hook);
+    const passed = () => {
+        state.passed += 1;
+        console.log("✓ " + title);
+        return undefined;
+    };
+    const failed = (error) => {
+        state.failed += 1;
+        console.log("× " + title);
+        console.log("  → " + failure(error));
+        return undefined;
+    };
+    const finishing = (error, threw) => {
+        let cleanup = undefined;
+        try {
+            cleanup = runHooks(afterward, 0);
+        } catch (hookError) {
+            return failed(threw ? error : hookError);
+        }
+        if (thenable(cleanup)) return cleanup.then(() => threw ? failed(error) : passed(), (hookError) => failed(threw ? error : hookError));
+        return threw ? failed(error) : passed();
+    };
+    let outcome = undefined;
+    try {
+        outcome = after(runHooks(before, 0), () => body());
+    } catch (error) {
+        return finishing(error, true);
+    }
+    if (thenable(outcome)) return outcome.then(() => finishing(undefined, false), (error) => finishing(error, true));
+    return finishing(undefined, false);
+}
 
 export function it(name, body) {
     const title = label(name);
     const current = scope();
     if (current !== undefined && current.skip) {
-        state.skipped += 1;
-        console.log("↓ " + title + " [skipped]");
+        schedule(() => {
+            state.skipped += 1;
+            console.log("↓ " + title + " [skipped]");
+            return undefined;
+        });
         return;
     }
-    try {
-        for (const level of state.scopes)
-            for (const hook of level.before) hook();
-        try {
-            const result = body();
-            if (isObject(result) && typeof result.then === "function")
-                throw new Error("async tests need promises, which Tinyscript lacks (packet p2-async)");
-        } finally {
-            for (let index = state.scopes.length - 1; index >= 0; index--)
-                for (const hook of state.scopes[index].after) hook();
-        }
-        state.passed += 1;
-        console.log("✓ " + title);
-    } catch (error) {
-        state.failed += 1;
-        console.log("× " + title);
-        console.log("  → " + failure(error));
-    }
+    const scopes = [];
+    for (const level of state.scopes) scopes.push(level);
+    schedule(() => runTest(title, scopes, body));
 }
 
 it.skip = function (name) {
-    state.skipped += 1;
-    console.log("↓ " + label(name) + " [skipped]");
+    const title = label(name);
+    schedule(() => {
+        state.skipped += 1;
+        console.log("↓ " + title + " [skipped]");
+        return undefined;
+    });
 };
 
 it.todo = function (name) {
-    state.skipped += 1;
-    console.log("↓ " + label(name) + " [todo]");
+    const title = label(name);
+    schedule(() => {
+        state.skipped += 1;
+        console.log("↓ " + title + " [todo]");
+        return undefined;
+    });
 };
 
+// it.each and describe.each: a name per row, printf's %s, %d, %i, %f, %j, %o and %% taken
+// from an array row's items in turn, $key from an object row's; an array row is spread.
+function format(name, row, index) {
+    const items = Array.isArray(row) ? row : [row];
+    let next = 0;
+    let result = "";
+    const text = String(name);
+    for (let at = 0; at < text.length; at++) {
+        const character = text[at];
+        if (character === "%" && at + 1 < text.length) {
+            const code = text[at + 1];
+            if (code === "%") { result += "%"; at++; continue; }
+            if (code === "#") { result += String(index); at++; continue; }
+            if (code === "s" || code === "d" || code === "i" || code === "f" || code === "j" || code === "o" || code === "p") {
+                const value = items[next++];
+                if (code === "s") result += typeof value === "string" ? value : show(value);
+                else if (code === "d" || code === "f") result += String(Number(value));
+                else if (code === "i") result += String(Math.trunc(Number(value)));
+                else if (code === "j") result += JSON.stringify(value);
+                else result += show(value);
+                at++;
+                continue;
+            }
+        }
+        if (character === "$" && isObject(row) && !Array.isArray(row)) {
+            let end = at + 1;
+            while (end < text.length && /[A-Za-z0-9_.]/.test(text[end])) end++;
+            if (end > at + 1) {
+                let value = row;
+                for (const key of text.substring(at + 1, end).split(".")) value = isObject(value) ? value[key] : undefined;
+                result += typeof value === "string" ? value : show(value);
+                at = end - 1;
+                continue;
+            }
+        }
+        result += character;
+    }
+    return result;
+}
+
+function each(declare) {
+    return (table) => (name, body) => {
+        for (let index = 0; index < table.length; index++) {
+            const row = table[index];
+            declare(format(name, row, index), () => Array.isArray(row) ? body.apply(undefined, row) : body(row));
+        }
+    };
+}
+
+it.each = each(it);
+describe.each = each(describe);
 export const test = it;
 
 function hooks() {
@@ -327,7 +591,7 @@ export function afterEach(hook) {
 }
 
 export function beforeAll(hook) {
-    hook();
+    schedule(hook);
 }
 
 export function afterAll(hook) {
@@ -432,6 +696,11 @@ export const vi = {
 // --- The runner's end ---
 
 export function finish() {
+    if (state.pending !== undefined) {
+        const waiting = state.pending;
+        state.pending = undefined;
+        return waiting.then(() => finish());
+    }
     const total = state.passed + state.failed + state.skipped;
     let line = "Tests  ";
     if (state.failed > 0) line += String(state.failed) + " failed | ";
