@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit d563b54b of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
+  <about>tinyscript's work packets at commit 81d5fc66 of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
