@@ -545,6 +545,7 @@ the plan, so update both in one commit):
 | p2-complete | todo | The complete tier |
 | p3-datamodel | done (043887c8) | The SCXML adapter becomes a datamodel |
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
+| p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 

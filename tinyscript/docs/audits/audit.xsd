@@ -1,0 +1,304 @@
+<!--
+  Schema for Tinyscript architecture audits (docs/audits/<subject>-<sha>.xml).
+
+  An audit records verified findings and actionable design proposals for a
+  subsystem at a specific commit, evaluated against explicit project goals:
+
+  - <goals> names the project goals the audit judges against;
+  - <sections> groups findings and proposals for TOC and summary views;
+  - <findings> lists verified observations (strength, weakness, ceiling,
+    oddity, bug) with concrete scenarios and source evidence;
+  - <proposals> lists concrete changes addressing findings, each with at least
+    two alternatives, goal-linked pros and cons per alternative, and an
+    explicit recommendation;
+  - <dropped> optionally records candidates refuted during review.
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/tinyscript/audit" targetNamespace="https://www.tinyactors.dev/ns/tinyscript/audit" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
+
+  <xs:element name="audit">
+    <xs:annotation><xs:documentation>
+      One point-in-time architectural audit of a Tinyscript subsystem at a
+      specific commit.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="non-empty-text"/>
+        <xs:element name="summary" type="paragraphs"/>
+        <xs:element name="scope">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="question" type="non-empty-text" maxOccurs="unbounded"/>
+              <xs:element name="context" type="paragraphs"/>
+              <xs:element name="files" minOccurs="0">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="file" type="non-empty-token" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="goals">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="goal" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="non-empty-text">
+                      <xs:attribute name="id" type="xs:ID" use="required"/>
+                      <xs:attribute name="title" type="non-empty-text" use="required"/>
+                      <xs:attribute name="ref" type="token-list"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="sections">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="section" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="title" type="non-empty-text"/>
+                    <xs:element name="summary" type="non-empty-text"/>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:ID" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="findings">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="finding" type="finding-type" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="proposals">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="proposal" type="proposal-type" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="dropped" minOccurs="0">
+          <xs:annotation><xs:documentation>
+            Candidates examined during adversarial review and dropped, with the
+            reason each did not survive.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="non-empty-text">
+                      <xs:attribute name="title" type="non-empty-text" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:ID" use="required"/>
+      <xs:attribute name="subject" type="non-empty-token" use="required"/>
+      <xs:attribute name="commit" type="commit-sha" use="required"/>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+      <xs:attribute name="status" type="audit-status" use="required"/>
+      <xs:attribute name="supersedes" type="non-empty-token"/>
+
+      <xs:assert test="(: every finding section exists :)         every $f in findings/finding satisfies $f/@section = sections/section/@id"/>
+      <xs:assert test="(: every proposal section exists :)         every $p in proposals/proposal satisfies $p/@section = sections/section/@id"/>
+      <xs:assert test="(: every proposal addresses existing findings :) every $p in proposals/proposal, $id in tokenize(string($p/@addresses)) satisfies $id = findings/finding/@id"/>
+      <xs:assert test="(: every pro/con goal references a declared audit goal :)         every $pt in proposals/proposal/alternative/(pros|cons)/point         satisfies $pt/@goal = goals/goal/@id"/>
+      <xs:assert test="(: addressed findings name what addressed them :)         every $f in findings/finding[@status = 'addressed']         satisfies exists($f/@addressed-by)"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="paragraphs">
+    <xs:sequence>
+      <xs:element name="p" type="non-empty-text" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="finding-type">
+    <xs:sequence>
+      <xs:element name="title" type="non-empty-text"/>
+      <xs:element name="summary" type="non-empty-text"/>
+      <xs:element name="claim" type="paragraphs"/>
+      <xs:element name="scenario" type="non-empty-text"/>
+      <xs:element name="evidence">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="ref" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:simpleContent>
+                  <xs:extension base="non-empty-text">
+                    <xs:attribute name="path" type="non-empty-token" use="required"/>
+                    <xs:attribute name="lines" type="line-range"/>
+                  </xs:extension>
+                </xs:simpleContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="impact" type="non-empty-text"/>
+      <xs:element name="notes" type="non-empty-text" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="section" type="xs:IDREF" use="required"/>
+    <xs:attribute name="kind" type="finding-kind" use="required"/>
+    <xs:attribute name="severity" type="finding-severity" use="required"/>
+    <xs:attribute name="area" type="finding-area" use="required"/>
+    <xs:attribute name="verdict" type="finding-verdict" use="required"/>
+    <xs:attribute name="status" type="finding-status" use="required"/>
+    <xs:attribute name="decisions" type="token-list"/>
+    <xs:attribute name="addressed-by" type="token-list"/>
+  </xs:complexType>
+
+  <xs:complexType name="proposal-type">
+    <xs:sequence>
+      <xs:element name="title" type="non-empty-text"/>
+      <xs:element name="summary" type="non-empty-text"/>
+      <xs:element name="problem" type="paragraphs"/>
+      <xs:element name="alternative" type="alternative-type" minOccurs="2" maxOccurs="unbounded"/>
+      <xs:element name="rationale" type="paragraphs"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="section" type="xs:IDREF" use="required"/>
+    <xs:attribute name="status" type="proposal-status" use="required"/>
+    <xs:attribute name="addresses" type="xs:IDREFS" use="required"/>
+    <xs:attribute name="recommended" type="xs:IDREF" use="required"/>
+    <xs:attribute name="packet" type="non-empty-token"/>
+
+    <xs:assert test="(: recommended must be one of this proposal's own alternatives :)       some $a in alternative satisfies $a/@id = @recommended"/>
+  </xs:complexType>
+
+  <xs:complexType name="alternative-type">
+    <xs:sequence>
+      <xs:element name="title" type="non-empty-text"/>
+      <xs:element name="summary" type="non-empty-text"/>
+      <xs:element name="approach" type="paragraphs"/>
+      <xs:element name="pros" type="tradeoff-list"/>
+      <xs:element name="cons" type="tradeoff-list"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="tradeoff-list">
+    <xs:sequence>
+      <xs:element name="point" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="non-empty-text">
+              <xs:attribute name="goal" type="xs:IDREF" use="required"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="non-empty-text">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[\s\S]*\S[\s\S]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="non-empty-token">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="token-list">
+    <xs:list itemType="non-empty-token"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="commit-sha">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[0-9a-f]{7,40}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="line-range">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="audit-status">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="draft"/>
+      <xs:enumeration value="active"/>
+      <xs:enumeration value="superseded"/>
+      <xs:enumeration value="closed"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="finding-kind">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="strength"/>
+      <xs:enumeration value="weakness"/>
+      <xs:enumeration value="ceiling"/>
+      <xs:enumeration value="oddity"/>
+      <xs:enumeration value="bug"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="finding-severity">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="high"/>
+      <xs:enumeration value="medium"/>
+      <xs:enumeration value="low"/>
+      <xs:enumeration value="info"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="finding-area">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="architecture"/>
+      <xs:enumeration value="frontend"/>
+      <xs:enumeration value="resolve"/>
+      <xs:enumeration value="lowering"/>
+      <xs:enumeration value="ir"/>
+      <xs:enumeration value="types"/>
+      <xs:enumeration value="shapes"/>
+      <xs:enumeration value="backend"/>
+      <xs:enumeration value="prepare"/>
+      <xs:enumeration value="runtime"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="finding-verdict">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="confirmed"/>
+      <xs:enumeration value="plausible"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="finding-status">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="open"/>
+      <xs:enumeration value="accepted"/>
+      <xs:enumeration value="addressed"/>
+      <xs:enumeration value="superseded"/>
+      <xs:enumeration value="wont-fix"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="proposal-status">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="proposed"/>
+      <xs:enumeration value="accepted"/>
+      <xs:enumeration value="rejected"/>
+      <xs:enumeration value="implemented"/>
+      <xs:enumeration value="deferred"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

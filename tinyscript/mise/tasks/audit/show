@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+#MISE description="Render one audit entry (finding, proposal, alternative, goal, or section) in full Markdown"
+#USAGE arg "<id>" help="Entry id (e.g. f-shape-read-deopt, pr-typed-shapes, s-ir-and-backend)"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: the audit containing <id>)"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+id = ENV['usage_id'] || ARGV[0]
+abort 'usage: mise run audit:show <id> [audit]' unless id
+name = ENV['usage_audit'] || ARGV[1]
+Tinyscript::Audits.task { Tinyscript::Audits.render(Tinyscript::Audits.holding(id, name), level: 'entry', entry: id) }

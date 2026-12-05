@@ -11,6 +11,7 @@
 #   mise run callgrind    the same, counted by Callgrind
 #   mise run images       every image the compiler makes, against the base commit's, byte for byte
 #   mise run plan         where the plan stands (status, next, show <packet>)
+#   mise run audit        architecture audits in docs/audits/ (list, check, findings, proposals, show, render)
 #   mise run workspace    an agent's private workspace: an export of origin/main
 #   mise run spec:update  an XQuery Update file applied to the workspace's specification
 #   mise run land         a workspace's change merged, checked on a clean export, pushed

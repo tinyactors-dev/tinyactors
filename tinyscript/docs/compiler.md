@@ -15,6 +15,35 @@ idea of what a compiler does. It does not assume you know WebAssembly or
 Tinyscript's code. Code names such as `ta_compile_module` refer to functions
 in `tinyscript/src/`.
 
+## Goals
+
+The compiler exists to serve five concrete goals:
+
+1. **Speed ahead of QuickJS-ng and significantly ahead of `quickjs-wasi`.**
+   Compiled programs must retire fewer Callgrind instructions than the
+   vendored native QuickJS-ng on every benchmark and corpus workload, and
+   deliver substantially faster wall-clock execution than `quickjs-wasi`
+   (measured with `mise run bench:report`). Ahead-of-time compilation,
+   unboxed scalar representations, register execution, and optional
+   TypeScript typehints are the levers that widen that gap.
+2. **Zero extra session memory.** Compilation work and compiled metadata
+   live in the shared image, never per session. Resident bytes per live
+   session stay at or below QuickJS in the same SCXML host, and hibernated
+   sessions hold zero engine bytes.
+3. **High-conformance strict JavaScript and erasable TypeScript.** Target
+   over 99% pass rate on strict-mode test262, 191/191 W3C SCXML fixtures,
+   and unmodified real-world packages (`zod`, `xstate`, Pi), with
+   compilation transparent to guest code: no observable behavioral
+   difference between ahead-of-time and runtime compilation, and valid
+   erasable TypeScript never fails because of a type annotation.
+4. **Fast, freestanding runtime compilation.** The same compiler runs
+   inside live invocations (`eval`, `new Function`, dynamic `import()`,
+   `tinyscript:compiler`) using only a caller-supplied workspace arena with
+   no heap allocator of its own, bounded memory, and low latency.
+5. **Compact, spec-driven C11.** Keep the compiler auditable and
+   deterministic by generating IR definitions, grammar enums, protocol
+   drivers, and tables from `spec/tinyscript.xml` and tinyparse grammars.
+
 ## The whole path in one picture
 
 ```
@@ -665,6 +694,89 @@ functions, so it needs no tree. Tinyscript infers across calls, has the
 parser's tree for free, and must run fewer instructions than QuickJS-ng.
 The IR is also where constant folding, removing dead branches and
 inlining go.
+
+## Pushing performance far past `quickjs-wasi`
+
+`quickjs-wasi` runs a dynamic bytecode interpreter compiled to WebAssembly:
+every JavaScript operation pays WebAssembly-hosted interpreter dispatch,
+dynamic value tagging, and runtime property lookup. Tinyscript already
+beats QuickJS-ng natively on numeric workloads by compiling to unboxed
+scalars and prepare-time register blocks, but the [compiler
+audit](audits/compiler-d1169c6c.xml) identifies five concrete paths to turn
+that modest edge into a large, consistent performance lead over
+`quickjs-wasi` (and native QuickJS-ng) on real-world JavaScript and
+TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
+
+1. **A compact freestanding SSA/register mid-level IR.** Today `ta_ir`
+   mirrors stack-based WebAssembly over mutable locals with no dataflow or
+   liveness, forcing `prepare.c` to reverse-engineer 8-operation register
+   windows out of flat stack bytecode. Introducing a flat, arena-allocated
+   SSA/CFG IR unlocks sparse conditional constant propagation, global value
+   numbering, loop-invariant code motion (hoisting property, length, and
+   type guards out of loops), redundant box/unbox cancellation, small-leaf
+   inlining, and linear-scan register allocation. Emitting Tinyscript's
+   register bytecode directly removes `prepare.c`'s 8-operation window
+   ceiling while keeping a clean WebAssembly module backend.
+2. **Typehint-driven specialization with guarded unboxing.** Today object
+   shapes predict only slot ordinals (dropping primitive field types),
+   `TA_INTRINSIC_SHAPE_READ` is omitted from `wasm.c`'s register-block
+   table (so adding an object type annotation kicks property reads out of
+   register blocks), shapes stop at call/return/index boundaries, and local
+   primitive annotations are erased. Extending shapes to carry predicted
+   field value types (`number`, `boolean`, `string`, nested shape),
+   propagating shapes and scalar hints through function summaries, return
+   types, locals, and typed arrays (`number[]`), and emitting guarded
+   unboxed loads inside register loops lets typed TypeScript run at near
+   native unboxed speed while preserving 100% erasable-TS soundness via
+   deopt fallback.
+3. **Specialized calling conventions for closures, methods, and recursion.**
+   Every closure, class method, callback, and indirect call currently goes
+   through `ta_generic_entry`, boxing all arguments into `TA_DYNAMIC` and
+   padding every call to a module-wide `program->arity` (inflated to 16 if
+   any source mentions `.apply` or `.bind`). Replacing global padding with
+   per-arity or operand-stack-slice varargs, giving class methods and
+   closures typed fast entries with monomorphic inline caches, and settling
+   direct self- and mutual-recursion summaries via fixpoint brings unboxed
+   speed to object-oriented and functional TypeScript (such as `xstate` and
+   `zod`).
+4. **Single-tree front end and compile-time hygiene.** Retiring the legacy
+   `ta_token[]` array completely eliminates double-parsing of every source
+   file and cross-module `ta_tree_hold` thrashing; precompiling embedded
+   `Array.prototype.ts` visitors removes runtime visitor parsing; resolving
+   binding types before emission eliminates whole-function retry-by-relowering;
+   and reusing temporary locals prevents real-world functions from hitting
+   `TA_MAX_LOCALS` or starving `prepare.c`'s register-block constant pool.
+5. **Direct host WebAssembly execution.** In environments that already ship
+   a JIT-compiling WebAssembly engine—the exact Node.js and browser hosts
+   where `quickjs-wasi` runs—executing Tinyscript's typed WebAssembly
+   modules directly on the host WebAssembly runtime eliminates interpreter
+   dispatch altogether. Where `quickjs-wasi` interprets dynamic bytecode
+   inside WebAssembly, type-specialized Tinyscript functions compile down
+   to host machine code.
+
+## Audits
+
+Point-in-time architectural audits live in `docs/audits/` as XML documents
+validated against [`docs/audits/audit.xsd`](audits/audit.xsd) (XSD 1.1).
+Each audit records verified findings (with concrete scenarios and source
+references) alongside design proposals—each proposal requires at least two
+alternatives with goal-linked pros and cons and an explicit recommendation.
+
+- [`docs/audits/compiler-d1169c6c.xml`](audits/compiler-d1169c6c.xml) —
+  compiler architecture audit at `d1169c6c` (2026-12-05), feeding work packet
+  `p4-compiler-refactor` in `spec/tinyscript.xml`.
+
+Common audit commands (powered by `sxml`, run from `tinyscript/`):
+
+- `mise run audit` — overview of the newest audit (counts, sections, proposals)
+- `mise run audit:list` — list all audits in `docs/audits/`
+- `mise run audit:check` — validate every audit against `docs/audits/audit.xsd`
+- `mise run audit:findings [--kind ...] [--severity ...] [--area ...] [--status ...]` — filter findings
+- `mise run audit:proposals [--status ...]` — list proposals and recommended alternatives
+- `mise run audit:goals` — list project goals and how alternatives weigh against them
+- `mise run audit:refs <id>` — show cross-references for a finding, proposal, alternative, goal, or section
+- `mise run audit:show <id>` — render one entry in full Markdown
+- `mise run audit:render [--level toc|summary|full|entry] [--entry <id>] [--output <file>]` — render an audit as Markdown at the chosen detail level
 
 ## Words used here
 

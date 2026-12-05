@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+#MISE description="Show an overview of a Tinyscript audit (counts, sections, proposals)"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: newest in docs/audits/)"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+name = ENV['usage_audit'] || ARGV[0]
+Tinyscript::Audits.task { Tinyscript::Audits.query(Tinyscript::Audits.file(name), action: 'overview') }

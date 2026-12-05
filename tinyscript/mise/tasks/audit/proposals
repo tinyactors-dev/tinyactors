@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+#MISE description="List proposals and their alternatives (with recommended marked) in a Tinyscript audit"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: newest in docs/audits/)"
+#USAGE flag "--status <status>" help="Filter by status: proposed, accepted, rejected, implemented, deferred"
+#USAGE flag "--section <id>" help="Filter by section id"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+name = ENV['usage_audit']
+Tinyscript::Audits.task do
+  Tinyscript::Audits.query(
+    Tinyscript::Audits.file(name),
+    action: 'proposals',
+    status: ENV['usage_status'] || '',
+    section: ENV['usage_section'] || ''
+  )
+end

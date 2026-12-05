@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+#MISE description="Show cross-references for a finding, proposal, alternative, goal, or section id in an audit"
+#USAGE arg "<id>" help="Entry id (finding, proposal, alternative, goal, or section)"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: the audit containing <id>)"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+id = ENV['usage_id'] || ARGV[0]
+abort 'usage: mise run audit:refs <id> [audit]' unless id
+name = ENV['usage_audit'] || ARGV[1]
+Tinyscript::Audits.task { Tinyscript::Audits.query(Tinyscript::Audits.holding(id, name), action: 'refs', id: id) }

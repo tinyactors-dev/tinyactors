@@ -1,0 +1,626 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<audit xmlns="https://www.tinyactors.dev/ns/tinyscript/audit"
+       id="compiler-d1169c6c"
+       subject="compiler"
+       commit="d1169c6c"
+       date="2026-12-05"
+       status="active">
+  <title>Tinyscript compiler architecture audit</title>
+
+  <summary>
+    <p>Tinyscript has a solid systems foundation: freestanding arena discipline, iterative zero-recursion passes, a clean unboxed-scalar plus NaN-boxed-dynamic value ABI, strict host-boundary tag validation, spec-generated IR and tables, and a cleanly separated document-order resolve pass. That foundation is well suited to a compact, embeddable JS/TS-to-WASM compiler.</p>
+    <p>As a foundation for aggressive optimization and typehint-driven speed significantly ahead of quickjs-wasi and native QuickJS-ng, the compiler hits three structural ceilings once p1-retire finishes: (1) ta_ir is a WASM-shaped tree over mutable locals with no dataflow or liveness representation, forcing prepare.c to reverse-engineer 8-operation register windows out of stack bytecode; (2) typehints only specialize top-level direct calls with scalar parameters, while object shapes carry no field types, drop out of register blocks on read, and stop at call/return boundaries, and all closures/methods/indirect calls flatten into fixed-width dynamic frames; and (3) half-retired token-compiler artifacts remain load-bearing (double-parsing, global arity inflation, whole-function retry widening, leaked temporary locals, and unchecked raw unbox conversions in ta_ir_represent).</p>
+    <p>All findings below were verified against HEAD (d1169c6c) and cross-examined adversarially. The four proposals establish a concrete blueprint for packet p4-compiler-refactor after test262 crosses 99% and all in-scope language features work.</p>
+  </summary>
+
+  <scope>
+    <question>How solid of a foundation is the Tinyscript compiler architecture?</question>
+    <question>Will it allow us to easily implement optimizations and leverage typehints when available to generate really fast code?</question>
+    <question>What is odd, inconsistent, or hazardous in the current design?</question>
+    <context>
+      <p>Inspected mid-rebuild: p1-retire is doing in tinyscript/README.md (with p1-lower-frame through p1-summaries still listed todo). The legacy token-compiler lowering files (lower-declaration.c, lower-statement.c, lower-builtin.c, lower-function.c, lower-expression.c) have been stripped to small shared helpers, and ta_compile_functions routes every function exclusively through ta_tree_function. Current ratchet counts in tinyscript/tests/counts.txt are cli.failures 549, datamodel.passed 28, embedding.passed 0, fixtures.passed 0, t262.passed 38, transcripts.passed 0, w3c.passed 1.</p>
+      <p>Findings distinguish expected mid-rebuild gaps (such as unlowered async/script/object-literal forms) from structural ceilings that remain even after p1-retire and p1-summaries land.</p>
+    </context>
+    <files>
+      <file>tinyscript/src/compiler.c</file>
+      <file>tinyscript/src/source.c</file>
+      <file>tinyscript/src/resolve.c</file>
+      <file>tinyscript/src/hints.c</file>
+      <file>tinyscript/src/ir.h</file>
+      <file>tinyscript/src/ir.c</file>
+      <file>tinyscript/src/lower-tree.c</file>
+      <file>tinyscript/src/lower-tree-expression.c</file>
+      <file>tinyscript/src/lower-tree-statement.c</file>
+      <file>tinyscript/src/lower-tree-pattern.c</file>
+      <file>tinyscript/src/lower-tree-function.c</file>
+      <file>tinyscript/src/lower-tree-class.c</file>
+      <file>tinyscript/src/lower-function.c</file>
+      <file>tinyscript/src/lower-protocol.c</file>
+      <file>tinyscript/src/wasm.c</file>
+      <file>tinyscript/src/prepare.c</file>
+      <file>tinyscript/src/interpreter.c</file>
+      <file>tinyscript/src/property.c</file>
+      <file>tinyscript/src/realm.c</file>
+      <file>tinyscript/docs/compiler.md</file>
+    </files>
+  </scope>
+
+  <goals>
+    <goal id="g-speed" title="Execution speed far ahead of QuickJS-ng and quickjs-wasi" ref="g-instructions d-instructions">
+      Retire fewer Callgrind instructions than vendored QuickJS-ng on every benchmark and corpus workload, and achieve significantly better wall-clock performance than quickjs-wasi by exploiting ahead-of-time compilation, static typehints, and register execution.
+    </goal>
+    <goal id="g-memory" title="Session memory at or below QuickJS" ref="g-memory d-session-shape">
+      Keep resident bytes per live session at or below QuickJS in the same SCXML host so hosts can hold millions of actors, with zero engine bytes for hibernated sessions and values stored directly rather than as heap images.
+    </goal>
+    <goal id="g-conformance" title="High-conformance strict JS and erasable TS" ref="g-test262 g-w3c g-corpus g-real-code d-transparent-compiler">
+      Pass over 99% of strict-mode test262, 191/191 W3C SCXML fixtures, and unmodified real-world packages (zod, xstate, Pi) while keeping compilation transparent to guest code.
+    </goal>
+    <goal id="g-runtime-compile" title="Fast, bounded-memory freestanding runtime compiler" ref="d-runtime-compiler d-tree-memory">
+      Keep the compiler embeddable inside running invocations (eval, new Function, dynamic import, tinyscript:compiler) with zero heap allocator of its own, predictable workspace usage, and low compile latency.
+    </goal>
+    <goal id="g-simplicity" title="Compact, spec-driven, auditable C11 codebase" ref="d-generate-first d-ir-generated">
+      Maintain a freestanding C11 codebase with strict parameter and arena discipline, generating tables, IR definitions, and drivers from spec/tinyscript.xml rather than duplicating hand-written boilerplate.
+    </goal>
+  </goals>
+
+  <sections>
+    <section id="s-foundation">
+      <title>Foundation strengths and mid-rebuild state</title>
+      <summary>Strong freestanding memory discipline, value ABI, spec generation, and resolve separation; currently mid-rebuild during p1-retire.</summary>
+    </section>
+    <section id="s-ir-and-backend">
+      <title>IR design, optimization ceiling, and the WASM/prepare.c split</title>
+      <summary>ta_ir supports local tree rewrites but lacks dataflow/liveness, and emitting stack WASM forces prepare.c to decompile small register windows back out of bytecode.</summary>
+    </section>
+    <section id="s-typehints-and-shapes">
+      <title>Typehints, object shapes, and calling conventions</title>
+      <summary>Annotations currently specialize only top-level scalar direct calls; shapes drop field types and break register blocks on read, and closures/methods lose all types.</summary>
+    </section>
+    <section id="s-oddities">
+      <title>Architectural oddities, soundness hazards, and technical debt</title>
+      <summary>Half-retired token machinery, unchecked conversions in ta_ir_represent, leaked temporary locals, retry-by-relowering, global arity inflation, and double-parsed visitors.</summary>
+    </section>
+  </sections>
+
+  <findings>
+    <finding id="f-freestanding-memory" section="s-foundation" kind="strength" severity="info" area="architecture" verdict="confirmed" status="accepted" decisions="d-runtime-compiler d-tree-memory">
+      <title>Disciplined freestanding arena and iterative-walk architecture</title>
+      <summary>All compiler stages allocate from a single caller-supplied dual-ended arena and use explicit iterative stacks with zero C recursion.</summary>
+      <claim>
+        <p>The compiler performs no libc allocation of its own. Long-lived compilation tables grow from the arena bottom while per-function walk stacks (TA_TREE_FRAMES = 256, TA_TREE_VALUES = 1024) and IR arrays grow from the top and rewind cleanly at function end.</p>
+        <p>Resolve, lowering, representation conversion, and WASM emission all run as iterative loops, protecting embedders and runtime compilation against C stack overflow on deeply nested inputs.</p>
+      </claim>
+      <scenario>Compiling user or model-generated JavaScript inside an SCXML host or runtime eval/Function call with a fixed workspace buffer returns deterministic TA_TINYSCRIPT_LIMIT diagnostics instead of crashing or leaking heap memory.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree.c" lines="9,471-487">Explicit stack allocations at arena top and rewind after function lowering.</ref>
+        <ref path="tinyscript/src/ir.c" lines="7-31">Arena-backed flat node array growing from top and releasing in ta_ir_end.</ref>
+        <ref path="tinyscript/docs/compiler.md" lines="534-568">Documented dual-stack arena lifetime split across compilation, source, function, and pass.</ref>
+      </evidence>
+      <impact>Directly supports g-runtime-compile and g-memory; any future refactoring must preserve caller-owned arena allocation and iterative walks.</impact>
+    </finding>
+
+    <finding id="f-value-abi" section="s-foundation" kind="strength" severity="info" area="types" verdict="confirmed" status="accepted">
+      <title>Unboxed scalar/handle ABI with NaN-boxed dynamic lane and validated host boundary</title>
+      <summary>Separating f64 numbers, i32 handles/booleans, and i64 NaN-boxed dynamic values gives a fast unboxed path while host export calls strictly validate argument tags.</summary>
+      <claim>
+        <p>Values use three concrete machine representations: unboxed f64 (TA_NUMBER), unboxed i32 handles and booleans, and 64-bit NaN-boxed TA_DYNAMIC words. Host calls into exported functions validate exact arity and value tags against source_signature rather than blindly trusting WASM parameter types.</p>
+      </claim>
+      <scenario>An embedder calling an exported TypeScript function `export function score(n: number): number` pays one boundary tag check and then runs unboxed f64 arithmetic throughout the function body.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/internal.h" lines="16-39,115-119">Type codes and ta_wasm_type mapping to f64, i32, i64, and void.</ref>
+        <ref path="tinyscript/src/realm.c" lines="602-646,822-839">ta_invoke and ta_executor_call validate argument counts and runtime tags against source_signature.</ref>
+      </evidence>
+      <impact>Provides the right representation foundation for g-speed without sacrificing runtime safety at the embedder boundary.</impact>
+    </finding>
+
+    <finding id="f-spec-driven" section="s-foundation" kind="strength" severity="info" area="architecture" verdict="confirmed" status="accepted" decisions="d-generate-first d-ir-generated d-ir-steps">
+      <title>Spec-generated IR, drivers, and explicit grammar coverage gating</title>
+      <summary>IR node kinds, operand rules, emitter steps, and protocol drivers are generated from spec/tinyscript.xml, and the lowering case table doubles as an upfront coverage check.</summary>
+      <claim>
+        <p>Declaring IR node kinds, expected child types, and emission steps in spec/tinyscript.xml (via spec/ir.xsl into build/ir.inc) eliminates hand-written switch duplication between emitter and printer. Before lowering a function, ta_tree_covered walks its subtree against the case table so unsupported syntax fails cleanly with a precise symbol name.</p>
+      </claim>
+      <scenario>Adding or modifying an IR node kind updates its constructor, type rules, printer, and WASM emitter atomically from one specification entry.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/ir.c" lines="90-131">Table-driven operand expectation checking from generated ta_ir_kinds and ta_ir_rules.</ref>
+        <ref path="tinyscript/src/lower-tree.c" lines="514-517">ta_tree_covered checks the entire function subtree against ta_tree_case_table before lowering.</ref>
+      </evidence>
+      <impact>Directly serves g-simplicity and g-conformance by keeping surface coverage explicit and deterministic.</impact>
+    </finding>
+
+    <finding id="f-resolve-separation" section="s-foundation" kind="strength" severity="info" area="resolve" verdict="confirmed" status="accepted" decisions="d-tree-input d-shape-facts">
+      <title>Document-order resolve pass with binary-searched side tables</title>
+      <summary>Lexical scoping, binding capture analysis, call discovery, and shape attachment live in a dedicated 3-walk resolve pass producing compact sorted side tables.</summary>
+      <claim>
+        <p>resolve.c performs three iterative cursor walks (count, declare, resolve) over tinyparse's syntax tree and emits document-order tables (scopes, bindings, references, functions, classes, elements, calls, shapes, members) indexed by start byte via ta_resolve_find.</p>
+      </claim>
+      <scenario>Lowering queries whether a binding is captured into a cell or resolves to a module/local/function without re-implementing JavaScript scoping rules in every construct handler.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/resolve.c" lines="925-948,1046-1095">Iterative declare/resolve walks, capture marking, and binary search lookup ta_resolve_find.</ref>
+      </evidence>
+      <impact>Cleanly decouples lexical semantics from lowering; provides the right home for richer type and summary inference once extended.</impact>
+    </finding>
+
+    <finding id="f-dual-frontend" section="s-oddities" kind="weakness" severity="high" area="frontend" verdict="confirmed" status="open" decisions="d-tree-input d-tree-memory d-delete-token-compiler" addressed-by="p4-compiler-refactor">
+      <title>Dual token-plus-tree front end with double-parsing and cross-module thrashing</title>
+      <summary>ta_scan builds ta_token[] and frees the parse tree; lowering then re-parses each source one at a time while legacy token scans remain load-bearing.</summary>
+      <claim>
+        <p>Despite deleting the token compiler lowering files, ta_scan still flattens every parsed file into ta_token[] via ta_scan_one, runs ta_tree_scan, and immediately frees the parse tree. When lowering runs, ta_tree_hold parses each source a second time and retains only one active parse tree.</p>
+        <p>Because ta_compile_functions walks cross-source callees in DFS order (A calls B calls A), ta_tree_hold can thrash by repeatedly freeing and re-parsing the same modules. Meanwhile ta_token[] stays required by ta_signature, ta_inventory_closures, callee/member prescans, global arity prescans, ASI checks, template sites, and throw-site byte-to-token lookups.</p>
+      </claim>
+      <scenario>Compiling a multi-module package such as xstate (where a 279 KB file costs ~26 MB and ~26 ms per parse) parses every file at least twice and pays extra re-parses whenever call-graph DFS bounces across modules.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/source.c" lines="823-832">ta_scan runs ta_scan_one and ta_tree_scan then calls tinyparse_parser_free.</ref>
+        <ref path="tinyscript/src/lower-tree.c" lines="303-313">ta_tree_hold frees the previous source's parser and re-parses whenever source changes.</ref>
+        <ref path="tinyscript/src/compiler.c" lines="121-191">Cross-source DFS order in ta_compile_functions drives ta_tree_hold switches.</ref>
+        <ref path="tinyscript/src/hints.c" lines="156-229">ta_signature parses function signatures and TS annotations from ta_token[].</ref>
+      </evidence>
+      <impact>Hurts g-runtime-compile (double parse latency and duplicated token memory) and g-simplicity (two parallel syntax representations kept in sync).</impact>
+    </finding>
+
+    <finding id="f-ir-no-dataflow" section="s-ir-and-backend" kind="ceiling" severity="high" area="ir" verdict="confirmed" status="open" decisions="d-typed-ir d-ir-shape" addressed-by="p4-compiler-refactor">
+      <title>ta_ir has zero optimization passes and no SSA, CFG, or liveness representation</title>
+      <summary>ta_ir is a 48-byte-per-node WASM-shaped tree over mutable locals; only ta_ir_represent runs on it, blocking non-local optimizations.</summary>
+      <claim>
+        <p>Every IR producer runs only ta_ir_represent followed immediately by ta_ir_emit. No optimization pass exists on ta_ir today: no constant folding, dead code elimination, copy propagation, LICM, CSE/GVN, local slot coalescing, or inlining.</p>
+        <p>While local tree rewrites (constant folding, dead branch pruning, small leaf inlining) fit ta_ir easily, any optimization across statements or control flow (eliminating redundant box/unbox pairs, hoisting loop-invariant property/length reads, coalescing temporaries, dead-store elimination, type narrowing across branches) must reconstruct dataflow and liveness over nested structured control flow (block, loop, if, br_table, try_table) with mutable local slots.</p>
+      </claim>
+      <scenario>A loop reading `arr.length` or `entry.score` repeatedly, or copying values through compiler temporaries across branches, cannot hoist invariants, eliminate redundant boxing, or reuse dead local slots without a dataflow layer.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/ir.h" lines="11-20">ta_ir_node stores tree links and mutable local index with no use-def, block/CFG, or liveness fields.</ref>
+        <ref path="tinyscript/src/lower-tree.c" lines="480">Only ta_ir_represent and ta_ir_emit run on lowering-&gt;ir.</ref>
+        <ref path="tinyscript/src/lower-tree-module.c" lines="229">Module lowering likewise runs only ta_ir_represent and ta_ir_emit.</ref>
+        <ref path="tinyscript/src/lower-protocol.c" lines="383">Protocol driver lowering likewise runs only ta_ir_represent and ta_ir_emit.</ref>
+      </evidence>
+      <impact>Primary architectural ceiling on g-speed once coverage stabilizes.</impact>
+    </finding>
+
+    <finding id="f-wasm-register-inversion" section="s-ir-and-backend" kind="ceiling" severity="high" area="prepare" verdict="confirmed" status="open" decisions="d-typed-ir" addressed-by="p4-compiler-refactor">
+      <title>Stack-WASM emission forces prepare.c to reverse-engineer tiny register windows</title>
+      <summary>The compiler drops structured IR into stack WASM, and wasm.c/prepare.c then re-validate and pattern-match stack sequences back into 8-operation register blocks.</summary>
+      <claim>
+        <p>docs/compiler.md rejects SSA on the grounds that WASM is a structured stack machine and prepare.c already builds register blocks. In practice, this inverts the pipeline: the compiler throws away expression structure and high-level type/shape knowledge when emitting stack WASM, forcing wasm.c and prepare.c to reconstruct 3-address register operations (ta_prepare_regions), switch return tables (ta_return_table), and 4-instruction NaN-box patterns (packs_word) out of flat bytecode.</p>
+        <p>Prepare-time reconstruction is bounded to small windows (TA_REGION_OPERATIONS = 8, TA_REGION_INSTRUCTIONS = 24, TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128), and any unrecognized intrinsic call terminates block formation.</p>
+      </claim>
+      <scenario>A hot loop containing an unmapped intrinsic (such as SHAPE_READ) or a slightly larger expression tree exceeds prepare.c's window or breaks block construction and silently falls back to the slower stack-machine loop.</scenario>
+      <evidence>
+        <ref path="tinyscript/docs/compiler.md" lines="645-650">Rationale rejecting SSA in favor of stack WASM plus prepare.c register blocks.</ref>
+        <ref path="tinyscript/src/prepare.c" lines="306-392">ta_return_table and ta_prepare_regions reverse-engineer register blocks from decoded WASM.</ref>
+        <ref path="tinyscript/src/wasm.c" lines="464-482,1135-1137">Hardcoded import-to-register-op switch and packs_word 4-instruction pattern matcher.</ref>
+        <ref path="tinyscript/src/runtime.h" lines="13-14,56">TA_REGION_OPERATIONS = 8, TA_REGION_INSTRUCTIONS = 24, TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128.</ref>
+      </evidence>
+      <impact>Caps g-speed on non-trivial workloads and creates brittle coupling between exact emitted WASM instruction idioms and prepare.c pattern matchers.</impact>
+    </finding>
+
+    <finding id="f-shapes-no-field-types" section="s-typehints-and-shapes" kind="ceiling" severity="high" area="shapes" verdict="confirmed" status="open" decisions="d-shape-facts d-shapes-timing" addressed-by="p4-compiler-refactor">
+      <title>Object shapes predict only slot ordinals, never field value types</title>
+      <summary>ta_shape_member discards primitive field types (number, boolean, string), so every SHAPE_READ returns boxed TA_DYNAMIC.</summary>
+      <claim>
+        <p>When resolving an interface or object type such as `interface Entry { score: number; active: boolean }`, ta_shape_member records only the field's slot ordinal (0..31) and any nested object shape. Primitive field annotations return false in ta_shape_node and are discarded.</p>
+        <p>Every TA_INTRINSIC_SHAPE_READ node therefore hardcodes `.type = TA_DYNAMIC`, forcing subsequent arithmetic or boolean tests to stay dynamic or emit runtime unboxing.</p>
+      </claim>
+      <scenario>In a typed hot loop summing `entry.score + entry.bonus`, the compiler knows both fields are annotated `number` in `Entry`, yet emits dynamic reads and dynamic VALUE_ADD instead of guarded unboxed f64 loads and F64_ADD.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/resolve.c" lines="534-609,697-718">ta_shape_node and ta_shape_member keep only ordinal and nested shape, dropping primitive types.</ref>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="798,1049">TA_INTRINSIC_SHAPE_READ hardcoded with .type = TA_DYNAMIC.</ref>
+        <ref path="tinyscript/src/lower-tree-reference.c" lines="71">Compound member references likewise hardcode TA_INTRINSIC_SHAPE_READ as TA_DYNAMIC.</ref>
+      </evidence>
+      <impact>Blocks the single highest-leverage TypeScript typehint optimization for real-world object-heavy workloads (g-speed).</impact>
+    </finding>
+
+    <finding id="f-shape-read-deopt" section="s-typehints-and-shapes" kind="bug" severity="high" area="prepare" verdict="confirmed" status="open" decisions="d-shape-facts" addressed-by="p4-compiler-refactor">
+      <title>TA_INTRINSIC_SHAPE_READ is absent from register blocks, de-optimizing type-annotated reads</title>
+      <summary>Adding a TypeScript object type annotation switches `.prop` from register-block VALUE_READ_FIELD to stack-interpreted SHAPE_READ.</summary>
+      <claim>
+        <p>Unhinted property reads emit TA_INTRINSIC_VALUE_READ_FIELD, which wasm.c maps to TA_REG_VALUE_FIELD_READ so prepare.c folds it into register blocks executed inside ta_run_blocks without stack-machine dispatch overhead.</p>
+        <p>When a binding has a shape annotation, lowering switches the read to TA_INTRINSIC_SHAPE_READ, which is NOT listed in wasm.c's register_opcode switch. That prevents the read from entering register blocks and forces execution out to the stack interpreter's generic intrinsic handler.</p>
+      </claim>
+      <scenario>Annotating `function sum(e: Entry)` instead of `function sum(e)` replaces a register-block `TA_REG_VALUE_FIELD_READ` inside a tight loop with a stack-interpreter `TA_INTRINSIC_SHAPE_READ` call, breaking the surrounding register block.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="1022-1024,1048-1050">Unhinted dot read emits TA_INTRINSIC_VALUE_READ_FIELD; hinted read emits TA_INTRINSIC_SHAPE_READ.</ref>
+        <ref path="tinyscript/src/wasm.c" lines="464-482">Switch assigns register_opcode to VALUE_READ_FIELD and OBJECT_READ_FIELD, omitting SHAPE_READ and SHAPE_WRITE.</ref>
+        <ref path="tinyscript/src/prepare.c" lines="51,63">prepare.c includes TA_REG_VALUE_FIELD_READ and TA_REG_FIELD_READ in guarded register blocks.</ref>
+        <ref path="tinyscript/src/interpreter.c" lines="1288-1329,1490-1500">SHAPE_READ/SHAPE_WRITE execute in the stack loop while VALUE_FIELD_READ executes in ta_run_blocks.</ref>
+      </evidence>
+      <impact>Direct performance inversion against g-speed: providing a type hint makes property reads leave the fast register path.</impact>
+      <notes>Adversarial check confirmed that SHAPE_WRITE calls ta_invalidate_fields at interpreter.c:1300, which matches unhinted PROPERTY_WRITE at property.c:759; the register-block regression is specifically on SHAPE_READ.</notes>
+    </finding>
+
+    <finding id="f-shapes-no-flow" section="s-typehints-and-shapes" kind="ceiling" severity="medium" area="shapes" verdict="confirmed" status="open" decisions="d-shape-facts d-shapes-timing" addressed-by="p4-compiler-refactor">
+      <title>Shapes do not propagate through function return types or call/index expressions</title>
+      <summary>ta_note_members only tracks member chains rooted at an identifier binding and stops at the first call, index, or optional step.</summary>
+      <claim>
+        <p>ta_note_members runs only from ta_visit_identifier when the identifier is the head of a member_or_call chain. It looks up out-&gt;bindings[binding].shape and walks `.name` tails until it hits anything other than a direct dot property.</p>
+        <p>Annotated return types (`function make(): Entry`), array element types (`entries: Entry[]`), and intermediate expressions (`getEntry(i).score`, `entries[i].score`) receive no shape facts.</p>
+      </claim>
+      <scenario>In `const s = make(n).score` or `for (const i ...) sum += items[i].score` where `items: Entry[]`, every property read falls back to unhinted lookup despite explicit TypeScript types.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/resolve.c" lines="722-745,947">ta_note_members requires head == identifier and returns on any non-dot tail.</ref>
+      </evidence>
+      <impact>Restricts shape utilization to flat parameter/local variable accesses, leaving common container and factory patterns unspecialized (g-speed).</impact>
+    </finding>
+
+    <finding id="f-local-annotations-erased" section="s-typehints-and-shapes" kind="weakness" severity="medium" area="types" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Local variable primitive type annotations are erased for representation</title>
+      <summary>let x: Entry feeds object shapes, but let x: number = expr ignores the annotation and infers representation solely from the initializer IR node.</summary>
+      <claim>
+        <p>ta_tree_declarator_enter visits only TA_GRAMMAR_FIELD_value, explicitly erasing type annotations during lowering. Local representation comes solely from the initializer's IR type in lower-tree-pattern.c.</p>
+        <p>If the initializer is `undefined` (uninitialized `let total: number;`) or a dynamic expression (`let x: number = obj.score`), the local starts as TA_DYNAMIC even when explicitly annotated `number`.</p>
+      </claim>
+      <scenario>Writing `let sum: number; sum = 0; for (...) sum += ...` or `let v: number = entry.score` gives the local TA_DYNAMIC instead of using the annotation as a specialization hint.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree-statement.c" lines="460-468">ta_tree_declarator_enter visits only value, erasing type annotations.</ref>
+        <ref path="tinyscript/src/lower-tree-pattern.c" lines="235-241">Local variable representation is taken purely from initializer IR type.</ref>
+        <ref path="tinyscript/src/resolve.c" lines="654-672,759">By contrast, ta_binding_shape does inspect TA_GRAMMAR_FIELD_type on variable_declarator for object shapes.</ref>
+      </evidence>
+      <impact>Leaves explicit local scalar annotations unused for loop accumulators and guarded unboxing (g-speed).</impact>
+      <notes>Adversarial review refined this finding: local annotations are NOT completely ignored—resolve.c reads them for object shapes, while lowering ignores them for scalar WASM representations.</notes>
+    </finding>
+
+    <finding id="f-generic-entry-wall" section="s-typehints-and-shapes" kind="ceiling" severity="high" area="backend" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Closures, methods, callbacks, and indirect calls lose all parameter and return types</title>
+      <summary>ta_generic_entry forces every callable beyond direct top-level functions into a single TA_DYNAMIC signature with program-wide fixed frame arity.</summary>
+      <claim>
+        <p>Every closure, class method, callback, and indirect call target compiles via ta_build_dispatch into ta_generic_entry, whose WASM signature takes (receiver, callee, arg0..argN-1 as TA_DYNAMIC, argc as i32) and returns TA_DYNAMIC, padding missing arguments with undefined up to the module-wide program-&gt;arity.</p>
+        <p>Even fully annotated TypeScript callbacks or class methods (`class Vec { dot(other: Vec): number }`, `items.map((x: number): number =&gt; ...)`) run with boxed dynamic parameters and return values across generic frames.</p>
+      </claim>
+      <scenario>Object-oriented TypeScript classes (state machines, AST walkers, parsers) or higher-order pipelines pay boxing, undefined-padding, and indirect generic dispatch on every method or callback invocation.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-function.c" lines="7-16">ta_generic_entry sets all value lanes and return to TA_DYNAMIC and trailing argc to TA_BOOLEAN (i32).</ref>
+        <ref path="tinyscript/src/lower-protocol.c" lines="470-485">ta_build_dispatch compiles nested functions and generic entries through ta_generic_entry.</ref>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="923-942">ta_tree_dispatch boxes every argument and pads with undefined up to program-&gt;arity.</ref>
+      </evidence>
+      <impact>Severely limits typehint speedups to flat top-level functions, leaving methods and closures at dynamic speed (g-speed).</impact>
+    </finding>
+
+    <finding id="f-direct-call-brittle" section="s-typehints-and-shapes" kind="bug" severity="high" area="lowering" verdict="confirmed" status="open" decisions="d-summaries" addressed-by="p4-compiler-refactor">
+      <title>Direct calls are brittle, and self-recursion currently fails compilation outright</title>
+      <summary>ta_tree_direct rejects arity/type/recursion cases, and self-recursion in a top-level function hits a refusal path that aborts compilation instead of falling back.</summary>
+      <claim>
+        <p>ta_tree_direct only emits a direct WASM call when argument count matches exactly, parameters are plain (no defaults/rest), the callee is neither async nor a generator, its result is already settled (excluding mutual recursion with inferred results), and every argument matches the parameter's exact type (or the parameter is TA_DYNAMIC). Any mismatch falls back to boxed TA_CALL_DISPATCH.</p>
+        <p>Worse, ta_tree_call_enter rejects self-recursion (`if (callee == lowering-&gt;body-&gt;function) return false`), returning to ta_tree_chain_enter which immediately fails compilation at line 1177 (`if (name.kind == TA_TREE_NAME_FUNCTION) return false`) rather than falling back to TA_CALL_DISPATCH.</p>
+      </claim>
+      <scenario>Compiling a straightforward recursive TypeScript function `function fib(n: number): number { return n &lt; 2 ? n : fib(n - 1) + fib(n - 2); }` fails compilation at HEAD instead of emitting a direct self-call.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="909-911,1161-1177">Self-recursion refused in ta_tree_call_enter, then rejected outright in ta_tree_chain_enter.</ref>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="947-982">ta_tree_direct exact-match preconditions and fallback to TA_CALL_DISPATCH.</ref>
+      </evidence>
+      <impact>Breaks direct recursive algorithms (g-conformance and g-speed); p1-summaries is expected to address recursion with dynamic fallback, but typed self-recursion should stay direct and unboxed.</impact>
+    </finding>
+
+    <finding id="f-annotation-asymmetry" section="s-typehints-and-shapes" kind="oddity" severity="medium" area="types" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Asymmetric runtime contract for TypeScript annotations</title>
+      <summary>Annotated returns silently widen as soft hints, annotated parameters are hard un-widenable types internally, and host exports enforce strict tag validation.</summary>
+      <claim>
+        <p>TypeScript annotations are erasable and unsound in general JavaScript, so a compiler must pick a clear contract: either checked contracts or speculative hints with runtime guards. Today Tinyscript mixes three behaviors:</p>
+        <p>(1) Host-to-export calls strictly validate runtime tags against source_signature; (2) annotated returns act as soft hints that silently widen to TA_DYNAMIC if any return statement yields TA_DYNAMIC; (3) annotated parameters leave inferred_parameters unset so ta_tree_widen refuses to widen them, failing compilation if the body reassigns an incompatible value—while guest callers with mismatched types bypass the direct entry and enter the dynamic generic entry.</p>
+      </claim>
+      <scenario>Writing `function f(x: number): number { x = "a" as any; return x; }` fails compilation on parameter reassignment, whereas `function g(o: any): number { return o.x; }` silently widens its return type to dynamic.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/hints.c" lines="175">Annotations clear inferred_parameters for parameters.</ref>
+        <ref path="tinyscript/src/lower-tree.c" lines="155-159">ta_tree_widen refuses to widen non-inferred (annotated) parameters.</ref>
+        <ref path="tinyscript/src/lower-tree-statement.c" lines="415-419">Annotated return widens to TA_DYNAMIC via ta_tree_widen_result when a dynamic value is returned.</ref>
+        <ref path="tinyscript/src/realm.c" lines="822-839">Host entry strictly validates tags against source_signature.</ref>
+      </evidence>
+      <impact>Creates surprising compile failures on valid erasable TypeScript (g-conformance) and obscures the guard/deopt model needed to safely optimize from typehints (g-speed).</impact>
+    </finding>
+
+    <finding id="f-ir-represent-footgun" section="s-oddities" kind="weakness" severity="high" area="ir" verdict="confirmed" status="open" decisions="d-ir-conversions" addressed-by="p4-compiler-refactor">
+      <title>ta_ir_represent checks only WASM types and auto-inserts unchecked raw bitcasts</title>
+      <summary>Any two i32 semantic types match silently in ta_ir_represent, and any TA_DYNAMIC flowing to f64/i32 silently inserts an unguarded reinterpret/wrap.</summary>
+      <claim>
+        <p>ta_ir_represent checks only `ta_ir_wasm(want) != ta_ir_wasm(have)`. Because TA_BOOLEAN, TA_STRING, TA_ARRAY, TA_RECORD, TA_MAP, TA_SET, TA_SYMBOL, TA_BIGINT, and TA_FUNCTION all map to WASM i32, passing a string handle where an array handle or boolean is expected passes IR validation silently.</p>
+        <p>Worse, whenever `have == TA_DYNAMIC` and `want` maps to f64 or i32, ta_ir_conversion automatically inserts ta_ir_unbox_number (`f64.reinterpret_i64`) or ta_ir_unbox_word (`i32.wrap_i64`) with no runtime tag check. While raw `f64.reinterpret_i64` is deliberately exploited in NaN-box equality comparisons, having the representation pass auto-insert unchecked bitcasts turns any future optimization or lowering mistake into silent bit corruption instead of an IR error.</p>
+      </claim>
+      <scenario>A future optimization pass (e.g. copy propagation or inlining) accidentally substitutes a TA_DYNAMIC value into a local or intrinsic expecting TA_STRING (i32); ta_ir_represent silently inserts `i32.wrap_i64` and passes arbitrary lower 32 bits of a NaN-boxed word as a string handle.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/ir.c" lines="138-148,172-189">ta_ir_conversion inserts unbox_number/unbox_word without guards; ta_ir_represent compares only ta_ir_wasm.</ref>
+        <ref path="tinyscript/src/internal.h" lines="115-119">ta_wasm_type collapses all handle types and booleans onto TA_BOOLEAN (i32).</ref>
+        <ref path="tinyscript/tests/ir.c" lines="355-378">Test explicitly confirms ta_ir_represent emits raw F64_REINTERPRET_I64 and I32_WRAP_I64.</ref>
+      </evidence>
+      <impact>Dangerous soundness footgun when adding IR optimization passes (g-conformance, g-simplicity).</impact>
+    </finding>
+
+    <finding id="f-temp-local-leak" section="s-oddities" kind="weakness" severity="high" area="lowering" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Temporary locals are never reused, squeezing TA_MAX_LOCALS and prepare.c constants</title>
+      <summary>Tree lowering monotonically bump-allocates a fresh WASM local for every temporary via 5 copies of the same helper, consuming frame slots and shrinking register-block constant pools.</summary>
+      <claim>
+        <p>Unlike the legacy token compiler's ta_release_temporaries / free_locals mechanism (now dead code in lower-function.c), tree lowering never frees temporary locals. Every subexpression needing a temporary permanently increments function-&gt;local_count.</p>
+        <p>The identical 5-line bump allocator is duplicated across 5 files under 4 names (ta_tree_temporary in lower-tree-expression.c and lower-tree-statement.c, ta_class_temporary in lower-tree-class.c, ta_pattern_local in lower-tree-pattern.c, ta_tree_frame_slot in lower-tree-function.c) even though ta_frame_local already exists in lower-function.c.</p>
+        <p>Every leaked local counts against the hard TA_MAX_LOCALS = 256 limit and directly shrinks the register-block constant pool in prepare.c (`pool.first = fn-&gt;local_count + TA_REGION_OPERATIONS`), disabling register blocks once `fn-&gt;local_count + 8 &gt;= 256`.</p>
+      </claim>
+      <scenario>A moderately large real-world function (e.g. a generated parser, validator, or bundled module initializer with dozens of compound assignments, destructurings, or optional chains) hits TA_MAX_LOCALS and fails compilation, or loses register-block optimization because no slots remain for constants.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree-expression.c" lines="434-441">ta_tree_temporary bump-allocates without reuse.</ref>
+        <ref path="tinyscript/src/lower-tree-statement.c" lines="17-24">Second copy of ta_tree_temporary.</ref>
+        <ref path="tinyscript/src/lower-tree-class.c" lines="14-21">ta_class_temporary copy.</ref>
+        <ref path="tinyscript/src/lower-tree-pattern.c" lines="60-67">ta_pattern_local copy.</ref>
+        <ref path="tinyscript/src/lower-tree-function.c" lines="427-434">ta_tree_frame_slot copy.</ref>
+        <ref path="tinyscript/src/prepare.c" lines="334-335,152">Register-block constant pool starts at fn-&gt;local_count + TA_REGION_OPERATIONS and aborts at TA_MAX_LOCALS.</ref>
+      </evidence>
+      <impact>Threatens g-conformance on large real-world functions (p2-compiler-scale / g-real-code) and degrades g-speed by starving prepare.c register blocks.</impact>
+    </finding>
+
+    <finding id="f-retry-widening" section="s-oddities" kind="oddity" severity="medium" area="lowering" verdict="confirmed" status="open" decisions="d-summaries" addressed-by="p4-compiler-refactor">
+      <title>Whole-function retry-from-scratch widening loop</title>
+      <summary>Every local or return type mismatch rolls back code emission and re-lowers the entire function from its parse tree, up to O(locals) full passes.</summary>
+      <claim>
+        <p>When lowering discovers that a binding or annotated return needs TA_DYNAMIC, ta_tree_widen / ta_tree_widen_result fails the attempt, ta_tree_function restores ta_emission_mark, zeroes local_count, and re-walks the entire function subtree from scratch. If an attempt fails without widening anything, it widens all inferred parameters at once and retries again.</p>
+        <p>Even with d-summaries planned to rerun representation on IR rather than tokens, the current tree-lowering implementation re-walks and rebuilds the entire IR on every single widened local.</p>
+      </claim>
+      <scenario>A function with 20 variables initialized to numbers and later assigned strings or dynamic results is fully lowered, converted, and discarded up to 20 times before succeeding.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-tree.c" lines="521-553">Retry loop calling ta_restore_emission and repeating ta_tree_attempt per widening request.</ref>
+        <ref path="tinyscript/src/lower-tree-module.c" lines="251-273">Parallel retry loop for module initialization bodies.</ref>
+      </evidence>
+      <impact>Quadratic compile time on polymorphic functions (g-runtime-compile); clean summary/type inference before IR emission removes the retry loop.</impact>
+    </finding>
+
+    <finding id="f-global-arity-inflation" section="s-oddities" kind="oddity" severity="medium" area="frontend" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Naive global token prescan inflates frame arity for the entire program</title>
+      <summary>A single `.apply` or `.bind` token anywhere sets program-&gt;arity = 16 for every generic call; any `[` sets dynamic_visitors and arity &gt;= 4; dead instanceof check.</summary>
+      <claim>
+        <p>Before lowering, compiler.c scans raw tokens across every source file in the compilation. Any occurrence of `.apply` or `.bind` anywhere—even an unrelated user method `patch.apply()` or dead code—sets `program-&gt;arity = TA_SOURCE_PARAMETERS` (16), forcing every generic entry and indirect call in the entire module to push and pad 16 boxed argument lanes plus receiver, callee, and argc.</p>
+        <p>Similarly, any `[` token anywhere sets `program-&gt;dynamic_visitors = true` (forcing `arity &gt;= 4`), and line 530 (`if (!program-&gt;arity &amp;&amp; ta_is(..., "instanceof"))`) is provably dead code right below line 525 (`if (!program-&gt;arity) program-&gt;arity = 1`).</p>
+      </claim>
+      <scenario>Importing any library that mentions `.bind` or `.apply` once (virtually every real-world package including xstate and zod) inflates every indirect call frame across the entire program to 19 WASM parameters.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/compiler.c" lines="525-567">Global token prescan setting arity = 16 on .apply/.bind, dynamic_visitors on [, and dead instanceof check at line 530.</ref>
+        <ref path="tinyscript/src/internal.h" lines="55-56">TA_SOURCE_PARAMETERS = 16, TA_MAX_PARAMETERS = 20.</ref>
+      </evidence>
+      <impact>Wastes instruction count and call-frame bandwidth across all indirect calls in real programs (g-speed) and inflates generated WASM size.</impact>
+    </finding>
+
+    <finding id="f-visitor-double-parse" section="s-oddities" kind="oddity" severity="low" area="frontend" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Built-in Array visitors are compiled from embedded TS source strings and parsed twice each</title>
+      <summary>ta_compile_visitor invokes the full scan-and-lower pipeline on embedded Array.prototype.ts strings at compile time, double-parsing every visitor.</summary>
+      <claim>
+        <p>Generated Array prototype visitors (from array-visitors.xsl) are embedded as TypeScript source text and compiled on demand during user compilation via ta_compile_visitor. Because ta_compile_visitor releases unit-&gt;held, calls ta_scan (which parses and frees the tree), and then calls ta_tree_function (which calls ta_tree_hold and parses again), every included built-in visitor is parsed twice at user compile time—including during runtime eval/Function compilation.</p>
+      </claim>
+      <scenario>Any program triggering dynamic_visitors (which any `[` token triggers) pays full TS parsing twice per built-in array visitor during compilation.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/lower-protocol.c" lines="544-573">ta_compile_visitor releases held tree, calls ta_scan, then calls ta_tree_function on "Array.prototype.ts".</ref>
+      </evidence>
+      <impact>Adds avoidable compile-time latency and workspace pressure during runtime compilation (g-runtime-compile).</impact>
+    </finding>
+
+    <finding id="f-resolve-quirks" section="s-oddities" kind="oddity" severity="low" area="resolve" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+      <title>Root-descent AST walks per shape lookup and +1-byte class self-binding offset</title>
+      <summary>ta_node_at re-walks from the parse tree root on every shape/type lookup, and class inner bindings shift their start offset by +1 byte to stay distinct in binary search.</summary>
+      <claim>
+        <p>Because shapes store `(start_byte, symbol)` keys rather than resolved field lists, every member lookup (`ta_shape_search`) and every named type alias/interface lookup (`ta_push_type_name`) calls ta_node_at, descending from the parse tree root to find the declaration node again.</p>
+        <p>Additionally, class declarations emit two bindings at the class name's start byte (outer lexical binding and inner immutable self-binding) and add `+1` to the inner binding's start byte so ta_resolve_find binary search can distinguish them.</p>
+      </claim>
+      <scenario>A file with a large type hierarchy and hundreds of member accesses repeatedly descends from the root of a 90,000-node parse tree during resolve.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/resolve.c" lines="324-336,478,616">ta_node_at walks from tree root on every shape search and named type lookup.</ref>
+        <ref path="tinyscript/src/resolve.c" lines="931-937">Class inner self-binding increments start by +1 byte; relied on in lower-tree-class.c:1022-1023.</ref>
+      </evidence>
+      <impact>Minor compile-time overhead on large typed files (g-runtime-compile) and subtle coupling between resolve and class lowering (g-simplicity).</impact>
+    </finding>
+  </findings>
+
+  <proposals>
+    <proposal id="pr-midlevel-ir" section="s-ir-and-backend" status="proposed" addresses="f-ir-no-dataflow f-wasm-register-inversion f-temp-local-leak" recommended="alt-ir-ssa-register" packet="p4-compiler-refactor">
+      <title>Optimization IR and eliminating the stack-WASM decompilation bottleneck</title>
+      <summary>Replace the WASM-only tree IR with a compact freestanding SSA/register mid-level IR (or direct register-bytecode emission alongside WASM) to unlock real optimizations and remove prepare.c's 8-op recovery ceiling.</summary>
+      <problem>
+        <p>ta_ir mirrors stack-based WASM with mutable locals and no dataflow, so non-local optimizations (GVN, LICM, copy propagation, dead-store elimination, box/unbox elimination, local slot coalescing) are hard to build cleanly. Meanwhile, emitting stack WASM throws away structure that prepare.c immediately spends prepare time and fragile pattern matchers trying to recover into 8-operation register windows.</p>
+      </problem>
+
+      <alternative id="alt-ir-augment-tree">
+        <title>Keep ta_ir and stack WASM; add tree-local passes plus a liveness pass</title>
+        <summary>Stay on the current ta_ir tree and WASM image format; add constant folding, dead-branch elimination, small-leaf inlining, and a local-slot coalescing pass.</summary>
+        <approach>
+          <p>Add 3-4 lightweight iterative passes over ta_ir (constant folding, dead branch pruning, simple leaf inlining, and structured-block temporary reuse) while keeping WASM emission and prepare.c's register blocks unchanged. Widen prepare.c window limits where benchmarks demand it.</p>
+        </approach>
+        <pros>
+          <point goal="g-simplicity">Minimal churn: preserves existing spec/ir.xsl codegen, WASM image format, and prepare.c intact.</point>
+          <point goal="g-runtime-compile">Very low compile-time and workspace memory cost per function.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Cannot cleanly express LICM, GVN, redundant box/unbox elimination across branches, or full-function register allocation; still hits prepare.c's pattern-matching ceiling.</point>
+          <point goal="g-simplicity">Every new optimization added later must re-derive dataflow over mutable locals and structured WASM control flow.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-ir-ssa-register">
+        <title>Freestanding compact SSA/register mid-level IR with direct register target (and optional WASM export)</title>
+        <summary>Lower AST into a compact flat-array SSA/CFG IR for real optimizations and linear-scan register allocation, targeting Tinyscript's register VM directly while retaining WASM emission when a standard WASM image is requested.</summary>
+        <approach>
+          <p>Introduce a compact, arena-allocated flat-array SSA IR (basic blocks + 3-address typed instructions with explicit guard/deopt ops, ~24-32 bytes per instruction, no pointers). Run a small fixed suite of high-leverage passes: constant folding/SCCP, GVN/CSE, LICM (hoisting property/length/guard checks out of loops), box/unbox cancellation, small-function inlining, dead-code elimination, and linear-scan register allocation (solving temporary reuse permanently).</p>
+          <p>Emit Tinyscript's register bytecode directly for the internal interpreter (replacing prepare.c's stack-to-register decompiler) and keep a clean structured-WASM backend (either from the pre-RA structured IR or a small relooper/stackifier) for standalone WASM images and host-WASM JIT execution.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Unlocks full-function register execution without 8-op window limits, loop-invariant hoisting, box/unbox elimination, and GVN—the exact optimizations needed to run far ahead of quickjs-wasi and native QuickJS-ng.</point>
+          <point goal="g-runtime-compile">Eliminates prepare.c's stack validation + register decompilation overhead; flat arena-allocated SSA arrays keep compile memory bounded and linear.</point>
+          <point goal="g-simplicity">Linear-scan register allocation eliminates all 5 temporary bump-allocators and ends brittle pattern matching in wasm.c/prepare.c.</point>
+        </pros>
+        <cons>
+          <point goal="g-simplicity">Substantial refactor touching IR, backend, and image/prepare boundary; should only start after test262 &gt; 99% provides a rock-solid regression net.</point>
+          <point goal="g-runtime-compile">Adds ~2-3 linear passes during runtime eval/Function compilation, which must be budgeted and gated against compile-time targets.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-ir-wasm-only-jit">
+        <title>Keep stack WASM from compiler; build a full CFG register compiler inside prepare.c</title>
+        <summary>Leave the compiler producing simple stack WASM and move SSA/register optimization into ta_tinyscript_prepare at load time.</summary>
+        <approach>
+          <p>Keep ta_ir simple and turn prepare.c into a real bytecode-to-SSA-to-register optimizing compiler (similar to a tier-2 JIT frontend) so the serialized image remains pure standard WebAssembly.</p>
+        </approach>
+        <pros>
+          <point goal="g-simplicity">Keeps the serialized image format 100% standard WebAssembly without custom register sections.</point>
+          <point goal="g-speed">Can recover full-function register blocks instead of 8-op windows.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Cannot see source-level TypeScript typehints, shape field types, or lexical purity facts unless serialized into extra custom WASM sections anyway.</point>
+          <point goal="g-runtime-compile">Pays both compiler cost and heavy prepare-time reconstruction cost on every runtime eval/Function, duplicating IR machinery in two places.</point>
+        </cons>
+      </alternative>
+
+      <rationale>
+        <p>alt-ir-ssa-register is recommended for p4-compiler-refactor. Waiting until test262 crosses 99% removes the correctness risk of refactoring mid-feature-development, and a compact arena-allocated SSA/register IR is the cleanest way to unlock loop hoisting, box/unbox elimination, and full-function register allocation while keeping compile-time memory freestanding and predictable.</p>
+        <p>In the short term (before p4-compiler-refactor), small wins like temporary reuse and wiring SHAPE_READ into register blocks can land cheaply without blocking p1/p2.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="pr-typed-shapes" section="s-typehints-and-shapes" status="proposed" addresses="f-shapes-no-field-types f-shape-read-deopt f-shapes-no-flow f-local-annotations-erased f-annotation-asymmetry" recommended="alt-shapes-guarded-typed" packet="p4-compiler-refactor">
+      <title>Type-directed specialization: typed shapes, guarded unboxing, and interprocedural flow</title>
+      <summary>Treat TypeScript annotations consistently as speculative hints backed by cheap runtime guards, extend shapes with field value types, propagate them through returns and locals, and run guarded typed reads inside register blocks.</summary>
+      <problem>
+        <p>Today, object shapes carry only slot ordinals (so every read is TA_DYNAMIC), SHAPE_READ falls out of register blocks, shapes stop at return/call/index boundaries, local primitive annotations are erased, and annotation semantics vary inconsistently across host calls, parameters, and returns.</p>
+      </problem>
+
+      <alternative id="alt-shapes-reg-op-only">
+        <title>Wire SHAPE_READ and SHAPE_WRITE into wasm.c register blocks only</title>
+        <summary>Fix the immediate register-block regression without changing what shapes carry or how values are boxed.</summary>
+        <approach>
+          <p>Add TA_REG_SHAPE_READ (and optionally TA_REG_SHAPE_WRITE) to wasm.c:464-482, prepare.c, and interpreter.c's ta_run_blocks so hinted reads run in register blocks instead of dropping to the stack loop, still returning TA_DYNAMIC.</p>
+        </approach>
+        <pros>
+          <point goal="g-simplicity">Tiny, low-risk diff (~40 lines) that can land immediately even before p4-compiler-refactor.</point>
+          <point goal="g-speed">Removes the immediate performance regression when TypeScript object annotations are added.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Leaves every object field read boxed as TA_DYNAMIC, forfeiting unboxed arithmetic on typed records, typed arrays, and return values.</point>
+          <point goal="g-conformance">Does not resolve the inconsistent annotation widening contract.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-shapes-guarded-typed">
+        <title>Typed shapes with guarded unboxed reads, summary propagation, and uniform hint semantics</title>
+        <summary>Extend shapes to predict field value types, propagate shapes and scalar hints across function returns, arrays, and locals, and emit guarded unboxed register ops with deopt fallback.</summary>
+        <approach>
+          <p>Unify the annotation contract: host export boundaries keep strict validation; inside guest code, all TypeScript annotations (parameters, returns, locals, object fields, `number[]`) act as specialization hints with runtime tag/shape guards and dynamic fallback, never causing spurious compile failures on valid erasable TS.</p>
+          <p>Extend resolved shape facts to record `(ordinal, expected_type, nested_shape)` and attach shapes to function summaries (return shape + parameter shapes) and typed arrays. Emit guarded typed loads (`SHAPE_READ_NUMBER`, `SHAPE_READ_BOOLEAN`, `ARRAY_READ_NUMBER`) directly in register code; when a loop hoists the shape/array guard (via pr-midlevel-ir), the loop body executes raw unboxed loads and f64/i32 arithmetic.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Turns typed TypeScript records and numeric arrays into unboxed register loops—a major multiplier over quickjs-wasi and native QuickJS-ng.</point>
+          <point goal="g-conformance">Preserves 100% JavaScript/erasable-TS soundness: wrong or cast (`as any`) annotations deopt cleanly instead of corrupting values or refusing to compile.</point>
+          <point goal="g-memory">Requires zero extra bytes per live session object: compact shaped records (TA_RECORD_SHAPED) already exist in the heap.</point>
+        </pros>
+        <cons>
+          <point goal="g-simplicity">Adds guarded opcodes and deopt/slow-path edges in the IR and interpreter, increasing compiler complexity.</point>
+          <point goal="g-runtime-compile">Requires summary-level shape propagation and guard emission during compilation.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-shapes-strict-sound">
+        <title>Treat TypeScript annotations as sound, unchecked static types</title>
+        <summary>Trust TypeScript annotations without runtime guards (AssemblyScript/Static-Hermes-strict style) and emit raw unboxed loads.</summary>
+        <approach>
+          <p>Require every annotated parameter, local, return, and field to conform statically, rejecting or trapping on untyped/dynamic violations at compile time or construction time rather than guarding each read.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Eliminates guard checks entirely on annotated code paths.</point>
+          <point goal="g-simplicity">No deopt paths or dual fast/slow lowering for hinted accesses.</point>
+        </pros>
+        <cons>
+          <point goal="g-conformance">Violates erasable TypeScript semantics (d-transparent-compiler): valid TS programs using `as any`, untyped JSON.parse results, or dynamic property mutations would fail to compile or silently corrupt memory.</point>
+          <point goal="g-memory">Enforcing sound object field types at construction/write time would require per-field type metadata on heap records or write barriers everywhere.</point>
+        </cons>
+      </alternative>
+
+      <rationale>
+        <p>alt-shapes-guarded-typed is recommended. It aligns with Tinyscript's erasable-TypeScript goal (g-conformance) and zero-overhead session memory (g-memory), while delivering near-static unboxed speed once guards are hoisted out of loops by pr-midlevel-ir. alt-shapes-reg-op-only is worth doing earlier as a tactical bugfix so annotations stop regressing register blocks today.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="pr-calling-convention" section="s-typehints-and-shapes" status="proposed" addresses="f-generic-entry-wall f-direct-call-brittle f-global-arity-inflation" recommended="alt-call-typed-entries" packet="p4-compiler-refactor">
+      <title>Specialized calling conventions for closures, methods, recursion, and call arity</title>
+      <summary>Replace the single program-wide arity generic frame with per-signature typed fast entries, call-site specialization, and direct typed recursion.</summary>
+      <problem>
+        <p>All closures, methods, and indirect calls pay full TA_DYNAMIC boxing and padding up to a global program-&gt;arity (which a single `.apply` or `.bind` inflates to 16). Meanwhile direct calls cannot handle self-recursion at all and abandon specialization on any arity mismatch or mutual recursion.</p>
+      </problem>
+
+      <alternative id="alt-call-keep-generic">
+        <title>Keep the single generic entry; fix self-recursion and narrow the arity prescan</title>
+        <summary>Retain one program-wide generic frame width, fix direct self-recursion via summary fixpoints, and use resolve tables instead of raw tokens to compute program-&gt;arity.</summary>
+        <approach>
+          <p>Fix ta_tree_call_enter so self-recursive functions with settled or annotated signatures emit direct WASM calls, and replace the raw token scan in compiler.c:527-565 with resolve-based call-arity tracking so `.apply` on a user object does not inflate arity to 16.</p>
+        </approach>
+        <pros>
+          <point goal="g-simplicity">Small, surgical fix preserving the existing single-table indirect dispatch protocol.</point>
+          <point goal="g-conformance">Fixes broken self-recursion immediately.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Closures, callbacks, and class methods remain permanently boxed and padded through TA_CALL_DISPATCH, leaving object-oriented and functional TypeScript slow.</point>
+          <point goal="g-speed">Any real `Function.prototype.apply` or `.bind` anywhere in a bundle still inflates frame arity for every indirect call.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-call-typed-entries">
+        <title>Typed fast entries for closures/methods, per-arity or slice varargs, and fixpoint recursion</title>
+        <summary>Compile closures and methods with optional typed fast entries beside a compact varargs fallback, pass variable arguments via an operand-stack slice rather than padding to 16, and settle recursive summaries via fixpoint.</summary>
+        <approach>
+          <p>Decouple generic call frames from global program-&gt;arity by passing `(receiver, callee, argc)` plus an operand-stack slice (or small fixed arity buckets 0..4 + slice overflow) so `.apply`/`.bind` never penalizes ordinary calls. Give class methods and known closures a typed fast entry (invoked directly when resolve/typehints identify the target, or via a 1-check monomorphic inline cache on `(shape, method)`). Settle self- and mutually-recursive function summaries via a small iterative fixpoint before lowering so recursive typed functions emit direct unboxed calls.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Unlocks unboxed calls for class methods, recursive functions, and monomorphic callbacks, and eliminates 16-lane undefined padding across real-world packages.</point>
+          <point goal="g-memory">Eliminates bloated 19-local generic frames on the executor call stack.</point>
+          <point goal="g-conformance">Handles self-recursion, mutual recursion, defaults, and rest parameters uniformly without ad-hoc refusals.</point>
+        </pros>
+        <cons>
+          <point goal="g-simplicity">Requires updating the dispatch driver, call-site IC/linking format, and summary pass.</point>
+          <point goal="g-runtime-compile">Emitting dual (typed + generic) entries for exported/escaping functions increases generated code size slightly unless generic wrappers are generated lazily or as thin thunks.</point>
+        </cons>
+      </alternative>
+
+      <rationale>
+        <p>alt-call-typed-entries is recommended. Real-world TypeScript (xstate, zod, class-based statecharts, array pipelines) spends most of its calls in methods and callbacks, not top-level standalone functions. Fixing self-recursion and global arity inflation alone leaves that entire call graph boxed.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="pr-frontend-cleanup" section="s-oddities" status="proposed" addresses="f-dual-frontend f-ir-represent-footgun f-retry-widening f-visitor-double-parse f-resolve-quirks" recommended="alt-fe-single-tree" packet="p4-compiler-refactor">
+      <title>Single-pass tree front end, precompiled library visitors, and type-safe IR conversions</title>
+      <summary>Retire ta_token[] completely, compile one source per parse, precompile library visitors, infer binding types before lowering, and separate checked vs unchecked IR unboxing.</summary>
+      <problem>
+        <p>Residual token-compiler artifacts cause every file (and every built-in array visitor) to be parsed twice, force whole-function retry-from-scratch widening loops, re-walk the parse tree from root on every shape lookup, and leave ta_ir_represent silently inserting unchecked bitcasts across collapsed i32 types.</p>
+      </problem>
+
+      <alternative id="alt-fe-incremental">
+        <title>Keep ta_token[] for metadata; patch individual hotspots incrementally</title>
+        <summary>Retain ta_token[] for signatures and positions, cache shape declarations in resolve.c, and fix ta_ir_represent's type check locally.</summary>
+        <approach>
+          <p>Keep ta_scan_one and ta_token[], sort compilation order by source file to reduce ta_tree_hold thrashing, cache resolved shape field arrays during resolve.c, and tighten ta_ir_represent to reject mismatched i32 semantic types.</p>
+        </approach>
+        <pros>
+          <point goal="g-simplicity">Smaller immediate diff; does not touch hints.c, binding.c, or ta_tree_site.</point>
+        </pros>
+        <cons>
+          <point goal="g-runtime-compile">Still pays double-parsing on every source and every embedded Array.prototype.ts visitor, and still allocates full ta_token[] arrays in the compilation workspace.</point>
+          <point goal="g-simplicity">Perpetuates two parallel front-end representations (tree + token array) indefinitely.</point>
+        </cons>
+      </alternative>
+
+      <alternative id="alt-fe-single-tree">
+        <title>Delete ta_token[], compile per-source in one parse, precompile visitors, and enforce strict IR types</title>
+        <summary>Make tinyparse's tree + resolve side tables the sole front-end representation, precompile built-in visitors at build time, infer binding representations before IR build, and make IR unboxing explicit.</summary>
+        <approach>
+          <p>1. Move signature parsing, closure inventory, call-arity tracking, and byte-offset throw-site mapping onto the resolve pass over tinyparse's tree, then delete ta_scan_one and ta_token[]. Process each source's functions while its single parse tree is live (using cross-module summaries from prior modules) so each source is parsed exactly once.</p>
+          <p>2. Materialize resolved shape descriptors (up to 32 fields with types) into a compact table during resolve.c instead of calling ta_node_at from the root, and distinguish class outer/inner bindings by scope/kind rather than a +1 byte offset.</p>
+          <p>3. Run a fast binding-type inference pass over resolved assignments/returns (or SSA phi types in pr-midlevel-ir) so retry-from-scratch widening disappears.</p>
+          <p>4. Precompile Array.prototype.ts visitors to IR/bytecode tables at build time (via spec/array-visitors.xsl) instead of re-parsing TS strings at user compile time.</p>
+          <p>5. Tighten IR verification to compare full semantic types (not just collapsed WASM i32) and forbid implicit unchecked TA_DYNAMIC -&gt; scalar unboxing; require explicit `unbox_guarded` or explicitly marked `reinterpret_nanbox` nodes.</p>
+        </approach>
+        <pros>
+          <point goal="g-runtime-compile">Cuts parse work and parse-time latency roughly in half for multi-file and runtime compilations, and removes ta_token[] memory overhead from the workspace.</point>
+          <point goal="g-simplicity">Eliminates the dual front end, retry-by-relowering, root-descent shape searches, and +1-byte offset tricks.</point>
+          <point goal="g-conformance">Turns silent bit-corruption hazards in ta_ir_represent into immediate compile-time IR verification failures when developing new optimizations.</point>
+        </pros>
+        <cons>
+          <point goal="g-simplicity">Requires migrating hints.c, binding.c, imports.c, and source position mapping off ta_token[].</point>
+        </cons>
+      </alternative>
+
+      <rationale>
+        <p>alt-fe-single-tree is recommended. Finishing the retirement of ta_token[] completes the goal of d-tree-input, halves parsing work for runtime compilation, and makes IR verification strict enough to safely build the optimization passes in pr-midlevel-ir and pr-typed-shapes.</p>
+      </rationale>
+    </proposal>
+  </proposals>
+
+  <dropped>
+    <item title="Collision risk from resolve.c +1 byte class self-binding offset on 1-character names (class A{})">
+      Checked during adversarial review: punctuation tokens such as `{` are never inserted into out-&gt;bindings (only declared identifiers and import names are, at resolve.c:927-930). Even for `class A{}`, byte `start + 1` is `{` and the next possible binding starts at `>= start + 2`, so no binary-search collision or ordering break can occur. Dropped as a bug; retained only as a minor encoding quirk in f-resolve-quirks.
+    </item>
+  </dropped>
+</audit>
