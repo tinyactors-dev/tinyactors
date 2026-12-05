@@ -143,7 +143,7 @@ static int generator(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile generator")) return 0;
     ta_tinyscript_prepare_request prepare = {
-        {memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0},
+        {memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0},
     };
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare generator")) return 0;
@@ -205,7 +205,7 @@ static int generator_arguments(regions memory)
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile host generator with arguments")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare host generator with arguments")) return 0;
     const ta_tinyscript_value values[2] = {{.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 9}, {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}};
@@ -275,7 +275,7 @@ static int fuel(regions memory)
         if (!check(compiled.image.data[byte] == repeated.image.data[byte], "deterministic compiler output")) return 0;
     }
     const ta_tinyscript_prepare_request prepare = {
-        {memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0},
+        {memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0},
     };
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare loop")) return 0;
@@ -794,10 +794,10 @@ static int native_extensible(regions memory)
 static int unsupported_reason(regions memory)
 {
     static const char source[] =
-        "export function planned() { return Atomics.load(null, 0); } "
+        "export function planned() { return Temporal.Now.instant(); } "
         "export function bare() { return Array.from.call(function () {}, [1]); }";
     static const char *const names[] = {"planned", "bare"};
-    static const char *const reasons[] = {"Atomics", ""};
+    static const char *const reasons[] = {"Temporal", ""};
     const ta_tinyscript_module *module = prepare_source(memory,
         (ta_tinyscript_source){ta_text("unsupported.js"), {(const uint8_t *)source, sizeof source - 1}});
     if (!module) return 0;
@@ -837,7 +837,7 @@ static int script_lexicals(regions memory)
         .workspace={memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result image = {.image={memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile script lexical declarations")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *realm;
     ta_tinyscript_outcome out;
@@ -890,7 +890,7 @@ static int stored_globals(regions memory)
         .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result image = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile a script with a declare entry")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK, "prepare a script with a declare entry")) return 0;
     static uint8_t stored[4096], scratch[65536], name[8];
@@ -2711,7 +2711,7 @@ static int literal_images(regions memory)
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile record descriptor")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     /* Edit specific WASM encodings in a known-good compiler-produced image. */
     ta_bytes section = ta_text("tinyscript.layouts");
@@ -2755,7 +2755,7 @@ static int typed_exports(regions memory)
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile managed exports")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
     if (!dynamic_roundtrip(image.module, memory)) return 0;
@@ -2817,7 +2817,7 @@ static int exact_wasm_words(regions memory)
         10,28,2,4,0,32,0,11,
         21,1,1,126,32,0,16,0,33,1,2,126,66,42,32,1,191,189,12,0,11,11
     };
-    ta_tinyscript_prepare_request prepare = {{module, sizeof module}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{module, sizeof module}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two i64 functions")) return 0;
     ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, 
@@ -2868,7 +2868,7 @@ static int wasm_globals(regions memory)
         7,8,1,4,'s','t','e','p',0,0,
         10,14,1,12,0,35,0,35,1,106,36,1,35,1,183,11
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *a, *b;
     ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
@@ -2961,7 +2961,7 @@ static int image_sections(regions memory)
         7,8,1,4,'m','a','i','n',0,0,
         10,13,1,11,0,68,0,0,0,0,0,0,69,64,11
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_INVALID && module.diagnostic.message &&
                strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
@@ -3036,7 +3036,7 @@ static int many_functions(regions memory)
     memcpy(body.data + body.length, main_code, code.length);
     body.length += code.length;
     wasm_section(&out, 10, &body);
-    ta_tinyscript_prepare_request prepare = {{image, out.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{image, out.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *realm;
     ta_tinyscript_outcome result;
@@ -3056,7 +3056,7 @@ static int wasm_start(regions memory)
         7,8,1,4,'s','t','e','p',0,1,8,1,0,
         10,21,2,6,0,65,40,36,0,11,12,0,35,0,65,1,106,36,0,35,0,183,11
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *realm;
     ta_buffer workspace = {memory.frames, RUN_BYTES, 0};
@@ -3104,7 +3104,7 @@ static int wasm_memory(regions memory)
         19,0,65,255,255,3,65,42,54,0,0,65,255,255,3,40,0,0,184,11,
         11,15,2,0,65,4,11,2,1,2,2,0,65,5,11,1,40,
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     ta_tinyscript_invocation *a, *b;
     ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
@@ -3164,7 +3164,7 @@ static int wasm_numbers(regions memory)
         image[33] = (uint8_t)(4 + n);
         ta_copy(image + body, cases[i].ops, n);
         image[body + n] = 0x0b;
-        ta_tinyscript_prepare_request prepare = {{image, body + n + 1}, {memory.module, RUN_BYTES, 0}};
+        ta_tinyscript_prepare_request prepare = {{image, body + n + 1}, {memory.module, MODULE_BYTES, 0}};
         ta_tinyscript_prepare_result module;
         ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, .name = ta_text("main"), .arguments = &cases[i].input,
             .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}};
@@ -3194,7 +3194,7 @@ static int indirect_calls(regions memory)
         9,21,2,2,1,65,1,11,0,3,1,0,2,6,1,65,4,11,112,1,208,112,11,
         10,21,2,11,0,68,0,0,0,0,0,128,49,64,11,7,0,32,0,17,0,1,11,
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two function tables")) return 0;
     for (int i = -1; i < 6; ++i) {
@@ -3302,12 +3302,12 @@ static int clock_sequence_v1(ta_tinyscript_invocation *first, ta_tinyscript_invo
                ta_tinyscript_reply(first, (ta_bytes){output_reply, sizeof output_reply}) == TA_TINYSCRIPT_OK,
                "accept first log")) return 0;
     static const uint8_t integer_request[] = {0x84, 0x01, 0x03, 0x6d,
-        'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0xc3, 0x40};
+        'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0x43, '-', '1', 'n'};
     static const uint8_t integer_reply[] = {0x83, 0x01, 0x03, 0xf6};
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                ta_equal(outcome.message, (ta_bytes){integer_request, sizeof integer_request}) &&
                ta_tinyscript_reply(first, (ta_bytes){integer_reply, sizeof integer_reply}) == TA_TINYSCRIPT_OK,
-               "encode minus one as an empty tag-3 magnitude")) return 0;
+               "a bigint is logged as its formatted text, -1n")) return 0;
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT &&
                check_request(outcome, "random.next", (ta_wire_reply){.id = 4}), "request random")) return 0;
     if (!check(reply(first, (ta_wire_reply){4, {TA_WIRE_NUMBER, 1, {0}}}) == TA_TINYSCRIPT_INVALID &&
@@ -3355,10 +3355,10 @@ static int clock_sequence_v2(ta_tinyscript_invocation *first, ta_tinyscript_invo
                ta_tinyscript_reply(first, (ta_bytes){output_reply, sizeof output_reply}) == TA_TINYSCRIPT_INVALID,
                "a log is a notification, which refuses a reply")) return 0;
     static const uint8_t integer_notification[] = {0x83, 0x04, 0x6d,
-        'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0xc3, 0x40};
+        'c', 'o', 'n', 's', 'o', 'l', 'e', '.', 'w', 'r', 'i', 't', 'e', 0x81, 0x43, '-', '1', 'n'};
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_NOTIFY &&
                ta_equal(outcome.message, (ta_bytes){integer_notification, sizeof integer_notification}),
-               "encode minus one as an empty tag-3 magnitude")) return 0;
+               "a bigint is logged as its formatted text, -1n")) return 0;
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_EFFECT && outcome.request == 2 &&
                check_request(outcome, "random.next", (ta_wire_reply){.id = 2}), "request random")) return 0;
     if (!check(reply(first, (ta_wire_reply){2, {TA_WIRE_NUMBER, 1, {0}}}) == TA_TINYSCRIPT_INVALID &&
@@ -3393,7 +3393,7 @@ static int run_all(void)
     };
     ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile")) return 1;
-    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare")) return 1;
 

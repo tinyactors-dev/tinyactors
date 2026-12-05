@@ -31,7 +31,7 @@
 #USAGE flag "-m --message <text>" var=#true help="the subject, then paragraphs of the body"
 #USAGE flag "-F --file <file>" help="the message from a file"
 #USAGE flag "--patch <file>" help="land this patch instead of the workspace's files"
-#USAGE flag "--fast" help="compile only: no gates, counts or sanitizers (the maintainer, 2026-12-05: long verification later)"
+#USAGE flag "--fast" help="compile, then count only the suites that take seconds (cases, embedding, datamodel): no gates, slow counts or sanitizers (the maintainer, 2026-12-05: long verification later)"
 #USAGE flag "--san" help="run the sanitizer checks too"
 #USAGE flag "--no-push" help="merge and check only"
 #USAGE flag "--reset-counts" help="accept counts worse than origin's as the new floor (the message says why)"

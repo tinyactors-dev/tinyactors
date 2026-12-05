@@ -543,7 +543,8 @@ the plan, so update both in one commit):
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
-| p2-async-memory | todo | A pending promise and a suspended async generator at QuickJS's size |
+| p2-async-memory | todo | Native promises: a pending promise and an async generator at QuickJS's size and speed |
+| p2-library-ahead | todo | The guest library lowered when Tinyscript is built |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | done (1affed2c) | Classes and errors complete |
