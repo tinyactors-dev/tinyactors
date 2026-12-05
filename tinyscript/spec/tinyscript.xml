@@ -1745,13 +1745,7 @@ return next &gt;= size ? out : out + text.slice(next);</body></method>
     p = promiseOperation(4, C, undefined);
     promiseOperation(31, p, [list, false]);
   }
-  const slots = promiseOperation(3, p, undefined);
-  if (slots[0] === 0) {
-    Object.defineProperty(slots, slots.length, {value: undefined, writable: true, enumerable: true, configurable: true});
-    Object.defineProperty(slots, slots.length, {value: callback[0], writable: true, enumerable: true, configurable: true});
-    Object.defineProperty(slots, slots.length, {value: callback[1], writable: true, enumerable: true, configurable: true});
-  } else promiseOperation(2, [0, undefined, callback[0], callback[1], slots[1], slots[0] === 2], undefined);
-  slots[2] = true;
+  promiseOperation(12, p, [undefined, callback[0], callback[1]]);
   return undefined;
 }
 if (option === 13) {
@@ -1918,10 +1912,7 @@ return record[0];
   return undefined;
 }
 function settle(p, value, state) {
-  const slots = promiseOperation(3, p, undefined);
-  slots[0] = state; slots[1] = value;
-  for (let k = 3; k &lt; slots.length; k += 3) promiseOperation(2, [0, slots[k], slots[k + 1], slots[k + 2], value, state === 2], undefined);
-  slots.length = 3;
+  promiseOperation(13, p, [value, state]);
   return undefined;
 }
 function resolveWith(p, x) {
@@ -1973,12 +1964,9 @@ function species(o) {
   throw new TypeError("object.constructor[Symbol.species] is not a constructor");
 }
 function perform(p, fulfilled, rejected, record) {
-  const slots = promiseOperation(3, p, undefined);
   const onFulfilled = typeof fulfilled === "function" ? fulfilled : undefined;
   const onRejected = typeof rejected === "function" ? rejected : undefined;
-  if (slots[0] === 0) { append(slots, record); append(slots, onFulfilled); append(slots, onRejected); }
-  else promiseOperation(2, [0, record, onFulfilled, onRejected, slots[1], slots[0] === 2], undefined);
-  slots[2] = true;
+  promiseOperation(12, p, [record, onFulfilled, onRejected]);
   return record === undefined ? undefined : record[0];
 }
 function coerce(C, x) {

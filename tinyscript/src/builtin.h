@@ -183,11 +183,16 @@ enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, T
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION };
 
-/* A promise: an ordinary record and the handle of the guest array holding its internal slots
- * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
+/* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
+ * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
+ * guest array of its pending reactions, three slots each (capability, on fulfilled, on rejected),
+ * or 0 while none is pending. */
 typedef struct {
     ta_record ordinary;
-    uint32_t slots;
+    ta_binary64 result;
+    uint32_t reactions;
+    uint8_t state;
+    bool handled;
 } ta_promise_record;
 
 /* Index properties are views into the original UTF-16 backing. Image and

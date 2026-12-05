@@ -127,7 +127,9 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         return;
     }
     if (object->value.ordinary.brand == TA_BRAND_PROMISE) {
-        ta_mark_id(trace, ((const ta_promise_record *)object->value.ordinary.record)->slots);
+        const ta_promise_record *promise = (const ta_promise_record *)object->value.ordinary.record;
+        if (promise->reactions) ta_mark_id(trace, promise->reactions);
+        ta_heap_root(trace, promise->result);
         return;
     }
     const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
