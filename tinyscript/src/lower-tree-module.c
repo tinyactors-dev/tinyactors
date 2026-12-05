@@ -42,6 +42,16 @@ bool ta_tree_script_binding(const ta_tree_lowering *lowering, uint32_t binding)
     return !ta_session_binding(lowering->place, entry->name, &session);
 }
 
+bool ta_tree_session_var(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    if (binding == TA_RESOLVE_NONE || !ta_tree_script_source(lowering)) return false;
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE || entry->kind != TA_BIND_VAR) return false;
+    ta_binding session;
+    return ta_session_binding(lowering->place, entry->name, &session);
+}
+
 /* The binding's name as an interned string's constant; 0 when it cannot be interned. */
 static uint32_t ta_tree_script_key(ta_tree_lowering *lowering, uint32_t binding)
 {
@@ -164,7 +174,6 @@ uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_s
 
 ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
-    if (!lowering->program->script_entries) return (ta_tree_name){0};
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
@@ -218,9 +227,26 @@ uint32_t ta_tree_global_value(ta_tree_lowering *lowering, const ta_tree_name *na
     return ta_tree_global_environment(lowering, name->index, TA_ENV_READ);
 }
 
-uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value)
+uint32_t ta_tree_global_present(ta_tree_lowering *lowering, const ta_tree_name *name)
+{
+    return ta_tree_global_environment(lowering, name->index, TA_ENV_PRESENT);
+}
+
+/* A frame local of the given type after the others, or UINT32_MAX when the frame is full. */
+static uint32_t ta_tree_global_local(ta_tree_lowering *lowering, uint8_t type)
+{
+    ta_function *function = lowering->body->function;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+    uint32_t slot = function->parameter_count + function->local_count;
+    function->local_types[function->local_count++] = type;
+    return slot;
+}
+
+uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_put *put)
 {
     ta_ir *ir = &lowering->ir;
+    const ta_tree_name *name = put->name;
+    uint32_t value = put->value;
     if (value == 0) return 0;
     uint8_t type = ir->nodes[value].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return 0;
@@ -230,16 +256,26 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *na
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD,
         .text = ta_text("Identifier is not defined")}}, &message)) return 0;
     lowering->program->exception_tag = true;
-    uint32_t missing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
-        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
-            .operand = ta_tree_truth(lowering, ta_tree_global_environment(lowering, name->index, TA_ENV_PRESENT), 0)}),
+    uint32_t before = put->present ? put->present - 1 : ta_tree_global_local(lowering, TA_DYNAMIC);
+    uint32_t held = ta_tree_global_local(lowering, TA_DYNAMIC);
+    if (before == UINT32_MAX || held == UINT32_MAX) return 0;
+    uint32_t statements[4], count = 0;
+    if (!put->present)
+        statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = before, .variable = TA_DYNAMIC,
+            .value = ta_tree_global_present(lowering, name)});
+    statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = held, .variable = TA_DYNAMIC, .value = value});
+    uint32_t had = ta_tree_truth(lowering, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = before, .type = TA_DYNAMIC}), 0);
+    uint32_t has = ta_tree_truth(lowering, ta_tree_global_present(lowering, name), 0);
+    uint32_t both = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = had, .right = has});
+    statements[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = both}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_throw_error(ir,
             (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message,
             .site = name->site})}, 1}})});
-    uint32_t put = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_PUT, .type = TA_VOID,
-        .arguments = {(uint32_t[]){value, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index,
-        .type = TA_BOOLEAN})}, 2}});
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){missing, put}, 2}});
+    statements[count++] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_PUT, .type = TA_VOID,
+        .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = held, .type = TA_DYNAMIC}),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index, .type = TA_BOOLEAN})}, 2}});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, count}});
 }
 
 /* this at the top level: a script's is the global object (ECMA-262 9.1.1.4.11, GetThisBinding of

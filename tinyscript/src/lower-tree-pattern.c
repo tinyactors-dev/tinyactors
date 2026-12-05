@@ -40,9 +40,10 @@ typedef struct {
     bool has_initializer, rest;
 } ta_pattern_element;
 
-/* A member an assignment writes: its object and key evaluated before the value is read. */
+/* A member an assignment writes: its object and key evaluated before the value is read. A name no
+ * declaration binds: whether the realm had it then, in the local present - 1 (0 for any other). */
 typedef struct {
-    uint32_t object, key;
+    uint32_t object, key, present;
     bool member;
 } ta_pattern_reference;
 
@@ -181,6 +182,7 @@ static const ta_tree_local *ta_pattern_find_local(const ta_pattern_walk *walk, u
 typedef struct {
     tinyparse_tree_cursor_storage name;
     uint32_t value;
+    uint32_t present; /* An undeclared name's reference (ta_pattern_reference), or 0. */
     bool typed;
 } ta_pattern_name_binding;
 
@@ -199,6 +201,17 @@ static uint32_t ta_pattern_const_write(ta_pattern_walk *walk, uint32_t value)
         ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)offset, .site = walk->site}),
     };
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 2}});
+}
+
+/* An assignment to a name no declaration binds: a session variable, or the realm's binding, whose
+ * write throws a ReferenceError when the realm lacks it (lower-tree-module.c). One statement, or 0. */
+static uint32_t ta_pattern_undeclared_write(ta_pattern_walk *walk, const ta_pattern_name_binding *bind)
+{
+    ta_tree_name name = ta_tree_session_name(walk->lowering, ta_tree_text(walk->lowering, &bind->name));
+    if (name.kind == TA_TREE_NAME_SESSION) return ta_tree_name_write(walk->lowering, &name, bind->value);
+    name = ta_tree_global_name(walk->lowering, &bind->name);
+    if (name.kind != TA_TREE_NAME_GLOBAL) return 0;
+    return ta_tree_global_write(walk->lowering, &(ta_tree_global_put){&name, bind->value, bind->present});
 }
 
 static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_name_binding *bind)
@@ -229,7 +242,7 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
     }
     if (assigning) {
         uint32_t binding = ta_pattern_binding(walk, &bind->name, false);
-        if (binding == TA_RESOLVE_NONE) return 0;
+        if (binding == TA_RESOLVE_NONE || ta_tree_session_var(walk->lowering, binding)) return ta_pattern_undeclared_write(walk, bind);
         uint8_t kind = walk->lowering->resolved->bindings[binding].kind;
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
         /* A const already initialized in this function (its local exists, as a read's does): the
@@ -246,6 +259,10 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
     if (walk->kind == TA_TREE_BIND_VAR) {
         uint32_t binding = ta_pattern_binding(walk, &bind->name, true);
         if (binding == TA_RESOLVE_NONE) return 0;
+        if (ta_tree_session_var(walk->lowering, binding)) {
+            ta_tree_name session = ta_tree_session_name(walk->lowering, ta_tree_text(walk->lowering, &bind->name));
+            return session.kind == TA_TREE_NAME_SESSION ? ta_tree_name_write(walk->lowering, &session, bind->value) : 0;
+        }
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
         if (local != NULL && local->cell)
             return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot, 0}, bind->value);
@@ -273,6 +290,20 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
 static bool ta_pattern_prepare(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *target, ta_pattern_reference *reference)
 {
     *reference = (ta_pattern_reference){0};
+    if (walk->kind == TA_TREE_BIND_ASSIGN && ta_pattern_symbol(walk, target) == TA_GRAMMAR_identifier &&
+        ta_pattern_binding(walk, target, false) == TA_RESOLVE_NONE) {
+        /* An undeclared name: whether the realm has it, asked as its reference is evaluated. */
+        ta_tree_name name = ta_tree_session_name(walk->lowering, ta_tree_text(walk->lowering, target));
+        if (name.kind == TA_TREE_NAME_SESSION) return true;
+        name = ta_tree_global_name(walk->lowering, target);
+        if (name.kind != TA_TREE_NAME_GLOBAL) return true;
+        uint32_t present = ta_pattern_local(walk, TA_DYNAMIC);
+        if (present == UINT32_MAX) return false;
+        ta_ir_attach(walk->ir, walk->frames[walk->depth - 1].list,
+                     ta_pattern_set(walk, (ta_pattern_store){present, TA_DYNAMIC, ta_tree_global_present(walk->lowering, &name)}));
+        reference->present = present + 1;
+        return true;
+    }
     if (walk->kind != TA_TREE_BIND_ASSIGN || ta_pattern_symbol(walk, target) != TA_GRAMMAR_member_or_call) return true;
     ta_tree_reference member;
     if (!ta_tree_member_reference(walk->lowering, target, &member)) return false;
@@ -775,7 +806,8 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
         statement = ta_ir_drop(ir, (ta_ir_drop_fields){.value =
             ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_WRITE, TA_DYNAMIC, (ta_ir_children){written, 3}})});
     } else {
-        statement = ta_pattern_bind_name(walk, &(ta_pattern_name_binding){.name = element.target, .value = value});
+        statement = ta_pattern_bind_name(walk, &(ta_pattern_name_binding){.name = element.target, .value = value,
+            .present = reference.present});
     }
     if (statement == 0) return false;
     ta_ir_attach(ir, walk->frames[walk->depth - 1].list, statement);
@@ -823,7 +855,7 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
                 ta_pattern_intrinsic(&walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_WRITE, TA_DYNAMIC, (ta_ir_children){written, 3}})});
         } else
             statement = ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,
-                .value = ta_pattern_get(&walk, slot, TA_DYNAMIC)});
+                .value = ta_pattern_get(&walk, slot, TA_DYNAMIC), .present = reference.present});
         if (statement == 0) return false;
         ta_ir_attach(ir, root, statement);
         return ta_tree_push(lowering, root);

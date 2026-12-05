@@ -425,6 +425,7 @@ test "$("$binary" run tests/arguments-object.js)" = 0
 test "$("$binary" run tests/assignment-patterns.js)" = 0
 test "$("$binary" run tests/pattern-object-defaults.js)" = 0
 test "$("$binary" run tests/parameter-pattern-closures.js)" = 0
+test "$("$binary" run tests/undeclared-writes.js)" = 0
 early_error 'export function main() { const f = function ([...x, y]) { return x; }; return f([]); }' 'Rest element must be last element'
 early_error 'export function main() { let a, b; [...a, b] = []; return 0; }' 'Rest element must be last element'
 early_error 'export function main() { let a, b; ({...a, b} = {}); return 0; }' 'Rest element must be last element'

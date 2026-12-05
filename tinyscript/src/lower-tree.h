@@ -416,6 +416,9 @@ ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tre
 bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding);
 /* Whether it is a script's top-level binding: the realm's, which checks its writes itself. */
 bool ta_tree_script_binding(const ta_tree_lowering *lowering, uint32_t binding);
+/* Whether the binding is a script's top-level var of a session variable's name: the var declares
+ * nothing, and its initializer writes the session variable (lower-tree-pattern.c). */
+bool ta_tree_session_var(const ta_tree_lowering *lowering, uint32_t binding);
 /* A module binding's read (its initialization checked) and write: an assignment's, its initialization
  * checked, or a declaration's (initialize), which marks it initialized. 0 refuses. */
 uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *name);
@@ -425,13 +428,22 @@ typedef struct {
     bool initialize;
 } ta_tree_module_store;
 uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_store *store);
-/* The realm's binding the identifier at node names when nothing declares it and the program has
- * scripts (TA_TREE_NAME_GLOBAL), or kind TA_TREE_NAME_NONE; its read (script_environment READ) and
- * its write, which throws the ReferenceError first when the realm has no such binding (strict
- * code's PutValue, ECMA-262 6.2.5.6 step 3.a). 0 refuses. */
+/* The realm's binding the identifier at node names when nothing declares it (TA_TREE_NAME_GLOBAL),
+ * or kind TA_TREE_NAME_NONE; its read (script_environment READ), whether the realm has it
+ * (script_environment PRESENT, a dynamic boolean), and its write. The write evaluates the value,
+ * then throws the ReferenceError when the realm had no such binding as its reference was evaluated
+ * (put->present, else asked before the value) or has none now (strict code's PutValue, ECMA-262
+ * 6.2.5.6 step 3.a, and SetMutableBinding of an object environment, 9.1.1.2.5). 0 refuses. */
 ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 uint32_t ta_tree_global_value(ta_tree_lowering *lowering, const ta_tree_name *name);
-uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value);
+uint32_t ta_tree_global_present(ta_tree_lowering *lowering, const ta_tree_name *name);
+typedef struct {
+    const ta_tree_name *name;
+    uint32_t value;
+    uint32_t present; /* The frame local, plus one, holding whether the realm had the binding when the
+                       * reference was evaluated (ta_tree_global_present); 0: the write asks first. */
+} ta_tree_global_put;
+uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_put *put);
 
 /* lower-tree-function.c: the closure of the nested function at node (a function expression, an
  * arrow or a declaration); 0 refuses. */

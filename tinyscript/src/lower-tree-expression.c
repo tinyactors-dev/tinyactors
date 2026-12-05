@@ -365,6 +365,8 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
     if (binding != TA_RESOLVE_NONE) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
+        /* A script's var of a session variable's name is the session variable. */
+        if (ta_tree_session_var(lowering, binding)) return ta_tree_global_read(lowering, entry->name, site);
         /* A script's top-level binding is the realm's, read by its name (lower-tree-module.c). */
         ta_tree_name module_name = ta_tree_module_name(lowering, node);
         if (module_name.kind == TA_TREE_NAME_MODULE && !ta_module_name(lowering->program, lowering->place->source_index, entry->name))

@@ -1,0 +1,25 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript"
+       initial="open" name="checkout">
+  <!-- A script's var of a datamodel name declares nothing: its initializer, or a pattern's, writes
+       the datamodel variable; a var without one leaves it. An assignment pattern writes it too, and
+       one to a name nothing declares throws a ReferenceError (error.execution). -->
+  <datamodel>
+    <data id="total" expr="10"/>
+    <data id="items" expr="0"/>
+    <data id="coupon" expr="'none'"/>
+  </datamodel>
+  <state id="open">
+    <onentry>
+      <script>var total;</script>
+      <script>var items = 2; items = items + 1;</script>
+      <script>var [coupon] = ['spring'];</script>
+      <script>({ total } = { total: total + 5 });</script>
+      <assign location="items" expr="items * 2"/>
+      <script>[undeclaredDiscount] = [1];</script>
+    </onentry>
+    <transition event="error.execution" cond="total === 15 &amp;&amp; items === 6 &amp;&amp; coupon === 'spring'" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"><onentry><log label="Outcome" expr="'pass'"/></onentry></final>
+  <final id="fail"><onentry><log label="Outcome" expr="'fail'"/></onentry></final>
+</scxml>

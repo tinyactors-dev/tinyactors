@@ -94,7 +94,7 @@ uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name
     if (name->kind == TA_TREE_NAME_MODULE)
         return ta_tree_module_write(lowering, &(ta_tree_module_store){name->index, value, 0, false});
     if (name->kind == TA_TREE_NAME_SESSION) return ta_tree_session_write(lowering, name, value);
-    if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_write(lowering, name, value);
+    if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_write(lowering, &(ta_tree_global_put){name, value, 0});
     if (name->kind != TA_TREE_NAME_LOCAL) return 0;
     uint8_t type = lowering->ir.nodes[value].type;
     if (type != name->type && name->type != TA_DYNAMIC) return 0;
