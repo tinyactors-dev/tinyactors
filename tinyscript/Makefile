@@ -74,7 +74,8 @@ $(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
 $(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-# The three-parameter rule over src/, against the offenders that predate it (tools/lint/).
+# The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/, a ratchet
+# against the offenders that predate it and their parameter counts (tools/lint/).
 lint:
 	$(RUBY) tools/lint/check.rb $(AST_GREP)
 

@@ -2,8 +2,10 @@
 # parameters, static helpers included, and so does every callback type it
 # declares (the root AGENTS.md, "At most three parameters"; this project's
 # AGENTS.md, "C rules"): group the rest in a struct passed by pointer.
-# The functions that predate the rule are listed in tools/lint/baseline.txt,
-# which only shrinks (tools/lint/check.rb).
+# The rule covers all of Tinyscript's C: the library, the datamodel, the
+# tests, the benchmarks and the tools. The functions that predate it are
+# listed in tools/lint/baseline.txt with their parameter count, which only
+# falls (tools/lint/check.rb).
 id: at-most-three-parameters
 language: c
 severity: error
@@ -11,6 +13,14 @@ message: "a function or callback takes at most three parameters; group the rest 
 files:
   - src/**/*.c
   - src/**/*.h
+  - datamodel/**/*.c
+  - datamodel/**/*.h
+  - tests/**/*.c
+  - tests/**/*.h
+  - bench/**/*.c
+  - bench/**/*.h
+  - tools/**/*.c
+  - tools/**/*.h
 rule:
   kind: function_declarator
   has:
