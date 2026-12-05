@@ -234,6 +234,22 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
     return true;
 }
 
+/* Whether a module's top level awaits (16.2.1.5.3): an await outside every nested function. */
+static bool ta_top_level_await(ta_compilation *compilation, const ta_program *program)
+{
+    for (uint32_t i = 0; i < program->module_count; ++i) {
+        uint32_t index = program->modules[i];
+        ta_reader reader = {compilation, program->sources[index], index, 0};
+        const ta_token *tokens = reader.source->tokens;
+        for (const ta_module_step *step = program->plans[index].first; step; step = step->next)
+            for (uint32_t j = step->begin; j < step->end; ++j) {
+                if (ta_is(tokens[j], "await")) return true;
+                if (tokens[j].form) j = ta_token_at_byte(&reader, tokens[j].function_end) - 1;
+            }
+    }
+    return false;
+}
+
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner)
 {
@@ -289,14 +305,22 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
                 .script = true, .declarations_only = true, .name = unit.declare_name, .end = at.source->count,
                 .result_type = TA_VOID};
     }
+    /* A top-level await makes the module steps an async body's, which the start calls (d-tla-settle). */
+    bool awaits = program->evaluate_modules && ta_top_level_await(compilation, program);
+    program->uses_promise = program->uses_promise || awaits;
     if (!ta_link_promise(compilation, program, scanner)) return false;
     if (!ta_template_sites(compilation, program)) return false;
     if (program->evaluate_modules) {
-        if (!ta_reserve_functions(program, program->function_count + 1)) return false;
+        if (!ta_reserve_functions(program, program->function_count + 1 + awaits)) return false;
         ta_function *start = &program->functions[program->function_count++];
         start->name = ta_text("#module.start");
         start->result_type = TA_VOID;
         program->start_function = program->function_count;
+        if (awaits) {
+            program->functions[program->function_count++] = (ta_function){.name = ta_text("#module.body"),
+                .result_type = TA_DYNAMIC, .async = true, .generator = true, .callable_kind = TA_JS_CALLABLE};
+            program->module_body = program->function_count;
+        }
         for (ta_module_binding *b = program->bindings; b; b = b->next) {
             if (b->hoisted) b->type = TA_DYNAMIC; /* A cycle can observe undefined before the initializer. */
             else b->flag = program->binding_count + ++program->flag_count;
@@ -539,7 +563,7 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
     for (uint32_t owner = 0; owner < program->definitions + program->closure_count; ++owner) {
         const ta_function *fn = owner < program->definitions ? &program->functions[owner] :
             &program->closures[owner - program->definitions]->source;
-        if (owner + 1 == program->start_function) {
+        if (owner + 1 == ta_module_steps(program)) {
             for (uint32_t i = 0; i < program->module_count; ++i) {
                 uint32_t index = program->modules[i];
                 for (const ta_module_step *step = program->plans[index].first; step; step = step->next) {

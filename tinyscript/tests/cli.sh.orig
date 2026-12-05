@@ -1,0 +1,844 @@
+#!/bin/sh
+set -eu
+binary=$1
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# Two images with the same functions and code; their throw-site positions (their files' names,
+# lines and columns) may differ.
+same_code() {
+    "$binary" disassemble "$1" > "$scratch/first.code"
+    "$binary" disassemble "$2" > "$scratch/second.code"
+    cmp "$scratch/first.code" "$scratch/second.code"
+}
+
+test "$("$binary" run examples/cli -- hello world)" = 'hello world'
+"$binary" compile -g --entrypoint index.ts --out "$scratch/build/" examples/cli
+test "$("$binary" run "$scratch/build/index.wasm" -- hello world)" = 'hello world'
+"$binary" disassemble "$scratch/build/index.wasm" > "$scratch/assembly"
+grep -q 'func 0 log_arguments' "$scratch/assembly"
+grep -q 'func 1 main' "$scratch/assembly"
+grep -q 'call 0' "$scratch/assembly"
+# Later functions can introduce imports after an earlier forward call.
+# Cross the one-byte LEB boundary and exercise both branches of the linker.
+{
+    echo 'export function main() { return last(6); }'
+    number=0
+    while test "$number" -lt 128; do
+        echo "function filler$number() { return $number; }"
+        number=$((number + 1))
+    done
+    echo 'function last(n) { console.log("linked"); return n + 4; }'
+} > "$scratch/forward.js"
+"$binary" compile -g --out "$scratch/build/" "$scratch/forward.js"
+test "$("$binary" run "$scratch/build/forward.wasm")" = 'linked
+10'
+"$binary" compile --out "$scratch/build/" bench/scalar.js
+"$binary" disassemble "$scratch/build/scalar.wasm" > "$scratch/pure"
+test "$(grep '^func ' "$scratch/pure")" = 'func 0 main'
+# Keywords end at identifier boundaries in both generated parsers.
+cat > "$scratch/words.js" <<'JS'
+export function main() {
+    const letters = new Set("abc");
+    const constant = new Set(letters);
+    let returning = constant.size;
+    returning++;
+    return returning;
+}
+JS
+cp "$scratch/words.js" "$scratch/words.ts"
+test "$("$binary" run "$scratch/words.js")" = 4
+test "$("$binary" run "$scratch/words.ts")" = 4
+test "$("$binary" run tests/conversions.js)" = 0
+test "$("$binary" run tests/top-level-statements.js)" = 0
+test "$("$binary" run tests/for-in.js)" = 0
+test "$("$binary" run tests/generators.js)" = 0
+test "$("$binary" run tests/global-values.js)" = 0
+# A planned global is absent to feature detection and refused, by name, where it is used.
+test "$("$binary" run tests/planned-globals.js)" = 0
+echo 'export function main() { try { Uint8Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
+if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: Uint8Array' "$scratch/error"
+# Promise jobs run after main returns, in the order a V8 run of the same program gives.
+test "$("$binary" run tests/promises.js)" = 'start
+identity true [object Promise]
+subclass true true
+call true
+end
+charged a-1 40
+declined RangeError: limit exceeded for a-2
+finally runs
+withResolvers later
+try 5
+chained 2
+allSettled rejected:x,fulfilled:2
+any true a,b
+race first
+self true
+all 1,2,3
+thenable 20
+still rejected: refund failed
+0'
+# async functions, arrows and methods, await in each position (p2-async).
+test "$("$binary" run tests/async.js)" = 'true true AsyncFunction false named 0 true
+new TypeError
+guard payment declined
+guard finally
+rejected initializer
+rejected TypeError bad card
+fallback
+caught then getter
+closed
+ada:1:2
+adopted
+thenable
+closed
+declined: limit 300
+recurse 10
+paid 42
+o7-5 2 true yes two 21
+0'
+# The combinators call an array's own or replaced @@iterator (p2-async).
+test "$("$binary" run tests/promise-iterables.js)" = 'for-of a-1 a-2
+all rejected true
+allSettled rejected true
+any rejected true
+race rejected true
+own iterator 40
+replaced patched
+restored 40,15'
+# for await, over a sync and an async iterable (p2-async).
+test "$("$binary" run tests/for-await.js)" = '10,20,30,order-1,order-2,order-1,closed,caught declined,settled'
+test "$("$binary" run tests/async-generators.js)" = 'c1-1a,c1-1b,c1-2a,c1-2b,released c1,c2-1a/c2-1b,released c2,{"value":"stop","done":true},{"done":true},retry timeout,rejected early,[object AsyncGenerator],true,done'
+test "$("$binary" run tests/async-yield-star.js)" = 'north got note 1,closed north,north done,north-1 north-2 manual-1 manual-2,closed south,south failed: offline,feed done,closed north,{"value":"cancelled","done":true},1+2,TypeError'
+# A built-in's refusal carries its reason too.
+echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
+if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string' "$scratch/error"
+# A library call that must convert an object through guest code, in a program that links no wide
+# visitor, is refused, never answered without its valueOf (p1-runtime-compiler; p2-library's repro).
+echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }" > "$scratch/unlinked.js"
+if "$binary" run "$scratch/unlinked.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it' "$scratch/error"
+# With the wide visitor linked (a flatMap names it), the same call converts through valueOf.
+echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }" > "$scratch/linked.js"
+test "$("$binary" run "$scratch/linked.js")" = '0'
+# Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
+test "$("$binary" run tests/date.js)" = 0
+echo 'export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }' > "$scratch/date.js"
+if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments' "$scratch/error"
+# console.log and Date.now read as values finish their call with the direct call's effect.
+printf '%s\n' 'export function main() { const log = console.log, now = Date.now;' \
+    '  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);' \
+    '  return typeof now() === "number" && log(0) === undefined ? 0 : 1; }' > "$scratch/effect-natives.js"
+test "$("$binary" run "$scratch/effect-natives.js")" = "$(printf 'order 7\norder 7\n7\n1\n8\n0\n0')"
+# JSON.parse and JSON.stringify read as values are refused at compile time, by name.
+for member in parse stringify; do
+    echo "export function main() { const f = JSON.$member; return 0; }" > "$scratch/json-value.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/json-value.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "JSON.$member as a value waits for the library image (d-effect-natives)" "$scratch/error"
+done
+# So is Reflect.construct, whose call through a value needs a construct path of its own.
+echo 'export function main() { const make = Reflect.construct; return 0; }' > "$scratch/construct-value.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/construct-value.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q "Reflect.construct as a value waits for the library image (d-effect-natives)" "$scratch/error"
+for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_2"' '"123n"'; do
+    printf '%s\n' 'function later() { console.log(17); }' \
+        "export function main() { return BigInt($invalid, later()); }" > "$scratch/invalid-cast.js"
+    if "$binary" run "$scratch/invalid-cast.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q "uncaught exception" "$scratch/error"
+done
+test "$("$binary" run tests/decimal.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/division.ts
+test "$("$binary" run "$scratch/build/division.wasm")" = 0
+for jsop in / %; do
+    echo "export function main() { return 1n $jsop 0n; }" > "$scratch/zero.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/zero.js"
+    if "$binary" run "$scratch/build/zero.wasm" > "$scratch/zero-output" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/zero-output"
+done
+echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-number.js"
+"$binary" compile --out "$scratch/build/" "$scratch/constant-number.js"
+"$binary" disassemble "$scratch/build/constant-number.wasm" > "$scratch/constant-number.txt"
+grep -q 'constructor_original' "$scratch/constant-number.txt"
+grep -q 'f64.const bits=0x405f400000000000' "$scratch/constant-number.txt"
+test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
+test "$("$binary" run tests/numbers.js)" = 0
+test "$("$binary" run tests/declaration-lists.js)" = 0
+for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' \
+          'for(let a=1,a=2;false;){}'; do
+    echo "export function main(){ $js return 0; }" > "$scratch/invalid-list.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
+test "$("$binary" run tests/uri.js)" = 0
+test "$("$binary" run tests/math-realm.js)" = 0
+test "$("$binary" run tests/math-functions.js)" = 0
+test "$("$binary" run tests/math-coercion.js)" = 0
+test "$("$binary" run tests/number-members.js)" = 0
+test "$("$binary" run tests/math-annotated.ts)" = 0
+test "$("$binary" run tests/numeric-globals.js)" = 0
+test "$("$binary" run tests/numeric-formatting.js)" = 0
+test "$("$binary" run tests/numeric-radix.js)" = 0
+test "$("$binary" run tests/numeric-boxes.js)" = 0
+test "$("$binary" run tests/booleans.js)" = 0
+test "$("$binary" run tests/symbol-boxes.js)" = 0
+test "$("$binary" run tests/guest-coercion.js)" = 0
+test "$("$binary" run tests/construct.js)" = 0
+test "$("$binary" run tests/new-target.js)" = 0
+test "$("$binary" run tests/classes.js)" = 0
+test "$("$binary" run tests/derived-classes.js)" = 0
+test "$("$binary" run tests/super-properties.js)" = 0
+test "$("$binary" run tests/accessor-declarations.js)" = 0
+test "$("$binary" run tests/class-fields.js)" = 0
+test "$("$binary" run tests/class-fields.ts)" = 22
+for member in 'constructor = 1;' 'static prototype = 1;' 'static { return; }' 'x = arguments;' 'x = () => typeof arguments;'; do
+    printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-field.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-field.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -Eq 'reserved class field|return outside a function|arguments is forbidden' "$scratch/error"
+done
+for member in 'get v(x){}' 'set v(){}' 'set v(x,y){}' 'get constructor(){}' 'static set prototype(v){}'; do
+    printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-accessor.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-accessor.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -Eq 'getter|setter|reserved class accessor' "$scratch/error"
+done
+test "$("$binary" run tests/reflect-construct.js)" = 0
+test "$("$binary" run tests/reflect-properties.js)" = 0
+test "$("$binary" run tests/reflect-set.js)" = 0
+test "$("$binary" run tests/delete.js)" = 0
+for name in 'field' '((field))' 'undefined'; do
+    echo "export function main(){ return delete $name; }" > "$scratch/invalid-delete.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-delete.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q 'unqualified identifier' "$scratch/error"
+done
+for statement in 'const invalid = new.target;' 'const invalid = () => new.target;'; do
+    echo "$statement export function main() { return invalid; }" > "$scratch/invalid-new-target.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-new-target.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q 'new.target requires an enclosing function' "$scratch/error"
+done
+test "$("$binary" run tests/control.js)" = 0
+test "$("$binary" run tests/regexp-search.js)" = 0
+test "$("$binary" run tests/regexp-exec.js)" = 0
+test "$("$binary" run tests/regexp-string.js)" = 0
+test "$("$binary" run tests/regexp-guest.js)" = 0
+test "$("$binary" run tests/regexp-resume.js)" = 0
+test "$("$binary" run tests/regexp-property.js)" = 0
+test "$("$binary" run tests/unicode-identifiers.js)" = 27
+test "$("$binary" run tests/debugger.js)" = 0
+# U+2028 and U+2029 separate a keyword from the next statement.
+printf 'export function main(){ debugger\342\200\250debugger\342\200\251return 5; }\n' > "$scratch/asi-debugger.js"
+test "$("$binary" run "$scratch/asi-debugger.js")" = 5
+printf '%s\n' 'export function main(){ debugger return 1; }' > "$scratch/invalid-debugger.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/invalid-debugger.js" > "$scratch/error" 2>&1; then exit 1; fi
+test "$("$binary" run tests/heap.ts)" = 45
+test "$("$binary" run tests/sets.js)" = 0
+test "$("$binary" run tests/map-set-members.js)" = 0
+"$binary" compile --out "$scratch/build/" tests/maps.ts
+test "$("$binary" run "$scratch/build/maps.wasm")" = 0
+test "$("$binary" run tests/type-names.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/arrays.ts
+test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
+"$binary" compile --out "$scratch/build/" tests/array-methods.ts
+test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
+test "$("$binary" run tests/array-constructor.js)" = 0
+test "$("$binary" run tests/type-arguments.ts)" = 0
+printf '%s\n' 'export function main(){const ctor=Array<number>;return ctor(1,2).length;}' > "$scratch/erased.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/erased.ts"
+printf '%s\n' 'export function main(){const ctor=Array;return ctor(1,2).length;}' > "$scratch/plain.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
+same_code "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
+test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
+test "$("$binary" run tests/set-prefix.js)" = 0
+test "$("$binary" run tests/record-layouts.js)" = 0
+test "$("$binary" run tests/array-copy.js)" = 0
+test "$("$binary" run tests/array-join.js)" = 0
+test "$("$binary" run tests/register-block-array-writes.js)" = 0
+test "$("$binary" run tests/array-reorder.js)" = 0
+test "$("$binary" run tests/array-splice.js)" = 0
+test "$("$binary" run tests/array-sort.js)" = 0
+test "$("$binary" run tests/array-from.js)" = 0
+test "$("$binary" run tests/array-flat-map.js)" = 0
+test "$("$binary" run tests/array-to-locale-string.js)" = 0
+test "$("$binary" run tests/array-unscopables.js)" = 0
+test "$("$binary" run tests/object-group-by.js)" = 0
+test "$("$binary" run tests/object-from-entries.js)" = 0
+test "$("$binary" run tests/array-concat.js)" = 0
+test "$("$binary" run tests/json-raw.js)" = 0
+test "$("$binary" run tests/json-reviver.js)" = 0
+test "$("$binary" run tests/json-replacer.js)" = 0
+test "$("$binary" run tests/logical-assignment.js)" = 0
+test "$("$binary" run tests/destructuring-declarations.js)" = 0
+test "$("$binary" run tests/destructuring-heads.js)" = 0
+test "$("$binary" run tests/destructuring-parameters.js)" = 0
+test "$("$binary" run tests/arguments-object.js)" = 0
+test "$("$binary" run tests/assignment-patterns.js)" = 0
+test "$("$binary" run tests/spread.js)" = 0
+test "$("$binary" run tests/for-heads.js)" = 0
+test "$("$binary" run tests/iterator-close.js)" = 0
+test "$("$binary" run tests/block-shadowing.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
+if "$binary" disassemble "$scratch/build/block-shadowing.wasm" | grep -q cell_new; then exit 1; fi
+# Compiled before native IDs were pinned. Deliberately retain this exact image.
+test "$("$binary" run tests/images/native-ids.wasm)" = 0
+test "$("$binary" run tests/function-properties.js)" = 0
+test "$("$binary" run tests/function-invocation.js)" = 0
+test "$("$binary" run tests/array-visitor-identities.js)" = 0
+test "$("$binary" run tests/array-species.js)" = 0
+test "$("$binary" run tests/function-source.js)" = 10
+"$binary" compile -g --out "$scratch/build/" tests/function-source.js
+test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
+cat > "$scratch/source-spelling.ts" <<'EOF'
+function typed<T>(x: T): T { return x; }
+export function main() { return typed.toString() === "function typed<T>(x: T): T { return x; }" ? 0 : 1; }
+EOF
+"$binary" compile -g --out "$scratch/build/" "$scratch/source-spelling.ts"
+test "$("$binary" run "$scratch/build/source-spelling.wasm")" = 0
+test "$("$binary" run tests/function-bind.js)" = 0
+test "$("$binary" run tests/instanceof.js)" = 0
+test "$("$binary" run tests/mixed-prototypes.js)" = 0
+test "$("$binary" run tests/extensibility.js)" = 0
+test "$("$binary" run tests/integrity.js)" = 0
+"$binary" compile --out "$scratch/build/" tests/array-mutator-dispatch.js
+test "$("$binary" run "$scratch/build/array-mutator-dispatch.wasm")" = 0
+"$binary" compile --out "$scratch/build/" tests/array-search.js
+test "$("$binary" run "$scratch/build/array-search.wasm")" = 0
+test "$("$binary" run tests/for-of.ts)" = 0
+test "$("$binary" run tests/to-string.ts)" = 0
+"$binary" compile --out "$scratch/build/" tests/symbols.ts
+test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
+test "$("$binary" run tests/module-cycle)" = 0
+"$binary" compile --out "$scratch/build/" tests/module-effects
+test "$("$binary" run "$scratch/build/index.wasm")" = "$(printf 'queue ready\nreconnect\n2')"
+printf 'const a = 1;\n' > "$scratch/quiet.js"
+test -z "$("$binary" run "$scratch/quiet.js")"
+printf 'throw new RangeError("startup");\nexport function main(){ console.log(17); }' > "$scratch/rejected.js"
+if "$binary" run "$scratch/rejected.js" > "$scratch/out" 2> "$scratch/error"; then exit 1; fi
+test ! -s "$scratch/out"
+grep -q "uncaught exception" "$scratch/error"
+"$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
+test "$("$binary" run "$scratch/build/index.wasm")" = 0
+test "$("$binary" run tests/collection-dispatch.js)" = 0
+test "$("$binary" run tests/string-filling.js)" = 0
+test "$("$binary" run tests/string-patterns.js)" = 0
+test "$("$binary" run tests/string-case.js)" = 0
+test "$("$binary" run tests/string-normalize.js)" = 0
+test "$("$binary" run tests/tagged-template.js)" = 0
+test "$("$binary" run tests/module-types)" = "orders A-7
+0"
+test "$("$binary" run tests/module-forms)" = 0
+test "$("$binary" run tests/module-namespace)" = 0
+if "$binary" run tests/module-namespace-refusal 2> "$scratch/refusal"; then exit 1; fi
+grep -q 'unsupported runtime operation: a module namespace object as a prototype' "$scratch/refusal"
+test "$("$binary" run tests/enumerability.js)" = 0
+test "$("$binary" run tests/own-properties.js)" = 0
+test "$("$binary" run tests/descriptors.js)" = 0
+test "$("$binary" run tests/define-property.js)" = 0
+test "$("$binary" run tests/object-assign.js)" = "writing first
+0"
+test "$("$binary" run tests/define-properties.js)" = "reading bag
+0"
+test "$("$binary" run tests/accessor-enumeration.js)" = "read first
+read first
+read first
+0"
+test "$("$binary" run tests/descriptor-input.js)" = "reading descriptor
+0"
+test "$("$binary" run tests/accessors.js)" = "getter entered
+setter entered
+0"
+test "$("$binary" run tests/string-prototype.js)" = 0
+test "$("$binary" run tests/string-builders.js)" = 0
+test "$("$binary" run tests/string-boxes.js)" = 0
+test "$("$binary" run tests/intrinsic-constructors.js)" = 0
+test "$("$binary" run tests/error-constructors.js)" = 0
+test "$("$binary" run tests/aggregate-error.js)" = 0
+test "$("$binary" run tests/iterator-protocol.js)" = 0
+test "$("$binary" run tests/object-prototype-exotics.js)" = 0
+test "$("$binary" run tests/same-value.js)" = 0
+# Every import arity infers its own WASM signature. Larger literals still work
+# through incremental property definitions.
+for count in 1 2 6 7 19 20 31 32 33; do
+    awk -v n="$count" 'BEGIN {
+        printf "export function main(){const row={"
+        for (i=1;i<=n;++i) printf "%sf%d:%d", i==1 ? "" : ",", i, i
+        print "};return Number(row.f" n ");}"
+    }' > "$scratch/fields.js"
+    "$binary" compile --out "$scratch/build/fields.wasm" "$scratch/fields.js"
+    test "$("$binary" run "$scratch/build/fields.wasm")" = "$count"
+    "$binary" disassemble "$scratch/build/fields.wasm" > "$scratch/fields-assembly"
+    if test "$count" -le 32; then
+        grep -Eq '^func [0-9]+ shape_literal$' "$scratch/fields-assembly"
+    elif grep -Eq '^func [0-9]+ shape_literal$' "$scratch/fields-assembly"; then exit 1; fi
+done
+for src in property-keys ordinary-objects object-literals object-methods own-keys callbacks closures array-visitors reflect-apply weak-collections weak-refs regex bigint-width loose-equality json update-expressions templates math-order string-methods exceptions finally errors language-errors reference-errors concat string-dispatch concise-methods object-spread; do
+    "$binary" compile --out "$scratch/build/" "tests/$src.ts"
+    test "$("$binary" run "$scratch/build/$src.wasm")" = 0
+done
+cp tests/templates.ts "$scratch/templates.js"
+test "$("$binary" run "$scratch/templates.js")" = 0
+cat > "$scratch/template-symbol.js" <<'JS'
+function later() { console.log(17); return 1; }
+export function main() { return `${Symbol()}${later()}`; }
+JS
+if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test ! -s "$scratch/output"
+grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/error"
+test "$("$binary" run tests/var.js)" = 0
+test "$("$binary" run tests/bits.js)" = 0
+test "$("$binary" run tests/mutable-locals.js)" = 0
+test "$("$binary" run tests/member-compound.js)" = 0
+for expr in '1n | later()' 'Symbol() & later()' '2n >>> BigInt(later())' '~Symbol(later())'; do
+    printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/bit-error.js"
+    if "$binary" run "$scratch/bit-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q "uncaught exception" "$scratch/error"
+done
+cp tests/var.js "$scratch/vars.ts"
+test "$("$binary" run "$scratch/vars.ts")" = 0
+for declarations in 'let x=1; var x;' 'var x; let x=2;' 'let x; if(false){var x;}' '{var x; let x;}' 'const x;'; do
+    printf 'export function main(){ %s return 0; }\n' "$declarations" > "$scratch/invalid-bindings.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-bindings.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
+for expr in 'Math.max(1n, later())' 'Math.floor(Symbol(), later())' 'Math.min(0, Symbol(), later())'; do
+    printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/math-error.js"
+    if "$binary" run "$scratch/math-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test "$(cat "$scratch/output")" = 17
+    grep -q "uncaught exception" "$scratch/error"
+done
+for body in 'const o = {}; o.self = o; return JSON.stringify(o);' 'return JSON.stringify([1n]);'; do
+    printf 'export function main(){ %s }\n' "$body" > "$scratch/json-cycle.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/json-cycle.js"
+    if "$binary" run "$scratch/build/json-cycle.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/error"
+done
+for invalid_json in '01' '+1' '1.' '1e+' 'TRUE' 'null false' '[1,]' '{"x":1,}' '{"x" 2}' '[}' '"\\x41"' '"\\u123"' '/*comment*/ 0'; do
+    printf "export function main(){ return JSON.parse('%s'); }\n" "$invalid_json" > "$scratch/json-error.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/json-error.js"
+    if "$binary" run "$scratch/build/json-error.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/error"
+done
+for operation in 'new WeakMap().set(1,2)' 'new WeakSet().add(Symbol.for("registered"))' 'new WeakMap([[null, 1]])' 'new WeakSet([undefined])' 'new WeakRef()' 'new WeakRef(Symbol.for("registered"))'; do
+    echo "export function main(){ $operation; return 0; }" > "$scratch/invalid-weak.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/invalid-weak.js"
+    if "$binary" run "$scratch/build/invalid-weak.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/error"
+done
+# Capturing a binding is legal before its declaration. Reading or assigning
+# through the closure must fail until the declaration has executed.
+for operation in '() => x' '() => { x = 1; }' '() => typeof x'; do
+    echo "export function main(){ const f = $operation; f(); let x = 42; return x; }" > "$scratch/tdz.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
+    if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/error"
+done
+echo 'function f(x) { let x=0; return () => x; } export function main(){ return f(4)(); }' > "$scratch/duplicate-parameter.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'redeclares a parameter' "$scratch/error"
+# Empty receivers still validate the callback. Reduce distinguishes an absent
+# initial accumulator from an explicitly supplied undefined one.
+for js in '[,,].reduce((a,b)=>a+b)' '[].reduceRight((a,b)=>a+b)'; do
+    echo "export function main() { $js; return 0; }" > "$scratch/invalid-visitor.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/invalid-visitor.js"
+    if "$binary" run "$scratch/build/invalid-visitor.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/error"
+done
+echo 'function note(){ console.log(17); } function use(v:any){ return v.map(note()); } export function main(){ return use(3); }' > "$scratch/missing-method.ts"
+if "$binary" run "$scratch/missing-method.ts" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test "$(cat "$scratch/output")" = 17
+grep -q "uncaught exception" "$scratch/error"
+# Invalid callees still evaluate their arguments before failing.
+echo 'function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }' > "$scratch/invalid-call.js"
+if "$binary" run "$scratch/invalid-call.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+test "$(cat "$scratch/output")" = 17
+grep -q "uncaught exception" "$scratch/error"
+echo 'export function main() { const a=Object.create(null); const b=Object.create(a); Object.setPrototypeOf(a,b); }' > "$scratch/prototype-cycle.js"
+if "$binary" run "$scratch/prototype-cycle.js" > "$scratch/prototype-error" 2>&1; then exit 1; fi
+grep -q "uncaught exception" "$scratch/prototype-error"
+echo 'export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }' > "$scratch/duplicate-proto.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-proto.js" > "$scratch/duplicate-result" 2>&1; then exit 1; fi
+grep -q -e 'duplicate object literal prototype' -e 'syntax' "$scratch/duplicate-result"
+for js in 'Object.setPrototypeOf(Object.prototype,{})' '[].some(1)' 'Reflect.apply(3,null,[])' 'Reflect.apply(()=>0,null,null)' 'Reflect.apply(()=>0,null,"abc")' 'Reflect.apply(()=>0,null,{length:1n})'; do
+    echo "export function main(){ try { $js; return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}" > "$scratch/invalid-list.js"
+    test "$("$binary" run "$scratch/invalid-list.js")" = 0
+done
+echo 'export function main(){ return Reflect.apply(()=>1,null,Array(17)); }' > "$scratch/oversized-list.js"
+if "$binary" run "$scratch/oversized-list.js" > "$scratch/limit" 2>&1; then exit 1; fi
+grep -q 'limit' "$scratch/limit"
+for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.toPrimitive]:Object.prototype.valueOf})'; do
+    echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
+    if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
+    grep -q trap "$scratch/primitive-error"
+done
+echo 'export function main() { /x/.test(Symbol()); return 0; }' > "$scratch/invalid-primitive.js"
+if "$binary" run "$scratch/invalid-primitive.js" > "$scratch/primitive-error" 2>&1; then exit 1; fi
+grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/primitive-error"
+test "$("$binary" run tests/optional-chaining.ts)" = 0
+for js in 'v?.x = 1' 'v?.x.y += 1' 'v?.[0] = 2' 'v?.x++' '++v?.x' 'new v?.x()'; do
+    printf 'export function main(){let v={x:1}; %s; return 0;}\n' "$js" > "$scratch/invalid-chain.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-chain.js" > "$scratch/chain-error" 2>&1; then exit 1; fi
+done
+test "$("$binary" run tests/exponentiation.js)" = 0
+for ext in js ts; do
+    for expr in '-2 ** 2' '+1 ** 2' '2 ** -3 ** 1' '!true ** 2' 'typeof 2 ** 3'; do
+        printf 'export function main(){ return %s; }\n' "$expr" > "$scratch/invalid-power.$ext"
+        if "$binary" compile --out "$scratch/build/" "$scratch/invalid-power.$ext" > "$scratch/power-error" 2>&1; then exit 1; fi
+        grep -Eq "syntax|invalid source" "$scratch/power-error"
+    done
+done
+# Inspect the actual artifact. The second declared field must supply slot 1
+# to shape_read, and a union parameter must still perform ordinary lookup.
+"$binary" compile --out "$scratch/build/" tests/shape-hints.ts
+test "$("$binary" run "$scratch/build/shape-hints.wasm")" = 0
+"$binary" disassemble "$scratch/build/shape-hints.wasm" > "$scratch/shape-assembly"
+awk '
+    $1 == "func" && $3 == "shape_read" { target = $2; found = 1 }
+    $1 == "func" && $3 == "value_read_field" { fallback = 1 }
+    found && $2 == "call" && $3 == target && slot { hinted = 1 }
+    { slot = $2 == "i32.const" && $3 == 1 }
+    END { exit !(hinted && fallback) }
+' "$scratch/shape-assembly"
+# Inspect a literal-only JavaScript function as well as typed parameters:
+# both the write and the following read must use the suggested own slot.
+cat > "$scratch/shape-literal.js" <<'EOF'
+export function main() { const row = {other: 8, score: 0}; row.score = 7; return row.score; }
+EOF
+"$binary" compile --out "$scratch/build/" "$scratch/shape-literal.js"
+test "$("$binary" run "$scratch/build/shape-literal.wasm")" = 7
+"$binary" disassemble "$scratch/build/shape-literal.wasm" > "$scratch/shape-literal-assembly"
+grep -Eq '^func [0-9]+ shape_write$' "$scratch/shape-literal-assembly"
+grep -Eq '^func [0-9]+ shape_read$' "$scratch/shape-literal-assembly"
+# Inspect the actual ordinal and guard in each exported function. The
+# diamond shares two base fields; the optional score is the fifth slot.
+"$binary" compile --out "$scratch/build/" tests/composed-shapes.ts
+test "$("$binary" run "$scratch/build/composed-shapes.wasm")" = 0
+"$binary" disassemble "$scratch/build/composed-shapes.wasm" > "$scratch/composed-assembly"
+awk '
+    $1 == "func" { fn = $3; ids[fn] = $2 }
+    $2 == "i32.const" { slot = $3 }
+    $2 == "call" && $3 == ids["shape_read"] { reads[fn] = reads[fn] slot "," }
+    $2 == "call" && $3 == ids["shape_write"] { writes[fn]++ }
+    $2 == "call" && $3 == ids["value_read_field"] { generic[fn]++ }
+    END { exit !(reads["score"] == "4," && reads["increment"] == "5," &&
+        writes["increment"] && writes["update"] && reads["nested"] == "0,1,0," &&
+        reads["route"] == "1,1," && reads["optional"] == "4," &&
+        reads["channel"] == "1," && generic["cycle"] && !reads["cycle"]) }
+' "$scratch/composed-assembly"
+"$binary" compile --out "$scratch/build/" tests/nested-shapes.ts
+test "$("$binary" run "$scratch/build/nested-shapes.wasm")" = 0
+"$binary" disassemble "$scratch/build/nested-shapes.wasm" > "$scratch/nested-assembly"
+awk '
+    $1 == "func" && $3 == "shape_read" { target = $2; found = 1 }
+    $1 == "func" { count = 0 }
+    found && $2 == "call" && $3 == target && ++count == 2 { chain = 1 }
+    END { exit !chain }
+' "$scratch/nested-assembly"
+test "$("$binary" run tests/shape-writes.ts)" = 0
+test "$("$binary" run tests/generic-shapes.ts)" = 0
+for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
+    echo "function age<T extends $constraint>(p: T) { return p.age; } export function main() { return age({age: 7}); }" > "$scratch/constraint.ts"
+    "$binary" compile --out "$scratch/build/" "$scratch/constraint.ts"
+    test "$("$binary" run "$scratch/build/constraint.wasm")" = 7
+    "$binary" disassemble "$scratch/build/constraint.wasm" > "$scratch/constraint-assembly"
+    case "$constraint" in
+        *'"id"'*) grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly" ;;
+        *) if grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly"; then exit 1; fi ;;
+    esac
+done
+test "$("$binary" run tests/assertions.ts)" = 0
+# A false assertion cannot convert the argument or select a layout.
+echo 'interface Row { cost: number } export function main(v: any) { return (v as Row)!.cost; }' > "$scratch/claim.ts"
+echo 'export function main(v: any) { return v.cost; }' > "$scratch/plain.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/claim.ts"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
+same_code "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
+test "$("$binary" run tests/numeric-coercions.js)" = 0
+test "$("$binary" run tests/iteration-results.js)" = 0
+# A legacy compiler emitted tag 9 and specialized value/done imports.
+test "$("$binary" run tests/images/iterator-result-tags.wasm)" = 0
+"$binary" compile --out "$scratch/build/" tests/iterators.ts
+test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
+for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
+    echo "export function main() { const a = []; a.length = $invalid; return 0; }" > "$scratch/length.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/length.js"
+    if "$binary" run "$scratch/build/length.wasm" > "$scratch/length-output" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/length-output"
+done
+for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;'; do
+    echo "export function main() { $js return 1; }" > "$scratch/tdz.js"
+    "$binary" compile --out "$scratch/build/" "$scratch/tdz.js"
+    if "$binary" run "$scratch/build/tdz.wasm" > "$scratch/tdz-result" 2>&1; then exit 1; fi
+    grep -q "uncaught exception" "$scratch/tdz-result"
+done
+"$binary" compile --out "$scratch/build/" tests/sets.js
+test "$("$binary" run "$scratch/build/sets.wasm")" = 0
+test "$("$binary" run examples/retry)" = 16
+test "$("$binary" run examples/retry/index.js)" = 16
+cat > "$scratch/expected-bigint" <<'OUTPUT'
+-18014398509613055
+9007199254806528
+0
+-1
+340282366920938463463374607431768211455
+OUTPUT
+"$binary" run examples/bigint > "$scratch/actual-bigint"
+cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
+"$binary" compile --out "$scratch/build/" examples/bigint
+"$binary" run "$scratch/build/index.wasm" > "$scratch/actual-bigint"
+cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
+# Covers signed zero, NaN, empty folds and source-order evaluation of extra arguments.
+cat > "$scratch/expected-math" <<'OUTPUT'
+0
+-inf
+-inf
+inf
+-inf
+inf
+-inf
+1
+-12
+4503599627370495
+-3
+8
+3
+4
+1
+7
+1
+7
+OUTPUT
+"$binary" compile --out "$scratch/build/" tests/math.js
+"$binary" run "$scratch/build/math.wasm" > "$scratch/actual-math"
+cmp "$scratch/expected-math" "$scratch/actual-math"
+"$binary" compile --out "$scratch/build/" tests/math-exact.js
+"$binary" run "$scratch/build/math-exact.wasm" > "$scratch/actual-math-exact"
+printf '41\n42\n43\n44\n0\n' > "$scratch/expected-math-exact"
+cmp "$scratch/expected-math-exact" "$scratch/actual-math-exact"
+cat > "$scratch/strings.js" <<'SOURCE'
+export function main() {
+    console.log("🪲\uD83E\uDEB2\u{1FAB2}");
+    console.log("\uD800x\uDC00");
+    console.log("\x41\u{000000000042}\q");
+    console.log("a\0b\b\v\f");
+}
+SOURCE
+printf '🪲🪲🪲\n�x�\nABq\na\000b\010\013\014\n' > "$scratch/expected-strings"
+"$binary" compile --out "$scratch/build/" "$scratch/strings.js"
+"$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
+cmp "$scratch/expected-strings" "$scratch/actual-strings"
+printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\nABC\nABD\nAB\nABCABC\n6\n1\nABD\n🪲\n1\n55358\n57010\n55358\nnan\n0\n1\n9\nB\nempty\n' > "$scratch/expected-strings"
+"$binary" compile --out "$scratch/build/" tests/strings.ts
+"$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
+cmp "$scratch/expected-strings" "$scratch/actual-strings"
+for escape in '\01' '\9' '\xGG' '\uDA' '\u{}' '\u{110000}'; do
+    printf 'export function main() { console.log("%s"); }\n' "$escape" > "$scratch/invalid-string.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid-string.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
+# Every printed probe is an observable effect from a selected operand.
+cat > "$scratch/expected-choices" <<'OUTPUT'
+2
+2
+2
+3
+3
+-inf
+-6
+-1
+5
+1
+16
+41
+6
+2
+6
+7
+13
+8
+8
+9
+10
+10
+0
+0
+nan
+0
+3
+0
+5
+-inf
+OUTPUT
+"$binary" compile --out "$scratch/build/" tests/conditionals.js
+"$binary" run "$scratch/build/conditionals.wasm" > "$scratch/actual-choices"
+cmp "$scratch/expected-choices" "$scratch/actual-choices"
+printf '%s\n' 'export function main() { return true ? 1 : false; }' > "$scratch/mixed.js"
+"$binary" compile --out "$scratch/build/" "$scratch/mixed.js"
+test "$("$binary" run "$scratch/build/mixed.wasm")" = 1
+"$binary" compile --out "$scratch/build/" tests/tagged.ts
+test "$("$binary" run "$scratch/build/tagged.wasm")" = 0
+# A known Number removes its fallback and all associated imports, data and relocations.
+cat > "$scratch/erased.js" <<'SOURCE'
+export function main() {
+    return (0 ?? Date.now()) + (2 ?? later()) + (6 ?? (0n || 42n)) + later();
+}
+function later() { return 4; }
+SOURCE
+cat > "$scratch/plain.js" <<'SOURCE'
+export function main() { return 0 + 2 + 6 + later(); }
+function later() { return 4; }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/erased.js"
+"$binary" compile --out "$scratch/build/" "$scratch/plain.js"
+same_code "$scratch/build/plain.wasm" "$scratch/build/erased.wasm"
+test "$("$binary" run "$scratch/build/erased.wasm")" = 12
+for expression in '0 ?? 1 || 2' '0 && 1 ?? 2'; do
+    echo "export function main() { return $expression; }" > "$scratch/invalid.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
+done
+# Forward return types across modules are inferred before lowering callers.
+mkdir -p "$scratch/managed"
+cat > "$scratch/managed/index.js" <<'SOURCE'
+import { label } from "./labels.js";
+export function main() { return label() + "!"; }
+SOURCE
+cat > "$scratch/managed/labels.js" <<'SOURCE'
+export function label() { return choose(1); }
+function choose(value) { const result = value ? "ready" : "waiting"; return result; }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/managed"
+test "$("$binary" run "$scratch/build/index.wasm")" = 'ready!'
+printf '%s\n' 'export function main() { return value(); } function value() { return -18446744073709551617n; }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = '-18446744073709551617'
+printf '%s\n' 'export function main() { return null; }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = 'null'
+printf '%s\n' 'export function main() { return factorial(5); } function factorial(n) { if (n <= 1) { return 1; } return n * factorial(n - 1); }' > "$scratch/result.js"
+test "$("$binary" run "$scratch/result.js")" = '120'
+# Standalone (module (func (export "main") (result i32)
+#   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
+test "$("$binary" run "$scratch/integer.wasm")" = 23
+# Custom sections may follow code. The loader checks a source tag against
+# the declared carrier even when the custom section arrives last.
+# Full-width signed LEB128 and malformed tenth-byte validation.
+printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\377\377\377\377\377\377\377\377\377\000\013' > "$scratch/maximum.wasm"
+test "$("$binary" run "$scratch/maximum.wasm")" = 9223372036854775807
+"$binary" disassemble "$scratch/maximum.wasm" | grep -q 'i64.const bits=0x7fffffffffffffff'
+printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\200\200\200\200\200\200\200\200\200\001\013' > "$scratch/oversized.wasm"
+if "$binary" disassemble "$scratch/oversized.wasm" >/dev/null 2>&1; then exit 1; fi
+cp "$scratch/integer.wasm" "$scratch/wrong-abi.wasm"
+printf '\000\024\016tinyscript.abi\002\000\001\000\174' >> "$scratch/wrong-abi.wasm"
+if "$binary" disassemble "$scratch/wrong-abi.wasm" >/dev/null 2>&1; then exit 1; fi
+cp "$scratch/integer.wasm" "$scratch/late-abi.wasm"
+printf '\000\024\016tinyscript.abi\002\000\001\000\002' >> "$scratch/late-abi.wasm"
+"$binary" disassemble "$scratch/late-abi.wasm" >/dev/null
+# The raw function actually returns 23, which cannot represent null.
+if "$binary" run "$scratch/late-abi.wasm" >/dev/null 2>&1; then exit 1; fi
+# Preserve 10 below the block, and carry 23 while discarding its sibling 7.
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\026\001\024\000\101\012\002\177\101\007\101\027\101\001\015\000\032\032\101\011\013\152\013' > "$scratch/typed-block.wasm"
+test "$("$binary" run "$scratch/typed-block.wasm")" = 33
+# The same shape with i32.const 1, i32.const 0, i32.div_s.
+printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\011\001\007\000\101\001\101\000\155\013' > "$scratch/divide.wasm"
+if "$binary" run "$scratch/divide.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'execution trapped' "$scratch/error"
+printf '%s\n' 'export function main(): number { return 12 / 3; }' > "$scratch/typed.ts"
+test "$("$binary" run "$scratch/typed.ts")" = 4
+cp "$scratch/typed.ts" "$scratch/wrong-dialect.js"
+if "$binary" run "$scratch/wrong-dialect.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'invalid source' "$scratch/error"
+printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/number.js"
+test "$("$binary" run "$scratch/number.js")" = 7.5
+printf '%s\n' 'export function main() { const n = 1; n = 2; return n; }' > "$scratch/invalid.js"
+if "$binary" run "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'uncaught exception' "$scratch/error"
+test "$("$binary" run tests/immutable-bindings.js)" = 0
+printf '%s' '\000asm\001\000' > "$scratch/invalid.wasm"
+if "$binary" run "$scratch/invalid.wasm" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'invalid or unsupported WebAssembly image' "$scratch/error"
+"$binary" help | grep -q '^Usage:'
+test "$("$binary" run examples/order-id -- ORD-314)" = valid
+test "$("$binary" run examples/order-id -- INV-999)" = valid
+test "$("$binary" run examples/order-id -- INV-31)" = invalid
+test "$("$binary" run examples/order-id -- ORD-00é)" = invalid
+test "$("$binary" run examples/order-id -- 'ORD-314
+')" = invalid
+"$binary" compile --out "$scratch/build/" examples/order-id
+test "$("$binary" run "$scratch/build/index.wasm" -- INV-123)" = valid
+mkdir "$scratch/graph"
+mkdir "$scratch/graph/policy"
+printf '%s\n' 'import { delay } from "./policy/retry.ts"; export function main() { return delay(); }' > "$scratch/graph/index.js"
+printf '%s\n' 'import { base } from "./base.ts"; export function delay(): number { return base() * 3; }' > "$scratch/graph/policy/retry.ts"
+printf '%s\n' 'export function base(): number { return 4; }' > "$scratch/graph/policy/base.ts"
+index=0
+while test "$index" -lt 260; do
+    printf '%s\n' 'export class FutureSyntax { #field = 1; }' > "$scratch/graph/unrelated-$index.js"
+    index=$((index + 1))
+done
+test "$("$binary" run "$scratch/graph")" = 12
+test "$("$binary" run "$scratch/graph/index.js")" = 12
+mv "$scratch/graph/policy/base.ts" "$scratch/graph/policy/unused.ts"
+if "$binary" run "$scratch/graph" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'policy/retry.ts:1:22: syntax error: could not resolve imported source' "$scratch/error"
+printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
+test -z "$("$binary" run "$scratch/bad-return.js")"
+printf '%s\n' 'export function main(): number { if (false) { return 12; } }' > "$scratch/typed-return.ts"
+if "$binary" run "$scratch/typed-return.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'all normal paths' "$scratch/error"
+cat > "$scratch/for.js" <<'SOURCE'
+export function main() {
+  let total = 0;
+  for (let index = 0; index < 8; index++) {
+    if (index === 2 || index === 4) {
+      continue;
+    }
+    if (index === 7) {
+      break;
+    }
+    total += index;
+  }
+  return total;
+}
+SOURCE
+test "$("$binary" run "$scratch/for.js")" = 15
+cat > "$scratch/host.js" <<'SOURCE'
+import {request} from "tinyscript:host";
+request("console.write", ["queue ready"]);
+export function main() { return typeof request("clock.now", []); }
+SOURCE
+"$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
+test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
+number"
+test "$("$binary" run tests/switch.js)" = 0
+"$binary" compile --out "$scratch/build/switch.wasm" tests/switch.js
+"$binary" disassemble "$scratch/build/switch.wasm" > "$scratch/assembly"
+grep -q 'br_table .*default->' "$scratch/assembly"
+# An uncaught exception prints its name, message, file, line and column: here an uncaught TypeError
+# from a missing method, at the method's name, from source and from a compiled image.
+cat > "$scratch/settle.ts" <<'SOURCE'
+const order = { id: 7, total: 12 };
+function settle(o: any) {
+    return o.charge(o.total);
+}
+export function main() { return settle(order); }
+SOURCE
+"$binary" compile --out "$scratch/build/" "$scratch/settle.ts"
+for program in "$scratch/settle.ts" "$scratch/build/settle.wasm"; do
+    if "$binary" run "$program" 2> "$scratch/uncaught"; then exit 1; fi
+    test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: TypeError: Value is not callable
+    at settle.ts:3:14'
+done
+# A rethrow keeps where the error was first thrown; a thrown string prints as it is.
+cat > "$scratch/limit.js" <<'SOURCE'
+function check(items) {
+    if (items > 3) throw new RangeError("too many items: " + items);
+    return items;
+}
+export function main() {
+    try { return check(9); } finally { console.log("released"); }
+}
+SOURCE
+if "$binary" run "$scratch/limit.js" > /dev/null 2> "$scratch/uncaught"; then exit 1; fi
+test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: RangeError: too many items: 9
+    at limit.js:2:20'
+echo 'export function main() { throw "declined"; }' > "$scratch/declined.js"
+if "$binary" run "$scratch/declined.js" 2> "$scratch/uncaught"; then exit 1; fi
+test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: declined
+    at declined.js:1:26'
