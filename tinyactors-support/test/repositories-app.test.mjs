@@ -190,4 +190,37 @@ describe('the repository browser app', { skip: chromium ? false : 'Playwright is
     assert.equal(await app.locator('.live').getAttribute('data-state'), 'live');
     await page.close();
   });
+
+  it('on a phone: a back button and where you are, a short live state, rows edge to edge, no author anywhere', async () => {
+    const now = Date.now();
+    const subjects = ['fix(napi): a send to a hibernated actor wakes it before the ack', 'feat(napi): host.now() in milliseconds',
+      'docs(napi): the capacity guide at two million actors', 'test(napi): the scale gate samples five times',
+      'refactor(napi)!: services take the invocation, not the host', 'chore(napi): pin bun 1.4.2'];
+    subjects.forEach((subject, i) => s.github.push(1002, 'feat/phone', `p${i}`,
+      `${subject}\n\nWhy: ${'the long explanation of the change, '.repeat(4)}and what it fixes.`,
+      new Date(now - (subjects.length - i) * 37 * 60e3).toISOString()));
+    for (const theme of ['light', 'dark']) {
+      const { page, app } = await open({ theme, tool: 'list_commits', args: { repo: 'napi', branch: 'feat/phone' }, wait: '.commit',
+                                        width: 390, height: 760, scale: 2 });
+      assert.deepEqual(await app.locator('.crumbs > :visible').allTextContents(), ['feat/phone'], 'where you are, alone');
+      assert.equal(await app.locator('.live-short').textContent(), 'Live');
+      assert.equal(await app.locator('.commit').count(), subjects.length);
+      assert.match(await app.locator('.commit .preview').first().textContent(), /^Why: the long explanation/, 'a body of one "Why:" line is prose');
+      const rows = await app.locator('.commits').evaluate((l) => [l.getBoundingClientRect().left, l.getBoundingClientRect().right]);
+      assert.deepEqual(rows.map(Math.round), [0, 390], 'edge to edge');
+      assert.doesNotMatch(await app.locator('.commits').textContent(), /\bann\b/, 'no author in a row');
+      assert.ok(await app.locator('.commits').evaluate((l) => l.scrollWidth <= l.clientWidth), 'nothing wider than the screen');
+      await shoot(page, `commits-phone-list-${theme}`);
+      await app.locator('.commit').first().click();
+      await app.locator('.detail').waitFor();
+      assert.equal(await app.locator('.detail-back').isVisible(), false, 'the header\'s back is the one back');
+      assert.doesNotMatch(await app.locator('.detail-meta').textContent(), /\bann\b/, 'no author in a commit');
+      await app.locator('.back').click();
+      await app.locator('ul.commits:not([hidden])').waitFor();
+      await app.locator('.back').click();
+      await app.locator('#recent .tile').first().waitFor();
+      assert.deepEqual(await app.locator('.crumbs > :visible').allTextContents(), ['tinyactors-napi']);
+      await page.close();
+    }
+  });
 });

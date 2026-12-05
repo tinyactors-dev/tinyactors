@@ -230,15 +230,19 @@ The maintainer's rules (2026-11-27), and what they rest on:
   and the app opens at the result's `repo` and `branch`. A commit is
   `subject` and `body` (the message split at its first line); a row, one
   button at least 44 px high, shows the subject whole, the body's first
-  paragraph in two lines and a relative age; a tap shows the commit
-  whole, its body as Markdown rendered in the app (every character
+  paragraph in two lines and a relative age, no author (the user,
+  2026-12-05: "I don't care about the commit author"); a tap shows the
+  commit whole, its body as Markdown rendered in the app (every character
   escaped first, links http and https only, opened through the host's
-  `ui/open-link`) and its trailers apart. Tests: `test/browse.test.mjs` (the cache, the ETag, the
+  `ui/open-link`) and its trailers apart (the last paragraph of
+  `Key: value` lines, after prose or with hyphenated keys). On a phone
+  (600 px and less) the header is a back button, the level you are at
+  and a short live state, and the list and a commit run edge to edge. Tests: `test/browse.test.mjs` (the cache, the ETag, the
   wait), `test/tools.test.mjs` (every answer, visibility, names
   resolved), `test/repositories-app.test.mjs` (the app in Chromium: the
   levels, See more, a commit pushed while it watches, "tail napi" opened
   from the host's tool result, the rows and a commit's Markdown on a
-  phone, a GitHub that did not answer).
+  phone, the phone's header and list, a GitHub that did not answer).
 - **Hosts:** Claude (claude.ai and the desktop app) renders MCP Apps for a
   custom connector backed by a remote server
   ([Get started with MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/getting-started)),

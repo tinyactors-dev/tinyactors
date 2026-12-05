@@ -215,7 +215,8 @@
     S.open = sha;
     render();
     window.scrollTo({ top: 0 });
-    app.querySelector('.detail-back')?.focus({ preventScroll: true });
+    // the first control you can see: on a phone the header's back button stands in for the detail's
+    [...app.querySelectorAll('.detail-back, .back')].find((b) => b.offsetParent)?.focus({ preventScroll: true });
   }
   function closeCommit() {
     const sha = S.open;
@@ -253,7 +254,9 @@
   function parts(body) {
     const paragraphs = String(body ?? '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
     const last = paragraphs.at(-1)?.split('\n') ?? [];
-    const trailers = last.length && last.every((line) => TRAILER.test(line))
+    // a last paragraph of Key: value lines is trailers when prose comes before it, or its keys are a trailer's
+    // (Fixes-issue, Co-Authored-By): a body that is one "Why: ..." is prose
+    const trailers = last.length && last.every((line) => TRAILER.test(line)) && (paragraphs.length > 1 || last.every((line) => /^[\w]+-[\w-]+:/.test(line)))
       ? last.map((line) => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2)]; }) : [];
     return { prose: (trailers.length ? paragraphs.slice(0, -1) : paragraphs).join('\n\n'), trailers };
   }
@@ -326,20 +329,29 @@
   const app = document.getElementById('app');
 
   function crumbs() {
-    const trail = [`<button class="crumb" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
+    const here = (level) => (S.view === level ? ' here' : '');
+    const trail = [`<button class="crumb${here('repos')}" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
     if (S.repo) {
       const name = S.repo.split('/')[1] ?? S.repo;
       trail.push('<span class="sep" aria-hidden="true">/</span>',
-        `<button class="crumb" data-go="branches" title="${esc(S.repo)}" ${S.view === 'branches' ? 'aria-current="page"' : ''}>${esc(name)}</button>`);
+        `<button class="crumb${here('branches')}" data-go="branches" title="${esc(S.repo)}" ${S.view === 'branches' ? 'aria-current="page"' : ''}>${esc(name)}</button>`);
     }
     if (S.view === 'commits') {
       const branch = S.branch ?? '…';
       trail.push('<span class="sep" aria-hidden="true">/</span>',
-        `<button class="crumb mono" data-go="commits" title="${esc(branch)}" ${S.open ? '' : 'aria-current="page"'}>${esc(branch)}</button>`);
+        `<button class="crumb mono${here('commits')}" data-go="commits" title="${esc(branch)}" ${S.open ? '' : 'aria-current="page"'}>${esc(branch)}</button>`);
     }
     if (S.open) trail.push('<span class="sep" aria-hidden="true">/</span>',
-      `<button class="crumb mono" aria-current="page">${esc(S.open.slice(0, 7))}</button>`);
-    return `<nav class="crumbs" aria-label="Where you are">${trail.join('')}</nav>`;
+      `<button class="crumb mono crumb-sha" aria-current="page">${esc(S.open.slice(0, 7))}</button>`);
+    // on a phone the trail is a back button and the level being looked at
+    const parent = S.open ? 'commits' : S.view === 'commits' ? 'branches' : 'repositories';
+    const back = S.view === 'repos' ? '' : `<button class="back" data-action="up" aria-label="Back to ${parent}" title="Back to ${parent}">‹</button>`;
+    return `${back}<nav class="crumbs" aria-label="Where you are">${trail.join('')}</nav>`;
+  }
+  function liveShort() {
+    const { state, retryAt } = S.live;
+    return state === 'live' ? 'Live' : state === 'paused' ? 'Paused'
+      : state === 'unavailable' ? (retryAt ? `Retry in ${Math.max(1, Math.round((retryAt - Date.now()) / 1000))} s` : 'Not available') : 'Checking';
   }
   function liveText() {
     const { state, checkedAt, retryAt } = S.live;
@@ -351,7 +363,7 @@
   function header() {
     const count = S.view === 'repos' && S.repos ? `<span class="count">${S.repos.length}</span>`
       : S.view === 'branches' && S.branches ? `<span class="count">${S.total} ${S.total === 1 ? 'branch' : 'branches'}</span>` : '';
-    const live = S.view === 'commits' ? `<span class="live" role="status" data-state="${S.live.state}"><span class="dot" aria-hidden="true"></span><span class="live-text">${esc(liveText())}</span></span>` : '';
+    const live = S.view === 'commits' ? `<span class="live" role="status" data-state="${S.live.state}"><span class="dot" aria-hidden="true"></span><span class="live-text">${esc(liveText())}</span><span class="live-short" aria-hidden="true">${esc(liveShort())}</span></span>` : '';
     const expand = canExpand() ? '<button class="btn btn--icon" id="expand" aria-label="Expand" title="Expand">⤢</button>' : '';
     return `<header class="head">${crumbs()}${count}${live}${expand}</header>`;
   }
@@ -368,7 +380,7 @@
   }
   function branchTile(b) {
     const badge = b.name === S.defaultBranch ? '<span class="badge badge--accent">Default</span>' : '';
-    const foot = [b.sha ? `<span class="mono">${esc(b.sha.slice(0, 7))}</span>` : '', b.author ? esc(b.author) : '', when(b.at)].filter(Boolean).join(' · ');
+    const foot = [b.sha ? `<span class="mono">${esc(b.sha.slice(0, 7))}</span>` : '', when(b.at)].filter(Boolean).join(' · ');
     return `<li><button class="tile tile--branch" data-branch="${esc(b.name)}">
       <span class="tile-title"><span class="name" title="${esc(b.name)}">${esc(b.name)}</span></span>
       <span class="tile-text">${esc(b.message)}</span>
@@ -410,8 +422,7 @@
     row.innerHTML = `<button class="commit" data-sha="${esc(c.sha)}">
       <span class="subject">${esc(c.subject)}</span>
       <span class="when">${when(c.at)}</span>
-      ${start ? `<span class="preview">${esc(start)}</span>` : ''}
-      <span class="meta"><span class="mono">${esc(c.sha.slice(0, 7))}</span>${c.author ? ` · ${esc(c.author)}` : ''}</span></button>`;
+      ${start ? `<span class="preview">${esc(start)}</span>` : ''}</button>`;
     if (S.arrived.has(c.sha)) {
       const button = row.firstElementChild;
       button.classList.add('arrived');
@@ -419,7 +430,7 @@
     }
     return row;
   }
-  // One commit whole: its subject, who and when, its body as Markdown, its
+  // One commit whole: its subject, when, its body as Markdown, its
   // trailers; the newer and older ones a tap away.
   function detailHTML(c) {
     const { prose, trailers } = parts(c.body);
@@ -427,14 +438,14 @@
     const newer = S.commits[at - 1], older = S.commits[at + 1];
     return `<article class="detail" aria-label="Commit ${esc(c.sha.slice(0, 7))}">
       <div class="detail-nav">
-        <button class="btn detail-back" data-action="back">← Commits</button><span class="spacer"></span>
+        <button class="btn detail-back" data-action="back">← Commits</button>
+        <button class="btn btn--secondary detail-github" data-url="${esc(c.url)}">Open on GitHub</button><span class="spacer"></span>
         <button class="btn" data-action="newer" ${newer ? `data-to="${esc(newer.sha)}"` : 'disabled'}>Newer</button>
         <button class="btn" data-action="older" ${older ? `data-to="${esc(older.sha)}"` : 'disabled'}>Older</button>
       </div>
       <h2 class="detail-subject">${inline(c.subject)}</h2>
-      <p class="detail-meta">${c.author ? `${esc(c.author)} · ` : ''}${when(c.at)}${c.at ? ` · ${esc(new Date(c.at).toISOString().replace('T', ' ').slice(0, 16))} UTC` : ''}</p>
-      <p class="detail-meta"><span class="mono detail-sha">${esc(c.sha)}</span>
-        <button class="btn btn--secondary" data-url="${esc(c.url)}">Open on GitHub</button></p>
+      <p class="detail-meta">${[when(c.at), c.at ? `${esc(new Date(c.at).toISOString().replace('T', ' ').slice(0, 16))} UTC` : '',
+        `<span class="mono detail-sha" title="${esc(c.sha)}">${esc(c.sha.slice(0, 7))}</span>`].filter(Boolean).join(' · ')}</p>
       ${prose ? `<div class="markdown">${markdown(prose)}</div>` : '<p class="empty">No body.</p>'}
       ${trailers.length ? `<dl class="trailers">${trailers.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${inline(v)}</dd>`).join('')}</dl>` : ''}
     </article>`;
@@ -495,6 +506,7 @@
     if (!live) return;
     live.dataset.state = S.live.state;
     live.querySelector('.live-text').textContent = liveText();
+    live.querySelector('.live-short').textContent = liveShort();
   }
   // a check that answered: the dot marks it
   function tick() {
@@ -519,6 +531,7 @@
     else if (target.dataset.go === 'branches' && S.view !== 'branches') openRepo(S.repo);
     else if (target.dataset.go === 'commits' && S.open) closeCommit();
     else if (target.dataset.action === 'back') closeCommit();
+    else if (target.dataset.action === 'up') up();
     else if (target.dataset.to) openCommit(target.dataset.to);
     else if (target.classList.contains('commit')) openCommit(target.dataset.sha);
     else if (target.dataset.repo) openRepo(target.dataset.repo);

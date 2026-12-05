@@ -144,6 +144,10 @@ html[data-mode="fullscreen"] .app { min-height: 100vh; padding-top: calc(var(--s
 html:not([data-touch="true"]) .crumb:hover { background: var(--surface-2); color: var(--fg-1); }
 .crumb[aria-current="page"] { color: var(--fg-1); cursor: default; background: none; }
 .crumb.mono { font-family: var(--font-mono); font-weight: var(--fw-regular); }
+/* the back button stands in for the trail on a phone */
+.back { display: none; flex: none; align-items: center; justify-content: center; width: 36px; height: 44px; margin-left: -8px;
+        border: 0; background: none; border-radius: var(--radius-2); color: var(--fg-1); font: var(--fw-regular) 28px/1 var(--font-sans); cursor: pointer; }
+.back:active { background: var(--surface-2); }
 .count { font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-3); white-space: nowrap; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h-sm); padding: 0 var(--control-px-sm);
        font: var(--fw-medium) var(--control-fs-sm)/1 var(--font-sans); border: 1px solid transparent; border-radius: var(--radius-2);
@@ -155,6 +159,7 @@ html[data-touch="true"] .btn, html[data-touch="true"] .crumb { min-height: 44px;
 
 /* the live status of a branch's commits: a state dot and when GitHub was last asked */
 .live { display: inline-flex; align-items: center; gap: 6px; font: var(--fs-12)/1 var(--font-sans); color: var(--fg-3); white-space: nowrap; }
+.live-short { display: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-4); flex: none; }
 .live[data-state="live"] .dot { background: var(--state-running); }
 .live[data-state="checking"] .dot { background: var(--state-waiting); }
@@ -192,7 +197,7 @@ html:not([data-touch="true"]) .tile:hover { border-color: var(--border-2); backg
 .commits > li + li { border-top: 1px solid var(--border-1); }
 .commit { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px var(--space-3); width: 100%; min-height: 44px;
           padding: var(--space-2) var(--space-3); text-align: left; background: none; border: 0; border-radius: 0; cursor: pointer;
-          transition: background var(--dur-fast) var(--ease-step); }
+          transition: background var(--dur-fast) var(--ease-step); -webkit-tap-highlight-color: transparent; }
 html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
 .commit:active { background: var(--surface-2); }
 .commit:focus-visible { outline-offset: -2px; }
@@ -200,7 +205,6 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
 .commit .when { color: var(--fg-3); font: var(--fs-12)/1.35 var(--font-sans); white-space: nowrap; }
 .commit .preview { grid-column: 1 / -1; color: var(--fg-2); font: var(--fs-12)/1.4 var(--font-sans);
                    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.commit .meta { grid-column: 1 / -1; color: var(--fg-3); font: var(--fs-11)/1.3 var(--font-sans); }
 .mono { font-family: var(--font-mono); }
 .commit.arrived { animation: arrive 2400ms var(--ease-out); }
 @keyframes arrive {
@@ -217,7 +221,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
 .spacer { flex: 1; }
 .btn:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .detail-subject { margin: 0; font: var(--fw-semibold) var(--fs-16)/1.35 var(--font-sans); color: var(--fg-1); overflow-wrap: anywhere; }
-.detail-meta { margin: 0; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; color: var(--fg-3); font: var(--fs-12)/1.4 var(--font-sans); }
+.detail-meta { margin: 0; color: var(--fg-3); font: var(--fs-12)/1.4 var(--font-sans); }
 .detail-sha { overflow-wrap: anywhere; user-select: all; }
 .markdown { color: var(--fg-1); font: var(--fs-13)/1.55 var(--font-sans); overflow-wrap: anywhere; border-top: 1px solid var(--border-1); padding-top: var(--space-2); }
 .markdown > :first-child { margin-top: 0; }
@@ -244,9 +248,27 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
          border-radius: var(--radius-2); }
 .skeleton { min-height: 6.5rem; background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2); opacity: 0.6; }
 
+/* a phone: the header is a back button, where you are and a short live state; the list and a commit run edge to edge,
+   their text a size up */
 @media (max-width: 600px) {
-  .app { padding: var(--space-2) var(--space-3) var(--space-3); }
+  .app { padding: var(--space-1) var(--space-3) var(--space-3); gap: var(--space-2); }
+  .head { min-height: 44px; }
+  .back { display: inline-flex; }
+  .crumbs { font-size: var(--fs-14); }
+  .crumbs .sep, .crumbs .crumb:not(.here) { display: none; }
+  .crumbs .crumb.here { padding-left: 0; }
+  .live-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .live-short { display: inline; }
+  .commits, .detail { margin: 0 calc(-1 * var(--space-3)); border-left: 0; border-right: 0; border-radius: 0; }
+  .commit { padding: 10px var(--space-3); gap: 2px var(--space-2); }
+  .commit .subject { font-size: var(--fs-14); line-height: 1.3; }
+  .commit .when { font-size: var(--fs-13); }
+  .commit .preview { font-size: var(--fs-13); }
   .detail { padding: var(--space-3); }
+  .detail-back { display: none; }
+  .detail-nav { margin-top: 0; }
+  .detail-subject { font-size: var(--fs-18); }
+  .markdown { font-size: var(--fs-14); line-height: 1.6; }
 }
 @media (prefers-reduced-motion: reduce) {
   .commit.arrived { animation-name: arrive-still; }
@@ -476,7 +498,8 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     S.open = sha;
     render();
     window.scrollTo({ top: 0 });
-    app.querySelector('.detail-back')?.focus({ preventScroll: true });
+    // the first control you can see: on a phone the header's back button stands in for the detail's
+    [...app.querySelectorAll('.detail-back, .back')].find((b) => b.offsetParent)?.focus({ preventScroll: true });
   }
   function closeCommit() {
     const sha = S.open;
@@ -514,7 +537,9 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
   function parts(body) {
     const paragraphs = String(body ?? '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
     const last = paragraphs.at(-1)?.split('\n') ?? [];
-    const trailers = last.length && last.every((line) => TRAILER.test(line))
+    // a last paragraph of Key: value lines is trailers when prose comes before it, or its keys are a trailer's
+    // (Fixes-issue, Co-Authored-By): a body that is one "Why: ..." is prose
+    const trailers = last.length && last.every((line) => TRAILER.test(line)) && (paragraphs.length > 1 || last.every((line) => /^[\w]+-[\w-]+:/.test(line)))
       ? last.map((line) => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2)]; }) : [];
     return { prose: (trailers.length ? paragraphs.slice(0, -1) : paragraphs).join('\n\n'), trailers };
   }
@@ -587,20 +612,29 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
   const app = document.getElementById('app');
 
   function crumbs() {
-    const trail = [`<button class="crumb" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
+    const here = (level) => (S.view === level ? ' here' : '');
+    const trail = [`<button class="crumb${here('repos')}" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
     if (S.repo) {
       const name = S.repo.split('/')[1] ?? S.repo;
       trail.push('<span class="sep" aria-hidden="true">/</span>',
-        `<button class="crumb" data-go="branches" title="${esc(S.repo)}" ${S.view === 'branches' ? 'aria-current="page"' : ''}>${esc(name)}</button>`);
+        `<button class="crumb${here('branches')}" data-go="branches" title="${esc(S.repo)}" ${S.view === 'branches' ? 'aria-current="page"' : ''}>${esc(name)}</button>`);
     }
     if (S.view === 'commits') {
       const branch = S.branch ?? '…';
       trail.push('<span class="sep" aria-hidden="true">/</span>',
-        `<button class="crumb mono" data-go="commits" title="${esc(branch)}" ${S.open ? '' : 'aria-current="page"'}>${esc(branch)}</button>`);
+        `<button class="crumb mono${here('commits')}" data-go="commits" title="${esc(branch)}" ${S.open ? '' : 'aria-current="page"'}>${esc(branch)}</button>`);
     }
     if (S.open) trail.push('<span class="sep" aria-hidden="true">/</span>',
-      `<button class="crumb mono" aria-current="page">${esc(S.open.slice(0, 7))}</button>`);
-    return `<nav class="crumbs" aria-label="Where you are">${trail.join('')}</nav>`;
+      `<button class="crumb mono crumb-sha" aria-current="page">${esc(S.open.slice(0, 7))}</button>`);
+    // on a phone the trail is a back button and the level being looked at
+    const parent = S.open ? 'commits' : S.view === 'commits' ? 'branches' : 'repositories';
+    const back = S.view === 'repos' ? '' : `<button class="back" data-action="up" aria-label="Back to ${parent}" title="Back to ${parent}">‹</button>`;
+    return `${back}<nav class="crumbs" aria-label="Where you are">${trail.join('')}</nav>`;
+  }
+  function liveShort() {
+    const { state, retryAt } = S.live;
+    return state === 'live' ? 'Live' : state === 'paused' ? 'Paused'
+      : state === 'unavailable' ? (retryAt ? `Retry in ${Math.max(1, Math.round((retryAt - Date.now()) / 1000))} s` : 'Not available') : 'Checking';
   }
   function liveText() {
     const { state, checkedAt, retryAt } = S.live;
@@ -612,7 +646,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
   function header() {
     const count = S.view === 'repos' && S.repos ? `<span class="count">${S.repos.length}</span>`
       : S.view === 'branches' && S.branches ? `<span class="count">${S.total} ${S.total === 1 ? 'branch' : 'branches'}</span>` : '';
-    const live = S.view === 'commits' ? `<span class="live" role="status" data-state="${S.live.state}"><span class="dot" aria-hidden="true"></span><span class="live-text">${esc(liveText())}</span></span>` : '';
+    const live = S.view === 'commits' ? `<span class="live" role="status" data-state="${S.live.state}"><span class="dot" aria-hidden="true"></span><span class="live-text">${esc(liveText())}</span><span class="live-short" aria-hidden="true">${esc(liveShort())}</span></span>` : '';
     const expand = canExpand() ? '<button class="btn btn--icon" id="expand" aria-label="Expand" title="Expand">⤢</button>' : '';
     return `<header class="head">${crumbs()}${count}${live}${expand}</header>`;
   }
@@ -629,7 +663,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
   }
   function branchTile(b) {
     const badge = b.name === S.defaultBranch ? '<span class="badge badge--accent">Default</span>' : '';
-    const foot = [b.sha ? `<span class="mono">${esc(b.sha.slice(0, 7))}</span>` : '', b.author ? esc(b.author) : '', when(b.at)].filter(Boolean).join(' · ');
+    const foot = [b.sha ? `<span class="mono">${esc(b.sha.slice(0, 7))}</span>` : '', when(b.at)].filter(Boolean).join(' · ');
     return `<li><button class="tile tile--branch" data-branch="${esc(b.name)}">
       <span class="tile-title"><span class="name" title="${esc(b.name)}">${esc(b.name)}</span></span>
       <span class="tile-text">${esc(b.message)}</span>
@@ -671,8 +705,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     row.innerHTML = `<button class="commit" data-sha="${esc(c.sha)}">
       <span class="subject">${esc(c.subject)}</span>
       <span class="when">${when(c.at)}</span>
-      ${start ? `<span class="preview">${esc(start)}</span>` : ''}
-      <span class="meta"><span class="mono">${esc(c.sha.slice(0, 7))}</span>${c.author ? ` · ${esc(c.author)}` : ''}</span></button>`;
+      ${start ? `<span class="preview">${esc(start)}</span>` : ''}</button>`;
     if (S.arrived.has(c.sha)) {
       const button = row.firstElementChild;
       button.classList.add('arrived');
@@ -680,7 +713,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     }
     return row;
   }
-  // One commit whole: its subject, who and when, its body as Markdown, its
+  // One commit whole: its subject, when, its body as Markdown, its
   // trailers; the newer and older ones a tap away.
   function detailHTML(c) {
     const { prose, trailers } = parts(c.body);
@@ -688,14 +721,14 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     const newer = S.commits[at - 1], older = S.commits[at + 1];
     return `<article class="detail" aria-label="Commit ${esc(c.sha.slice(0, 7))}">
       <div class="detail-nav">
-        <button class="btn detail-back" data-action="back">← Commits</button><span class="spacer"></span>
+        <button class="btn detail-back" data-action="back">← Commits</button>
+        <button class="btn btn--secondary detail-github" data-url="${esc(c.url)}">Open on GitHub</button><span class="spacer"></span>
         <button class="btn" data-action="newer" ${newer ? `data-to="${esc(newer.sha)}"` : 'disabled'}>Newer</button>
         <button class="btn" data-action="older" ${older ? `data-to="${esc(older.sha)}"` : 'disabled'}>Older</button>
       </div>
       <h2 class="detail-subject">${inline(c.subject)}</h2>
-      <p class="detail-meta">${c.author ? `${esc(c.author)} · ` : ''}${when(c.at)}${c.at ? ` · ${esc(new Date(c.at).toISOString().replace('T', ' ').slice(0, 16))} UTC` : ''}</p>
-      <p class="detail-meta"><span class="mono detail-sha">${esc(c.sha)}</span>
-        <button class="btn btn--secondary" data-url="${esc(c.url)}">Open on GitHub</button></p>
+      <p class="detail-meta">${[when(c.at), c.at ? `${esc(new Date(c.at).toISOString().replace('T', ' ').slice(0, 16))} UTC` : '',
+        `<span class="mono detail-sha" title="${esc(c.sha)}">${esc(c.sha.slice(0, 7))}</span>`].filter(Boolean).join(' · ')}</p>
       ${prose ? `<div class="markdown">${markdown(prose)}</div>` : '<p class="empty">No body.</p>'}
       ${trailers.length ? `<dl class="trailers">${trailers.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${inline(v)}</dd>`).join('')}</dl>` : ''}
     </article>`;
@@ -756,6 +789,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     if (!live) return;
     live.dataset.state = S.live.state;
     live.querySelector('.live-text').textContent = liveText();
+    live.querySelector('.live-short').textContent = liveShort();
   }
   // a check that answered: the dot marks it
   function tick() {
@@ -780,6 +814,7 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
     else if (target.dataset.go === 'branches' && S.view !== 'branches') openRepo(S.repo);
     else if (target.dataset.go === 'commits' && S.open) closeCommit();
     else if (target.dataset.action === 'back') closeCommit();
+    else if (target.dataset.action === 'up') up();
     else if (target.dataset.to) openCommit(target.dataset.to);
     else if (target.classList.contains('commit')) openCommit(target.dataset.sha);
     else if (target.dataset.repo) openRepo(target.dataset.repo);
