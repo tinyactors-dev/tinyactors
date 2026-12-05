@@ -127,6 +127,12 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
     return true;
 }
 
+/* A failed ta_record_primitive traps, unless it refused a guest conversion method by name. */
+static bool ta_primitive_refused(ta_tinyscript_executor *state)
+{
+    return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED ? false : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
 bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result)
 {
     if (!record) return false;
@@ -138,7 +144,12 @@ bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record,
         if (!exotic) {
             unsigned id = ((hint == TA_HINT_STRING) != (attempt != 0)) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF;
             ta_key name = ta_native_key(id);
-            if (!ta_record_lookup(state, record, &name, &method) || ta_tag_kind(method) != TA_NATIVE) continue;
+            if (!ta_record_lookup(state, record, &name, &method)) continue;
+            /* A guest method is called on a guest frame: a native conversion that skipped it would
+             * answer without the object's own valueOf or toString, so it is refused instead. */
+            if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
+                return ta_unsupported(state, "converting an object whose conversion method is guest code, where no guest frame runs it");
+            if (ta_tag_kind(method) != TA_NATIVE) continue;
         }
         if (ta_tag_kind(method) != TA_NATIVE) return false;
         switch ((uint32_t)method) {
@@ -391,7 +402,7 @@ again:;
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD) {
             if (!ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(value)), TA_HINT_STRING, &value))
-                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                return ta_primitive_refused(state);
             kind = ta_tag_kind(value.bits);
             if (kind == TA_SYMBOL) {
                 arena->used = before;
@@ -482,7 +493,7 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
     if (kind == TA_RECORD) {
-        if (!ta_record_primitive(state, ta_record_at(state, scalar), TA_HINT_NUMBER, &value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_record_primitive(state, ta_record_at(state, scalar), TA_HINT_NUMBER, &value)) return ta_primitive_refused(state);
         kind = ta_tag_kind(value.bits);
         scalar = ta_unpack_scalar(value);
     }
@@ -536,7 +547,7 @@ bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
         const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
-        if (!ta_record_primitive(state, record, hint, value)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_record_primitive(state, record, hint, value)) return ta_primitive_refused(state);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT && ta_tag_kind(value->bits) != TA_ERROR_TEXT &&
             ta_tag_kind(value->bits) != TA_BOXED_PRIMITIVE_TEXT) return true;
     }
@@ -550,7 +561,7 @@ bool ta_to_numeric(ta_tinyscript_executor *state, ta_binary64 *value)
 {
     if (ta_tag_kind(value->bits) == TA_RECORD &&
         !ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(*value)), TA_HINT_NUMBER, value))
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_primitive_refused(state);
     if (ta_tag_kind(value->bits) == TA_BIGINT || ta_tag_kind(value->bits) == TA_NUMBER) return true;
     if (!ta_push_slot(state, *value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *value = ta_pack_value(TA_NUMBER, ta_pop(state));
