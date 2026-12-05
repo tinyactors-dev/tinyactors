@@ -1373,6 +1373,20 @@ static bool ta_class_private_names(ta_tree_lowering *lowering, ta_class_site *si
     return !any || ta_class_add(site, names);
 }
 
+/* Whether a heritage extends anything: TypeScript's class A implements I has an implements clause
+ * alone, which is erased, and no parent. */
+static bool ta_class_extends(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *heritage)
+{
+    tinyparse_tree_cursor_storage child = *heritage;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &child)) return true;
+    child = *heritage;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return false;
+    do {
+        if (ta_class_symbol_is(lowering->syntax, &child, TA_GRAMMAR_extends_clause)) return true;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+    return false;
+}
+
 /* The expression a heritage extends: JavaScript's value, or TypeScript's single extends clause,
  * whose type arguments and implements clause are erased. */
 static bool ta_class_heritage_value(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *heritage)
@@ -1426,7 +1440,7 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_decorator) return ta_class_refuse(lowering, &body);
-        if (symbol == TA_GRAMMAR_class_heritage) heritage = body;
+        if (symbol == TA_GRAMMAR_class_heritage && ta_class_extends(lowering, &body)) heritage = body;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     body = *site->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body)) return false;

@@ -740,6 +740,18 @@ static bool ta_class_initializer(ta_closure_walk *walk, const ta_syntax_node *el
     return true;
 }
 
+/* Whether a class heritage extends anything: TypeScript's class A implements I has an implements
+ * clause alone, erased, and the class is no derived class. */
+static bool ta_heritage_extends(const ta_syntax_node *heritage)
+{
+    ta_syntax_node child = *heritage;
+    if (ta_node_field(&child, TA_GRAMMAR_FIELD_value)) return true;
+    child = *heritage;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
+        if (ta_node_symbol(&child) == TA_GRAMMAR_extends_clause) return true;
+    return false;
+}
+
 /* A class's plan: its fields in their order with their initializers' closures, its private names,
  * and its default constructor when it has no explicit one. */
 static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
@@ -759,7 +771,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
     bool derived = false, constructor = false;
     ta_syntax_node part = *node;
     for (bool more = ta_node_first(&part); more; more = ta_node_next(&part))
-        if (ta_node_symbol(&part) == TA_GRAMMAR_class_heritage) derived = true;
+        if (ta_node_symbol(&part) == TA_GRAMMAR_class_heritage && ta_heritage_extends(&part)) derived = true;
     ta_syntax_node element = body;
     for (bool more = ta_node_first(&element); more; more = ta_node_next(&element)) {
         ta_grammar_symbol symbol = ta_node_symbol(&element);
@@ -901,7 +913,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
                 ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_abstract_class_declaration}, &class_node)) {
                 ta_syntax_node heritage = class_node;
                 for (bool more = ta_node_first(&heritage); more; more = ta_node_next(&heritage))
-                    if (ta_node_symbol(&heritage) == TA_GRAMMAR_class_heritage) derived = true;
+                    if (ta_node_symbol(&heritage) == TA_GRAMMAR_class_heritage && ta_heritage_extends(&heritage)) derived = true;
                 fn.source.inferred_name = ta_class_name(walk, &class_node);
             }
             fn.source.callable_kind = derived ? TA_JS_DERIVED : TA_JS_CLASS;

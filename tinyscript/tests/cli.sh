@@ -1933,3 +1933,6 @@ b-finally
 c2
 undefined 7
 0'
+# class A implements I: the implements clause is erased, and A is no derived class.
+printf 'interface Priced { price(): number }\nclass Order implements Priced { price() { return 1; } }\nclass Base {}\nclass Rush extends Base implements Priced { price() { return 2; } }\nconsole.log(new Order().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype, new Rush() instanceof Base);\n' > "$scratch/implements.ts"
+test "$("$binary" run --script "$scratch/implements.ts")" = '1 true true'
