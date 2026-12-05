@@ -963,7 +963,9 @@ static void ta_branch(ta_tinyscript_executor *invocation, ta_frame *frame,
 static void ta_collect_under_pressure(ta_tinyscript_executor *state)
 {
     if (state->hot.managed.spill) {
+        state->pressure = true;
         ta_heap_settle(state);
+        state->pressure = false;
         return;
     }
     size_t gap = state->hot.managed.capacity - state->hot.managed.used;

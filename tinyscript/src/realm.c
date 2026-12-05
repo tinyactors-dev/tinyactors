@@ -1976,7 +1976,6 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
         state->workspace_end = block + bytes;
     }
     spill->total = (uint32_t)(spill->total - freed + bytes);
-    spill->oversized = false;
     state->overflow = (ta_heap_overflow){.blocks = spill->tail};
     state->packed = true;
     state->collect_below = 0;
@@ -1985,10 +1984,10 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
 
 /* Where a collection puts the live payloads. A caller's workspace: down in place. A heap from the
  * allocator (d-heap-sizing): the main block stays while it is the only block and its gap is at least
- * max(live / 4, 512) and at most max(live / 2, 512) plus one rounding step, or larger only since
- * this collection (so a session alternating between two sizes keeps the larger block); otherwise the
- * live payloads move into one new block of live + max(live / 2, 512), rounded up to 256, within the
- * ceiling, and the old blocks go back. */
+ * max(live / 4, 512) and at most its spare plus one rounding step; otherwise the live payloads move
+ * into one new block of live plus its spare, rounded up to 256, within the ceiling, and the old
+ * blocks go back. The spare is max(live / 2, 512), or live for a running heap whose gap is spent,
+ * which then collects only once its next gap is down to 512 (d-heap-gap). */
 static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace)
 {
     ta_arena_spill *spill = state->hot.managed.spill;
@@ -2017,18 +2016,19 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t room = spill->ceiling - (spill->total - spill->main_bytes);
     for (ta_overflow *block = state->overflow.blocks; block; block = block->next) room += block->bytes;
     size_t total = spill->main_bytes;
-    size_t spare = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
+    /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
+     * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. A heap
+     * found above its band shrinks at that collection. */
+    size_t half = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
+    size_t spare = state->pressure && live > half ? live : half;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
-    bool resize = state->overflow.blocks || total < live + least || (oversized && spill->oversized);
-    spill->oversized = oversized && !resize;
+    bool resize = state->overflow.blocks || total < live + least || oversized;
     if (resize) {
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
-    if (state->packing) { /* Live bytes and one handle, no gap. */
+    if (state->packing) /* Live bytes and one handle, no gap. */
         total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
-        spill->oversized = false;
-    }
     state->packed = state->packing;
     if (state->packing && trace->live_bytes <= UINT32_MAX) {
         spill->pinned_used = (uint32_t)trace->live_bytes;
@@ -2037,7 +2037,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     if (total > room) total = room - room % 8;
     if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
-    state->collect_below = state->packing ? 0 : least < gap ? least : gap / 2;
+    state->collect_below = state->packing ? 0 : state->pressure ? TA_HEAP_MINIMUM_FREE : least < gap ? least : gap / 2;
     if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);

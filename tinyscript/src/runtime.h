@@ -336,6 +336,7 @@ struct ta_tinyscript_executor {
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS];
     bool layouts_indexed;
     bool packing; /* The collection packs the main block to its live bytes (ta_pack_parked). */
+    bool pressure; /* The collection is a running heap's whose gap is spent (ta_collect_under_pressure). */
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
     /* Where the last thrown value was first thrown, for ta_tinyscript_read_exception: the session
      * that threw it, the value's bits, and the top frame's function and instruction then. A rethrow
@@ -485,7 +486,6 @@ struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. 
     uint32_t main_bytes, total, ceiling;
     uint32_t pinned_used;
     bool pinned_main;
-    bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
 };
 
 /* What a session at rest keeps of the executor's state between events: no frames or values, no
