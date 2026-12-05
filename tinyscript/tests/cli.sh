@@ -1518,6 +1518,16 @@ for i in $(seq 1 150); do echo "export { rate } from \"./m$((i - 1)).js\";" > "$
 for i in $(seq 1 100); do echo "export const tax$i = $i;" > "$scratch/chain/s$i.js"; echo "export * from \"./s$i.js\";"; done > "$scratch/chain/star.js"
 printf '%s\n' 'import { rate } from "./m150.js";' 'import { tax99, tax1 } from "./star.js";' 'console.log(rate, tax99, tax1);' > "$scratch/chain/main.js"
 test "$("$binary" run "$scratch/chain/main.js")" = '7 99 1'
+# import('') names no module: it rejects when it runs, as a host's loader does; new import(x) is a SyntaxError.
+printf '%s\n' 'import("").then(() => console.log("loaded"), (error) => console.log(error.name));' > "$scratch/dynamic/empty-specifier.js"
+test "$("$binary" run "$scratch/dynamic/empty-specifier.js")" = TypeError
+printf '%s\n' 'const make = () => new import("./ledger.js");' > "$scratch/dynamic/new-import.js"
+if "$binary" run "$scratch/dynamic/new-import.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: new-import.js:1:24: syntax error: new cannot take an import() call$' "$scratch/error"
+# An export name with \u escapes is the name it spells.
+printf '%s\n' 'export const rate = 5;' 'export { rate as \u03bc };' > "$scratch/chain/escaped.js"
+printf '%s\n' 'import * as ns from "./escaped.js";' 'import { μ } from "./escaped.js";' 'console.log(μ, Object.keys(ns).join(","));' > "$scratch/chain/unescaped.js"
+test "$("$binary" run "$scratch/chain/unescaped.js")" = '5 rate,μ'
 # # specifiers through package.json's imports field (its conditions matched as import, then default;
 # a pattern's *); the CLI's root is the nearest package.json's folder, so a module below it sees it.
 mkdir -p "$scratch/package/src/checkout" "$scratch/package/src/taxes"

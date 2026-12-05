@@ -1075,6 +1075,20 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
     while (*next_function < resolved->function_count && resolved->functions[*next_function].start == start &&
            resolved->functions[*next_function].symbol == symbol)
         if (!ta_enter_function(walk, node, (*next_function)++)) return false;
+    /* new import(x) and new import(x).y: an ImportCall is a CallExpression, never the MemberExpression
+     * new takes (ECMA-262 13.3), so either is a SyntaxError. */
+    if (symbol == TA_GRAMMAR_new_expression) {
+        ta_syntax_node constructor = *node;
+        if (ta_node_field(&constructor, TA_GRAMMAR_FIELD_constructor)) {
+            ta_syntax_node head = constructor;
+            if (ta_node_symbol(&constructor) == TA_GRAMMAR_member_or_call && !ta_node_field(&head, TA_GRAMMAR_FIELD_head))
+                head = constructor;
+            if (ta_node_symbol(&head) == TA_GRAMMAR_import_expression) {
+                ta_place place = ta_walk_place(walk, ta_node_start(&head));
+                return ta_early_error(&place, "new cannot take an import() call");
+            }
+        }
+    }
     if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression ||
         symbol == TA_GRAMMAR_abstract_class_declaration) {
         if (!ta_open_class(walk, node)) return false;

@@ -238,8 +238,39 @@ void ta_include_module(ta_program *program, uint32_t source)
     }
 }
 
-/* An export or import name (an import_name node): an IdentifierName, reserved words included,
- * or a string literal without escapes. */
+static uint32_t ta_key_code_point(ta_bytes text, size_t *at);
+
+/* An IdentifierName with \u escapes, as the name it spells: its code points in UTF-8, in the arena. */
+static bool ta_decoded_identifier(ta_arena *arena, ta_bytes text, ta_bytes *name)
+{
+    /* Each escape (at least six bytes) spells at most four bytes of UTF-8. */
+    uint8_t *data = ta_allocate(arena, text.length, 1);
+    if (data == NULL) return false;
+    size_t length = 0;
+    for (size_t at = 0; at < text.length;) {
+        if (text.data[at] != '\\') { data[length++] = text.data[at++]; continue; }
+        uint32_t point = ta_key_code_point(text, &at) & UINT32_C(0x7fffffff);
+        if (point < 0x80) data[length++] = (uint8_t)point;
+        else if (point < 0x800) {
+            data[length++] = (uint8_t)(0xc0 | (point >> 6));
+            data[length++] = (uint8_t)(0x80 | (point & 0x3f));
+        } else if (point < 0x10000) {
+            data[length++] = (uint8_t)(0xe0 | (point >> 12));
+            data[length++] = (uint8_t)(0x80 | ((point >> 6) & 0x3f));
+            data[length++] = (uint8_t)(0x80 | (point & 0x3f));
+        } else {
+            data[length++] = (uint8_t)(0xf0 | (point >> 18));
+            data[length++] = (uint8_t)(0x80 | ((point >> 12) & 0x3f));
+            data[length++] = (uint8_t)(0x80 | ((point >> 6) & 0x3f));
+            data[length++] = (uint8_t)(0x80 | (point & 0x3f));
+        }
+    }
+    *name = (ta_bytes){data, length};
+    return true;
+}
+
+/* An export or import name (an import_name node): an IdentifierName, reserved words included, its
+ * escapes decoded, or a string literal without escapes. */
 static bool ta_export_name(const ta_module_reader *reader, const ta_syntax_node *node, ta_bytes *name)
 {
     ta_syntax_node inner = *node;
@@ -251,6 +282,11 @@ static bool ta_export_name(const ta_module_reader *reader, const ta_syntax_node 
         for (size_t i = 0; i < text.length; ++i)
             if (text.data[i] == '\\' || text.data[i] == '"') return ta_error(&place, "unsupported escaped module export name");
     } else if (!text.length) return ta_error(&place, "expected an export name");
+    else
+        for (size_t i = 0; i < text.length; ++i)
+            if (text.data[i] == '\\')
+                return ta_decoded_identifier(&reader->compilation->arena, text, name) ||
+                    ta_limit(&place, "export names exceed compilation workspace");
     *name = text;
     return true;
 }
@@ -1161,7 +1197,10 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     }
     uint32_t source = ta_import_source(reader, &specifier, true);
     place.offset = ta_node_start(&specifier);
-    if (source == UINT32_MAX) return ta_error(&place, "import() must name a supplied relative JS or TS file");
+    /* A specifier that names no module this program can have ('' among them) rejects when the import()
+     * runs, as a host's loader rejects it; a refusal already reported stands. */
+    if (source == UINT32_MAX && reader->compilation->status != TA_TINYSCRIPT_OK) return false;
+    if (source == UINT32_MAX) source = TA_SOURCE_MISSING;
     if (source == TA_SOURCE_MISSING) {
         /* A module the request does not have: the import() rejects when it runs (ta_tree_evaluator). */
         ta_dynamic_import *missing = ta_allocate(program->scratch, sizeof *missing, _Alignof(ta_dynamic_import));
