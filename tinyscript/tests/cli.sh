@@ -1811,3 +1811,8 @@ printf '%s\n' 'let built = 0; const args = () => { ++built; return [1, 2]; };' \
     'const order = { lines: [3, 4], total(a, b) { return a + b; } };' \
     'console.log(order.total?.(...order.lines), order.refund?.(...args()), built, order?.total(...args()), built);' > "$scratch/optional-spread.js"
 test "$("$binary" run --script "$scratch/optional-spread.js")" = '7 undefined 0 3 1'
+# A function expression's body declares its own name again: the declaration shadows the name.
+printf '%s\n' 'const toJSON = function toJSON() { const { toJSON, ...rest } = this; return [toJSON, Object.keys(rest).join()].join(); };' \
+    'const retry = function retry(n) { if (n) return retry(n - 1) + 1; var count = 0; return count; };' \
+    'console.log(toJSON.call({ toJSON: 1, id: 2 }), retry(3));' > "$scratch/own-name.js"
+test "$("$binary" run --script "$scratch/own-name.js")" = '1,id 3'
