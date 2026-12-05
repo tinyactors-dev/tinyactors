@@ -408,7 +408,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     /* A class as the root is its default constructor, unless the root is a field's value, a class
      * expression the initializer evaluates. */
     const ta_lexical *member = lowering->body->lexical;
-    if ((symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) &&
+    if ((symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_abstract_class_declaration ||
+         symbol == TA_GRAMMAR_class_expression) &&
         !(member != NULL && member->initializer && !member->static_block)) return ta_tree_default_constructor(lowering);
     lowering->function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
                                          tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)declaration));

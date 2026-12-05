@@ -537,6 +537,24 @@ grep -q 'unsupported runtime operation: a module namespace object as a prototype
 test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
+# declare and abstract fields define nothing; an abstract class runs as a class; an index
+# signature is erased (TypeScript's class members that have no run-time effect).
+cat > "$scratch/ambient-fields.ts" <<'SOURCE'
+abstract class Order {
+  declare total: number;
+  declare static region: string;
+  abstract status: string;
+  [key: string]: unknown;
+  lines = 1;
+  count() { return this.lines + 1; }
+}
+class Refund extends Order { status = "open"; }
+class Base { amount = 5; }
+class Payment extends Base { declare amount: number; }
+const refund = new Refund();
+console.log(Object.keys(refund).join(), "total" in refund, "region" in Order, refund.count(), new Payment().amount);
+SOURCE
+test "$("$binary" run "$scratch/ambient-fields.ts")" = 'lines,status false false 2 5'
 test "$("$binary" run tests/define-property.js)" = 0
 # using and await using at a module's top parse and are refused by name; `using` is still a name.
 echo 'await using session = null;' > "$scratch/await-using.js"

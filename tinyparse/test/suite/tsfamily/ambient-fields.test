@@ -1,0 +1,27 @@
+# A `declare` or `abstract` field defines nothing at run time: its own node,
+# ambient_field_definition, with any modifiers and no initializer. `declare`
+# before a line break, `: T` or `=` is a field's name; `abstract m()` is a method.
+<<<grammar
+std.typescript
+<<<input
+abstract class Order {
+  declare total: number;
+  declare static region: string;
+  private declare readonly id?: string;
+  abstract status: string;
+  protected abstract readonly items: number[];
+  public abstract note?: string
+  abstract refund(): void;
+  declare: number;
+  abstract = 1;
+  declare
+  owner: string;
+  plain = 2;
+}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 6 ambient_field_definition
+# 6 ambient plus 5 plain: the count matches inside "ambient_field_definition" too
+out-count 11 field_definition
+out-count 1 method_definition

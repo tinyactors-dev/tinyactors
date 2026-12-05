@@ -449,6 +449,7 @@
                    class_static_block
                    index_signature_member
                    method_definition
+                   ambient_field_definition
                    field_definition))
          "}")))
 
@@ -475,18 +476,34 @@
          (optional (field return_type: return_type_annotation))
          (choice (field body: statement_block) class_member_terminator))))
 
+  ; A field that defines nothing at run time: `declare x: T` (its value comes from
+  ; elsewhere) or `abstract x: T` (a subclass defines it), with any other
+  ; modifiers before it and no initializer. Methods are tried first, so
+  ; `abstract m(): T` stays a method; `declare: T` and `declare = 1` fall through
+  ; to field_definition as fields named `declare`.
+  (rule ambient_field_definition
+    (seq (repeat decorator)
+         (repeat (choice accessibility_modifier kw_static kw_override kw_readonly))
+         (choice kw_declare kw_abstract)
+         ; As in TypeScript, a modifier and what follows it share a line:
+         ; `declare` then a line break is a field named `declare`.
+         (not line_break_next
+              (seq (repeat (choice accessibility_modifier kw_static kw_override kw_readonly kw_declare kw_abstract))
+                   (field property: property_key)))
+         (optional (choice "?" "!"))
+         (optional (field type: type_annotation))
+         class_member_terminator))
+
   ; A field/property definition or signature, with modifiers and a `: T`.
   (override (rule field_definition
     (seq (repeat decorator)
          ; Contextual modifiers can themselves name fields (static = 1).
          ; Retry the full prefix as a single name if it has no property.
          (choice
-           (seq (optional (choice
-                            (seq kw_declare (optional accessibility_modifier))
-                            (seq accessibility_modifier (optional kw_declare))))
+           ; `declare` and `abstract` fields are ambient_field_definition's.
+           (seq (optional accessibility_modifier)
                 (optional kw_static)
                 (optional kw_override)
-                (optional kw_abstract)
                 (optional kw_readonly)
                 (optional kw_accessor)
                 (field property: property_key))

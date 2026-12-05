@@ -163,6 +163,7 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
     if (source->callable_kind >= TA_JS_CLASS) {
         tinyparse_tree_cursor_storage class_node;
         if (!ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_declaration}, &class_node) &&
+            !ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_abstract_class_declaration}, &class_node) &&
             !ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_expression}, &class_node))
             return TA_TREE_MEMBER_NONE;
         if (source->body == 0) { /* A default constructor: the class itself. */
@@ -1484,14 +1485,21 @@ static bool ta_class_private_operand(ta_tree_lowering *lowering, ta_tree_frame *
 static const ta_tree_case ta_tree_class_rows[] = {
     {TA_GRAMMAR_kw_instanceof, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_declaration, TA_TREE_OPAQUE, ta_class_declaration, NULL},
+    /* TypeScript's abstract class runs as a class: abstract is erased. */
+    {TA_GRAMMAR_abstract_class_declaration, TA_TREE_OPAQUE, ta_class_declaration, NULL},
     {TA_GRAMMAR_class_expression, TA_TREE_OPAQUE, ta_class_expression, NULL},
     /* Where a class is the root of its default constructor, or a method the root of its own unit,
      * coverage walks these; the class's evaluation reads them itself. */
     {TA_GRAMMAR_kw_class, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_abstract, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_body, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_method_definition, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_method_head, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_field_definition, TA_TREE_OPAQUE, NULL, NULL},
+    /* TypeScript members that define nothing at run time: a declare or abstract field, an index
+     * signature. The class's evaluation passes over them. */
+    {TA_GRAMMAR_ambient_field_definition, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_index_signature_member, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_class_static_block, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_static, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_heritage, TA_TREE_WALKED, NULL, NULL},
