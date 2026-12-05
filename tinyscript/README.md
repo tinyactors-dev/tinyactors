@@ -507,7 +507,7 @@ the plan, so update both in one commit):
 | p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
 | p1-grammar-tables | todo | Generated parsers read their grammar in place |
 | p1-grammar-upstream | todo | The grammar overrides upstreamed into tinyparse's standard grammars |
-| p1-drivers | todo | The protocol drivers generated from the spec |
+| p1-drivers | done (868b2b6b) | The protocol drivers generated from the spec |
 | p1-tables | done (d05191d9) | Switches that are tables, generated |
 | p1-resolve | todo | A resolve pass over the tree |
 | p1-lower-expressions | todo | Expressions lowered from the tree |
