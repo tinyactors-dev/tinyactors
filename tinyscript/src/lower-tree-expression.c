@@ -1213,7 +1213,7 @@ static bool ta_tree_destructure(ta_tree_lowering *lowering, const tinyparse_tree
 
 /* An assignment frame's state[1]: what the left side is. */
 /* An assignment's or an update's target with the parentheses and TypeScript's assertions around it
- * looked through: (x), ((o.p)), (x as T), <T>x. */
+ * looked through: (x), ((o.p)), (x as T), <T>x, x!. */
 static bool ta_tree_unwrap_target(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *target)
 {
     for (;;) {
@@ -1227,6 +1227,8 @@ static bool ta_tree_unwrap_target(const ta_tree_lowering *lowering, tinyparse_tr
             if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &inner)) return false; /* x as T */
         } else if (symbol == TA_GRAMMAR_type_assertion) {
             if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_expression, &inner)) return false; /* <T>x */
+        } else if (symbol == TA_GRAMMAR_member_or_call) {
+            if (!ta_tree_bang_only(lowering->syntax, target, &inner)) return true; /* x!, x!! */
         } else return true;
         *target = inner;
     }

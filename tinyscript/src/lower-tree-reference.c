@@ -81,6 +81,31 @@ static int32_t ta_tree_tail_slot(const ta_tree_lowering *lowering, const tinypar
     return member == TA_RESOLVE_NONE ? -1 : (int32_t)resolved->members[member].ordinal;
 }
 
+/* Whether a tail is TypeScript's non-null assertion (x!), which erases: no key and no read. */
+static bool ta_tree_bang_tail(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
+{
+    tinyparse_tree_cursor_storage first = *tail;
+    return tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_non_null_bang;
+}
+
+bool ta_tree_bang_only(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node, tinyparse_tree_cursor_storage *head)
+{
+    if (ta_symbol(syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_member_or_call) return false;
+    tinyparse_tree_cursor_storage tail = *node;
+    bool tails = false;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
+    do {
+        if (ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        tinyparse_tree_cursor_storage first = tail;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) ||
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_non_null_bang) return false;
+        tails = true;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    *head = *node;
+    return tails && ta_goto_field(syntax, (tinyparse_tree_cursor *)head, TA_GRAMMAR_FIELD_head);
+}
+
 bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *target,
                               ta_tree_reference *reference)
 {
@@ -104,7 +129,8 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (object == 0 || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
     uint32_t site = ta_tree_site(lowering, target);
     do {
-        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail || ta_tree_bang_tail(lowering, &tail))
+            continue; /* x!.y = v and o.k! = v: the assertion erases. */
         /* Every tail before the last is read: o.a.b reads o.a, then b is the key; o.a by its slot when
          * o's shape lists a. */
         if (key != 0 && slot >= 0) {

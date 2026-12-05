@@ -451,6 +451,9 @@ uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cu
 typedef struct {
     uint32_t object, key;
 } ta_tree_reference;
+/* Whether node is a chain whose every tail is TypeScript's non-null assertion (x!, x!!), which
+ * erases; its head in *head then. */
+bool ta_tree_bang_only(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node, tinyparse_tree_cursor_storage *head);
 /* The member target at node (member_or_call: o.name, o[key], o any chain of property reads): its
  * object with every tail but the last read, and the last tail's key, not read. A dot's key is its
  * name's constant (ta_tree_name_string), an index's key its value as it is. false when node is not

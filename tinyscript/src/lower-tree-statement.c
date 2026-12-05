@@ -1384,6 +1384,8 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
         return true;
     case TA_GRAMMAR_member_or_call: {
         bool member = false;
+        tinyparse_tree_cursor_storage head;
+        if (ta_tree_bang_only(syntax, node, &head)) return ta_tree_assignable(lowering, &head); /* x! */
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
         do {
             if (ta_symbol(syntax, cursor) != TA_GRAMMAR_call_tail) continue;
@@ -1391,6 +1393,7 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
             if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&part)) continue;
             /* An optional step anywhere makes the chain no target. */
             if (ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_TOKEN_QUESTION_DOT) return false;
+            if (ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_non_null_bang) continue; /* o.k! */
             tinyparse_tree_cursor_storage field = child;
             member = ta_goto_field(syntax, (tinyparse_tree_cursor *)&field, TA_GRAMMAR_FIELD_property) ||
                 ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_TOKEN_LEFT_BRACKET;

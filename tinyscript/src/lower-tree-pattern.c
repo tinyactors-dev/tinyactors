@@ -427,6 +427,8 @@ static void ta_pattern_unwrap(const ta_pattern_walk *walk, tinyparse_tree_cursor
             ta_pattern_first_child(walk, target);
             continue;
         }
+        /* x! in an assignment pattern ([x!] = v): the assertion erases. */
+        if (walk->kind == TA_TREE_BIND_ASSIGN && ta_tree_bang_only(walk->lowering->syntax, target, target)) continue;
         if (symbol != TA_GRAMMAR_parenthesized_expression || walk->kind != TA_TREE_BIND_ASSIGN) return;
         tinyparse_tree_cursor_storage inner = *target;
         if (!ta_pattern_first_child(walk, &inner)) return;
