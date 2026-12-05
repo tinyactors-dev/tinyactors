@@ -251,8 +251,12 @@ static int run(driver *state, const ta_tinyscript_module *module)
     }
     static const char *const names[] = {"OK", "INVALID", "UNSUPPORTED", "LIMIT", "TRAP", "YIELD",
                                         "EFFECT", "DONE", "SUSPENDED", "THROWN"};
-    char message[96];
-    snprintf(message, sizeof message, "the engine stopped with %s", (unsigned)status < 10 ? names[status] : "?");
+    /* An UNSUPPORTED outcome names its gap, borrowed from the invocation: the reason goes after the status. */
+    char message[256];
+    if (status == TA_TINYSCRIPT_UNSUPPORTED && outcome.message.length)
+        snprintf(message, sizeof message, "the engine stopped with UNSUPPORTED: %.*s", (int)outcome.message.length,
+                 (const char *)outcome.message.data);
+    else snprintf(message, sizeof message, "the engine stopped with %s", (unsigned)status < 10 ? names[status] : "?");
     session_fail(&state->session, message);
     return 1;
 }
