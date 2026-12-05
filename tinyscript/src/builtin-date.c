@@ -416,13 +416,14 @@ static ta_boxed_record *ta_date_record(const ta_tinyscript_executor *state, ta_b
     return (ta_boxed_record *)object->value.ordinary.record;
 }
 
+/* ToNumber (7.1.4) of a Date argument: a BigInt is a TypeError, as for unary plus, not Number()'s conversion. */
 static bool ta_date_number(ta_tinyscript_executor *state, ta_binary64 value, double *number)
 {
     if (ta_tag_kind(value.bits) == TA_NUMBER) {
         *number = value.number;
         return true;
     }
-    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
+    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
     *number = ta_pop(state);
     return true;
 }

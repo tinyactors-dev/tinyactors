@@ -577,6 +577,14 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (kind == TA_BIGINT) return ta_bigint_at(state, scalar) ? ta_push(state, scalar) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (kind == TA_VOID || kind == TA_NULL || kind == TA_SYMBOL)
             return ta_numeric_type_error(state, value, "Cannot convert value to BigInt");
+        /* An object whose primitive is text ("[object Object]", a function's source, "[object Map]"):
+         * ToBigInt reads that string, which StringToBigInt refuses with a SyntaxError. */
+        if (kind == TA_OBJECT_TAG_TEXT || kind == TA_FUNCTION || kind == TA_NATIVE || kind == TA_SET || kind == TA_MAP ||
+            kind == TA_WEAK_REF || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_ITERATOR) {
+            if (!ta_value_string(state, value)) return false;
+            scalar = ta_pop(state);
+            kind = TA_STRING;
+        }
         if (kind != TA_NUMBER && kind != TA_BOOLEAN && kind != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_push(state, scalar)) return false;
         return ta_convert_bigint(state, kind == TA_STRING ? TA_INTRINSIC_BIGINT_FROM_STRING : TA_INTRINSIC_BIGINT_FROM_NUMBER);

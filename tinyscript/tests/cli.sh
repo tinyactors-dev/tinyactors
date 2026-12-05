@@ -574,6 +574,7 @@ test "$("$binary" run tests/object-from-entries.js)" = 0
 test "$("$binary" run tests/array-concat.js)" = 0
 test "$("$binary" run tests/concat-sparse.js)" = "33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
 0"
+test "$("$binary" run --script tests/bigint-objects.js)" = 'SyntaxError SyntaxError SyntaxError SyntaxError 1 0 1670139203496 SyntaxError SyntaxError SyntaxError 12 1 TypeError TypeError TypeError TypeError'
 # A string key __proto__ sets the prototype by its value, its escapes decoded; a near miss or a computed key is a field.
 cat > "$scratch/proto-escape.js" <<'JS'
 const p = {k: 1};
