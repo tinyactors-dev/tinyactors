@@ -1032,6 +1032,15 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     if (view->symbol == TA_GRAMMAR_identifier) declared = ta_declares(walk, view, &scope);
     else if (ta_import_name(walk, view)) { declared = 1 + TA_BIND_IMPORT; scope = walk->scope; }
     if (walk->phase == TA_WALK_DECLARE) {
+        /* Strict code binds neither eval nor arguments (13.1.1): a declaration, a parameter, a function's
+         * or a class's name, an import, by their code points. */
+        ta_bytes text = ta_node_text(walk, view);
+        if (declared != TA_CONTEXT_NONE &&
+            (ta_resolve_same_name(text, ta_text("eval")) || ta_resolve_same_name(text, ta_text("arguments")))) {
+            ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+                "Unexpected eval or arguments in strict mode", walk->request->source, view->start});
+            return;
+        }
         if (declared != TA_CONTEXT_NONE) ta_add_binding(walk, view, (ta_declared){(uint8_t)(declared - 1), scope});
         /* A class declaration's name is bound twice (15.7.14 steps 3 and 5): in the scope around it,
          * and inside the class, immutable, as a class expression's own name. The inner binding
@@ -1204,7 +1213,10 @@ static bool ta_enter(ta_resolve_walk *walk)
     if (ta_rest_comma(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
-    if (ta_identifier_node(view.symbol)) ta_visit_identifier(walk, &view);
+    if (ta_identifier_node(view.symbol)) {
+        ta_visit_identifier(walk, &view);
+        if (walk->request->compilation->status != TA_TINYSCRIPT_OK) return false;
+    }
     else if (view.symbol == TA_GRAMMAR_kw_undefined && walk->phase != TA_WALK_DECLARE) ta_visit_undefined(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
              (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))

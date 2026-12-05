@@ -15815,20 +15815,11 @@ language/expressions/assignmenttargettype/parenthesized-updateexpression-star-st
 language/expressions/assignmenttargettype/parenthesized-updateexpression-star-star-exponentiationexpression-2.js
 language/expressions/async-arrow-function/async-lineterminator-identifier-throws.js
 language/expressions/async-arrow-function/await-as-param-nested-arrow-body-position.js
-language/expressions/async-arrow-function/early-errors-arrow-arguments-in-formal-parameters.js
-language/expressions/async-arrow-function/early-errors-arrow-eval-in-formal-parameters.js
 language/expressions/async-arrow-function/early-errors-arrow-formals-lineterminator.js
 language/expressions/async-arrow-function/prototype.js
-language/expressions/async-function/early-errors-expression-binding-identifier-arguments.js
-language/expressions/async-function/early-errors-expression-binding-identifier-eval.js
-language/expressions/async-function/early-errors-expression-eval-in-formal-parameters.js
 language/expressions/async-function/early-errors-expression-not-simple-assignment-target.js
 language/expressions/async-function/escaped-async.js
 language/expressions/async-function/named-strict-error-reassign-fn-name-in-body-in-eval.js
-language/expressions/async-generator/early-errors-expression-arguments-in-formal-parameters.js
-language/expressions/async-generator/early-errors-expression-binding-identifier-arguments.js
-language/expressions/async-generator/early-errors-expression-binding-identifier-eval.js
-language/expressions/async-generator/early-errors-expression-eval-in-formal-parameters.js
 language/expressions/async-generator/early-errors-expression-formals-contains-await-expr.js
 language/expressions/async-generator/early-errors-expression-formals-contains-yield-expr.js
 language/expressions/async-generator/eval-body-proto-realm.js
@@ -16678,9 +16669,7 @@ language/expressions/object/method-definition/async-gen-meth-dflt-params-ref-lat
 language/expressions/object/method-definition/async-gen-meth-dflt-params-ref-self.js
 language/expressions/object/method-definition/async-gen-yield-as-identifier-reference.js
 language/expressions/object/method-definition/async-super-call-param.js
-language/expressions/object/method-definition/early-errors-object-method-arguments-in-formal-parameters.js
 language/expressions/object/method-definition/early-errors-object-method-async-lineterminator.js
-language/expressions/object/method-definition/early-errors-object-method-eval-in-formal-parameters.js
 language/expressions/object/method-definition/gen-meth-dflt-params-ref-later.js
 language/expressions/object/method-definition/gen-meth-dflt-params-ref-self.js
 language/expressions/object/method-definition/gen-yield-as-identifier-reference.js
@@ -17261,8 +17250,6 @@ language/statementList/fn-block-with-labels.js
 
 # language/statements: 798 failing (wrong-output 5, compile-error 29, unsupported 327, runtime-error 437); most often unsupported runtime operation: eval
 language/statements/async-function/cptn-decl.js
-language/statements/async-function/early-errors-declaration-arguments-in-formal-parameters.js
-language/statements/async-function/early-errors-declaration-eval-in-formal-parameters.js
 language/statements/async-function/escaped-async.js
 language/statements/async-function/syntax-declaration-no-line-terminator.js
 language/statements/async-generator/return-undefined-implicit-and-explicit.js
@@ -17333,8 +17320,6 @@ language/statements/class/decorator/syntax/valid/decorator-call-expr-identifier-
 language/statements/class/decorator/syntax/valid/decorator-member-expr-decorator-member-expr.js
 language/statements/class/decorator/syntax/valid/decorator-member-expr-identifier-reference.js
 language/statements/class/decorator/syntax/valid/decorator-parenthesized-expr-identifier-reference.js
-language/statements/class/definition/early-errors-class-method-arguments-in-formal-parameters.js
-language/statements/class/definition/early-errors-class-method-eval-in-formal-parameters.js
 language/statements/class/definition/methods-async-super-call-param.js
 language/statements/class/definition/methods-gen-yield-star-after-newline.js
 language/statements/class/definition/methods-gen-yield-weak-binding.js

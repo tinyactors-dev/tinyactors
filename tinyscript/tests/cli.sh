@@ -1147,6 +1147,12 @@ printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
 # An AwaitExpression's early errors are syntax errors, not profile gaps.
+# Strict code binds neither eval nor arguments, even in a function that never runs.
+for source in '(async function* eval() {});' '(function (arguments) {});' 'class eval {}' 'try {} catch (eval) {}'; do
+    printf '%s\n' "$source" > "$scratch/strict-names.js"
+    if "$binary" run --script "$scratch/strict-names.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -qx 'tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode' "$scratch/error"
+done
 # A function expression's own name is immutable: assigning it throws, in every kind of function.
 printf 'var settle = async function* charge() { charge = 1; };\nsettle().next().catch((error) => console.log(error.name));\n' > "$scratch/self-assign.js"
 test "$("$binary" run "$scratch/self-assign.js")" = TypeError
