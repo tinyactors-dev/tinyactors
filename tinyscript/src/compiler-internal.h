@@ -256,6 +256,10 @@ typedef struct {
     bool session; /* slot names a realm slot: a session variable of the request. */
 } ta_binding;
 
+/* The pattern temporaries a finished destructuring gave back, for the next one to take
+ * (lower-tree.h's lowering), and as many a linked start function's modules hand on. */
+enum { TA_TREE_SPARE = 256 };
+
 typedef struct {
     ta_function *function;
     const ta_function *generic_source; /* A generic entry's function (ta_build_dispatch): whose body it compiles. */
@@ -263,16 +267,12 @@ typedef struct {
     ta_lexical *lexical;
     uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
-uint32_t argument_slot_count;
-/* Temporaries that end with their statement (ta_temporary_local): the live ones, newest last
- * (UINT16_MAX for one a binding kept), and the frame slots free to be taken again. */
-uint16_t live_temporaries[TA_MAX_LOCALS];
-uint32_t live_temporary_count;
-bool free_locals[TA_MAX_LOCALS];
-/* A linked program's start function lowers its modules' top levels one after another: the frame
- * slots the modules before took, free once they ran, which the next module's lowering starts with. */
-uint16_t module_spare[TA_MAX_LOCALS];
-uint32_t module_spare_count;
+    uint32_t argument_slot_count;
+    /* A linked program's start function lowers its modules' top levels one after another: the frame
+     * slots the modules before took, free once they ran, which the next module's lowering starts with:
+     * the first TA_TREE_SPARE, as many as a lowering takes. */
+    uint16_t module_spare[TA_TREE_SPARE];
+    uint32_t module_spare_count;
     bool original_intrinsics, effectful;
     bool library;
     uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
@@ -301,7 +301,6 @@ typedef struct {
     uint32_t local_count;
     uint32_t temporary_slots[4];
     uint32_t argument_slot_count;
-    uint32_t live_temporary_count;
     bool input_memory;
     bool export_memory;
 } ta_emission_mark;
@@ -509,8 +508,6 @@ bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function 
 uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 /* Appends a local of the given type to the function; false past TA_MAX_LOCALS or the arena. */
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
-/* Releases the temporaries taken after the first count; ta_keep_local exempts one a binding took. */
-void ta_release_temporaries(ta_body *body, uint32_t count);
 /* protocol.c */
 /* A name as the source uses it: after a dot, called, a member of JSON. */
 typedef struct {

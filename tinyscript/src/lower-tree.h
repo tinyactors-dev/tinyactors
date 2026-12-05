@@ -113,8 +113,6 @@ typedef struct {
 /* The direct reads of parameters in their dead zone one function's defaults may hold. */
 enum { TA_TREE_DEAD_READS = 8 };
 
-/* The pattern temporaries a finished destructuring gave back, for the next one to take. */
-enum { TA_TREE_SPARE = 256 };
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 

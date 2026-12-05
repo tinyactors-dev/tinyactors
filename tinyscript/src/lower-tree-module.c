@@ -698,7 +698,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         widening.asked = false;
         if (ta_module_attempt(&lowering, &program, target->script)) {
             uint32_t end = body->function->parameter_count + body->function->local_count;
-            for (uint32_t slot = first; slot < end && body->module_spare_count < TA_MAX_LOCALS; ++slot)
+            for (uint32_t slot = first; slot < end && body->module_spare_count < TA_TREE_SPARE; ++slot)
                 body->module_spare[body->module_spare_count++] = (uint16_t)slot;
             return true;
         }
