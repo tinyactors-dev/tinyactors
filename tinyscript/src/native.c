@@ -168,7 +168,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_GLOBAL_DATE: return ta_clock_effect(state, TA_DATE_TEXT); /* Date(): now's string. */
         case TA_NATIVE_GLOBAL_UINT8ARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Uint8Array requires 'new'");
         case TA_NATIVE_GET_TYPEDARRAY_BUFFER: case TA_NATIVE_GET_TYPEDARRAY_BYTELENGTH: case TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET:
-        case TA_NATIVE_GET_TYPEDARRAY_LENGTH: case TA_NATIVE_STATIC_TYPEDARRAY_FROM: case TA_NATIVE_STATIC_TYPEDARRAY_OF:
+        case TA_NATIVE_GET_TYPEDARRAY_LENGTH: case TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG:
+        case TA_NATIVE_STATIC_TYPEDARRAY_FROM: case TA_NATIVE_STATIC_TYPEDARRAY_OF:
             return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
                 case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, &(ta_date_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION:

@@ -42,5 +42,11 @@ export function main() {
   try { c.set([1, 2], 5); return 15; } catch (error) { if (!(error instanceof RangeError)) return 15; }
   try { Uint8Array(1); return 16; } catch (error) { if (!(error instanceof TypeError)) return 16; }
   try { new Uint8Array(-1); return 17; } catch (error) { if (!(error instanceof RangeError)) return 17; }
+  // get %TypedArray%.prototype[@@toStringTag]: the name of a typed array, undefined for anything else (23.2.3.38).
+  const tag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag);
+  if (c[Symbol.toStringTag] !== "Uint8Array" || c.subarray(1)[Symbol.toStringTag] !== "Uint8Array") return 18;
+  if (typeof tag.get !== "function" || tag.set !== undefined || tag.enumerable || !tag.configurable) return 19;
+  if (tag.get.name !== "get [Symbol.toStringTag]" || tag.get.length !== 0) return 20;
+  if (tag.get.call(3) !== undefined || tag.get.call({}) !== undefined || tag.get.call([]) !== undefined) return 21;
   return 0;
 }

@@ -429,6 +429,10 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
     ta_native_arguments args = call->args;
     if (id == TA_NATIVE_STATIC_TYPEDARRAY_FROM || id == TA_NATIVE_STATIC_TYPEDARRAY_OF) return ta_typedarray_static(state, call);
     if (id >= TA_NATIVE_GET_TYPEDARRAY_BUFFER && id <= TA_NATIVE_GET_TYPEDARRAY_LENGTH) return ta_bytes_getter(state, id, receiver);
+    /* get %TypedArray%.prototype[@@toStringTag] (23.2.3.38): the receiver's [[TypedArrayName]], and undefined, not a
+     * TypeError, for any value that is not a typed array. */
+    if (id == TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG)
+        return ta_byte_array_at(state, receiver) ? ta_ascii_value(state, ta_text("Uint8Array")) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_byte_box *box = ta_valid_bytes(state, receiver);
     if (!box) return false;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
@@ -503,6 +507,12 @@ bool ta_typedarray_prototype(ta_tinyscript_executor *state)
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = accessor}) ||
             !ta_hidden_field(state, typed, key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
     }
+    /* get [Symbol.toStringTag] (23.2.3.38): an accessor with no setter, keyed by the well-known symbol. */
+    ta_accessor_descriptor tag = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG), ta_pack_value(TA_VOID, 0)};
+    ta_key tag_key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag_key.read_only = true;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = tag}) ||
+        !ta_hidden_field(state, typed, tag_key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
     if (!ta_new_record(state, typed, NULL)) return false;
     double handle = ta_pop(state);
     ta_record *prototype = ta_new_record_at(state, handle);

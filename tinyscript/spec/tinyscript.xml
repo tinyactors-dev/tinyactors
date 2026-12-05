@@ -2336,7 +2336,7 @@ return -1;</body></method>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
     <iterator source="String" spec="https://tc39.es/ecma262/#sec-%25stringiteratorprototype%25.next"/>
     <iterator source="RegExpString" spec="https://tc39.es/ecma262/#sec-%25regexpstringiteratorprototype%25.next"/>
-    <intrinsic-object name="THROW_TYPE_ERROR" spec="https://tc39.es/ecma262/#sec-%throwtypeerror%"/>
+    <intrinsic-object name="THROW_TYPE_ERROR" spec="https://tc39.es/ecma262/#sec-%throwtypeerror%"/><intrinsic-object name="GET_TYPEDARRAY_TOSTRINGTAG" spec="https://tc39.es/ecma262/#sec-get-%typedarray%.prototype-%symbol.tostringtag%"/>
   </native-methods>
   <!-- These integers are part of the compiled-image ABI. Append new entries
        and preserve published assignments across feature or method reordering. -->
@@ -2744,7 +2744,7 @@ return -1;</body></method>
     <entry id="839" name="GET_TEXTENCODER_ENCODING"/>
     <entry id="840" name="GET_TEXTDECODER_ENCODING"/>
     <entry id="841" name="GET_TEXTDECODER_FATAL"/>
-    <entry id="842" name="GET_TEXTDECODER_IGNOREBOM"/>
+    <entry id="842" name="GET_TEXTDECODER_IGNOREBOM"/><entry id="843" name="GET_TYPEDARRAY_TOSTRINGTAG"/>
     <entry id="961" name="STATIC_JSON_PARSE"/>
     <entry id="962" name="STATIC_JSON_STRINGIFY"/>
   </native-abi>
