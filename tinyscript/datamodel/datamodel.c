@@ -20,6 +20,7 @@ enum {
     EXECUTOR_SPACE = 256 * 1024,
     COMPILE_SPACE = 16 * 1024 * 1024,
     FUEL = 1000000,                           /* instructions per call of an export */
+    JOB_RUNS = 4,                             /* runs of queued promise jobs per stable point */
     NAME_SPACE = 32,                          /* a script entry's name: "$tsDeclare" and a number */
     XML_STAGING = 4096                        /* txml's input window */
 };
@@ -783,6 +784,22 @@ static int ta_adapter_run(ta_adapter_session *instance, const ta_adapter_call *c
     return ta_adapter_run_status(instance, call) == TA_TINYSCRIPT_DONE;
 }
 
+/* The promise jobs the session's calls left queued, run at a stable point (d-jobs-between-events):
+ * each run with its own fuel, until none is queued or JOB_RUNS runs are spent, so a chain of jobs
+ * that never ends costs a stable point a bounded amount of fuel; a run its fuel stopped mid-job is
+ * abandoned by the next call (d-fuel-abandon), the jobs after it kept. Whether none is queued. */
+static bool ta_adapter_run_jobs(ta_adapter_session *instance) {
+    for (unsigned run = 0; run < JOB_RUNS; ++run) {
+        ta_tinyscript_status status = ta_tinyscript_run_jobs(instance->realm);
+        if (status == TA_TINYSCRIPT_DONE) return true;
+        ta_tinyscript_outcome result;
+        if (status != TA_TINYSCRIPT_OK || ta_tinyscript_run(instance->realm, FUEL, &result) != TA_TINYSCRIPT_DONE)
+            return false;
+    }
+    /* Jobs left set up the driver again: the session's next call abandons it before it takes one. */
+    return ta_tinyscript_run_jobs(instance->realm) == TA_TINYSCRIPT_DONE;
+}
+
 /* Text into a slot, as a string. */
 static int ta_adapter_put_text(ta_adapter_session *instance, uint32_t slot, ta_string_view s) {
     ta_adapter_output *units = &ta_adapter_of(instance)->units;
@@ -943,6 +960,7 @@ static ta_status ta_adapter_create(void *context, const ta_datamodel_start *star
         if (instance) ta_adapter_instance_close(instance);
         return TA_ERROR_EXECUTION;
     }
+    (void)ta_adapter_run_jobs(instance);
     return ta_adapter_instance_add(datamodel, instance, handle);
 }
 
@@ -1237,6 +1255,7 @@ static ta_status ta_adapter_assign_string(const ta_datamodel_call *call, ta_expr
 
 static ta_status ta_adapter_bind_event(const ta_datamodel_call *call, const ta_event_view *event) {
     ta_adapter_session *instance = ta_adapter_instance_of(call);
+    if (instance) (void)ta_adapter_run_jobs(instance); /* Before the event: what the last step left. */
     if (event->type > TA_EVENT_TYPE_EXTERNAL) {
         ++((ta_tinyscript_datamodel *)call->datamodel)->observation.errors;
         return TA_ERROR_UNSUPPORTED;
@@ -1579,11 +1598,19 @@ static void ta_adapter_output_reset(ta_tinyscript_datamodel *datamodel) {
     datamodel->error.length = 0;
 }
 
+/* The stable point after a macrostep: the jobs its calls left queued run. */
+static void ta_adapter_detach_event(const ta_datamodel_call *call) {
+    ta_adapter_session *instance = ta_adapter_instance_of(call);
+    if (instance) (void)ta_adapter_run_jobs(instance);
+}
+
 static ta_status ta_adapter_serialize(const ta_datamodel_call *call, ta_bytes *out) {
     ta_tinyscript_datamodel *datamodel = call->datamodel;
     ta_adapter_session *instance = ta_adapter_instance_of(call);
     *out = (ta_bytes){0};
     if (!instance) return TA_ERROR_INVALID;
+    /* A blob holds no job: while jobs stay queued the session stays resident, and core asks again. */
+    if (!ta_adapter_run_jobs(instance)) return TA_ERROR_STATE;
     ta_adapter_output_reset(datamodel);
     ta_status status = ta_adapter_output_session(datamodel, instance);
     if (status == TA_OK) *out = (ta_bytes){datamodel->output.data, datamodel->output.length};
@@ -1791,6 +1818,7 @@ static ta_status ta_adapter_from_wire(void *context, ta_bytes cbor, ta_payload *
 }
 
 static const ta_datamodel_vtable ta_adapter_vtable = {.size = sizeof ta_adapter_vtable,
+                                           .flags = TA_DATAMODEL_EVENT_DETACHABLE,
                                            .name = "ecmascript",
                                            .chart_attach = ta_adapter_attach,
                                            .chart_detach = ta_adapter_detach,
@@ -1798,6 +1826,7 @@ static const ta_datamodel_vtable ta_adapter_vtable = {.size = sizeof ta_adapter_
                                            .destroy = ta_adapter_destroy,
                                            .init_data = ta_adapter_initialize,
                                            .bind_event = ta_adapter_bind_event,
+                                           .detach_event = ta_adapter_detach_event,
                                            .eval_condition = ta_adapter_condition,
                                            .assign = ta_adapter_assign,
                                            .assign_string = ta_adapter_assign_string,

@@ -261,6 +261,40 @@ static void test_runaway(void) {
     fixture_close(&f, "the runaway chart leaves nothing allocated");
 }
 
+/* A ledger reconciles 200 entries in promise jobs, far more than one call's fuel: the call's own
+ * drain ends between jobs and keeps the rest queued; they run at the stable points after, each run
+ * with its own fuel, in their order, and the ledger hibernates only once none is queued. */
+static void test_jobs(void) {
+    static const char chart[] =
+        "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\">"
+        "<datamodel><data id=\"reconciled\" expr=\"0\"/><data id=\"misordered\" expr=\"false\"/></datamodel>"
+        "<state id=\"open\">"
+        "<transition event=\"reconcile\"><script>for (let entry = 0; entry &lt; 200; entry++)"
+        " Promise.resolve(entry).then(function (e) { if (e !== reconciled) misordered = true; reconciled++;"
+        " let checksum = 0; for (let k = 0; k &lt; 5000; k++) checksum += k; });</script>"
+        "<log label=\"reconciled\" expr=\"String(reconciled)\"/></transition>"
+        "<transition event=\"status\"><log label=\"status\" expr=\"reconciled + ' ' + misordered\"/></transition>"
+        "</state></scxml>";
+    fixture f;
+    bool open = fixture_open(&f, chart) && fixture_run(&f);
+    check(open, "the ledger chart runs");
+    if (open) {
+        check(fixture_send(&f, "reconcile", 0) && strcmp(f.log, "0") && strcmp(f.log, "200"),
+              "the step's drains stopped at their fuel: some jobs ran, the rest stayed queued");
+        uint8_t blob[4096];
+        ta_buffer out = {blob, sizeof blob, 0};
+        check(ta_actor_hibernate(f.system, f.actor, &out) == TA_ERROR_STATE, "the ledger stays resident while jobs are queued");
+        bool settled = false;
+        for (unsigned tick = 0; tick < 64 && !settled; ++tick) settled = fixture_send(&f, "status", 0) && !strcmp(f.log, "200 false");
+        check(settled, "every job ran, in its order");
+        out.length = 0;
+        check(ta_actor_hibernate(f.system, f.actor, &out) == TA_OK, "the ledger hibernates once no job is queued");
+        check(ta_actor_wake(f.system, f.actor, (ta_bytes){blob, out.length}) == TA_OK &&
+              fixture_send(&f, "status", 0) && !strcmp(f.log, "200 false"), "the ledger wakes with its count");
+    }
+    fixture_close(&f, "the ledger chart leaves nothing allocated");
+}
+
 int main(void) {
     test_config();
     test_hibernation();
@@ -268,6 +302,7 @@ int main(void) {
     test_promise();
     test_refusal();
     test_runaway();
+    test_jobs();
     printf("%s datamodel-test\n", failures ? "FAIL" : "PASS");
     return failures != 0;
 }

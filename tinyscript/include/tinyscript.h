@@ -320,6 +320,16 @@ typedef struct {
  * call preserves the preceding result, but a run its fuel stopped is
  * abandoned first (ta_tinyscript_run). Job boundaries are explicit. */
 ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request);
+/* Run the promise jobs a call left queued. Each call drains its jobs at its end, as HTML's microtask
+ * checkpoint after a script does, but a drain starts a job only while an eighth of the run's fuel is
+ * left, so a run that would run out ends between jobs and keeps the rest queued, in order. Call this
+ * between calls, at the embedder's next stable point and before the realm's next event: OK starts
+ * the jobs as a call of their own, which ta_tinyscript_run drives like any call (with its own fuel;
+ * DONE with no result once the jobs it started are done, maybe with more left: call again). DONE
+ * means no job is queued: nothing ran, and the preceding result stays. A run stopped on its fuel is
+ * abandoned first (ta_tinyscript_run); INVALID refuses it while a call is suspended or waits on an
+ * effect. LIMIT: the driver could not start, and the jobs stay queued. */
+ta_tinyscript_status ta_tinyscript_run_jobs(ta_tinyscript_invocation *realm);
 /* Read a DONE result or an uncaught THROWN payload. For byte-valued results, storage.length reports the
  * required size on LIMIT. Retry with a larger buffer without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
