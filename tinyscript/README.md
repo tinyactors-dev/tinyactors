@@ -510,7 +510,7 @@ the plan, so update both in one commit):
 | p1-drivers | done (868b2b6b) | The protocol drivers generated from the spec |
 | p1-tables | done (d05191d9) | Switches that are tables, generated |
 | p1-lower-frame | todo | The frame the lowering families share |
-| p1-resolve | todo | A resolve pass over the tree |
+| p1-resolve | done (b1baf935) | A resolve pass over the tree |
 | p1-lower-expressions | todo | Expressions lowered from the tree |
 | p1-lower-statements | todo | Statements and control flow lowered from the tree |
 | p1-lower-patterns | todo | Patterns lowered from the tree |
