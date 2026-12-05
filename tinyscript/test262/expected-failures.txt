@@ -885,7 +885,6 @@ built-ins/ArrayIteratorPrototype/next/Int32Array.js
 built-ins/ArrayIteratorPrototype/next/Int8Array.js
 built-ins/ArrayIteratorPrototype/next/Uint16Array.js
 built-ins/ArrayIteratorPrototype/next/Uint32Array.js
-built-ins/ArrayIteratorPrototype/next/Uint8Array.js
 built-ins/ArrayIteratorPrototype/next/Uint8ClampedArray.js
 built-ins/ArrayIteratorPrototype/next/detach-typedarray-in-progress.js
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
@@ -3436,7 +3435,6 @@ built-ins/Object/seal/seal-proxy.js
 built-ins/Object/seal/seal-sharedarraybuffer.js
 built-ins/Object/seal/seal-uint16array.js
 built-ins/Object/seal/seal-uint32array.js
-built-ins/Object/seal/seal-uint8array.js
 built-ins/Object/seal/seal-uint8clampedarray.js
 built-ins/Object/seal/throws-when-false.js
 built-ins/Object/setPrototypeOf/set-error.js
@@ -11095,16 +11093,7 @@ built-ins/TypedArrayConstructors/Uint32Array/prototype/BYTES_PER_ELEMENT.js
 built-ins/TypedArrayConstructors/Uint32Array/prototype/constructor.js
 built-ins/TypedArrayConstructors/Uint32Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Uint32Array/prototype/proto.js
-built-ins/TypedArrayConstructors/Uint8Array/BYTES_PER_ELEMENT.js
-built-ins/TypedArrayConstructors/Uint8Array/constructor.js
-built-ins/TypedArrayConstructors/Uint8Array/is-a-constructor.js
-built-ins/TypedArrayConstructors/Uint8Array/length.js
-built-ins/TypedArrayConstructors/Uint8Array/name.js
 built-ins/TypedArrayConstructors/Uint8Array/proto.js
-built-ins/TypedArrayConstructors/Uint8Array/prototype.js
-built-ins/TypedArrayConstructors/Uint8Array/prototype/BYTES_PER_ELEMENT.js
-built-ins/TypedArrayConstructors/Uint8Array/prototype/constructor.js
-built-ins/TypedArrayConstructors/Uint8Array/prototype/not-typedarray-object.js
 built-ins/TypedArrayConstructors/Uint8Array/prototype/proto.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/BYTES_PER_ELEMENT.js
 built-ins/TypedArrayConstructors/Uint8ClampedArray/constructor.js
@@ -11733,7 +11722,6 @@ built-ins/Uint8Array/fromBase64/name.js
 built-ins/Uint8Array/fromBase64/nonconstructor.js
 built-ins/Uint8Array/fromBase64/option-coercion.js
 built-ins/Uint8Array/fromBase64/results.js
-built-ins/Uint8Array/fromBase64/string-coercion.js
 built-ins/Uint8Array/fromBase64/whitespace.js
 built-ins/Uint8Array/fromHex/descriptor.js
 built-ins/Uint8Array/fromHex/ignores-receiver.js
@@ -11743,7 +11731,6 @@ built-ins/Uint8Array/fromHex/name.js
 built-ins/Uint8Array/fromHex/nonconstructor.js
 built-ins/Uint8Array/fromHex/odd-length-input.js
 built-ins/Uint8Array/fromHex/results.js
-built-ins/Uint8Array/fromHex/string-coercion.js
 built-ins/Uint8Array/prototype/setFromBase64/alphabet.js
 built-ins/Uint8Array/prototype/setFromBase64/descriptor.js
 built-ins/Uint8Array/prototype/setFromBase64/detached-buffer.js
@@ -11754,7 +11741,6 @@ built-ins/Uint8Array/prototype/setFromBase64/name.js
 built-ins/Uint8Array/prototype/setFromBase64/nonconstructor.js
 built-ins/Uint8Array/prototype/setFromBase64/option-coercion.js
 built-ins/Uint8Array/prototype/setFromBase64/results.js
-built-ins/Uint8Array/prototype/setFromBase64/string-coercion.js
 built-ins/Uint8Array/prototype/setFromBase64/subarray.js
 built-ins/Uint8Array/prototype/setFromBase64/target-size.js
 built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js
@@ -11769,7 +11755,6 @@ built-ins/Uint8Array/prototype/setFromHex/length.js
 built-ins/Uint8Array/prototype/setFromHex/name.js
 built-ins/Uint8Array/prototype/setFromHex/nonconstructor.js
 built-ins/Uint8Array/prototype/setFromHex/results.js
-built-ins/Uint8Array/prototype/setFromHex/string-coercion.js
 built-ins/Uint8Array/prototype/setFromHex/subarray.js
 built-ins/Uint8Array/prototype/setFromHex/target-size.js
 built-ins/Uint8Array/prototype/setFromHex/throws-when-string-length-is-odd.js
@@ -16727,7 +16712,6 @@ language/expressions/class/subclass-builtins/subclass-Int8Array.js
 language/expressions/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/expressions/class/subclass-builtins/subclass-Uint16Array.js
 language/expressions/class/subclass-builtins/subclass-Uint32Array.js
-language/expressions/class/subclass-builtins/subclass-Uint8Array.js
 language/expressions/class/subclass-builtins/subclass-Uint8ClampedArray.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
@@ -19471,7 +19455,6 @@ language/statements/class/subclass-builtins/subclass-Int8Array.js
 language/statements/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/statements/class/subclass-builtins/subclass-Uint16Array.js
 language/statements/class/subclass-builtins/subclass-Uint32Array.js
-language/statements/class/subclass-builtins/subclass-Uint8Array.js
 language/statements/class/subclass-builtins/subclass-Uint8ClampedArray.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/super-must-be-called.js
@@ -19492,7 +19475,6 @@ language/statements/class/subclass/builtin-objects/Symbol/new-symbol-with-super-
 language/statements/class/subclass/builtin-objects/Symbol/symbol-valid-as-extends-value.js
 language/statements/class/subclass/builtin-objects/TypedArray/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/TypedArray/super-must-be-called.js
-language/statements/class/subclass/builtins.js
 language/statements/class/subclass/class-definition-null-proto-contains-return-override.js
 language/statements/class/subclass/derived-class-return-override-catch-super-arrow.js
 language/statements/class/subclass/derived-class-return-override-catch-super.js
@@ -19766,8 +19748,6 @@ language/statements/for-of/uint16array-mutate.js
 language/statements/for-of/uint16array.js
 language/statements/for-of/uint32array-mutate.js
 language/statements/for-of/uint32array.js
-language/statements/for-of/uint8array-mutate.js
-language/statements/for-of/uint8array.js
 language/statements/for-of/uint8clampedarray-mutate.js
 language/statements/for-of/uint8clampedarray.js
 language/statements/for/S12.6.3_A11.1_T2.js

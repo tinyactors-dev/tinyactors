@@ -80,6 +80,11 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
 {
     /* A Date's time value is a Number; a collection's box traces its primitive as any box does. */
     if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION) return;
+    if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
+        uint32_t store = ((const ta_byte_box *)object->value.ordinary.record)->store;
+        if (store) ta_mark_id(trace, store);
+        return;
+    }
     if (object->value.ordinary.brand == TA_BRAND_REGEXP) {
         ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
         return;
@@ -223,11 +228,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             const ta_record_shape *shape = obj->value.shape;
             return ta_span(p, shape, sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape), false);
         }
-        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record,
-                obj->value.ordinary.record->string_indices ? sizeof(ta_string_box) :
-                obj->value.ordinary.boxed ? sizeof(ta_boxed_record) :
-                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? sizeof(ta_generator_record) :
-                obj->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record),
+        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record, ta_record_size(obj),
                 obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
                 obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record), false) &&
             (obj->value.ordinary.brand != TA_BRAND_GENERATOR || ta_generator_spans(p, (const ta_generator_record *)obj->value.ordinary.record)) &&
@@ -346,9 +347,12 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
                 ta_generator_record *generator = (ta_generator_record *)o->value.ordinary.record;
                 if (generator->frame) generator->frame = ta_moved(p, generator->frame);
             }
-            if (o->value.ordinary.record->string_indices) {
+            if (o->value.ordinary.record->indices == TA_INDICES_STRING) {
                 ta_string_box *string = (ta_string_box *)o->value.ordinary.record;
                 string->units.data = ta_moved(p, string->units.data);
+            } else if (o->value.ordinary.record->indices == TA_INDICES_BYTES) {
+                ta_byte_box *bytes = (ta_byte_box *)o->value.ordinary.record;
+                if (bytes->bytes.length) bytes->bytes.data = ta_moved(p, bytes->bytes.data); /* Inside its store. */
             }
             if (o->value.ordinary.record->field_count == TA_RECORD_SHAPED) {
                 ta_record *record = o->value.ordinary.record;

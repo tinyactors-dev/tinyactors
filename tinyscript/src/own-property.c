@@ -16,9 +16,13 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
         case TA_RECORD: {
             const ta_record *record = ta_record_at(state, ref);
             if (!record) return false;
-            if (record->string_indices) {
+            if (record->indices == TA_INDICES_STRING) {
                 source->string.units = ((const ta_string_box *)record)->units;
                 source->indices = (uint32_t)(source->string.units.length / 2);
+            } else if (record->indices == TA_INDICES_BYTES) {
+                source->string.units = ((const ta_byte_box *)record)->bytes;
+                source->indices = (uint32_t)source->string.units.length;
+                source->byte_indices = true;
             }
             if (record->field_count == TA_RECORD_SHAPED) {
                 source->compact = record;
@@ -67,7 +71,8 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
     if (slot < s->named) return s->fixed[slot];
     uint32_t i = slot - s->named;
     if (i < s->indices)
-        return (ta_map_pair){.key = ta_index_key(i), .value = ta_unit_value(s->string.units, i).bits};
+        return (ta_map_pair){.key = ta_index_key(i), .value = s->byte_indices ? ta_pack_value(TA_NUMBER, s->string.units.data[i]).bits :
+            ta_unit_value(s->string.units, i).bits};
     i -= s->indices;
     if (s->compact) return (ta_map_pair){s->compact->compact.shape->keys[i], ta_field_value(s->compact, i)};
     if (s->table) {

@@ -111,8 +111,11 @@ typedef struct ta_record {
     };
     uint32_t identity;
     uint8_t field_count;
-    bool string_indices, nonextensible, has_own_accessors;
+    uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a Uint8Array object. */
+    bool nonextensible, has_own_accessors;
 } ta_record;
+
+enum { TA_INDICES_NONE, TA_INDICES_STRING, TA_INDICES_BYTES };
 
 /* Slots beyond the inline prefix share one geometrically grown allocation.
  * The layout determines the capacity so an instance needs no length header. */
@@ -164,9 +167,10 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * from TA_BRAND_GENERATOR on hold references the collector traces, but for TA_BRAND_DATE: a Date is a
  * boxed record whose primitive is its time value, a Number, and for TA_BRAND_COLLECTION: an instance
  * of a subclass of Map, Set, WeakMap, WeakSet or WeakRef is a boxed record whose primitive is the
- * collection, which the collection's methods take in its place (ta_collection_value). */
+ * collection, which the collection's methods take in its place (ta_collection_value). A
+ * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
-       TA_BRAND_COLLECTION };
+       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -182,6 +186,16 @@ typedef struct {
     ta_bytes units;
     uint8_t immediate[4];
 } ta_string_box;
+
+/* A Uint8Array: an ordinary record whose integer indices are views of bytes. The bytes are a
+ * stretch of a store, a TA_OBJECT_STRING heap object whose buffer holds bytes, not text, which
+ * subarray views share; data points into it (NULL when the view is empty), and the collector moves
+ * it with the store. */
+typedef struct {
+    ta_record ordinary;
+    ta_bytes bytes;
+    uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
+} ta_byte_box;
 
 /* A private name (ECMA-262 6.2.12) is a symbol no guest code can name: a class evaluation makes
  * one per private identifier its body declares and keeps it in a cell of the class scope. Its
@@ -239,6 +253,16 @@ typedef struct {
 _Static_assert(sizeof ((ta_object *)0)->value.ordinary <= sizeof(ta_accessor_descriptor), "ordinary objects outgrow the union");
 /* A private name's kind and brand fill a symbol's padding: no object grows for them. */
 _Static_assert(sizeof(ta_symbol) <= sizeof(ta_accessor_descriptor), "symbols outgrow the union");
+
+/* The bytes a record's heap payload holds: a record, or a box of one kind. */
+static inline size_t ta_record_size(const ta_object *object)
+{
+    const ta_record *record = object->value.ordinary.record;
+    if (record->indices) return record->indices == TA_INDICES_STRING ? sizeof(ta_string_box) : sizeof(ta_byte_box);
+    if (object->value.ordinary.boxed) return sizeof(ta_boxed_record);
+    if (object->value.ordinary.brand == TA_BRAND_GENERATOR) return sizeof(ta_generator_record);
+    return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
+}
 
 /* The intrinsics a built-in creates once and finds again by id. */
 enum {
@@ -345,6 +369,7 @@ typedef struct {
     const ta_record *compact;
     ta_string_view string;
     uint32_t slots, named, indices;
+    bool byte_indices; /* The indices read string.units as bytes, a Uint8Array's. */
     ta_map_pair fixed[TA_INLINE_FIELDS];
 } ta_own_source;
 
@@ -698,6 +723,21 @@ bool ta_date_primitive(ta_tinyscript_executor *state, const ta_primitive_call *c
  * the form, and the time zone of the realm swapped in (UTC without one). */
 bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form);
 ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state);
+
+/* builtin-typedarray.c */
+/* %TypedArray%.prototype and Uint8Array.prototype over it; Uint8Array.prototype's handle pushed. */
+bool ta_typedarray_prototype(ta_tinyscript_executor *state);
+bool ta_typedarray_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
+/* The methods and getters of %TypedArray%.prototype, and %TypedArray%.from and of. */
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_typedarray_call;
+bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+/* [[Set]] of an integer index on a Uint8Array (10.4.5.5): the value converted to a byte and stored
+ * when the index is in range, ignored when it is not. */
+bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
+/* A Uint8Array's elements joined by commas, pushed: Array.prototype.toString's answer for it. */
+bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
+/* Uint8Array's and its prototype's BYTES_PER_ELEMENT. */
+bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record);
 /* OrdinaryToPrimitive (7.1.1.1) of an object by its toString and valueOf natives, as ToPrimitive with
  * a hint finds them; a text result is made a string. */
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);

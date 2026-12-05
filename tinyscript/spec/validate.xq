@@ -91,7 +91,7 @@ return
   else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.][A-Za-z][A-Za-z0-9]*$')) or xs:integer(@static-length) gt 255])
            or exists($root/number-members/method[@implementation='global-alias'][not(@name = $features[@native-length]/@name)]))
     then error((), 'Invalid callable static member or alias')
-  else if (exists($claims[@prototype-length][not(matches(@path, '^(Array|Boolean|Date|Number|BigInt|String|Symbol|RegExp|Function|Iterator|Map|Set|Object)[.](@@)?[A-Za-z]+$')) or xs:integer(@prototype-length) gt 255 or @static-length]))
+  else if (exists($claims[@prototype-length][not(matches(@path, '^(Array|Boolean|Date|Number|BigInt|String|Symbol|RegExp|Function|Iterator|Map|Set|Object|TypedArray)[.](@@)?[A-Za-z]+$')) or xs:integer(@prototype-length) gt 255 or @static-length]))
     then error((), 'Invalid callable prototype member')
   else if (count($root/number-members/*) != count(distinct-values($root/number-members/*/@name)) or
            exists($root/number-members/constant[not(matches(@bits, '^[0-9a-f]{16}$'))]))

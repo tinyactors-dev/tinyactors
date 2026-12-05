@@ -152,11 +152,34 @@ ta_binary64 ta_unit_value(ta_bytes units, size_t index)
     return ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256);
 }
 
+/* A Uint8Array's element: writable and enumerable; reported as not configurable, since [[Delete]]
+ * refuses it (10.4.5.6), though its descriptor says configurable (10.4.5.1). */
+static bool ta_byte_index(ta_bytes bytes, const ta_key *key)
+{
+    return key->type == TA_NUMBER && key->value >= 0 && key->value < (double)bytes.length && (double)(size_t)key->value == key->value;
+}
+
+/* A String or Uint8Array object's own integer index: its unit or its byte. */
+static __attribute__((noinline)) bool ta_exotic_index(const ta_record *r, const ta_key *key, uint64_t *value)
+{
+    if (r->indices == TA_INDICES_STRING) {
+        ta_bytes units = ((const ta_string_box *)r)->units;
+        if (!ta_text_index(units, key)) return false;
+        *value = ta_unit_value(units, (size_t)key->value).bits;
+        return true;
+    }
+    ta_bytes bytes = ((const ta_byte_box *)r)->bytes;
+    if (!ta_byte_index(bytes, key)) return false;
+    *value = ta_pack_value(TA_NUMBER, bytes.data[(size_t)key->value]).bits;
+    return true;
+}
+
 const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
 {
-    if (record->string_indices && ta_text_index(((const ta_string_box *)record)->units, key)) {
-        static const ta_key attributes = {.type = TA_NUMBER, .read_only = true, .permanent = true};
-        return &attributes;
+    if (__builtin_expect(record->indices != TA_INDICES_NONE, 0)) {
+        static const ta_key text = {.type = TA_NUMBER, .read_only = true, .permanent = true}, byte = {.type = TA_NUMBER, .permanent = true};
+        if (record->indices == TA_INDICES_STRING ? ta_text_index(((const ta_string_box *)record)->units, key) :
+            ta_byte_index(((const ta_byte_box *)record)->bytes, key)) return record->indices == TA_INDICES_STRING ? &text : &byte;
     }
     if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;
@@ -171,13 +194,7 @@ const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
 
 bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value)
 {
-    if (r->string_indices) {
-        ta_bytes units = ((const ta_string_box *)r)->units;
-        if (ta_text_index(units, key)) {
-            *value = ta_unit_value(units, (size_t)key->value).bits;
-            return true;
-        }
-    }
+    if (__builtin_expect(r->indices != TA_INDICES_NONE, 0) && ta_exotic_index(r, key, value)) return true;
     if (r->field_count == TA_RECORD_SHAPED) {
         uint32_t i = ta_shape_find(r->compact.shape, key);
         if (i == r->compact.shape->count) return false;
@@ -243,8 +260,11 @@ static bool ta_image_field(const ta_key *key)
  * layout at the point where a third key would require a hash table. */
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair)
 {
-    if (record->nonextensible && !ta_own_key(record, &pair->key))
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
+    if (__builtin_expect((record->indices | record->nonextensible) != 0, 0)) { /* One test for both. */
+        if (record->indices == TA_INDICES_BYTES && pair->key.type == TA_NUMBER) return ta_typedarray_store(state, record, pair);
+        if (record->nonextensible && !ta_own_key(record, &pair->key))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
+    }
     const ta_record_shape *shape = NULL;
     if (ta_image_field(&pair->key) && !state->hot.importing_data) {
         if (record->field_count == TA_RECORD_SHAPED) {
@@ -561,7 +581,7 @@ static ta_record *ta_record_storage(ta_tinyscript_executor *state, const ta_reco
     ta_record *obj = ta_allocate(&state->hot.managed, sizeof *obj, _Alignof(ta_record));
     if (!obj) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     obj->prototype = ta_record_ref(proto);
-    obj->string_indices = false;
+    obj->indices = TA_INDICES_NONE;
     obj->nonextensible = obj->has_own_accessors = false;
     return obj;
 }
@@ -590,7 +610,7 @@ bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, 
             ta_copy(wrapper->immediate, text.single, text.units.length);
             wrapper->units.data = wrapper->immediate;
         }
-        box->ordinary.string_indices = true;
+        box->ordinary.indices = TA_INDICES_STRING;
         ta_map_pair length = {.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, (double)(text.units.length / 2)).bits};
         length.key.read_only = true;
         state->hot.has_read_only_fields = true;

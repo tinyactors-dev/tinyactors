@@ -162,6 +162,10 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         *length = ta_native_methods[id].arity;
     } else {
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : ta_object_prototype(state);
+        if (record && record->indices == TA_INDICES_BYTES) { /* A Uint8Array: its length, as TypedArrayLength reads it. */
+            *length = ((const ta_byte_box *)record)->bytes.length;
+            return true;
+        }
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
         ta_record_lookup(state, record, &key, &field.bits);
@@ -618,6 +622,8 @@ static bool ta_list_to_string(ta_tinyscript_executor *state, ta_binary64 receive
     else if (kind == TA_STRING || kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_BIGINT || kind == TA_SYMBOL)
         raw = ta_pack_value(TA_VOID, 0).bits; /* Their prototypes have no join. */
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (raw == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_JOIN).bits)
+        return ta_typedarray_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_TYPEDARRAY_JOIN, receiver, {0}});
     if (raw == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_JOIN).bits)
         return ta_list_join(state, receiver, ta_pack_value(TA_VOID, 0));
     if (ta_callable((ta_binary64){.bits = raw})) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);

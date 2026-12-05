@@ -187,11 +187,11 @@
     <feature name="SyntaxError" area="built-in" global-type="function" error-kind="5" native-length="1" prototype-kind="record" constructible="true" status="partial">First-class realm constructor with the standard prototype chain and an internal Error brand. Supports ordinary calls, new, bound construction, subclassing and alternate newTarget. Stack capture and general guest message coercion remain open.</feature>
     <feature name="Temporal" area="built-in" global-type="object" status="planned">Implement the standard Temporal classes and arithmetic. Host-supplied clock and time-zone data enter through explicit policy.</feature>
     <feature name="TypeError" area="built-in" global-type="function" error-kind="6" native-length="1" prototype-kind="record" constructible="true" status="partial">First-class realm constructor with the standard prototype chain and an internal Error brand. Supports ordinary calls, new, bound construction, subclassing and alternate newTarget. Stack capture and general guest message coercion remain open.</feature>
-    <feature name="TypedArray" area="built-in" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="TypedArray" area="built-in" status="partial" evidence="tests/uint8array.js">%TypedArray%.prototype holds the methods and getters Uint8Array shares, whose owner is TA_TYPEDARRAY. No %TypedArray% constructor object is made: Uint8Array holds from and of itself. Uint8Array is the one element type.</feature>
     <feature name="URIError" area="built-in" global-type="function" error-kind="7" native-length="1" prototype-kind="record" constructible="true" status="partial">First-class realm constructor with the standard prototype chain and an internal Error brand. Supports ordinary calls, new, bound construction, subclassing and alternate newTarget. Stack capture and general guest message coercion remain open.</feature>
     <feature name="Uint16Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="Uint32Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
-    <feature name="Uint8Array" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
+    <feature name="Uint8Array" area="built-in" global-type="function" status="partial" native-length="3" prototype-kind="record" constructible="true" evidence="tests/uint8array.js">A Uint8Array is an ordinary object whose integer indices are views of bytes: a read gives a Number, a write converts by ToNumber and ToUint8 and is ignored out of range, and its elements are not configurable. The bytes are a store of the session's heap, which subarray's views share. There is no ArrayBuffer: buffer is not supported, and the constructor takes no buffer. Its prototype is %TypedArray%.prototype, the methods of which need no callback; those that take a callback (every, filter, find, findIndex, findLast, findLastIndex, forEach, map, reduce, reduceRight, some, and sort's comparator) are not supported yet (d-native-reentry). A Uint8Array costs a 136-byte record and a 24-byte handle slot; its store, which its subarrays share, a 24-byte buffer header, a 24-byte handle slot and the bytes: 208 bytes and its length in all, 160 bytes for a subarray.</feature>
     <feature name="Uint8ClampedArray" area="built-in" global-type="function" status="planned">The first profile does not expose this built-in. A later standard-library increment can add it.</feature>
     <feature name="WeakMap" area="built-in" global-type="function" status="partial" native-length="0" prototype-kind="weak_map" constructible="true">Construct from a supported iterable, set, get, query and delete weak entries. Ephemeron tracing retains values only for reachable keys. Registered symbols are ineligible. Custom iterator protocols, intrinsic prototypes and catchable errors remain pending.</feature>
     <feature name="WeakRef" area="built-in" global-type="function" status="partial" native-length="1" prototype-kind="weak_ref" constructible="true">Constructing a reference or successfully dereferencing it retains its target through the current job. Collection after an explicit job boundary clears unreachable targets before reusing handles. Intrinsic prototypes and catchable errors remain pending.</feature>
@@ -773,6 +773,34 @@
     <member path="AsyncGenerator.return" status="partial" evidence="tests/async-generators.js"/>
     <member path="AsyncGenerator.throw" status="partial" evidence="tests/async-generators.js"/>
     <member path="AsyncIterator.@@asyncIterator" status="implemented" evidence="tests/async-generators.js">Returns the receiver unchanged; %AsyncGeneratorPrototype% inherits it.</member>
+    <member path="Uint8Array.Uint8Array" status="partial" evidence="tests/uint8array.js">new Uint8Array() and new Uint8Array(length) make zero bytes; a Uint8Array argument is copied; an Array or another array-like object gives its elements, each converted by ToNumber and ToUint8. An argument iterable by an @@iterator other than an Array's (a Set, a generator) is not supported yet, nor an ArrayBuffer, which does not exist yet. Calling it without new is a TypeError.</member>
+    <member path="TypedArray.BYTES_PER_ELEMENT" status="implemented" evidence="tests/uint8array.js">1 on Uint8Array and on Uint8Array.prototype, read-only and permanent.</member>
+    <member path="TypedArray.from" status="partial" evidence="tests/uint8array.js" static-length="1">An array-like object or a typed array, as the constructor takes it; Uint8Array holds it itself, since there is no %TypedArray% constructor object. A mapping function is not supported yet (d-native-reentry), nor an iterable other than an Array.</member>
+    <member path="TypedArray.of" status="implemented" evidence="tests/uint8array.js" static-length="0">The arguments converted to bytes; this must be Uint8Array.</member>
+    <member path="TypedArray.at" status="implemented" prototype-length="1" evidence="tests/uint8array.js">The byte at a relative index, undefined out of range.</member>
+    <member path="TypedArray.copyWithin" status="implemented" prototype-length="2" evidence="tests/uint8array.js">Moves bytes within the array, overlapping or not.</member>
+    <member path="TypedArray.entries" status="implemented" prototype-length="0" evidence="tests/uint8array.js">An array iterator of index and byte pairs.</member>
+    <member path="TypedArray.fill" status="implemented" prototype-length="1" evidence="tests/uint8array.js">The value converted once, then stored from start to end.</member>
+    <member path="TypedArray.includes" status="implemented" prototype-length="1" evidence="tests/uint8array.js">SameValueZero: only a Number from 0 to 255 is found.</member>
+    <member path="TypedArray.indexOf" status="implemented" prototype-length="1" evidence="tests/uint8array.js">Strict equality from fromIndex.</member>
+    <member path="TypedArray.join" status="implemented" prototype-length="1" evidence="tests/uint8array.js">The bytes' decimal text joined by the separator, a comma by default.</member>
+    <member path="TypedArray.keys" status="implemented" prototype-length="0" evidence="tests/uint8array.js">An array iterator of the indices.</member>
+    <member path="TypedArray.lastIndexOf" status="implemented" prototype-length="1" evidence="tests/uint8array.js">Strict equality backward from fromIndex.</member>
+    <member path="TypedArray.reverse" status="implemented" prototype-length="0" evidence="tests/uint8array.js">Reverses the bytes in place.</member>
+    <member path="TypedArray.set" status="implemented" prototype-length="1" evidence="tests/uint8array.js">A typed array's bytes, or an array-like object's elements converted, from the offset; a RangeError past the end.</member>
+    <member path="TypedArray.slice" status="implemented" prototype-length="2" evidence="tests/uint8array.js">A new Uint8Array with a copy of the bytes; a subclass's species is not consulted.</member>
+    <member path="TypedArray.sort" status="partial" prototype-length="1" evidence="tests/uint8array.js">Ascending numeric order with no comparator; a comparator is not supported yet (d-native-reentry).</member>
+    <member path="TypedArray.subarray" status="implemented" prototype-length="2" evidence="tests/uint8array.js">A new Uint8Array viewing the same bytes: a write through either is seen by both.</member>
+    <member path="TypedArray.toReversed" status="implemented" prototype-length="0" evidence="tests/uint8array.js">A reversed copy.</member>
+    <member path="TypedArray.toSorted" status="partial" prototype-length="1" evidence="tests/uint8array.js">A sorted copy with no comparator; a comparator is not supported yet (d-native-reentry).</member>
+    <member path="TypedArray.values" status="implemented" prototype-length="0" evidence="tests/uint8array.js">An array iterator of the bytes.</member>
+    <member path="TypedArray.with" status="implemented" prototype-length="2" evidence="tests/uint8array.js">A copy with one byte replaced; a RangeError for an index out of range.</member>
+    <member path="TypedArray.@@iterator" status="implemented" evidence="tests/uint8array.js">The values function itself.</member>
+    <member path="TypedArray.toString" status="implemented" evidence="tests/uint8array.js">Array.prototype.toString itself, which joins a typed array's bytes by commas.</member>
+    <member path="TypedArray.buffer" getter-name="get buffer" status="planned" evidence="tests/uint8array.js">The getter checks its receiver, then is not supported: there is no ArrayBuffer yet.</member>
+    <member path="TypedArray.byteLength" getter-name="get byteLength" status="implemented" evidence="tests/uint8array.js">The view's length in bytes.</member>
+    <member path="TypedArray.byteOffset" getter-name="get byteOffset" status="implemented" evidence="tests/uint8array.js">Where a subarray's view starts in the bytes it shares; 0 otherwise.</member>
+    <member path="TypedArray.length" getter-name="get length" status="implemented" evidence="tests/uint8array.js">The number of elements, the bytes' count.</member>
   </member-coverage>
   <array-visitors>
     <species>function makeResult(list:any, length:number):any {
@@ -2140,6 +2168,7 @@ return -1;</body></method>
     <module path="src/builtin-json.c" layer="runtime" needs="src/builtin.h src/builtin-array.c src/builtin-string.c src/collection.c src/common.c src/json.c src/number.c src/object.c src/own-property.c src/value.c">Built-in JSON: parsing into records and arrays, stringifying with replacers and indentation.</module>
     <module path="src/builtin-regexp.c" layer="runtime" needs="src/builtin.h src/object.c src/prepare.c src/regexp.h src/regexp-vm.c">Built-in RegExp: the prototype, objects over their image descriptors, exec, the flag getters and toString on the backtracking engine.</module>
     <module path="src/builtin-date.c" layer="runtime" needs="src/builtin.h">Built-in Date: time values and their fields, local time through the realm's time-zone table, the constructor and the clock effect's reply, the prototype's methods, parsing and the string forms.</module>
+    <module path="src/builtin-typedarray.c" layer="runtime" needs="src/builtin.h">Built-in Uint8Array over %TypedArray%: byte stores the views share, the constructor, the prototype's methods and getters, and from and of.</module>
     <module path="src/builtin-symbol.c" layer="runtime" needs="src/builtin.h src/collection.c src/common.c src/object.c src/value.c">Built-in Symbol: well-known and registered symbols and symbol operations.</module>
     <module path="src/builtin-global.c" layer="runtime" needs="src/builtin.h src/builtin-number.c src/common.c src/object.c src/own-property.c src/property.c src/string.c src/value.c">The global object and bindings: globalThis, the script environment, intrinsic and original bindings, URI escapes.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the host UTF-8 boundary. URI functions reject malformed scalar escapes. Annex B escape and unescape operate on individual code units.</module>
@@ -2628,6 +2657,31 @@ return -1;</body></method>
     <entry id="758" name="PROTO_DATE_TOPRIMITIVE"/>
     <entry id="801" name="CONSOLE_WARN"/>
     <entry id="802" name="CONSOLE_ERROR"/>
+    <entry id="803" name="GLOBAL_UINT8ARRAY"/>
+    <entry id="804" name="STATIC_TYPEDARRAY_FROM"/>
+    <entry id="805" name="STATIC_TYPEDARRAY_OF"/>
+    <entry id="806" name="PROTO_TYPEDARRAY_AT"/>
+    <entry id="807" name="PROTO_TYPEDARRAY_COPYWITHIN"/>
+    <entry id="808" name="PROTO_TYPEDARRAY_ENTRIES"/>
+    <entry id="809" name="PROTO_TYPEDARRAY_FILL"/>
+    <entry id="810" name="PROTO_TYPEDARRAY_INCLUDES"/>
+    <entry id="811" name="PROTO_TYPEDARRAY_INDEXOF"/>
+    <entry id="812" name="PROTO_TYPEDARRAY_JOIN"/>
+    <entry id="813" name="PROTO_TYPEDARRAY_KEYS"/>
+    <entry id="814" name="PROTO_TYPEDARRAY_LASTINDEXOF"/>
+    <entry id="815" name="PROTO_TYPEDARRAY_REVERSE"/>
+    <entry id="816" name="PROTO_TYPEDARRAY_SET"/>
+    <entry id="817" name="PROTO_TYPEDARRAY_SLICE"/>
+    <entry id="818" name="PROTO_TYPEDARRAY_SORT"/>
+    <entry id="819" name="PROTO_TYPEDARRAY_SUBARRAY"/>
+    <entry id="820" name="PROTO_TYPEDARRAY_TOREVERSED"/>
+    <entry id="821" name="PROTO_TYPEDARRAY_TOSORTED"/>
+    <entry id="822" name="PROTO_TYPEDARRAY_VALUES"/>
+    <entry id="823" name="PROTO_TYPEDARRAY_WITH"/>
+    <entry id="824" name="GET_TYPEDARRAY_BUFFER"/>
+    <entry id="825" name="GET_TYPEDARRAY_BYTELENGTH"/>
+    <entry id="826" name="GET_TYPEDARRAY_BYTEOFFSET"/>
+    <entry id="827" name="GET_TYPEDARRAY_LENGTH"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>
