@@ -175,6 +175,8 @@ about the program as a whole:
 - **the imports and exports**, and the module's top-level declarations;
 - **TypeScript's declarations**: the type aliases and interfaces that
   annotations name;
+- **TypeScript's enums**: each enum declaration and its members, with the
+  value of each member whose initializer is a constant (`src/lower-tree-enum.c`);
 - **a token list** of the source, which gives each call and throw its
   *site* (the position an error reports) and each literal its text.
 
@@ -432,6 +434,21 @@ Statements (`src/lower-tree-statement.c`):
 - **Types are erased by OPAQUE rows.** A type alias or an interface
   declaration lowers to nothing, wherever it appears, and so do type
   arguments outside a call.
+- **A TypeScript enum is what tsc emits for it** (`src/lower-tree-enum.c`).
+  Its name is a `var` at a function's or the program's top level and a
+  `let` in a block; declarations of one enum in one scope merge into one
+  object. The object gets each member by name, in order, and a member
+  that is not a string constant also maps its value back to its name
+  (`E[E.A] === "A"`). A member's value is folded at compile time when its
+  initializer is a constant: number and string literals, `+ - ~`, the
+  arithmetic and bitwise operators, and earlier members, named alone or
+  through their enum. Any other initializer runs when the declaration
+  does, a member it names read from the object. A `const enum` binds
+  nothing: `E.A` and `E["A"]` are its constant, and any other use of the
+  name is an early error. A `declare enum` binds nothing either, and is
+  read by name at run time, as tsc emits it. An annotation that names an
+  enum whose members are all numbers, or all strings, takes that
+  representation.
 
 ## The intermediate representation
 
