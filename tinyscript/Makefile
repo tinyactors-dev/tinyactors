@@ -261,7 +261,7 @@ $(BUILD)/scxml-conform: tests/scxml-conform.c $(patsubst $(CORE)/tools/conform/%
 .PHONY: scxml-test scxml-survey scxml-conform
 scxml-test: $(BUILD)/scxml-test $(BUILD)/datamodel-test
 	./$(BUILD)/datamodel-test
-	./$(BUILD)/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml tests/scxml-dom.scxml
+	./$(BUILD)/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml tests/scxml-session-var.scxml tests/scxml-dom.scxml
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)" $(W3C_CASES)
 
 # The scenarios a session's storage must pass (p1-state): hibernation, migration and snapshots.
