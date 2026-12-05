@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="errors">
+  <case id="c-error-suspended-parameter-1">
+    <description>yield and await are early errors in a generator's or async function's parameters: (async function* (total = await 1) {});</description>
+    <file name="suspended-parameter.js">(async function* (total = await 1) {});</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="c-error-suspended-parameter-2">
+    <description>yield and await are early errors in a generator's or async function's parameters: (function* (total = yield) {});</description>
+    <file name="suspended-parameter.js">(function* (total = yield) {});</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="c-error-suspended-parameter-3">
+    <description>yield and await are early errors in a generator's or async function's parameters: async (total = await 1) =&gt; total;</description>
+    <file name="suspended-parameter.js">async (total = await 1) =&gt; total;</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="c-error-strict-names-1">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: (async function* eval() {});</description>
+    <file name="strict-names.js">(async function* eval() {});</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="c-error-strict-names-2">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: (function (arguments) {});</description>
+    <file name="strict-names.js">(function (arguments) {});</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="c-error-strict-names-3">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: class eval {}</description>
+    <file name="strict-names.js">class eval {}</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="c-error-strict-names-4">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: try {} catch (eval) {}</description>
+    <file name="strict-names.js">try {} catch (eval) {}</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="c-error-super-property-1">
+    <description>super.x only where a home object is: (function () { super.total; });</description>
+    <file name="super-property.js">(function () { super.total; });</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="c-error-super-property-2">
+    <description>super.x only where a home object is: (async function* (a = super.total) {});</description>
+    <file name="super-property.js">(async function* (a = super.total) {});</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="c-error-super-property-3">
+    <description>super.x only where a home object is: class C { [super.total]() {} }</description>
+    <file name="super-property.js">class C { [super.total]() {} }</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="c-error-rest-comma-1">
+    <description>A rest parameter ends its list: a comma after it is an early error: function f(...a,) {}</description>
+    <file name="rest-comma.js">function f(...a,) {}</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="c-error-rest-comma-2">
+    <description>A rest parameter ends its list: a comma after it is an early error: var g = async function*(...a,) {};</description>
+    <file name="rest-comma.js">var g = async function*(...a,) {};</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="c-error-rest-comma-3">
+    <description>A rest parameter ends its list: a comma after it is an early error: (...a,) =&gt; 1;</description>
+    <file name="rest-comma.js">(...a,) =&gt; 1;</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="c-error-rest-comma-4">
+    <description>A rest parameter ends its list: a comma after it is an early error: class C { m(...a,) {} }</description>
+    <file name="rest-comma.js">class C { m(...a,) {} }</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="c-error-await-1">
+    <description>await misused in a module is a syntax error: await;</description>
+    <file name="await.js">await;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-2">
+    <description>await misused in a module is a syntax error: new await 1;</description>
+    <file name="await.js">new await 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-3">
+    <description>await misused in a module is a syntax error: (await 1) = 1;</description>
+    <file name="await.js">(await 1) = 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-4" fails="(await 1) += 1 inside an async function compiles and runs with exit 0; no syntax error">
+
+    <description>await misused in a module is a syntax error: async function f() { (await 1) += 1; }</description>
+    <file name="await.js">async function f() { (await 1) += 1; }</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-5">
+    <description>await misused in a module is a syntax error: aw&#92;u0061it 1;</description>
+    <file name="await.js">aw&#92;u0061it 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-1">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: let await = 1;</description>
+    <file name="await-binding.js">let await = 1;</file>
+    <command args="run --script await-binding.js"><exit>any</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-2">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: async function f(await) {}</description>
+    <file name="await-binding.js">async function f(await) {}</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-3">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: class C { static { let await; } }</description>
+    <file name="await-binding.js">class C { static { let await; } }</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-4">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: var o = { async m() { await: ; } };</description>
+    <file name="await-binding.js">var o = { async m() { await: ; } };</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-5">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: class C { async m() { var await; } }</description>
+    <file name="await-binding.js">class C { async m() { var await; } }</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="c-error-await-binding-6">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: var o = { async *m() { await: ; } };</description>
+    <file name="await-binding.js">var o = { async *m() { await: ; } };</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+</cases>

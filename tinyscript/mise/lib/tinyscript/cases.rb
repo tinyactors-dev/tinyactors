@@ -95,6 +95,7 @@ module Tinyscript
           case step['kind']
           when 'file' then write(scratch, step, 'wb')
           when 'append' then write(scratch, step, 'ab')
+          when 'files' then write_files(scratch, step)
           when 'command' then messages.concat(command(scratch, step))
           when 'same' then messages.concat(same(scratch, step))
           end
@@ -117,6 +118,17 @@ module Tinyscript
                 text.end_with?("\n") ? text : "#{text}\n"
               end
       File.open(path, mode) { |f| f.write(bytes) }
+    end
+
+    # <files>: count files, {i} in the name and <i/> in the text each one's number.
+    def write_files(scratch, step)
+      from = Integer(step.fetch('from', '0'))
+      (from...(from + Integer(step['count']))).each do |i|
+        path = File.join(scratch, step['name'].gsub('{i}', i.to_s))
+        FileUtils.mkdir_p(File.dirname(path))
+        text = trim(expand(step['parts'], i))
+        File.binwrite(path, text.end_with?("\n") ? text : "#{text}\n")
+      end
     end
 
     def expand(parts, index = nil)
@@ -190,7 +202,7 @@ module Tinyscript
       when 'exit' then check_exit(result[:status], e['text'])
       when 'stdout', 'stderr', 'output'
         actual = e['kind'] == 'output' ? result[:stdout] + result[:stderr] : result[e['kind'].to_sym]
-        expected = e['file'] ? File.binread(ROOT.join(e['file'])) : trim(e['text'])
+        expected = e['file'] ? File.binread(File.join(scratch, e['file'])) : trim(e['text'])
         compare(e['kind'], actual.dup.force_encoding('UTF-8'), expected.dup.force_encoding('UTF-8'), e['exact'] == 'true')
       when 'contains', 'matches' then search(stream(scratch, result, e), e)
       when 'calls' then calls(result[:stdout].dup.force_encoding('UTF-8'), e)

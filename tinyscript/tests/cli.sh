@@ -806,73 +806,6 @@ for expression in '0 ?? 1 || 2' '0 && 1 ?? 2'; do
     echo "export function main() { return $expression; }" > "$scratch/invalid.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
-# Forward return types across modules are inferred before lowering callers.
-mkdir -p "$scratch/managed"
-cat > "$scratch/managed/index.js" <<'SOURCE'
-import { label } from "./labels.js";
-export function main() { return label() + "!"; }
-SOURCE
-cat > "$scratch/managed/labels.js" <<'SOURCE'
-export function label() { return choose(1); }
-function choose(value) { const result = value ? "ready" : "waiting"; return result; }
-SOURCE
-"$binary" compile --out "$scratch/build/" "$scratch/managed"
-test "$("$binary" run "$scratch/build/index.wasm")" = '"ready!"'
-printf '%s\n' 'export function main() { return value(); } function value() { return -18446744073709551617n; }' > "$scratch/result.js"
-test "$("$binary" run "$scratch/result.js")" = '-18446744073709551617'
-printf '%s\n' 'export function main() { return null; }' > "$scratch/result.js"
-test "$("$binary" run "$scratch/result.js")" = 'null'
-printf '%s\n' 'export function main() { return factorial(5); } function factorial(n) { if (n <= 1) { return 1; } return n * factorial(n - 1); }' > "$scratch/result.js"
-test "$("$binary" run "$scratch/result.js")" = '120'
-# Standalone (module (func (export "main") (result i32)
-#   i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor)).
-printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\014\001\012\000\101\005\101\002\164\101\003\163\013' > "$scratch/integer.wasm"
-test "$("$binary" run "$scratch/integer.wasm")" = 23
-# Custom sections may follow code. The loader checks a source tag against
-# the declared carrier even when the custom section arrives last.
-# Full-width signed LEB128 and malformed tenth-byte validation.
-printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\377\377\377\377\377\377\377\377\377\000\013' > "$scratch/maximum.wasm"
-test "$("$binary" run "$scratch/maximum.wasm")" = 9223372036854775807
-"$binary" disassemble "$scratch/maximum.wasm" | grep -q 'i64.const bits=0x7fffffffffffffff'
-printf '\000\141\163\155\001\000\000\000\001\005\001\140\000\001\176\003\002\001\000\007\010\001\004\155\141\151\156\000\000\012\017\001\015\000\102\200\200\200\200\200\200\200\200\200\001\013' > "$scratch/oversized.wasm"
-if "$binary" disassemble "$scratch/oversized.wasm" >/dev/null 2>&1; then exit 1; fi
-cp "$scratch/integer.wasm" "$scratch/wrong-abi.wasm"
-printf '\000\024\016tinyscript.abi\002\000\001\000\174' >> "$scratch/wrong-abi.wasm"
-if "$binary" disassemble "$scratch/wrong-abi.wasm" >/dev/null 2>&1; then exit 1; fi
-cp "$scratch/integer.wasm" "$scratch/late-abi.wasm"
-printf '\000\024\016tinyscript.abi\002\000\001\000\002' >> "$scratch/late-abi.wasm"
-"$binary" disassemble "$scratch/late-abi.wasm" >/dev/null
-# The raw function actually returns 23, which cannot represent null.
-if "$binary" run "$scratch/late-abi.wasm" >/dev/null 2>&1; then exit 1; fi
-# Preserve 10 below the block, and carry 23 while discarding its sibling 7.
-printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\026\001\024\000\101\012\002\177\101\007\101\027\101\001\015\000\032\032\101\011\013\152\013' > "$scratch/typed-block.wasm"
-test "$("$binary" run "$scratch/typed-block.wasm")" = 33
-# The same shape with i32.const 1, i32.const 0, i32.div_s.
-printf '\000asm\001\000\000\000\001\005\001\140\000\001\177\003\002\001\000\007\010\001\004main\000\000\012\011\001\007\000\101\001\101\000\155\013' > "$scratch/divide.wasm"
-if "$binary" run "$scratch/divide.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'execution trapped' "$scratch/error"
-printf '%s\n' 'export function main(): number { return 12 / 3; }' > "$scratch/typed.ts"
-test "$("$binary" run "$scratch/typed.ts")" = 4
-cp "$scratch/typed.ts" "$scratch/wrong-dialect.js"
-if "$binary" run "$scratch/wrong-dialect.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'syntax error: TypeScript syntax in a JavaScript source' "$scratch/error"
-printf '%s\n' 'export function main() { return 1.5 * (3 + 2); }' > "$scratch/number.js"
-test "$("$binary" run "$scratch/number.js")" = 7.5
-printf '%s\n' 'export function main() { const n = 1; n = 2; return n; }' > "$scratch/invalid.js"
-if "$binary" run "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'uncaught exception' "$scratch/error"
-printf '%s' '\000asm\001\000' > "$scratch/invalid.wasm"
-if "$binary" run "$scratch/invalid.wasm" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'invalid or unsupported WebAssembly image' "$scratch/error"
-"$binary" help | grep -q '^Usage:'
-test "$("$binary" run examples/order-id -- ORD-314)" = valid
-test "$("$binary" run examples/order-id -- INV-999)" = valid
-test "$("$binary" run examples/order-id -- INV-31)" = invalid
-test "$("$binary" run examples/order-id -- ORD-00é)" = invalid
-test "$("$binary" run examples/order-id -- 'ORD-314
-')" = invalid
-"$binary" compile --out "$scratch/build/" examples/order-id
-test "$("$binary" run "$scratch/build/index.wasm" -- INV-123)" = valid
 mkdir "$scratch/graph"
 mkdir "$scratch/graph/policy"
 printf '%s\n' 'import { delay } from "./policy/retry.ts"; export function main() { return delay(); }' > "$scratch/graph/index.js"
@@ -888,70 +821,6 @@ test "$("$binary" run "$scratch/graph/index.js")" = 12
 mv "$scratch/graph/policy/base.ts" "$scratch/graph/policy/unused.ts"
 if "$binary" run "$scratch/graph" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: policy/retry.ts:1:22: could not read imported source policy/base.ts$' "$scratch/error"
-# A Script (--script) is not a module: its declarations are the global object's, this is the
-# global object, and it holds no export declaration (d-test262-scripts).
-printf '%s\n' 'var shared = 3; function twice() { return this === undefined ? shared * 2 : 0; }' \
-    'console.log(this === globalThis && globalThis.shared === 3 ? twice() : 0);' > "$scratch/script.js"
-test "$("$binary" run --script "$scratch/script.js")" = 6
-test "$("$binary" run "$scratch/script.js")" = 0
-# A Script's own top-level function, named in a nested function, is the global binding itself.
-printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
-    'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
-test "$("$binary" run --script "$scratch/script-identity.js")" = 7
-# An AwaitExpression's early errors are syntax errors, not profile gaps.
-# yield and await are early errors in a generator's or async function's parameters; an async
-# arrow nested in a default awaits in its own body.
-for source in '(async function* (total = await 1) {});' '(function* (total = yield) {});' 'async (total = await 1) => total;'; do
-    printf '%s\n' "$source" > "$scratch/suspended-parameter.js"
-    if "$binary" run --script "$scratch/suspended-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q "^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters" "$scratch/error"
-done
-printf '%s\n' '(async function (charge = async () => await 1) {}); console.log("ok");' > "$scratch/nested-await.js"
-test "$("$binary" run --script "$scratch/nested-await.js")" = ok
-# Strict code binds neither eval nor arguments, even in a function that never runs.
-for source in '(async function* eval() {});' '(function (arguments) {});' 'class eval {}' 'try {} catch (eval) {}'; do
-    printf '%s\n' "$source" > "$scratch/strict-names.js"
-    if "$binary" run --script "$scratch/strict-names.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -qx 'tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode' "$scratch/error"
-done
-# A function expression's own name is immutable: assigning it throws, in every kind of function.
-printf 'var settle = async function* charge() { charge = 1; };\nsettle().next().catch((error) => console.log(error.name));\n' > "$scratch/self-assign.js"
-test "$("$binary" run "$scratch/self-assign.js")" = TypeError
-# super.x only where a home object is: a method, a field's initializer, a static block.
-for source in '(function () { super.total; });' '(async function* (a = super.total) {});' 'class C { [super.total]() {} }'; do
-    printf '%s\n' "$source" > "$scratch/super-property.js"
-    if "$binary" run --script "$scratch/super-property.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -qx "tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here" "$scratch/error"
-done
-# An escaped await (\u0061wait) is await: reserved in async code as await is.
-printf '%s\n' 'async function *drain() { var \u0061wait; }' > "$scratch/escaped-await.js"
-if "$binary" run --script "$scratch/escaped-await.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q '^tinyscript: escaped-await.js:1:[0-9]*: syntax error: ' "$scratch/error"
-# A rest parameter ends its list: a comma after it is an early error, in every kind of function.
-for source in 'function f(...a,) {}' 'var g = async function*(...a,) {};' '(...a,) => 1;' 'class C { m(...a,) {} }'; do
-    printf '%s\n' "$source" > "$scratch/rest-comma.js"
-    if "$binary" run "$scratch/rest-comma.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -qx 'tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it' "$scratch/error"
-done
-for source in 'await;' 'new await 1;' '(await 1) = 1;' 'async function f() { (await 1) += 1; }' \
-    'aw\\u0061it 1;'; do
-    printf "$source"'\n' > "$scratch/await.js"
-    if "$binary" run "$scratch/await.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q '^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
-done
-# await is an identifier in a Script outside async code, reserved in a module, an async
-# function's parameters and a class static block.
-for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { let await; } }' \
-    'var o = { async m() { await: ; } };' 'class C { async m() { var await; } }' 'var o = { async *m() { await: ; } };'; do
-    printf '%s\n' "$source" > "$scratch/await-binding.js"
-    if "$binary" run --script "$scratch/await-binding.js" > "$scratch/error" 2>&1 && test "$source" != 'let await = 1;'; then exit 1; fi
-    if "$binary" run "$scratch/await-binding.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q '^tinyscript: await-binding.js:1:[0-9]*: syntax error: ' "$scratch/error"
-done
-# A write to an undeclared name throws its ReferenceError at the name, not at an earlier site.
-printf '%s\n' 'function f() {' '  console.log(1);' '  undeclared = 3;' '}' 'f();' > "$scratch/global-write.js"
-if "$binary" run --script "$scratch/global-write.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q '^    at global-write.js:3:3$' "$scratch/error"
 # A module's namespace object (import * as), a module function used as an object, and an
 # import or export below the top level (an early error).
 mkdir -p "$scratch/namespace"
@@ -1241,56 +1110,6 @@ grep -q '^tinyscript: refund-early.js:1:[0-9]*: syntax error: duplicate declarat
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"
-printf '%s\n' 'export default null;' > "$scratch/script-export.js"
-if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"
-printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
-test -z "$("$binary" run "$scratch/bad-return.js")"
-printf '%s\n' 'export function main(): number { if (false) { return 12; } }' > "$scratch/typed-return.ts"
-if "$binary" run "$scratch/typed-return.ts" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'all normal paths' "$scratch/error"
-cat > "$scratch/for.js" <<'SOURCE'
-export function main() {
-  let total = 0;
-  for (let index = 0; index < 8; index++) {
-    if (index === 2 || index === 4) {
-      continue;
-    }
-    if (index === 7) {
-      break;
-    }
-    total += index;
-  }
-  return total;
-}
-SOURCE
-test "$("$binary" run "$scratch/for.js")" = 15
-cat > "$scratch/host.js" <<'SOURCE'
-import {request} from "tinyscript:host";
-request("console.write", ["queue ready"]);
-export function main() { return typeof request("clock.now", []); }
-SOURCE
-"$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
-test "$("$binary" run --raw "$scratch/build/host.wasm")" = "queue ready
-number"
-# An async main's promise (ta_tinyscript_read_settled): a fulfilled primitive is printed, a
-# rejection is an uncaught exception, one that never settles fails; a fulfilled object prints as JSON.
-printf 'export async function main() { console.log("charged"); return 0; }\n' > "$scratch/async-main.js"
-test "$("$binary" run "$scratch/async-main.js")" = "charged
-0"
-printf 'export async function main() { await null; throw new RangeError("declined"); }\n' > "$scratch/async-rejected.js"
-if "$binary" run "$scratch/async-rejected.js" 2> "$scratch/error"; then exit 1; fi
-grep -qx "tinyscript: uncaught exception in main's promise: RangeError: declined" "$scratch/error"
-printf 'export function main() { return new Promise(() => {}); }\n' > "$scratch/async-pending.js"
-if "$binary" run "$scratch/async-pending.js" 2> "$scratch/error"; then exit 1; fi
-grep -qx "tinyscript: main's promise did not settle" "$scratch/error"
-printf 'export async function main() { await null; return {total: 3, lines: ["a"]}; }\n' > "$scratch/async-object.js"
-test "$("$binary" run "$scratch/async-object.js")" = '{"total":3,"lines":["a"]}'
-test "$("$binary" run --flat "$scratch/async-object.js")" = 'total = 3
-lines.0 = "a"'
-printf 'export async function main() { return {charge() {}}; }\n' > "$scratch/async-function.js"
-if "$binary" run "$scratch/async-function.js" 2> "$scratch/error"; then exit 1; fi
-grep -q "main's promise fulfilled with a value that is not data" "$scratch/error"
 # main's result as JSON (JSON.stringify's text where it has one), --raw and --flat (d-cli-results).
 # Member names with \u escapes are their decoded names: read, called, kept as a method (p1-lower-expressions).
 cat > "$scratch/escaped-members.js" <<'SOURCE'

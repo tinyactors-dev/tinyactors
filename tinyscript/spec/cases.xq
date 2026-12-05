@@ -50,11 +50,11 @@ array {
       "file": document-uri(/),
       "description": normalize-space($c/description),
       "steps": array {
-        for $s in $c/(file | append | command | same)
+        for $s in $c/(file | append | files | command | same)
         return map:merge((
           map { "kind": local-name($s) },
           local:attributes($s),
-          if ($s/self::file or $s/self::append) then map { "parts": local:parts($s) } else (),
+          if ($s/self::file or $s/self::append or $s/self::files) then map { "parts": local:parts($s) } else (),
           if ($s/self::command)
           then map {
             "argv": array {

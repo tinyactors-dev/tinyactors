@@ -18,14 +18,17 @@
                 with mod= and plus=. That is the generator of programs made
                 by repetition: 128 filler functions, 400 nested
                 parentheses. <append> adds bytes or text to a file written
-                before it.
+                before it. <files name="chain/m{i}.js" count="N" from="0">
+                writes N files, {i} in the name and <i/> in the text the
+                file's number: modules made by repetition.
     <command>   one invocation of the tool: args= split on spaces, or one
                 <arg> each when an argument holds a space. Its children are
                 what it must give:
                   <exit>       success (the default), failure, any, or a status
                   <stdout>,    the whole stream, its trailing newlines ignored
                   <stderr>     (exact="true": byte for byte), the text or a
-                               project file (file=)
+                               file (file=: of the project, as
+                               tests/x.expected, or one the case wrote)
                   <output>     stdout then stderr, as 2>&1 reads them
                   <contains>   a stream (stream=) or a file (file=) contains
                                the text; line="true": as a whole line;
@@ -81,6 +84,7 @@
       <xs:choice maxOccurs="unbounded">
         <xs:element name="file" type="file"/>
         <xs:element name="append" type="file"/>
+        <xs:element name="files" type="files"/>
         <xs:element name="command" type="command"/>
         <xs:element name="same" type="same"/>
       </xs:choice>
@@ -103,6 +107,20 @@
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="files" mixed="true">
+    <xs:sequence>
+      <xs:element name="i" type="index" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="from" type="xs:integer" default="0"/>
+  </xs:complexType>
+
+  <xs:complexType name="index">
+    <xs:attribute name="mod" type="xs:positiveInteger"/>
+    <xs:attribute name="plus" type="xs:integer" default="0"/>
   </xs:complexType>
 
   <xs:complexType name="repeat" mixed="true">
