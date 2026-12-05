@@ -168,13 +168,23 @@ void ta_write_decimal(ta_writer *writer, uint32_t value)
     } while (divisor != 0);
 }
 
+uint32_t ta_source_shift_of(const ta_compilation *compilation, uint32_t source)
+{
+    for (const ta_source_shift *shift = compilation->shifts; shift != NULL; shift = shift->next)
+        if (shift->source == source) return shift->shift;
+    return 0;
+}
+
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic)
 {
     if (compilation->status == TA_TINYSCRIPT_OK) {
         compilation->status = status;
-        if (diagnostic.message != NULL && diagnostic.source < compilation->source_count && diagnostic.name.data == NULL)
+        if (diagnostic.message != NULL && diagnostic.source < compilation->source_count && diagnostic.name.data == NULL) {
             diagnostic.name = compilation->sources[diagnostic.source].name;
+            uint32_t shift = ta_source_shift_of(compilation, diagnostic.source);
+            diagnostic.offset = diagnostic.offset > shift ? diagnostic.offset - shift : 0;
+        }
         *compilation->diagnostic = diagnostic;
     }
 }

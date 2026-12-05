@@ -28,6 +28,11 @@ static ta_place ta_reader_place(const ta_module_reader *reader, uint32_t offset)
     return ta_tree_place(reader->compilation, reader->tree, offset);
 }
 
+/* Whether a source's package (its nearest package.json) has "type": "module" (imports.c, below). */
+static bool ta_module_typed(void *context, uint32_t index);
+
+static bool ta_commonjs_read(const ta_module_reader *reader, uint32_t index);
+
 static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path source)
 {
     ta_compilation *compilation = reader->compilation;
@@ -56,7 +61,37 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
     }
     uint32_t index = compilation->source_count++;
     compilation->sources[index] = (ta_tinyscript_source){name, text};
-    return index;
+    return ta_commonjs_read(reader, index) ? index : UINT32_MAX;
+}
+
+/* A CommonJS module is compiled as its wrapper (d-commonjs-interop): the source's text becomes the
+ * wrapper's, and its diagnostics and positions are shifted back into the original. */
+static bool ta_commonjs_read(const ta_module_reader *reader, uint32_t index)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_tinyscript_source *read = &compilation->sources[index];
+    ta_commonjs_result wrapped;
+    ta_commonjs_source source = {read->name, read->text, index, ta_module_typed, (void *)reader};
+    if (!ta_commonjs_wrap(compilation, &source, &wrapped)) return false;
+    if (!wrapped.commonjs) return true;
+    ta_source_shift *shift = ta_allocate(&compilation->arena, sizeof *shift, _Alignof(ta_source_shift));
+    if (shift == NULL) {
+        ta_place place = ta_reader_place(reader, reader->offset);
+        return ta_limit(&place, "module workspace exhausted");
+    }
+    *shift = (ta_source_shift){compilation->shifts, index, wrapped.shift};
+    compilation->shifts = shift;
+    read->text = wrapped.text;
+    return true;
+}
+
+bool ta_commonjs_supplied(ta_compilation *compilation, ta_program *program, uint32_t index)
+{
+    const ta_tinyscript_compile_request *request = compilation->request;
+    for (uint32_t k = 0; k < request->script_count; ++k)
+        if (request->scripts[k].source == index) return true;
+    ta_source_tree tree = {NULL, compilation->sources[index].text, index, program->sources[index]};
+    return ta_commonjs_read(&(ta_module_reader){compilation, &tree, program, 0}, index);
 }
 
 /* The source at folder + relative: one already read, else the request's. */
@@ -101,6 +136,32 @@ static uint32_t ta_typescript_specifier(const ta_module_reader *reader, ta_sourc
         ta_source_path probe = {wanted.folder, {name, stem + suffix.length}, wanted.offset, k + 1 == count ? wanted.dynamic : true};
         uint32_t source = ta_read_source(reader, probe);
         if (source != TA_SOURCE_MISSING || k + 1 == count) return source;
+    }
+    return UINT32_MAX;
+}
+
+/* A relative require of a CommonJS module, as Node's require resolves it: a name with an extension
+ * as written, then with .js, then as a folder's index.js. */
+static uint32_t ta_commonjs_specifier(const ta_module_reader *reader, ta_source_path wanted)
+{
+    ta_bytes relative = wanted.relative;
+    size_t last = relative.length;
+    while (last != 0 && relative.data[last - 1] != '/') --last;
+    bool dotted = false;
+    for (size_t i = last + 1; i < relative.length; ++i) dotted = dotted || relative.data[i] == '.';
+    static const char *const suffixes[] = {"", ".js", "/index.js"};
+    for (size_t k = dotted ? 0 : 1; k < 3; ++k) {
+        ta_bytes suffix = ta_text(suffixes[k]);
+        uint8_t *name = ta_allocate(&reader->compilation->arena, relative.length + suffix.length, 1);
+        if (!name) {
+            ta_place place = ta_reader_place(reader, wanted.offset);
+            return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        }
+        ta_copy(name, relative.data, relative.length);
+        ta_copy(name + relative.length, suffix.data, suffix.length);
+        ta_source_path probe = {wanted.folder, {name, relative.length + suffix.length}, wanted.offset, k == 2 ? wanted.dynamic : true};
+        uint32_t source = ta_read_source(reader, probe);
+        if (source != TA_SOURCE_MISSING || k == 2) return source;
     }
     return UINT32_MAX;
 }
@@ -159,7 +220,10 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
     if (relative.length == 0 || relative.data == path.data + 1) return UINT32_MAX;
     ta_source_path wanted = {{caller.data, parent}, relative, ta_node_start(specifier), dynamic};
     bool typescript = caller.length >= 3 && ta_equal((ta_bytes){caller.data + caller.length - 3, 3}, ta_text(".ts"));
-    return typescript ? ta_typescript_specifier(reader, wanted) : ta_read_source(reader, wanted);
+    if (typescript) return ta_typescript_specifier(reader, wanted);
+    /* A CommonJS module's require, as Node's require resolves a relative path: the file, X.js, X/index.js. */
+    if (ta_source_shift_of(compilation, reader->tree->source) != 0) return ta_commonjs_specifier(reader, wanted);
+    return ta_read_source(reader, wanted);
 }
 
 void ta_include_module(ta_program *program, uint32_t source)
@@ -559,6 +623,18 @@ static ta_package ta_nearest_package(const ta_module_reader *reader, ta_bytes fo
         if (text.data) return (ta_package){text, folder};
     } while (ta_folder_up(&folder));
     return (ta_package){0};
+}
+
+static bool ta_module_typed(void *context, uint32_t index)
+{
+    const ta_module_reader *reader = context;
+    if (reader->compilation->request->resolve == NULL) return false;
+    ta_bytes name = reader->compilation->sources[index].name;
+    size_t folder = name.length;
+    while (folder != 0 && name.data[folder - 1] != '/') --folder;
+    ta_package package = ta_nearest_package(reader, (ta_bytes){name.data, folder});
+    return package.text.data != NULL &&
+        ta_equal(ta_json_string_at(package.text, ta_json_field(package.text, "type")), ta_text("module"));
 }
 
 /* A resolved target in a package: its folder, the target ("./path", a pattern's * filled from match),

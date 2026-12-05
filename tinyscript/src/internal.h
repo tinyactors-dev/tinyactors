@@ -158,9 +158,17 @@ typedef struct {
     bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
 } ta_wrapped_function;
 
+/* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its
+ * diagnostics and positions point into the original, shift bytes earlier. */
+typedef struct ta_source_shift {
+    struct ta_source_shift *next;
+    uint32_t source, shift;
+} ta_source_shift;
+
 typedef struct {
     const ta_tinyscript_compile_request *request;
     ta_tinyscript_source *sources;
+    ta_source_shift *shifts;
     uint32_t source_count, supplied_arguments;
     ta_tinyscript_diagnostic *diagnostic;
     ta_arena arena;
@@ -378,6 +386,8 @@ static inline uint8_t ta_tag_kind(uint64_t bits)
 void ta_write_double(ta_writer *writer, double value);
 void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
+/* The bytes a wrapper put before a source's original text; 0 for a source as given. */
+uint32_t ta_source_shift_of(const ta_compilation *compilation, uint32_t source);
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic);
 /* A source while its parse is alive: its tree, its text and index, and its facts. */

@@ -304,6 +304,25 @@ extern const uint8_t ta_compiler_source[];
 /* place.c: diagnostics at a byte of a source, and reading its tree. */
 /* A construct outside the supported profile, or a limit: TA_TINYSCRIPT_UNSUPPORTED. */
 bool ta_error(const ta_place *place, const char *message);
+
+/* A source read for an import, and how to ask whether its package's type is "module" (asked only of a
+ * .js source that looks CommonJS). */
+typedef struct {
+    ta_bytes name, text;
+    uint32_t index;
+    bool (*module_type)(void *context, uint32_t index);
+    void *context;
+} ta_commonjs_source;
+/* The text to compile: the source's own, or, for a CommonJS module, its wrapper's, the original
+ * shift bytes in (commonjs.c, d-commonjs-interop). */
+typedef struct {
+    ta_bytes text;
+    uint32_t shift;
+    bool commonjs;
+} ta_commonjs_result;
+bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *source, ta_commonjs_result *result);
+/* A source of the request's own, wrapped when it is a CommonJS module (imports.c); a Script never is. */
+bool ta_commonjs_supplied(ta_compilation *compilation, ta_program *program, uint32_t index);
 /* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
 bool ta_early_error(const ta_place *place, const char *message);
 /* A limit of the compiler's, as deep nesting meets one: TA_TINYSCRIPT_LIMIT. */

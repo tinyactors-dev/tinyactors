@@ -1519,6 +1519,54 @@ test "$("$binary" run "$scratch/bundler/invoice.ts")" = 14
 printf '%s\n' 'import { fee } from "./fees";' > "$scratch/bundler/exact.js"
 if "$binary" run "$scratch/bundler/exact.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: exact.js:1:21: could not read imported source fees$' "$scratch/error"
+# CommonJS modules as Node interoperates with them (d-commonjs-interop): a .cjs, or a .js under a
+# package whose type is not module that has no ES module syntax and uses a CommonJS name, runs once
+# in Node's function wrapper. require of a literal resolves as Node's require (X, X.js, X/index.js,
+# JSON); an ES importer gets module.exports as default and the names cjs-module-lexer finds.
+mkdir -p "$scratch/commonjs/node_modules/receipts/lib" "$scratch/commonjs/esm"
+printf '%s\n' '{"name": "till"}' > "$scratch/commonjs/package.json"
+printf '%s\n' '{"name": "receipts", "main": "lib/index.js"}' > "$scratch/commonjs/node_modules/receipts/package.json"
+printf '%s\n' '{"currency": "EUR"}' > "$scratch/commonjs/node_modules/receipts/lib/settings.json"
+cat > "$scratch/commonjs/node_modules/receipts/lib/format.js" <<'JS'
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.format = void 0;
+const settings = require("./settings.json");
+exports.format = (amount) => amount.toFixed(2) + " " + settings.currency;
+JS
+cat > "$scratch/commonjs/node_modules/receipts/lib/index.js" <<'JS'
+"use strict";
+var __exportStar = (this && this.__exportStar) || function (m, exports) {
+    for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) exports[p] = m[p];
+};
+Object.defineProperty(exports, "Receipt", { enumerable: true, get: function () { return Receipt; } });
+class Receipt { constructor(total) { this.total = total; } }
+__exportStar(require("./format"), exports);
+exports.wrapped = this === module.exports && typeof __filename === "string";
+JS
+cat > "$scratch/commonjs/checkout.mjs" <<'JS'
+import receipts, { Receipt, format, wrapped } from "receipts";
+console.log(format(new Receipt(12).total), wrapped, receipts.format === format, Object.keys(receipts).sort().join(","));
+JS
+test "$("$binary" run "$scratch/commonjs/checkout.mjs")" = '12.00 EUR true true Receipt,format,wrapped'
+cat > "$scratch/commonjs/refund.cjs" <<'JS'
+const { format } = require("receipts");
+module.exports = { refund: format(-3) };
+console.log(module.exports.refund);
+JS
+test "$("$binary" run "$scratch/commonjs/refund.cjs")" = '-3.00 EUR'
+# A throw in a CommonJS module points into its own text.
+printf '%s\n' '"use strict";' 'exports.fail = () => {' '  throw new RangeError("declined");' '};' > "$scratch/commonjs/decline.cjs"
+printf '%s\n' 'import { fail } from "./decline.cjs";' 'fail();' > "$scratch/commonjs/decline.mjs"
+if "$binary" run "$scratch/commonjs/decline.mjs" 2> "$scratch/error"; then exit 1; fi
+grep -q 'at decline.cjs:3:' "$scratch/error"
+printf '%s\n' 'const name = "./format";' 'module.exports = require(name);' > "$scratch/commonjs/computed.cjs"
+if "$binary" run "$scratch/commonjs/computed.cjs" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: computed.cjs:2:18: outside the supported profile: a require whose specifier is not a string literal' "$scratch/error"
+# Under "type": "module" a .js is an ES module, so module is an undeclared name, as in Node.
+printf '%s\n' '{"type": "module"}' > "$scratch/commonjs/esm/package.json"
+printf '%s\n' 'try { module.exports = 1; } catch (error) { console.log(error.name); }' > "$scratch/commonjs/esm/typed.js"
+test "$("$binary" run "$scratch/commonjs/esm/typed.js")" = ReferenceError
 # An early error in a module only an import() reaches rejects that import() with a SyntaxError; a
 # static import of the same module is the program's SyntaxError.
 printf '%s\n' 'var refund; function refund() {}' > "$scratch/dynamic/refund-early.js"

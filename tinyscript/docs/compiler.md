@@ -163,6 +163,30 @@ the two share may be left half evaluated. A JSON module (`with { type:
 "json" }`) is a generated module whose default export is `JSON.parse` of
 its text, which is checked at compile time.
 
+Specifiers resolve as Node's ES module loader resolves them, at compile
+time, through the resolver: `./` and `../` paths exactly; `#` names through
+the `imports` field of the nearest `package.json`; and a package's name
+through `node_modules/<name>/package.json` in the importer's folder and
+each folder above it, its `exports` (conditions `import`, then `default`,
+and `*` patterns) or else its `main`. A package's target stays inside the
+package. `node:` and Node's built-in modules are refused; an `import()` of
+one rejects when it runs. A TypeScript importer's relative specifiers
+resolve as tsc's `bundler` resolution does: one without an extension tries
+`.ts`, `.js`, `/index.ts` and `/index.js`, and a missing `.js` tries `.ts`.
+
+A CommonJS module (a `.cjs`, or a `.js` without ES module syntax that uses
+`exports`, `require` or `module`, under a package whose `type` is not
+`module`) is compiled as a generated wrapper (`src/commonjs.c`): the
+original text runs once, at the module's place in the evaluation order, as
+the body of a function of `exports`, `require`, `module`, `__filename` and
+`__dirname`. Each `require` of a string literal is an import of the
+wrapper's, resolved as Node's `require` resolves a relative path (the file,
+`.js`, `/index.js`); a `require` of anything else is refused. The wrapper's
+default export is `module.exports`, and its named exports are the names
+Node's cjs-module-lexer would find. The wrapper's text sits on the original's
+first line, before it, so a diagnostic or a stack position in the module is
+shifted back into the original text.
+
 ## The scan
 
 Right after a source is parsed, the scan (`ta_scan` in `src/source.c`)
