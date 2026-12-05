@@ -597,11 +597,13 @@
     (seq kw_infer identifier (optional (seq kw_extends type))))
 
   ; A union/intersection chain, optionally completed by a conditional
-  ; (`A extends B ? C : D`). union binds looser than intersection.
+  ; (`A extends B ? C : D`). union binds looser than intersection. The right
+  ; side may be `readonly [...]` or `readonly T[]`, as in
+  ; `P extends readonly [infer H, ...infer R] ? H : never`.
   (rule conditional_or_type
     (seq (field left: union_type)
          (optional (seq kw_extends
-                        (field right: (choice function_type flow_maybe_type union_type))
+                        (field right: (choice function_type flow_maybe_type readonly_type union_type))
                         "?" (field consequence: type)
                         ":" (field alternative: type)))))
 

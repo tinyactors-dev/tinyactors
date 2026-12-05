@@ -1,0 +1,12 @@
+# A conditional type's right side may be a readonly array or tuple type.
+<<<grammar
+std.typescript
+<<<input
+type Head<P> = P extends readonly [infer H, ...infer R] ? H : never;
+type Item<T> = T extends readonly (infer U)[]
+  ? U
+  : never;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 2 right: readonly_type
