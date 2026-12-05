@@ -1,10 +1,12 @@
 # The guest library lowered ahead of time (p2-library-ahead): design note
 
 Status: step 1 landed: each source is parsed once per compile, in its scan, and lowering keeps the
-scan's tree; positions read a line table. orders.js compiles in 146.7 M, from 318.3 M; a small new
-Function in 1.03 M, from 1.19 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
-yet. What remains is the scan's parse and the parser's cost per byte (step 2), and the guest library
-left after p2-native-builtins (step 3). From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
+scan's tree; positions read a line table; lowering's stacks are not cleared and a body no longer
+carries 20 KB of tables. orders.js compiles in 134.2 M, from 318.3 M; a small new Function in
+0.718 M, from 1.19 M, under its target of 1 M. orders.js's target (104 M) waits on
+p2-native-builtins, which removes the promise drivers (`ta_link_promise`, 70 M, and the parse of
+16.9 KB of their sources). Step 2 fixed one defect in the parser (below); what is left of it is
+spread thin. From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
 S3 and f-library-source).
 
 ## Whom it serves, who pays
@@ -100,6 +102,23 @@ read the source again from its start whenever a function went back in it or chan
 Functions are not in source order, so this cost 32.4 M of orders.js's compile. Each source's line
 starts are now found once and searched: 1.7 M, with the image byte-identical, with and without
 `-g`. orders.js compiles in 200.4 M.
+
+## What else a compile cleared and parsed (measured 2026-12-05)
+
+| change | orders.js | new Function |
+|---|---|---|
+| before these | 146.7 M | 1.165 M (origin had moved from 1.03 M) |
+| lowering's stacks (about 300 KB a function) taken without clearing | 136.4 M | 1.006 M |
+| `ta_body` from 20,608 to 632 bytes: two dead tables deleted, `module_spare` cut to the 256 entries a lowering reads | 134.2 M | 0.718 M |
+
+The stacks were checked by filling them with 0xA5 instead of zeros: the image and the cases did not
+change. Every image is byte-identical to origin's.
+
+In tinyparse, the inline reject of whitespace and comments (`tp_vm_extras`) tested `held_count`,
+which a flush never lowers, so after a source's first held leading comment every rule entry and
+terminal made the full call. It tests the pending count now: 9% of the parse on 1 MB of
+corpus/vendor. What remains of the parser, about 900 instructions a byte on the corpus, is spread
+over node pushes (6%), hidden-rule collapse (5%) and sink growth (2%).
 
 ## Form: emitted functions with relocations
 
