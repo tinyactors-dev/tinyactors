@@ -2,9 +2,7 @@
  * visitor functions emitted as WASM. */
 #include "compiler-internal.h"
 
-typedef struct { uint32_t receiver, method, argument; uint8_t type; } ta_protocol_call;
-
-static void ta_dispatch_one(ta_body *body, ta_protocol_call call)
+void ta_dispatch_one(ta_body *body, ta_protocol_call call)
 {
     ta_writer *w = &body->writer;
     ta_index_instruction(w, TA_OP_LOCAL_GET, call.receiver);
@@ -16,7 +14,7 @@ static void ta_dispatch_one(ta_body *body, ta_protocol_call call)
     ta_call_definition(body, TA_CALL_DISPATCH);
 }
 
-static void ta_search_method(ta_body *body, uint32_t pattern)
+void ta_search_method(ta_body *body, uint32_t pattern)
 {
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pattern);
     ta_write_byte(&body->writer, TA_OP_I32_CONST);
@@ -25,7 +23,7 @@ static void ta_search_method(ta_body *body, uint32_t pattern)
     ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
 }
 
-static void ta_value_is_native(ta_body *body, unsigned id)
+void ta_value_is_native(ta_body *body, unsigned id)
 {
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 1);
     ta_write_byte(&body->writer, TA_OP_I64_CONST);
@@ -33,7 +31,7 @@ static void ta_value_is_native(ta_body *body, unsigned id)
     ta_write_byte(&body->writer, TA_OP_I64_EQ);
 }
 
-static void ta_nullish_local(ta_body *body, uint32_t slot)
+void ta_nullish_local(ta_body *body, uint32_t slot)
 {
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
     ta_write_byte(&body->writer, TA_OP_I64_CONST);

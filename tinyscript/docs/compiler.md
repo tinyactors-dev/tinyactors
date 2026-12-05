@@ -191,34 +191,54 @@ function clamp(x: number, limit: number) {
 }
 ```
 
-becomes, written out by the IR's printer:
+becomes, written out by the IR's printer (a node a line, its operands,
+then its type; locals by slot, so `x` is 0 and `limit` is 1):
 
 ```
-function clamp (x: number, limit: number) -> number
-  if
-    f64.gt (local x) (local limit)
-    then
-      return (local limit)
-  return (local x)
+sequence : never
+  if : void
+    binary f64.gt : boolean
+      local.get 0 : number
+      local.get 1 : number
+    then : void
+      return : never
+        local.get 1 : number
+  return : never
+    local.get 0 : number
 ```
 
 In this IR:
 
-- **Each node carries its representation**: number, boolean, handle,
-  dynamic or void.
+- **Each node carries its type**, the compiler's type code, which says its
+  representation: number (f64), boolean (i32), a handle's kind such as
+  string or record (i32), dynamic (a tagged i64) or void. A node that
+  never completes, a branch, a `return` or a `throw`, is `never`.
 - **Control flow is structured**, as in WebAssembly: `block`, `loop`,
   `if` and `try_table`. A branch names the block it leaves by reference.
   The emitter counts how deep the block is when it writes the bytes, so
-  moving code into another block cannot break a branch.
+  moving code into another block cannot break a branch. A label's node is
+  made before the branches inside it, which name it.
 - **A call names its target**: one of the library's intrinsics, such as
-  `PROPERTY_GET` or `CELL_NEW`, or another function of the program, by
+  `property_read` or `cell_new`, or another function of the program, by
   its definition.
-- **A node remembers its source position**, so a throw or a failing call
-  can report its line and column.
+- **A call or a throw remembers its source position** (its *site*, a
+  token of the source), so a failing call or a throw can report its line
+  and column. A conversion the compiler inserted has none.
 
 The nodes sit in one flat array in the compilation's workspace and refer
-to each other by index, never by pointer. The array lives only while its
-function is being compiled.
+to each other by index, never by pointer: each links to its parent, its
+first and last child and its next sibling. With these links every walk
+over the tree is a loop, so a deep expression needs no C stack. The array
+lives only while its function is being compiled.
+
+The specification declares the node kinds (`/tinyscript/ir` in
+`spec/tinyscript.xml`): each kind's operands, its children and what each
+child must be, and the steps that write its bytes. Short fixed sequences
+the compiler repeats, such as boxing a number or calling the dispatch
+driver, are declared there too, as *fragments*: trees with parameters.
+`spec/ir.xsl` generates the kinds' enum, the tables the emitter and the
+printer run, and a builder function for each kind and each fragment
+(`build/ir.inc`); `src/ir.c` holds the pass, the emitter and the printer.
 
 Three steps turn a function's tree into bytes:
 
@@ -231,7 +251,9 @@ Three steps turn a function's tree into bytes:
      left early.
 2. **Place conversions.** The representation pass compares each node's
    representation with what the node that uses it expects, and inserts
-   boxing or unboxing where they differ. When an inference turns out
+   boxing or unboxing where they differ: a box fragment where a tagged
+   value is wanted, an unbox where a number or an i32 is wanted from one,
+   a `drop` where a statement left a value. When an inference turns out
    wrong, for example a function that returned only numbers returns a
    string on one path, the compiler widens the representation and runs
    this pass again on the same IR.
@@ -306,8 +328,9 @@ and `spec/validate.xq` checks each declaration first.
 | Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
 | the JavaScript and TypeScript parsers | `grammar/*.scm` | `tools/generate-parser.c` |
 | the grammar's symbol and field enums | the grammar | being built (`p1-tree`) |
-| the IR's node kinds, builders, printer and emitter | the specification | being built (`p1-ir`) |
-| the drivers, and short fixed instruction sequences (*fragments*) | the specification, as IR written in XML | being built (`p1-drivers`, `p1-ir`) |
+| the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
+| short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
+| the drivers | the specification, as IR written in XML | being built (`p1-drivers`) |
 | operator-to-instruction tables | the specification | being built (`p1-tables`) |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
 
@@ -436,7 +459,9 @@ compiler does not yet work this way:
   tokens with `ta_reader`, matching their text. It has an operator
   precedence table of its own (`ta_binary`), though the grammar already
   decided precedence. It has done this since the first version.
-- **It has no IR.** Lowering writes WebAssembly bytes directly:
+- **It does not use the IR yet.** The IR exists (`src/ir.c`,
+  `build/ir.inc`, checked by `tests/ir.c` against the bytes the lowering
+  writes), but lowering writes WebAssembly bytes directly:
   - Branch depths are written by hand.
   - Boxing is inserted by moving bytes already written
     (`ta_insert_conversion`, `ta_box_prior_arm`).

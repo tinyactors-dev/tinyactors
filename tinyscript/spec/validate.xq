@@ -4,6 +4,93 @@ declare function local:missing-include($module) {
   return $includes[not(. = $needs) and not(. = 'tinyparse.h' and $module/@uses = 'tinyparse')]
 };
 
+(: The intermediate representation's declarations (d-ir-generated): every name spelled once, every
+   operand, representation, child kind and instruction a node kind names declared, its steps
+   matching its children, and every fragment's tree made of declared kinds and parameters. :)
+declare function local:ir-errors($root) as xs:string* {
+  let $ir := $root/ir
+  let $kinds := $ir/node
+  let $kind-names := $kinds/@name ! string(.)
+  let $operands := $ir/operand
+  let $representations := $ir/representation
+  let $types := $root/export-abi/type/@name ! string(.)
+  let $valued := $representations[@name != 'handle']/@name ! string(.)
+  let $results := ($valued, 'given', 'variable', 'parent', 'never')
+  let $expects := ($valued, 'any', 'variable', 'operand', 'signature', 'body', 'target', 'result')
+  let $instructions := $root/instructions/instruction
+  let $simple := $instructions[@operand = 'none']/@name ! string(.)
+  let $names := ($representations/@name, $operands/@name, $kinds/@name, $ir/fragment/@name) ! string(.)
+  let $literal := '^(-?[0-9]+|TA_[A-Z0-9_]+)$'
+  return (
+    (for $name in distinct-values($names) where count($names[. = $name]) gt 1 or $name = ('box', 'use', 'repeat')
+     return 'An IR name is spelled twice or reserved: ' || $name),
+    (for $r in $representations[@name != 'handle']
+     where not($root/export-abi/type[@name = $r/@name]/@wasm = $r/@wasm)
+     return 'An IR representation is not the export-abi type of its WebAssembly type: ' || $r/@name),
+    (for $kind in $kinds
+     let $own := tokenize(string($kind/@operands), ' ')
+     let $fields := $operands[@name = $own]/@field ! string(.)
+     let $steps := $kind/emit/*
+     where not(every $o in $own satisfies $o = $operands/@name)
+        or count($fields) ne count(distinct-values($fields))
+        or not($kind/@result = $results)
+        or ($kind/@default and not($kind/@default = ($valued, 'operand')))
+        or ($kind/@default = 'operand' and not('opcode' = $own))
+        or exists($kind/child[not(@expects = $expects) or (@kind and not(@kind = $kind-names))])
+        or exists($steps[@operand and not(@operand = $own)])
+        or exists($steps/self::opcode[@name and not(@name = $instructions/@name)])
+        or exists($steps/self::opcode[not(@name) and not(@operand = 'opcode')])
+     return 'An IR node kind names an undeclared operand or representation: ' || $kind/@name),
+    (for $kind in $kinds
+     let $named := $kind/child[not(@list = 'true')]
+     let $steps := $kind/emit/*
+     let $open := $steps/self::open
+     let $close := $steps/self::close
+     where count($steps/self::child) ne count($named)
+        or count($steps/self::children) ne count($kind/child[@list = 'true'])
+        or exists($kind/child[@list = 'true']/following-sibling::child)
+        or exists($kind/child[@optional = 'true']/following-sibling::child[not(@optional = 'true')])
+        or exists($steps/self::children[following-sibling::child])
+        or count($open) gt 1 or count($close) ne count($open)
+        or ($open and not($open << $close))
+        or exists($open/preceding-sibling::children)
+     return 'An IR node kind''s steps do not match its children: ' || $kind/@name),
+    (for $fragment in $ir/fragment
+     let $parameters := $fragment/parameter
+     let $tree := $fragment/*[not(self::about or self::parameter)]/descendant-or-self::*
+     let $references := $tree/@*[starts-with(., '$')] ! substring(., 2)
+     where not(every $p in $parameters/@kind satisfies $p = ('node', 'type', 'i32', 'local', 'count'))
+        or count($parameters) ne count(distinct-values($parameters/@name))
+        or not(every $r in $references satisfies $r = $parameters/@name)
+        or not(every $u in $tree/self::use/@parameter satisfies $u = $parameters[@kind = 'node']/@name)
+        or not(every $c in $tree/self::repeat/@count satisfies
+               (matches($c, '^[0-9]+$') or substring($c, 2) = $parameters[@kind = 'count']/@name))
+     return 'An IR fragment uses an undeclared parameter: ' || $fragment/@name),
+    (for $fragment in $ir/fragment
+     let $tree := $fragment/*[not(self::about or self::parameter)]/descendant-or-self::*
+     let $bad := (
+       $tree[not(local-name() = ($kind-names, 'use', 'repeat', 'box'))],
+       $tree/self::use[*], $tree/self::box[count(*) ne 1], $tree/self::repeat[not(*)],
+       for $element in $tree[local-name() = $kind-names]
+       let $kind := $kinds[@name = local-name($element)]
+       let $allowed := (tokenize(string($kind/@operands), ' '), 'type', if ($kind/@name = 'i64_const') then ('tag', 'payload') else ())
+       let $count := count($element/*)
+       let $named := $kind/child[not(@list = 'true')]
+       where exists($element/@*[not(local-name() = $allowed)])
+          or exists($element/@*[not(starts-with(., '$')) and not(
+               if (local-name() = 'opcode') then . = $simple
+               else if (local-name() = 'intrinsic') then . = $root/wasm-intrinsics/intrinsic/@name
+               else if (local-name() = ('type', 'tag')) then . = ($valued, $types)
+               else matches(., $literal))])
+          or ($kind/@result = 'given' and not($kind/@default) and not($element/@type))
+          or $count lt count($named[not(@optional = 'true')])
+          or ($count gt count($named) and not($kind/child[@list = 'true']))
+       return $element)
+     where exists($bad)
+     return 'An IR fragment''s tree does not match its node kinds: ' || $fragment/@name || ' (' || local-name($bad[1]) || ')')
+  )
+};
+
 let $root := /tinyscript
 let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
@@ -217,4 +304,5 @@ return
            return $table || ' ' || $id, ', '))
   else if (exists($blocks[not(@packet = ($packet-ids, 'shared'))]))
     then error((), 'An id block names an unknown packet: ' || string-join($blocks[not(@packet = ($packet-ids, 'shared'))]/@packet, ', '))
+  else if (exists(local:ir-errors($root))) then error((), local:ir-errors($root)[1])
   else 'Tinyscript specification valid'

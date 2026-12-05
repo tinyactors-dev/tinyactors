@@ -495,11 +495,22 @@ bool ta_uses_frame_binding(const ta_program *program, const ta_function *source,
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name);
 bool ta_captured(const ta_body *body, ta_bytes name);
 
+/* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
+ * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
+typedef struct { uint32_t receiver, method, argument; uint8_t type; } ta_protocol_call;
+void ta_dispatch_one(ta_body *body, ta_protocol_call call);
+void ta_search_method(ta_body *body, uint32_t pattern);
+void ta_value_is_native(ta_body *body, unsigned id);
+void ta_nullish_local(ta_body *body, uint32_t slot);
+
 /* lower-operator.c */
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
 void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
 void ta_call_definition(ta_body *body, uint32_t function);
+/* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
+void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
+void ta_definition_call(ta_body *body, uint32_t function);
 void ta_mark_token(ta_body *body, uint32_t token);
 bool ta_binary(ta_token token, ta_operator *operator);
 uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode);

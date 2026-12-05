@@ -2,7 +2,7 @@
   <design>
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Standard WebAssembly modules carry executable functions and data. A small validator and interpreter run the emitted subset. The CLI supplies arguments and drains effect requests.</section>
-    <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference.</section>
+    <section title="Compilation">Tinyparse generates native C parsers from its JavaScript grammar and its TypeScript extension. Each reachable source is parsed with the grammar for its extension. The compiler projects terminal spans from the syntax tree for binding and lowering. A work list resolves unannotated return representations across direct calls and named imports, then checks return paths and any assumptions made at recursive calls. SXML checks the catalogue and emits the instruction register and reference. A function becomes WebAssembly through an intermediate representation, a tree per function shaped like WebAssembly (d-typed-ir): nodes in one flat array of the compilation’s arena, addressed by u32 index, linked to their parent, first and last child and next sibling, each carrying a type code (a representation: number, boolean, a handle’s kind, dynamic, void, or never). The spec declares the node kinds, their operands, their children with what each expects, and the steps that write each kind’s bytes; fragments are fixed trees with parameters (/tinyscript/ir). spec/ir.xsl generates the kinds’ enum and tables, a builder per kind and per fragment; src/ir.c holds the pass that places conversions where a child’s representation differs from what its consumer expects, and one loop each for the emitter and the printer, which walk the tree by its links with no stack and resolve a branch’s label to its depth by counting the labels between them.</section>
     <section title="Retained realms">A prepared module is shared across isolated caller-owned realms. A host slot stores a tagged guest value as a collector root. Export calls in one realm see the same object identities, prototypes, registered symbols and captured bindings. A running or suspended call owns its frames until completion. A call rejected at entry leaves the prior result and roots available. CBOR request identifiers remain monotonic across calls in a realm.</section>
     <section title="Classic script declarations">Calling a script validates its global declarations before creating any of them. A var or function name belongs to the global object. A let or const name belongs to a separate traced realm environment. Even typeof raises ReferenceError for an uninitialized lexical binding. A different script or module observes the current value by ordinary name resolution. The compiler diagnoses declarations shadowing built-ins that still lack first-class realm objects. Evidence: tests/embedding.c, script_lexicals.</section>
     <section title="Compiler facts">TypeScript record declarations, interface heritage, structural intersections, constrained type parameters and local literal initializers suggest field ordinals for named reads and writes. The runtime verifies the current own data property and falls back to ordinary property semantics on a mismatch. A standalone embedder can also provide ordered field names for a top-level function parameter or a realm binding, scoped to a supplied source. The compiler borrows the layout during compilation and embeds the predicted ordinal alongside the property name. Unused valid hints have no effect. These hints do not establish the field’s presence, value type, writability or prototype. A host such as SCXML can describe event records through the same API as any other application.</section>
@@ -2148,6 +2148,10 @@ return -1;</body></method>
     <module path="build/array-visitors.inc" layer="compiler" needs="spec/array-visitors.xsl spec/tinyscript.xml">Embedded private standard-library sources and their result representations.</module>
     <module path="src/compiler.c" layer="compiler" needs="src/compiler-internal.h src/binding.c src/common.c src/emit.c src/lower-control.c src/lower-expression.c src/lower-function.c src/lower-literal.c src/lower-operator.c src/lower-protocol.c src/lower-statement.c src/reader.c src/source.c src/string.c">Compilation driver: programs and initializers, layout checks and the public compile entry points.</module>
     <module path="src/compiler-internal.h" layer="compiler" needs="src/internal.h src/bigint.h src/number.h build/instructions.inc build/array-visitors.inc">Private compiler interface: the reader, programs, function bodies, expressions and the functions compiler modules share.</module>
+    <module path="spec/ir.xsl" layer="tool" uses="sxml">SXML transform for the intermediate representation: the node kinds’ enum, their emission steps and child rules as tables, the instructions’ operand and result representations, a builder per node kind and per fragment.</module>
+    <module path="build/ir.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/ir.xsl" uses="sxml">SXML-generated IR node kinds, emission and child-rule tables, and builders.</module>
+    <module path="src/ir.h" layer="compiler" needs="src/compiler-internal.h build/ir.inc">The intermediate representation: nodes in a flat array of the compilation’s arena, the calls that add and link them, the representation pass, the emitter and the printer.</module>
+    <module path="src/ir.c" layer="compiler" needs="src/ir.h src/compiler.c src/common.c src/lower-operator.c">The IR’s array, the representation pass, the emitter that writes a tree’s bytes from the generated steps, and the printer for tests.</module>
     <module path="src/reader.c" layer="compiler" needs="src/compiler-internal.h src/common.c">Token reader over the generated parser's terminals: peeking, matching, identifiers and statement ends.</module>
     <module path="src/hints.c" layer="compiler" needs="src/compiler-internal.h src/common.c src/reader.c">Type and layout hints: TypeScript annotations, host record layouts, slot hints from shapes, function signatures.</module>
     <module path="src/imports.c" layer="compiler" needs="src/compiler-internal.h src/common.c src/hints.c src/number.c src/reader.c">Modules: source resolution, imports, the host module and module bindings.</module>
@@ -3278,6 +3282,221 @@ return -1;</body></method>
     <instruction code="195" name="i64.extend16_s" operand="none"/>
     <instruction code="196" name="i64.extend32_s" operand="none"/>
   </instructions>
+  <ir>
+    <representation name="number" wasm="f64">A value that is always a number.</representation>
+    <representation name="boolean" wasm="i32">A value that is always true or false, and any other i32 word the compiler keeps: a count, a mode, a well-known symbol's id.</representation>
+    <representation name="handle" wasm="i32">A string, an object, an array, a function, a symbol or null: an index into the session's heap. The node's type names the handle's kind (TA_STRING, TA_RECORD, ...), which boxing writes into the tag.</representation>
+    <representation name="dynamic" wasm="i64">A value of more than one type: a tagged word.</representation>
+    <representation name="void" wasm="void">No value on the stack: a statement, or undefined known when compiling, which boxing writes as its tagged word.</representation>
+    <operand name="local" field="index" c="uint32_t">A local of the function, by slot.</operand>
+    <operand name="global" field="index" c="uint32_t">A global of the image.</operand>
+    <operand name="intrinsic" field="index" c="uint32_t">An intrinsic of wasm-intrinsics, written with its import slot as ta_call_intrinsic gives it.</operand>
+    <operand name="definition" field="index" c="uint32_t">A direct call's target before linking: a definition's index, or TA_CALL_DISPATCH and the other targets ta_call_definition takes.</operand>
+    <operand name="tag" field="index" c="uint32_t">An exception tag of the image.</operand>
+    <operand name="label" field="target" c="uint32_t">The block, loop, if or try_table a branch leaves, by its node; the emitter counts its depth.</operand>
+    <operand name="opcode" field="opcode" c="uint8_t">An instruction of the instruction table without an immediate.</operand>
+    <operand name="variable" field="variable" c="uint8_t">The type of the variable a write stores to: what the written value is expected to be.</operand>
+    <operand name="i32" field="bits" c="int32_t">An i32 constant.</operand>
+    <operand name="i64" field="bits" c="uint64_t">An i64 constant: a tagged word.</operand>
+    <operand name="f64" field="bits" c="double">An f64 constant.</operand>
+    <node name="sequence" result="given">
+      <about>Its children in order, as one value: the last child's; each one before it is a statement. A function's body, and a fragment of more than one step.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><children/></emit>
+    </node>
+    <node name="block" result="given">
+      <about>WebAssembly's block: a branch to it leaves it.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><opcode name="block"/><block-type/><open/><children/><close/><opcode name="end"/></emit>
+    </node>
+    <node name="loop" result="given">
+      <about>WebAssembly's loop: a branch to it starts it again, so a branch to it carries no value.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><opcode name="loop"/><block-type/><open/><children/><close/><opcode name="end"/></emit>
+    </node>
+    <node name="if" result="given">
+      <about>WebAssembly's if: its condition outside the label it opens, its arms inside. An if with a value has both arms.</about>
+      <child name="condition" expects="boolean"/>
+      <child name="consequent" expects="any" kind="then"/>
+      <child name="alternative" expects="any" kind="else" optional="true"/>
+      <emit><child/><opcode name="if"/><block-type/><open/><child/><child/><close/><opcode name="end"/></emit>
+    </node>
+    <node name="then" result="parent">
+      <about>An if's first arm; its type is its if's.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><children/></emit>
+    </node>
+    <node name="else" result="parent">
+      <about>An if's second arm; its type is its if's.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><opcode name="else"/><children/></emit>
+    </node>
+    <node name="try_table" operands="tag label" result="given">
+      <about>WebAssembly's try_table with one catch clause: an exception of the tag leaves it to the label with the tag's values. The label's depth is counted outside the try_table, as the exception-handling proposal resolves it.</about>
+      <child name="body" expects="body" list="true"/>
+      <emit><opcode name="try_table"/><block-type/><byte value="1"/><byte value="0"/><unsigned operand="tag"/><depth operand="label"/><open/><children/><close/><opcode name="end"/></emit>
+    </node>
+    <node name="br" operands="label" result="never">
+      <about>A branch that leaves the label, with the label's value when it has one.</about>
+      <child name="value" expects="target" optional="true"/>
+      <emit><child/><opcode name="br"/><depth operand="label"/></emit>
+    </node>
+    <node name="br_if" operands="label" result="void">
+      <about>A branch that leaves the label when its condition holds; the label carries no value.</about>
+      <child name="condition" expects="boolean"/>
+      <emit><child/><opcode name="br_if"/><depth operand="label"/></emit>
+    </node>
+    <node name="return" result="never">
+      <about>Returns from the function, with its result when it has one.</about>
+      <child name="value" expects="result" optional="true"/>
+      <emit><child/><opcode name="return"/></emit>
+    </node>
+    <node name="throw" operands="tag" result="never">
+      <about>Throws the tag's exception with its values; a throw site.</about>
+      <child name="values" expects="dynamic" list="true"/>
+      <emit><children/><mark/><opcode name="throw"/><unsigned operand="tag"/></emit>
+    </node>
+    <node name="unreachable" result="never">
+      <about>Traps.</about>
+      <emit><opcode name="unreachable"/></emit>
+    </node>
+    <node name="drop" result="void">
+      <about>Its child's value, dropped.</about>
+      <child name="value" expects="any"/>
+      <emit><child/><opcode name="drop"/></emit>
+    </node>
+    <node name="local_get" operands="local" result="given" print="local.get">
+      <about>Reads a local; its type is the local's.</about>
+      <emit><opcode name="local.get"/><unsigned operand="local"/></emit>
+    </node>
+    <node name="local_set" operands="local variable" result="void" print="local.set">
+      <about>Writes a local.</about>
+      <child name="value" expects="variable"/>
+      <emit><child/><opcode name="local.set"/><unsigned operand="local"/></emit>
+    </node>
+    <node name="local_tee" operands="local variable" result="variable" print="local.tee">
+      <about>Writes a local and keeps the value.</about>
+      <child name="value" expects="variable"/>
+      <emit><child/><opcode name="local.tee"/><unsigned operand="local"/></emit>
+    </node>
+    <node name="global_get" operands="global" result="given" print="global.get">
+      <about>Reads a global; its type is the global's.</about>
+      <emit><opcode name="global.get"/><unsigned operand="global"/></emit>
+    </node>
+    <node name="global_set" operands="global variable" result="void" print="global.set">
+      <about>Writes a global.</about>
+      <child name="value" expects="variable"/>
+      <emit><child/><opcode name="global.set"/><unsigned operand="global"/></emit>
+    </node>
+    <node name="i32_const" operands="i32" result="given" default="boolean" print="i32.const">
+      <about>An i32 constant: a boolean, a count, or a handle known when compiling.</about>
+      <emit><opcode name="i32.const"/><signed operand="i32"/></emit>
+    </node>
+    <node name="i64_const" operands="i64" result="given" default="dynamic" print="i64.const">
+      <about>An i64 constant: a tagged word.</about>
+      <emit><opcode name="i64.const"/><signed64 operand="i64"/></emit>
+    </node>
+    <node name="f64_const" operands="f64" result="number" print="f64.const">
+      <about>A number constant.</about>
+      <emit><opcode name="f64.const"/><double operand="f64"/></emit>
+    </node>
+    <node name="unary" operands="opcode" result="given" default="operand">
+      <about>An instruction of one operand and no immediate; the operand's representation and the default result come from the instruction's name.</about>
+      <child name="operand" expects="operand"/>
+      <emit><child/><opcode operand="opcode"/></emit>
+    </node>
+    <node name="binary" operands="opcode" result="given" default="operand">
+      <about>An instruction of two operands and no immediate.</about>
+      <child name="left" expects="operand"/>
+      <child name="right" expects="operand"/>
+      <emit><child/><child/><opcode operand="opcode"/></emit>
+    </node>
+    <node name="call_intrinsic" operands="intrinsic" result="given" print="call">
+      <about>A call of an intrinsic; its arguments are what the intrinsic's signature takes. A throw site.</about>
+      <child name="arguments" expects="signature" list="true"/>
+      <emit><children/><mark/><call-intrinsic/></emit>
+    </node>
+    <node name="call_definition" operands="definition" result="given" print="call">
+      <about>A direct call of a definition or a driver, written with two placeholder bytes that linking fills; its arguments are the callee's summary's. A throw site.</about>
+      <child name="arguments" expects="any" list="true"/>
+      <emit><children/><mark/><call-definition/></emit>
+    </node>
+    <fragment name="box_number" result="dynamic">
+      <about>A number boxed: its own bits, its NaN made the one NaN (ta_box_value).</about>
+      <parameter name="value" kind="node"/>
+      <call_intrinsic intrinsic="value_number" type="dynamic"><use parameter="value"/></call_intrinsic>
+    </fragment>
+    <fragment name="box_handle" result="dynamic">
+      <about>An i32 word boxed, a handle, a boolean or null: the kind in the tag, the word its payload (ta_box_value).</about>
+      <parameter name="value" kind="node"/>
+      <parameter name="kind" kind="type"/>
+      <binary opcode="i64.or" type="dynamic">
+        <unary opcode="i64.extend_i32_u" type="dynamic"><use parameter="value"/></unary>
+        <i64_const tag="$kind" type="dynamic"/>
+      </binary>
+    </fragment>
+    <fragment name="box_void" result="dynamic">
+      <about>Undefined known when compiling, boxed: what its node does, then the tagged word (ta_box_value).</about>
+      <parameter name="value" kind="node"/>
+      <sequence type="dynamic"><use parameter="value"/><i64_const tag="void" type="dynamic"/></sequence>
+    </fragment>
+    <fragment name="unbox_number" result="number">
+      <about>A tagged word that holds a number: its bits.</about>
+      <parameter name="value" kind="node"/>
+      <unary opcode="f64.reinterpret_i64" type="number"><use parameter="value"/></unary>
+    </fragment>
+    <fragment name="unbox_word" result="given">
+      <about>A tagged word that holds a boolean or a handle of the kind: its payload.</about>
+      <parameter name="value" kind="node"/>
+      <parameter name="type" kind="type"/>
+      <unary opcode="i32.wrap_i64" type="$type"><use parameter="value"/></unary>
+    </fragment>
+    <fragment name="value_is_native" result="boolean" replaces="ta_value_is_native">
+      <about>Whether local 1, a driver's callee, is the native function of the id.</about>
+      <parameter name="id" kind="i32"/>
+      <binary opcode="i64.eq" type="boolean">
+        <local_get local="1" type="dynamic"/>
+        <i64_const tag="native" payload="$id" type="dynamic"/>
+      </binary>
+    </fragment>
+    <fragment name="nullish_local" result="boolean" replaces="ta_nullish_local">
+      <about>Whether a tagged local holds null or undefined.</about>
+      <parameter name="slot" kind="local"/>
+      <binary opcode="i32.or" type="boolean">
+        <binary opcode="i64.eq" type="boolean">
+          <local_get local="$slot" type="dynamic"/>
+          <i64_const tag="null" type="dynamic"/>
+        </binary>
+        <binary opcode="i64.eq" type="boolean">
+          <local_get local="$slot" type="dynamic"/>
+          <i64_const tag="void" type="dynamic"/>
+        </binary>
+      </binary>
+    </fragment>
+    <fragment name="search_method" result="dynamic" replaces="ta_search_method">
+      <about>A pattern's @@search method, read as a property (GetMethod's read); the representation pass boxes the symbol.</about>
+      <parameter name="pattern" kind="local"/>
+      <call_intrinsic intrinsic="property_read" type="dynamic">
+        <local_get local="$pattern" type="dynamic"/>
+        <i32_const i32="TA_WELL_KNOWN_SEARCH" type="symbol"/>
+      </call_intrinsic>
+    </fragment>
+    <fragment name="dispatch_one" result="dynamic" replaces="ta_dispatch_one">
+      <about>A call through the dispatch driver with one argument: the receiver and the method, the argument boxed, undefined for the arity's other arguments, and the count.</about>
+      <parameter name="receiver" kind="local"/>
+      <parameter name="method" kind="local"/>
+      <parameter name="argument" kind="local"/>
+      <parameter name="type" kind="type"/>
+      <parameter name="padding" kind="count"/>
+      <call_definition definition="TA_CALL_DISPATCH" type="dynamic">
+        <local_get local="$receiver" type="dynamic"/>
+        <local_get local="$method" type="dynamic"/>
+        <box><local_get local="$argument" type="$type"/></box>
+        <repeat count="$padding"><i64_const tag="void" type="dynamic"/></repeat>
+        <i32_const i32="1" type="boolean"/>
+      </call_definition>
+    </fragment>
+  </ir>
   <plan>
     <goal>Run the everyday JavaScript and erasable TypeScript that people and language models write today, in strict mode, with fewer retired instructions than the vendored QuickJS-ng on every workload of the corpus.</goal>
     <goal>Cost no more memory per live session than QuickJS does in the same SCXML host, so a host can keep millions of actors, and store a session as its values, never as a heap image.</goal>
@@ -3309,6 +3528,9 @@ return -1;</body></method>
       <decision id="d-jobs-between-events" date="2026-12-05">A session's promise jobs drain at the end of each export call, as HTML's microtask checkpoint after a script; jobs left when the call's fuel ran out are kept, not dropped, and the datamodel runs them with ta_tinyscript_run_jobs at the next stable point (core's detach_event after each macrostep, and after create's init), each run with its own fuel, until the queue is empty. While jobs are queued the session does not serialize (TA_ERROR_STATE), so hibernation and snapshots never hold a job. Rejected: dropping the queue at the next export call (a reaction that never runs is a wrong answer); deferring every drain to the end of the macrostep (it changes the ordering programs see from the checkpoint after each call, which today matches HTML's).</decision>
       <decision id="d-session-globals" date="2026-12-05">A session’s global state is what differs from the image’s global object, and nothing else (revising d-session-values, which stored only the enumerable data properties, so an overwritten built-in, a non-enumerable property and a deleted global were lost at a wake). ta_tinyscript_read_globals compares the session’s global with the image’s own record of it. It writes "g", {name: value}, for the own data properties the image lacks that are enumerable, writable and configurable (or declared by a script), as before. It writes "a", {name: [attributes, value]} with attributes 1 enumerable, 2 writable and 4 configurable, for every other own data property that differs from the image’s. It writes "d", [name], for the image’s properties the session deleted. It writes "a" and "d" only when they are not empty. A blob keeps only what differs from the image, so the common case costs nothing: today’s blobs stay byte-identical and the memory per session does not move. ta_tinyscript_write_globals defines and deletes on the global’s copy. Accessors and functions stay refused. Rejected: writing all four parts in every blob (simpler to read, but 4 bytes more in every session for a rare case); storing every own property of the global (the built-ins would dominate every blob).</decision>
       <decision id="d-eval-session-variables" date="2026-12-05">Code compiled at run time sees the session’s variables (d-session-variables). The image records the compile request’s session variables in a section of its own, tinyscript.session-variables version 1 (each name, slot and read-only flag). The run-time compile in linked.c passes the running program’s variables in its request, and the compile cache’s key ends with them. Linked images may now call session_read and session_write, which touch only the realm’s slots. Cost: a few bytes per variable per image, nothing per session and nothing per call. An older image without the section reads as having no session variables. Rejected: the embedder passing the names with every compile through a new request field (API surface, and work on every call); leaving code compiled at run time on globals only (SCXML makes a data variable visible to every expression, eval included).</decision><decision id="d-fuel-abandon" date="2026-12-05">A run stopped by its fuel (YIELD) is resumable, and a new call into the realm, or ta_tinyscript_run_jobs, abandons it instead, unwinding its frames as a thrown exception does but running no guest code (no finally blocks, no iterator closing); the realm is then between calls again. The SCXML datamodel reports the abandoned script as error.execution and goes on, so a runaway script fails its step instead of wedging its session for good, which it did before (ta_between_calls refused YIELD). The promise driver starts a job only while a reserve of the run's fuel is left (d-jobs-between-events), so a drain that would run out ends between jobs: the export's outcome is returned and the jobs not started stay queued; only a single job that alone exceeds the run's fuel is abandoned. Rejected: resuming the stopped run at the next stable point (a runaway loop would cost a full run's fuel on every later call and never end); keeping YIELD terminal (one runaway script kills its session, a wrong outcome for every later event).</decision><decision id="d-frame-locals" date="2026-12-05">A frame holds 256 locals (TA_MAX_LOCALS), every slot field is 16 bits wide, and a statement's temporaries are reused: a pattern's iterator, next method, step, done flag and rest list, a for-of head's boxed value, a catch pattern's source and a logical assignment's old value go back to a free list by type when their statement ends, and the next temporary of that type takes one; a slot a binding takes stays the binding's. So a function's local count, which each call initializes and a suspended generator saves, grows with the temporaries live at once rather than with every one emitted. The cost is fixed per executor: its 128 frames of 256 slots make it 333,424 bytes against 202,352 at 128 locals (the CLI's and the datamodel's executor workspaces go from 256 KiB to 384 KiB), and a prepared function's local types take 360 bytes against 232. More than 256 names in one frame stays UNSUPPORTED until frames come from one value stack, sized by what each function declares (p2-control's step after its real-code blockers): a fixed 256 KiB of frames per executor counts against small embedders and WebAssembly, and generated or bundled code exceeds 256 names.</decision><decision id="d-session-xml-refused" date="2026-12-05">Until a blob format carries XML documents, a session whose variable, _event or init parameters hold an XML document or one of its nodes is refused at hibernation (TA_ERROR_UNSUPPORTED, the error naming the variable) and stays resident, whole. The value table wrote a node as a plain object of its own properties, so the woken session held objects without the document's methods or identity: datamodel/test.c's receipt chart answered nothing after a wake. The check runs packDocuments, as a capture does, only in a session that made a DOM, so other sessions pay nothing. Rejected for now: carrying the document in the blob as the capture's side table under a new key (a blob format change, asked of the coordinator; it would also need a global's documents found, which read_globals does not report); leaving the wake broken (a wrong answer). Not covered: a document held only by a global a script assigned without var declaration in the chart, which read_globals still writes as a plain object.</decision><decision id="d-generate-first" date="2026-12-05">The maintainer's principle, which orders the plan: the more code is generated deterministically from compact input data, the fewer errors everything has. A table, an instruction sequence or a set of node kinds is declared once in the spec or the grammar and sxml or tools/generate-parser.c writes the C; validate.xq checks the declarations. Code whose choices depend on the source program stays C: a template that could express it would be C written in XML. Extends what instructions.xsl, array-visitors.xsl, unicode.xsl and the generated parsers already do; it is not a new mechanism.</decision><decision id="d-compiler-first" date="2026-12-05">The maintainer, 2026-12-05: the compiler goes on a sound base before any feature work. Phase p1c runs alone; every other open packet waits for p1-baseline (its after names it; p0's open packets, which come earlier in the plan, wait too). The compiler's packets run one at a time (d-core-serial) but for p1-tree, p1-drivers, p1-tables and p1-estree, which generate code beside the serial lane. The instruction budget is suspended for p1c: each packet records callgrind:compare's numbers in its body but is not held to the 0.1 % rule; p1-baseline measures every workload against QuickJS-ng (g-instructions) and sets the new baseline. g-memory's gate (d-memory-gate) still holds: the compiler's work changes no session. Rejected: carrying feature packets beside it (p2-control's remaining steps would be written twice, and its refusals are the new lowering's tests); holding each packet to the old baseline (the new lowering numbers temporaries and places conversions differently, so it would bind the work to the token compiler's accidents).</decision><decision id="d-tree-input" date="2026-12-05">The compiler lowers from tinyparse's syntax tree. Since 2b35eadd, src/source.c has flattened the tree into a token array (ta_scan_one), keeping some structure as flags on tokens and comparing node kinds by name, and ta_reader re-derives the structure by matching token text, with a precedence table (ta_binary) the grammar already settled: each construct is lowered form by form, which is why constructs worked in some forms and not others (p2-control: labelled break across finally, assignment as a value, temporaries never reused). The scanner's facts become a resolve pass over the tree with side tables keyed by node, and lowering switches on generated symbol and field enums. Kept within the compilation: d-estree governs the tree tinyscript:compiler returns, not the compiler's internal form, and tinyparse's node kinds stay internal. The tree is measured (p1-tree) before it is kept alive for a whole source's compilation.</decision><decision id="d-grammar-enums" date="2026-12-05">The grammars' node kinds and fields are two C enums over both grammars, ta_grammar_symbol (TA_GRAMMAR_&lt;name&gt;) and ta_grammar_field (TA_GRAMMAR_FIELD_&lt;name&gt;), which tools/grammar-symbols.xq writes with sxml from each grammar's interned names and node types (tools/generate-parser.c --names and --node-types). A constant keeps the grammar's spelling, so a name both grammars have is one constant; a name made only of punctuation is TA_GRAMMAR_TOKEN_ and a word per character. Each grammar gets tables from the ids its trees report to the enums and from a field back to its id, and src/source.c reads a node's kind and fields through them (ta_symbol, ta_field, ta_goto_field). A renamed or removed name the compiler uses is a compile error; two names making one constant stop the build. Applies d-generate-first and d-ir-generated to the grammar. Rejected: one enum per grammar (JavaScript's and TypeScript's ids differ, so every switch would be written twice); upper-casing the names (Div and div, Space and space would collide); keeping the comparisons by name at run time (a renamed symbol would fail only where a test looks, and each comparison costs a string compare per node).</decision><decision id="d-tree-memory" date="2026-12-05">Measured in p1-tree (docs/compiler.md, "Memory while compiling"): a tinyparse tree costs about 290 bytes per node and about 94 bytes per byte of source (xstate's 279,191-byte createActor file: 91,055 nodes, 26.2 MB; zod's v3/types.js and pi-durable's harness/scheduler.js alike), though a node's record is 40 bytes; the parser's reservations while it parses make the rest. Today ta_scan frees each tree once it is walked into tokens, so the parser's peak is the largest tree plus the grammar (27.2 MB for xstate's compile; 56 MiB of workspace the smallest that compiles it). Keeping every tree to the end raised the peak to 41.5 MB (80 MiB) and the compile time by 2 % (232 ms against 228), within the runs' spread. So keeping one source's tree while its functions compile, as d-summaries plans, costs no extra peak and no measurable time, and needs no change to the plan; what needs work is the tree's size, about 100 times the source: the CLI's 16 MiB (8 MiB for the parser) fits sources of about 75 KB, and a run-time compile reloads the 0.96 MB grammar and parser set-up each time (0.25 to 0.45 ms against 0.08 ms to parse a small body). Both are left to later packets (a tree compacted after the parse, or a parser freed of its reservations, is tinyparse's; a grammar loaded once per realm is the run-time compiler's). Rejected: keeping every module's tree for the whole compilation (+53 % peak for xstate, d-summaries already rejected it); measuring with the CLI's 16 MiB (the corpus's largest files do not parse in it).</decision><decision id="d-typed-ir" date="2026-12-05">One intermediate representation: a tree per function shaped like WebAssembly, in a flat array of the compilation's scratch arena, nodes addressed by u32 index, each carrying its representation (f64 number, i32 boolean or handle, i64 tagged dynamic, void); structured control flow (block, loop, if, try_table) with labels by reference, the emitter computing depths; calls name an intrinsic or a definition, resolved as ta_call_intrinsic and ta_call_definition resolve them; throw-site marks on nodes. Three steps per function: build the IR from the function's subtree, place boxing and unboxing in a representation pass, write the bytes in one walk. One level, not a pipeline, because the compiler runs at run time (d-runtime-compiler: eval, new Function, dynamic import). The image format, prepare.c and the interpreter stay. Rejected: SSA, as Go's compiler lowers its typed tree into (the target is a structured stack machine, turning SSA back into it needs a stackifier, and prepare.c already builds register blocks); writing bytes directly with an undo log (moving written bytes for boxing and hand-written branch depths are what break).</decision><decision id="d-summaries" date="2026-12-05">Functions compile separately, callees first in the call graph the resolve pass builds, each against its callees' summaries: each parameter's representation and the result's. A recursive cycle assumes tagged values, which is where the token compiler ends after its second compile. A failed inference reruns the representation pass on the function's IR instead of compiling the body again from tokens. Only the current function's IR, its source's tree and the summary table are alive at once; across modules, each module's exported summaries are kept and its tree dropped, in the existing dependency order; direct calls stay linked by the existing linking step (design, "WASM image linking"). The model is SICP's compiler (chapter 5): each procedure compiled alone into a sequence carrying a small summary, combined through the summaries, labels resolved at assembly. Rejected: whole-program trees kept alive (compile memory at run time), and the token scan for name ( (it finds callees by text).</decision><decision id="d-ir-generated" date="2026-12-05">The IR's node kinds, the grammar's symbol and field enums, fixed instruction sequences (fragments), the protocol drivers and the mapping from grammar symbols to ESTree nodes are declared in the spec or the grammar, and sxml generates the C: enums, builders, the printer, the emitter, the drivers' builders and the ESTree projection. validate.xq checks the declarations: operands and representations declared, labels and locals existing, block stack types balanced. Applies d-generate-first to the compiler.</decision><decision id="d-old-compiler-oracle" date="2026-12-05">During the migration both lowerings are in the build. A function whose constructs the new lowering covers is lowered from the tree; any other by the token compiler, which works per function because functions are compiled one by one and share one calling convention. An oracle mode compiles every gate source both ways and compares the outputs, so each construct family is checked against the compiler it replaces as well as against QuickJS-ng. One file (lower-assignment.c, p1-emitter-proof) and the drivers (p1-drivers) are moved with byte-identical images, which proves the IR and the emitter; the other lowering files are rewritten from the tree directly, so no file is ported twice. The token compiler is deleted when the oracle mode shows no gate source uses it (p1-retire). Rejected: porting every lowering file onto the IR from tokens first, byte-identical, and then again onto the tree (about 12,000 lines touched twice); a switch-over with no oracle (a regression would show only where a test happens to look).</decision><decision id="d-staticjs-precedent" date="2026-12-05">On main, a56a6125 (docs/proposals/staticjs-compiler.md) dropped a tree and IR for staticjs in favour of a streaming one-pass compiler. It does not apply here: staticjs infers nothing across functions, while Tinyscript infers how values are stored across direct calls and named imports, already compiles bodies again when an inference fails, already has a full syntax tree in hand, and must retire fewer instructions than QuickJS-ng (g-instructions), for which the IR is where folding, dead branches and inlining go.</decision>
+      <decision id="d-ir-shape" date="2026-12-05">An IR node is one fixed record: its kind; its type, the type code the token compiler already uses (TA_NUMBER, TA_BOOLEAN, a handle’s kind such as TA_STRING, TA_DYNAMIC, TA_VOID), whose WebAssembly type ta_wasm_type gives, or never for a node that does not complete (br, return, throw); its operands in five fields (an index for a local, global, intrinsic, definition or tag; a target node for a label; 64 bits for a constant; an opcode; the variable’s type for a write), which the spec maps each operand to; its site, the one-based token of a throw site, which the emitter marks as ta_mark_token marks; and u32 links to its parent, first and last child and next sibling. With parent links the emitter, the printer and the pass are loops with no stack (two fields, cursor and step, hold the emitter’s place in each node), so a deep expression costs no C stack. A branch’s depth is the number of labels the walk from it to its target meets, each label counting where its kind opens it after its leading children (an if’s condition is outside it, a try_table’s catch label counts from outside). The array grows from the top of the compilation’s arena (ta_grow_table) and is given back when the function’s IR ends. Rejected: pointers between nodes (moved by growth); a child array per node (a second allocation per node); a separate representation field beside the type code (the code already says both, as ta_wasm_type shows).</decision>
+      <decision id="d-ir-steps" date="2026-12-05">A node kind’s bytes are declared as a list of steps in the spec (an instruction, the block type, an operand as unsigned, signed, signed64 or double, a label’s depth, a byte, a throw-site mark, an intrinsic or definition call, a child, the remaining children, and where the kind’s label opens and closes), and spec/ir.xsl writes them as tables that one loop in src/ir.c runs; the printer reads the same tables. The interpreter is the only hand-written part, a dozen cases written once. Rejected: an emitter function per kind generated as C (the same information as more code, and each kind’s function would need the stack-free resumption written into the template); a recursive emitter (unbounded depth). The call steps write the call as ta_call_intrinsic and ta_call_definition do, through ta_intrinsic_call and ta_definition_call, which they now call after their mark: the import slot assigned at first use, the two-byte placeholder recorded as a call site.</decision>
+      <decision id="d-ir-conversions" date="2026-12-05">Boxing and unboxing are fragments (box_number, box_handle, box_void, unbox_number, unbox_word), declared as IR in the spec like every fixed sequence, and the representation pass inserts them: for each child, what its parent expects (a representation, the variable’s type for a write, an instruction’s operand type, an intrinsic’s parameter from its signature, a block’s type for its last child and void for the others, a label’s type for a branch’s value, the function’s result) against the child’s type; same WebAssembly type or never: nothing; void expected: drop; dynamic expected: box by the child’s type; a number or i32 word expected from dynamic: unbox. Anything else fails the IR. An inserted conversion carries no site, as ta_insert_conversion drops a conversion’s sites. Rejected: conversion node kinds with their own steps (ta_box_value’s choice by type written a second time in the emitter); a pass that converts when emitting (the summaries need the pass rerun on the same IR, d-summaries).</decision>
 
     <gate id="g-instructions" kind="measure">On every workload, the existing eighteen and one per selected corpus workload (a zod parse, an xstate transition, AI SDK stream processing among them), Tinyscript retires fewer Callgrind instructions than the vendored QuickJS-ng inside prepared invocations, with identical results. Compilation and preparation are measured and reported separately.</gate>
     <gate id="g-memory" kind="measure">Resident bytes per session, idle and after one event, at a population of 10,000 and of 100,000, are at most QuickJS's for the same charts in the same SCXML host and harness. A hibernated session holds nothing in the engine.</gate>
