@@ -485,6 +485,9 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     static const uint16_t keepers[] = {
         TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_PROXY_SLOTS, TA_NATIVE_STATIC_PROXY_REVOCABLE, TA_NATIVE_PROXY_REVOKE, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
         TA_NATIVE_ARRAY_LAST_INDEX_OF,
+        /* Tests of a value's kind or of a slot a proxy lacks ([[IsRawJSON]], [[ViewedArrayBuffer]]): false. */
+        TA_NATIVE_STATIC_JSON_ISRAWJSON, TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW, TA_NATIVE_STATIC_NUMBER_ISFINITE, TA_NATIVE_STATIC_NUMBER_ISNAN,
+        TA_NATIVE_STATIC_NUMBER_ISINTEGER, TA_NATIVE_STATIC_NUMBER_ISSAFEINTEGER,
     };
     /* The collections' keyed methods (Set add to WeakSet delete, 26 to 41) keep or compare by identity. */
     bool keeper = id >= TA_NATIVE_SET_ADD && id <= TA_NATIVE_WEAK_SET_DELETE && id != TA_NATIVE_SET_CLEAR && id != TA_NATIVE_MAP_CLEAR;

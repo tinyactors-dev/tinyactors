@@ -170,5 +170,10 @@ export function main() {
   show(() => Object.prototype.toString.call(new Proxy(new Date(0), {})));
   show(() => Object.prototype.toString.call(new Proxy({ [Symbol.toStringTag]: "Order" }, {})));
   if (shown.join() !== "true,true,TypeError,TypeError,[object Tracked],[object Array],[object Object],[object Order]") return 25;
+  // Tests of a value's kind answer false for a proxy and run no trap (chord's state checks JSON.isRawJSON).
+  const counted = [];
+  const quiet = new Proxy({ rawJSON: "1" }, { get: (t, k) => { counted.push(k); return t[k]; } });
+  if ([JSON.isRawJSON(quiet), ArrayBuffer.isView(new Proxy(new Uint8Array(2), {})), Number.isNaN(quiet), Number.isInteger(quiet)].join() !==
+      "false,false,false,false" || counted.length !== 0) return 26;
   return 0;
 }
