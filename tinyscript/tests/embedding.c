@@ -2485,7 +2485,7 @@ static int retained_realm(regions memory)
                ta_tinyscript_read_exception(realm, &room, &thrown) == TA_TINYSCRIPT_OK &&
                ta_equal(thrown.name, (ta_bytes){(const uint8_t *)u"TypeError", 18}) &&
                ta_equal(thrown.message, (ta_bytes){(const uint8_t *)u"disconnected", 24}) &&
-               ta_equal(thrown.file, ta_text("tests/realm.ts")) && thrown.line == 29 && thrown.column == 34,
+               ta_equal(thrown.file, ta_text("tests/realm.ts")) && thrown.line == 29 && thrown.column == 40,
                "an uncaught error reads as its name, message, file, line and column")) return 0;
     if (!check(run_export(realm, (export_call){.name = "failWithType"}, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&

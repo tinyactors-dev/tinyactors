@@ -873,6 +873,8 @@ bool ta_error_cause(ta_tinyscript_executor *state, ta_error_options given, ta_bi
 /* An error constructor's kind, its arguments and the prototype (not an object: the kind's own). */
 typedef struct { unsigned kind; ta_native_arguments args; ta_binary64 prototype; } ta_error_construction;
 bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction *construction);
+/* Where an error is made, recorded for its uncaught report (interpreter.c). */
+void ta_error_site(ta_tinyscript_executor *state, uint64_t bits);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data);
 

@@ -1017,6 +1017,30 @@ static bool ta_step_f32(ta_tinyscript_executor *state, const ta_instruction *op)
     return true;
 }
 
+/* Where an error is made, recorded as where it is first thrown (ta_unwind keeps the site of a value
+ * thrown again): an uncaught error is reported where it was constructed, as V8 reports its stack's
+ * top, the new or the call of its constructor: the top frame, and the ones below it, the first of
+ * which with a source position the report takes when the top is a driver's (a construction's). An error a class
+ * that extends Error makes (a class constructor among the top frames, between drivers) keeps its
+ * throw site. A different value thrown first replaces it. */
+void ta_error_site(ta_tinyscript_executor *state, uint64_t bits)
+{
+    uint32_t depth = state->frame_count;
+    if (depth == 0) return;
+    for (uint32_t above = 0; above < 3 && above < depth; ++above)
+        if (ta_frame_at(state, depth - 1 - above)->function->callable_kind >= TA_JS_CLASS) return;
+    const ta_frame *frame = ta_frame_at(state, depth - 1);
+    state->thrown.owner = state->current;
+    state->thrown.bits = bits;
+    state->thrown.function = frame->function;
+    state->thrown.instruction = frame->position - 1;
+    for (uint32_t index = 0; index < TA_ERROR_SITE_FRAMES; ++index) {
+        const ta_frame *below = index + 1 < depth ? ta_frame_at(state, depth - 2 - index) : NULL;
+        state->thrown.below[index].function = below ? below->function : NULL;
+        state->thrown.below[index].instruction = below ? below->position - 1 : 0;
+    }
+}
+
 static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_outcome outcome)
 {
     ta_binary64 payload = outcome.value;
@@ -1028,6 +1052,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
         state->thrown.bits = payload.bits;
         state->thrown.function = top->function;
         state->thrown.instruction = top->position - 1;
+        state->thrown.below[0].function = NULL;
     }
     for (uint32_t depth = state->frame_count; depth; --depth) {
         ta_frame *frame = ta_frame_at(state, depth - 1);

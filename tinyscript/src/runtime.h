@@ -14,6 +14,8 @@ enum {
     TA_FRAME_INLINE = 128,
     TA_FRAME_CHUNK = 128,
     TA_FRAME_DEFAULT_LIMIT = 20002,
+    /* The frames below an error's maker kept for its uncaught report (ta_error_site). */
+    TA_ERROR_SITE_FRAMES = 3,
     /* A frame's locals (ta_frame.locals): in the executor's inline segment of TA_LOCAL_INLINE slots,
      * then in segments of TA_LOCAL_CHUNK from its allocator; a frame never spans two. */
     TA_LOCAL_INLINE = 2048,
@@ -334,6 +336,10 @@ struct ta_tinyscript_executor {
         uint64_t bits;
         const ta_prepared_function *function;
         uint32_t instruction;
+        /* An error's creation site has the frames below too: an image's drivers (a construction's, a
+         * native's) have no source position, and the first frame below them that has one is where the
+         * error was made (ta_error_site). */
+        struct { const ta_prepared_function *function; uint32_t instruction; } below[TA_ERROR_SITE_FRAMES];
     } thrown;
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),

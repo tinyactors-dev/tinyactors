@@ -139,6 +139,10 @@ these are the rules an agent follows (d-private-workspaces).
   with what was expected and what came. A case that fails on main is
   kept, marked `fails="..."` with the failure it shows; the runner
   reports it by name, and fails the run once it passes, so the mark goes.
+- The case files are hand-written test data: they are written and edited
+  as text, like source, keeping their CDATA sections, and the runner's
+  schema validation is their check (sxml is for processing XML, and
+  `spec/tinyscript.xml` keeps `spec:update`).
 
 ## C rules
 

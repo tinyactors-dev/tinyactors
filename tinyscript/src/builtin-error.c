@@ -25,6 +25,7 @@ static bool ta_make_error(ta_tinyscript_executor *state, ta_binary64 prototype, 
     ta_object *object = ta_handle_slot(state, (uint32_t)ta_peek(state, 0)->number);
     object->value.ordinary.error = true;
     ta_record *error = object->value.ordinary.record;
+    ta_error_site(state, ta_pack_value(TA_RECORD, (int32_t)ta_peek(state, 0)->number).bits);
     error->prototype = prototype;
     if (ta_tag_kind(message.bits) != TA_VOID) {
         if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");

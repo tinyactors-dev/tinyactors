@@ -405,6 +405,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->current = NULL;
         executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
         executor->thrown.bits = 0;
+        executor->thrown.below[0].function = NULL;
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->linked = NULL;
         executor->realms = 0;
@@ -1815,6 +1816,19 @@ static ta_bytes ta_exception_text(const ta_tinyscript_executor *state, ta_binary
         return (ta_bytes){0};
     return view.units;
 }
+/* The source position of a frame's instruction, in the module or in code compiled at run time;
+ * false (and line 0) when it has none, as a driver's instructions have none. */
+static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
+{
+    const ta_tinyscript_module *module = state->module;
+    if (function == NULL) return false;
+    if (function >= module->functions && function < module->functions + module->function_count) {
+        position->function = (uint32_t)(function - module->functions);
+        if (!module->position_records.length || !ta_find_position(module->position_records, position)) return false;
+    } else if (!ta_linked_position(state, function, position)) return false;
+    return position->line != 0;
+}
+
 
 static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invocation *invocation,
                                                        ta_buffer *storage, ta_tinyscript_exception *exception)
@@ -1835,15 +1849,17 @@ static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invoc
         exception->name = (ta_bytes){storage->data, name.length};
         exception->message = (ta_bytes){storage->data + name.length, message.length};
     }
-    const ta_tinyscript_module *module = state->module;
     if (state->thrown.owner != invocation || state->thrown.bits != state->result_bits || state->thrown.function == NULL)
         return TA_TINYSCRIPT_OK;
+    /* Where it was thrown, or made (an error's, ta_error_site): the frame, else the first below it
+     * with a source position. */
     ta_throw_position position = {.instruction = state->thrown.instruction};
-    if (state->thrown.function >= module->functions && state->thrown.function < module->functions + module->function_count) {
-        position.function = (uint32_t)(state->thrown.function - module->functions);
-        if (!module->position_records.length || !ta_find_position(module->position_records, &position)) return TA_TINYSCRIPT_OK;
-    } else if (!ta_linked_position(state, state->thrown.function, &position)) return TA_TINYSCRIPT_OK;
-    if (position.line == 0) return TA_TINYSCRIPT_OK;
+    bool found = ta_frame_position(state, state->thrown.function, &position);
+    for (uint32_t index = 0; !found && index < TA_ERROR_SITE_FRAMES; ++index) {
+        position = (ta_throw_position){.instruction = state->thrown.below[index].instruction};
+        found = ta_frame_position(state, state->thrown.below[index].function, &position);
+    }
+    if (!found) return TA_TINYSCRIPT_OK;
     exception->file = position.file;
     exception->line = position.line;
     exception->column = position.column;

@@ -244,7 +244,7 @@ tinyscript: uncaught exception: TypeError: Value is not callable
 </stderr></command>
   </case>
   <case id="uncaught-rethrow">
-    <description>A rethrow keeps where the error was first thrown.</description>
+    <description>A rethrow keeps where the error was made, its new, as Node reports it.</description>
     <file name="limit.js">
 function check(items) {
     if (items &gt; 3) throw new RangeError("too many items: " + items);
@@ -256,7 +256,7 @@ export function main() {
 </file>
     <command args="run limit.js"><exit>failure</exit><stderr>
 tinyscript: uncaught exception: RangeError: too many items: 9
-    at limit.js:2:20
+    at limit.js:2:26
 </stderr></command>
   </case>
   <case id="uncaught-string">
