@@ -199,6 +199,14 @@ static void test_xml(void) {
     check(open, "the receipt chart runs");
     if (open) {
         check(fixture_send(&f, "show", 0) && !strcmp(f.log, "urn:shop 2 7"), "XML content is a document");
+        /* A blob does not carry a document (d-session-xml-refused): the session is refused and stays
+         * resident, whole, rather than woken with plain objects in its place. */
+        uint8_t blob[8192];
+        ta_buffer out = {blob, sizeof blob, 0};
+        check(ta_actor_hibernate(f.system, f.actor, &out) == TA_ERROR_UNSUPPORTED, "a document is not stored");
+        ta_string_view why = ta_tinyscript_datamodel_error(f.datamodel);
+        check(holds(why, "'receipt'") && holds(why, "XML document"), "the refusal names the variable");
+        check(fixture_send(&f, "show", 0) && !strcmp(f.log, "urn:shop 2 7"), "the refused receipt stays whole");
     }
     fixture_close(&f, "the receipt chart leaves nothing allocated");
 }
