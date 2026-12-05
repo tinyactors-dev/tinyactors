@@ -363,6 +363,19 @@ test "$("$binary" run tests/typedarrays.js)" = 0
 test "$("$binary" run tests/dataview.js)" = 0
 test "$("$binary" run tests/proxy.js)" = 0
 test "$("$binary" run tests/json-guest.js)" = 0
+# Intrinsic families (d-intrinsic-families): a program that names no typed array and no Proxy says so
+# in its image, and one that can reach a global by a name made at run time builds every family.
+echo 'export function main() { return [1, 2].join(); }' > "$scratch/families-none.js"
+"$binary" compile --out "$scratch/families-none.wasm" "$scratch/families-none.js"
+grep -q tinyscript.intrinsics "$scratch/families-none.wasm"
+"$binary" compile --out "$scratch/families-typed.wasm" tests/typedarrays.js
+if grep -q tinyscript.intrinsics "$scratch/families-typed.wasm"; then exit 1; fi
+echo 'export function main() { const name = ["Uint8", "Array"].join(""); return new globalThis[name]([7, 8])[1]; }' > "$scratch/families-computed.js"
+test "$("$binary" run "$scratch/families-computed.js")" = 8
+echo 'var bytes = new this["Float" + "64Array"](2); bytes[1] = 2.5; console.log(bytes[1], typeof this["Pro" + "xy"]);' > "$scratch/families-script.js"
+test "$("$binary" run --script "$scratch/families-script.js")" = "2.5 function"
+echo 'export function main() { const make = (() => 0).constructor; return make("return new Int8Array([300])[0]")(); }' > "$scratch/families-compiled.js"
+test "$("$binary" run "$scratch/families-compiled.js")" = 44
 # A replacer function in a program whose own calls are narrower than the replace bodies' calls.
 echo 'console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));' > "$scratch/replacer.js"
 test "$("$binary" run "$scratch/replacer.js")" = "a1b ab2 xbxb"

@@ -604,6 +604,11 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (program->arity < compile->arity) program->arity = compile->arity;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
+    for (uint32_t i = 0; i < compilation.source_count; ++i) { /* A Script's this can be the global object. */
+        const ta_source_facts *source = program->sources[i];
+        program->families |= source->families;
+        if (source->this_value && (program->script_entries || ta_script_source(program, i))) program->families = TA_FAMILY_ALL;
+    }
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
@@ -674,7 +679,7 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
         .array_visitor = program->array_visitor, .promise_driver = program->promise_driver, .async_generator_driver = program->async_generator_driver, .wide_visitor = program->array_visitor && program->extended_visitors,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
-        .regexps = program->regexps, .namespaces = program->namespace_section,
+        .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,
         .positions = program->position_section, .literal_base = program->literal_base,
         .session_variables = request->session_variables, .session_variable_count = request->session_variable_count,
     };

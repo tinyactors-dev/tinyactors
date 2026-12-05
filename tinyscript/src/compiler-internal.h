@@ -201,6 +201,7 @@ typedef struct {
      * the program calls Number and names valueOf or toString. */
     uint32_t scan_arity;
     bool calls_number, names_conversion;
+    uint8_t families; /* The intrinsic families it can reach (d-intrinsic-families). */
     bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;
     uint32_t import_count;

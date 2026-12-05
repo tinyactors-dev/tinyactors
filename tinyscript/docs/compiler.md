@@ -110,6 +110,7 @@ WebAssembly:
 | `tinyscript.dispatch`, `tinyscript.coercion`, `tinyscript.functions` | where the generated drivers are, and the kind, arity and name of each callable |
 | `tinyscript.session-variables` | the session variables the program reads, so code compiled at run time sees them too |
 | `tinyscript.layouts`, `tinyscript.regexp`, `tinyscript.namespace`, `tinyscript.promise` | layout predictions, compiled regular expressions, module namespaces, promise support |
+| `tinyscript.intrinsics` | which families of built-ins (typed arrays, Proxy) the program can reach, so preparing it builds only those; absent, every family is built |
 | `tinyscript.sources` (debug builds) | the source text |
 
 ## Parsing: one tree per source

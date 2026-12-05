@@ -310,6 +310,12 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         }
         ta_section(&module, 0, &body);
     }
+    if (image->families != TA_FAMILY_ALL) { /* d-intrinsic-families: the families the program can reach. */
+        ta_name(&body, ta_text("tinyscript.intrinsics"));
+        ta_write_byte(&body, 1);
+        ta_write_unsigned(&body, image->families);
+        ta_section(&module, 0, &body);
+    }
     if (image->regexps.length) {
         ta_name(&body, ta_text("tinyscript.regexp"));
         ta_write_byte(&body, 1);

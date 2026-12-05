@@ -194,6 +194,8 @@ struct ta_tinyscript_module {
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     uint32_t array_visitor;
+    uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
+    bool families_known; /* It had a tinyscript.intrinsics section. */
     uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
     uint32_t promise_driver; /* One-based WASM function index of the promise driver (tinyscript.promise), or zero. */
     uint32_t async_generator_driver; /* The async generator driver's, its sibling in tinyscript.promise version 2, or zero. */

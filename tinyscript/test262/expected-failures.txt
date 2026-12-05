@@ -224,7 +224,7 @@ built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 421 failing (1 run now: runtime-error 1; 420 not run); most often unsupported runtime operation: a Proxy trap over a target property that is not configurable, or a target that is not extensible (its invariants are not checked yet)
+# built-ins/Array: 420 failing (9 run now: runtime-error 9; 411 not run); most often unsupported runtime operation: BigInt64Array
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -514,7 +514,6 @@ built-ins/Array/prototype/lastIndexOf/calls-only-has-on-prototype-after-length-z
 built-ins/Array/prototype/lastIndexOf/coerced-position-grow.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-shrink.js
 built-ins/Array/prototype/lastIndexOf/resizable-buffer.js
-built-ins/Array/prototype/map/15.4.4.19-5-7.js
 built-ins/Array/prototype/map/callbackfn-resize-arraybuffer.js
 built-ins/Array/prototype/map/create-proto-from-ctor-realm-array.js
 built-ins/Array/prototype/map/create-proto-from-ctor-realm-non-array.js
@@ -2717,7 +2716,7 @@ built-ins/Number/proto-from-ctor-realm.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 195 failing (unsupported 5, runtime-error 190); most often unsupported runtime operation: Proxy
+# built-ins/Object: 192 failing (5 run now: runtime-error 5; 187 not run); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/S15.2.1.1_A3_T3.js
 built-ins/Object/S15.2.2.1_A6_T3.js
 built-ins/Object/assign/source-own-prop-desc-missing.js
@@ -2912,7 +2911,6 @@ built-ins/Object/values/order-after-define-property.js
 built-ins/Object/values/tamper-with-global-object.js
 
 # built-ins/Promise: 98 failing (1 run now: runtime-error 1; 97 not run); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
-# built-ins/Promise/allKeyed and allSettledKeyed are the await-dictionary proposal: out of scope until it reaches stage 4 (standards, not proposals).
 built-ins/Promise/all/ctx-non-ctor.js
 built-ins/Promise/allKeyed/arg-is-function.js
 built-ins/Promise/allKeyed/arg-not-object-reject-bigint.js
@@ -3012,7 +3010,7 @@ built-ins/Promise/resolve/ctx-non-ctor.js
 built-ins/Promise/try/ctx-non-ctor.js
 built-ins/Promise/withResolvers/ctx-non-ctor.js
 
-# built-ins/Proxy: 239 failing (runtime-error 239); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 238 failing (runtime-error 238); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/arguments-realm.js
 built-ins/Proxy/apply/null-handler-realm.js
 built-ins/Proxy/apply/null-handler.js
@@ -3042,7 +3040,6 @@ built-ins/Proxy/construct/trap-is-undefined-proto-from-newtarget-realm.js
 built-ins/Proxy/construct/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/construct/trap-is-undefined.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
-built-ins/Proxy/create-target-is-not-a-constructor.js
 built-ins/Proxy/create-target-is-revoked-function-proxy.js
 built-ins/Proxy/create-target-is-revoked-proxy.js
 built-ins/Proxy/defineProperty/call-parameters.js
@@ -10690,10 +10687,7 @@ built-ins/encodeURIComponent/S15.1.3.4_A6_T1.js
 # built-ins/eval: 10 failing (runtime-error 10); most often unsupported runtime operation: eval
 built-ins/eval/private-identifiers-not-empty.js
 
-# built-ins/global: 11 failing (unsupported 1, runtime-error 10); most often unsupported runtime operation: eval
-built-ins/global/10.2.1.1.3-4-18-s.js
-built-ins/global/S10.2.3_A1.1_T2.js
-built-ins/global/S10.2.3_A1.2_T2.js
+# built-ins/global: 8 failing (runtime-error 8); most often unsupported runtime operation: direct eval (eval called by its name)
 built-ins/global/S10.2.3_A1.3_T1.js
 built-ins/global/S10.2.3_A1.3_T2.js
 built-ins/global/S10.2.3_A1.3_T3.js

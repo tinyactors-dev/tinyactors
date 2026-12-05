@@ -204,11 +204,18 @@ typedef struct ta_literal_site {
 /* What the compiler keeps of a source once its parse is gone: the type names it declares, the
  * resolve pass's tables (lower-tree.h), its patterns in order, and whether it names search or
  * RegExp. */
+/* The families of intrinsics an image builds only when its program can reach them, as the bits of
+ * tinyscript.intrinsics (d-intrinsic-families): typed (ArrayBuffer, DataView, %TypedArray%, the typed
+ * arrays, TextEncoder and TextDecoder) and proxy (Proxy). */
+enum { TA_FAMILY_TYPED = 1u, TA_FAMILY_PROXY = 2u, TA_FAMILY_ALL = 3u };
+
 typedef struct {
     ta_ts_declaration *type_names;
     struct ta_tree_facts *tree_facts;
     ta_literal_site *literals;
     bool names_search, names_regexp;
+    bool this_value; /* It uses this other than as this.name: in a Script, the global object as a value. */
+    uint8_t families; /* The intrinsic families its text can reach (TA_FAMILY_*). */
     bool async_generator; /* It has an async generator: async function* or an async * method. */
     uint32_t promise; /* One past where it first names Promise or async; 0 for none. */
     uint32_t asked; /* One past where it first asks for the wider visitor; 0 for none. */
@@ -305,6 +312,7 @@ typedef struct {
     const ta_tinyscript_session_variable *session_variables; /* The request's, for tinyscript.session-variables. */
     uint32_t session_variable_count;
     uint32_t literal_base; /* A linked image's: its literal references start here, its data at 0. */
+    uint8_t families; /* The intrinsic families its program can reach (tinyscript.intrinsics). */
 } ta_image;
 
 /* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its

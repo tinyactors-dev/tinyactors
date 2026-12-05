@@ -164,6 +164,12 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
  * from the arena's bump pointer up, handle slots from the executor down. Then the collector packs
  * the payloads (the tables' earlier storage was left behind as they grew), with the executor's
  * bytes for scratch, and the slots move down to the payloads. */
+/* The families the session's program image left unbuilt, also while linked code runs beside it. */
+unsigned ta_unbuilt_families(const ta_tinyscript_executor *state)
+{
+    return ta_linked_program(state->module)->unbuilt_families;
+}
+
 bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
 {
     size_t executor_bytes = offsetof(ta_tinyscript_executor, frames);
@@ -203,7 +209,7 @@ bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
     image->root = trace.heap.root;
     ta_image_read_only_keys(&image->read_only_keys, image->top, count);
     for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i)
-        if (!image->well_known[i]) image->session_well_known[image->session_well_known_count++] = (uint8_t)i;
+        if (!image->well_known[i] && !(module->unbuilt_families && ta_well_known_family(i) & module->unbuilt_families)) image->session_well_known[image->session_well_known_count++] = (uint8_t)i;
     arena->used = (size_t)((uint8_t *)(slots + count) - arena->data);
     return true;
 }

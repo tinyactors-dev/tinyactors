@@ -425,9 +425,24 @@ static bool ta_collection_prototype(ta_tinyscript_executor *state, unsigned kind
         ta_push(state, handle);
 }
 
+unsigned ta_well_known_family(unsigned id)
+{
+    if (id <= TA_WELL_KNOWN_CONSTRUCTOR || id - TA_WELL_KNOWN_CONSTRUCTOR >= TA_CTOR_COUNT) return 0;
+    unsigned native = ta_constructors[id - TA_WELL_KNOWN_CONSTRUCTOR].id;
+    if (native == TA_NATIVE_GLOBAL_PROXY) return TA_FAMILY_PROXY;
+    return ta_typedarray_type(native) >= 0 || native == TA_NATIVE_GLOBAL_TYPEDARRAY || native == TA_NATIVE_GLOBAL_ARRAYBUFFER ||
+        native == TA_NATIVE_GLOBAL_DATAVIEW || native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER ?
+        TA_FAMILY_TYPED : 0;
+}
+
 static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
 {
     if (!ta_well_known_id(state, TA_WELL_KNOWN_CONSTRUCTOR + slot)) {
+        /* A family its image left unbuilt is unreachable by the prescan's rules; a reach past them (a
+         * name built at run time) refuses rather than build a second constructor in the session. */
+        unsigned family = ta_well_known_family(TA_WELL_KNOWN_CONSTRUCTOR + slot);
+        if (family && family & ta_unbuilt_families(state))
+            return ta_unsupported(state, "a built-in the program does not name, reached by a name made at run time (d-intrinsic-families)");
         unsigned native = ta_constructors[slot].id;
         unsigned error = ta_constructors[slot].error;
         unsigned kind = ta_constructors[slot].kind;
@@ -533,8 +548,9 @@ bool ta_build_intrinsics(ta_tinyscript_executor *state)
     if (!ta_ensure_root(state) || !ta_ensure_function_prototype(state)) return false;
     for (unsigned kind = TA_ERROR_ERROR; kind < TA_ERROR_COUNT; ++kind)
         if (!ta_ensure_error_prototype(state, kind)) return false;
+    unsigned unbuilt = ta_unbuilt_families(state);
     for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot)
-        if (!ta_init_constructor(state, slot)) return false;
+        if (!(unbuilt && ta_well_known_family(TA_WELL_KNOWN_CONSTRUCTOR + slot) & unbuilt) && !ta_init_constructor(state, slot)) return false;
     static const uint8_t primitives[] = {TA_NUMBER, TA_BIGINT, TA_STRING, TA_BOOLEAN, TA_SYMBOL};
     for (unsigned i = 0; i < sizeof primitives; ++i)
         if (!ta_get_primitive_prototype(state, primitives[i])) return false;

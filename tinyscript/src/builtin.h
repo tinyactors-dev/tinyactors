@@ -1034,6 +1034,10 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state);
 bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint64_t *value);
 /* Every intrinsic at once, for the image heap (ta_build_image). */
 bool ta_build_intrinsics(ta_tinyscript_executor *state);
+/* The intrinsic family a well-known slot belongs to (TA_FAMILY_*), or 0 for one every image builds
+ * (d-intrinsic-families), and the families the running image left unbuilt. */
+unsigned ta_well_known_family(unsigned id);
+unsigned ta_unbuilt_families(const ta_tinyscript_executor *state);
 /* The script environment's markers: a name declared with var, or by a function declaration (whose
  * value the global object holds and which declaration instantiation makes again on a wake); any
  * other entry is a lexical binding, ta_tag_prefix(0) while uninitialized. */

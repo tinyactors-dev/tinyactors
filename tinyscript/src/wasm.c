@@ -808,6 +808,16 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         module->regexp_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed;
     }
+    if (ta_equal(name, ta_text("tinyscript.intrinsics"))) {
+        /* Version 1: the families its program can reach, as bits (d-intrinsic-families); an image
+         * without the section builds every family. A family this runtime does not know refuses it. */
+        if (module->families_known || ta_byte(section) != 1) return false;
+        uint32_t families = ta_unsigned(section);
+        if (section->failed || families & ~(uint32_t)TA_FAMILY_ALL || section->position != section->bytes.length) return false;
+        module->families_known = true;
+        module->unbuilt_families = (uint8_t)(TA_FAMILY_ALL & ~families);
+        return true;
+    }
     if (ta_equal(name, ta_text("tinyscript.positions"))) {
         if (module->position_records.data || ta_byte(section) != 1) return false;
         module->position_records = ta_slice(section, section->bytes.length - section->position);

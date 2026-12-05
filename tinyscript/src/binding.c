@@ -367,6 +367,30 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
     }
 }
 
+/* The intrinsic families a leaf can reach (d-intrinsic-families), conservatively: a family's every
+ * name sets its bit, and a way to reach a global by a name the text does not hold sets every bit (the
+ * global object as a value or by a computed key; eval, Function, a constructor property, a dynamic
+ * import or tinyscript:compiler, which compile at run time). A Script's this is the global object, so
+ * this as a value is noted for the program to decide. A run-time reach past these refuses. */
+static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_facts *facts)
+{
+    static const char *const typed[] = {"ArrayBuffer", "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array",
+        "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array",
+        "Float64Array", "BigInt64Array", "BigUint64Array", "TextEncoder", "TextDecoder"};
+    ta_bytes text = ta_leaf_text(list, j);
+    if (list->leaves[j].symbol == TA_GRAMMAR_string && text.length >= 2) text = (ta_bytes){text.data + 1, text.length - 2};
+    bool member = ta_leaf_is(list, j + 1, ".") || ta_leaf_is(list, j + 1, "?.");
+    for (size_t i = 0; i < sizeof typed / sizeof typed[0]; ++i)
+        if (ta_text_is(text, typed[i])) facts->families |= TA_FAMILY_TYPED;
+    if (ta_text_is(text, "Proxy")) facts->families |= TA_FAMILY_PROXY;
+    if (ta_text_is(text, "this") && !member) facts->this_value = true;
+    bool method = ta_leaf_is(list, j + 1, "(") && !(j && (ta_leaf_is(list, j - 1, ".") || ta_leaf_is(list, j - 1, "?.")));
+    if (ta_text_is(text, "eval") || ta_text_is(text, "Function") || ta_text_is(text, "tinyscript:compiler") ||
+        (ta_text_is(text, "globalThis") && !member) || (ta_text_is(text, "constructor") && !method) ||
+        (ta_text_is(text, "import") && ta_leaf_is(list, j + 1, "(")))
+        facts->families = TA_FAMILY_ALL;
+}
+
 /* The regular expression literals and the strings passed straight to search(), in order, and the names
  * that make a program's patterns objects. */
 static bool ta_note_patterns(ta_compilation *compilation, const ta_leaf_list *list, ta_source_facts *facts)
@@ -376,6 +400,7 @@ static bool ta_note_patterns(ta_compilation *compilation, const ta_leaf_list *li
         ta_bytes text = ta_leaf_text(list, j);
         if (ta_text_is(text, "search") || ta_text_is(text, "'search'") || ta_text_is(text, "\"search\"")) facts->names_search = true;
         if (ta_text_is(text, "RegExp")) facts->names_regexp = true;
+        ta_note_families(list, j, facts);
         bool regex = list->leaves[j].symbol == TA_GRAMMAR_regex;
         bool searched = list->leaves[j].symbol == TA_GRAMMAR_string && j >= 2 && ta_leaf_is(list, j - 1, "(") &&
             ta_leaf_is(list, j - 2, "search");
