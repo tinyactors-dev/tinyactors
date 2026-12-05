@@ -142,6 +142,8 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
 </xsl:text>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },
     [TA_NATIVE_CONSOLE_LOG] = { "log", 6, {'l',0,'o',0,'g',0}, 0, 0, 0, 0 },
+    [TA_NATIVE_CONSOLE_WARN] = { "warn", 8, {'w',0,'a',0,'r',0,'n',0}, 0, 0, 0, 0 },
+    [TA_NATIVE_CONSOLE_ERROR] = { "error", 10, {'e',0,'r',0,'r',0,'o',0,'r',0}, 0, 0, 0, 0 },
 };
 </xsl:text>
     <!-- The methods of each owner after Object.prototype's, by id, so a member lookup reads only its owner's. -->

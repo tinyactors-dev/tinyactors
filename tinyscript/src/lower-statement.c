@@ -28,9 +28,31 @@ static bool ta_write_string(ta_reader *reader, ta_body *body)
     return true;
 }
 
+/* console.log(x), one argument and no spread: the direct form, whose effect carries x as it is.
+ * Any other console call (no argument, several, a spread, warn or error) is an ordinary call of the
+ * namespace's member, whose native formats its arguments into one message (builtin-global.c). */
+static bool ta_direct_log(const ta_reader *reader)
+{
+    const ta_tokens *source = reader->source;
+    uint32_t at = reader->position;
+    if (at + 4 >= source->count || !ta_is(source->tokens[at], "console") || !ta_is(source->tokens[at + 1], ".") ||
+        !ta_is(source->tokens[at + 2], "log") || !ta_is(source->tokens[at + 3], "(") ||
+        ta_is(source->tokens[at + 4], ")") || ta_is(source->tokens[at + 4], "...")) return false;
+    uint32_t depth = 0;
+    for (uint32_t i = at + 4; i < source->count; ++i) {
+        ta_token token = source->tokens[i];
+        if (ta_is(token, "(") || ta_is(token, "[") || ta_is(token, "{")) ++depth;
+        else if (ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) {
+            if (depth == 0) return true;
+            --depth;
+        } else if (depth == 0 && ta_is(token, ",")) return false;
+    }
+    return false;
+}
+
 static bool ta_log(ta_reader *reader, ta_body *body)
 {
-    if (!ta_expect(reader, ".") || !ta_expect(reader, "log") || !ta_expect(reader, "(")) return false;
+    if (!ta_expect(reader, "console") || !ta_expect(reader, ".") || !ta_expect(reader, "log") || !ta_expect(reader, "(")) return false;
     uint32_t capability = TA_INTRINSIC_LOG_NUMBER;
     if (ta_peek(reader).kind == TA_LITERAL_STRING && reader->position + 1 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 1], ")")) {
@@ -47,8 +69,11 @@ static bool ta_log(ta_reader *reader, ta_body *body)
         if (type == TA_DYNAMIC) capability = TA_INTRINSIC_LOG_VALUE;
         else if (type == TA_BIGINT) capability = TA_INTRINSIC_BIGINT_LOG;
         else if (type == TA_STRING) capability = TA_INTRINSIC_STRING_LOG;
-        else if (type != TA_NUMBER)
-            return ta_error(reader, "console.log accepts one Number, BigInt, or string");
+        else if (type == 0) return false;
+        else if (type != TA_NUMBER) {
+            ta_box_value(body, type); /* An object, a boolean, undefined: logged as its text. */
+            capability = TA_INTRINSIC_LOG_VALUE;
+        }
     }
     if (!ta_expect(reader, ")")) return false;
     ta_call_intrinsic(body, capability);
@@ -249,7 +274,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (ta_take(reader, "var")) return ta_var_statement(reader, body);
     if (ta_take(reader, "const")) return ta_declare(reader, body, false);
     if (ta_take(reader, "let")) return ta_declare(reader, body, true);
-    if (!ta_module_name(body->program, reader->source_index, ta_peek(reader).text) && ta_take(reader, "console")) return ta_log(reader, body);
+    if (!ta_module_name(body->program, reader->source_index, ta_peek(reader).text) && ta_direct_log(reader)) return ta_log(reader, body);
     if (ta_take(reader, "throw")) {
         uint32_t keyword = reader->position - 1;
         if (ta_line_break(reader)) return ta_early_error(reader, "line break after throw");

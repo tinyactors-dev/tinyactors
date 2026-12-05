@@ -68,10 +68,11 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         /* Effect natives (d-effect-natives): each ends its call as the intrinsic at a direct call site
          * ends its, so the call suspends with that site's effect and no native sits below it. */
         case TA_NATIVE_STATIC_DATE_NOW: return ta_effect(state, TA_INTRINSIC_CLOCK_NOW);
-        case TA_NATIVE_CONSOLE_LOG:
-            /* A direct console.log takes one value: the first argument. The reply leaves the call's
-             * undefined result. */
-            if (!ta_push_slot(state, arg)) return false;
+        case TA_NATIVE_CONSOLE_LOG: case TA_NATIVE_CONSOLE_WARN: case TA_NATIVE_CONSOLE_ERROR:
+            /* One argument is written as it is, as a direct console.log's; no argument writes nothing;
+             * several are formatted into one message. The reply leaves the call's undefined result. */
+            if (!args.count) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            if (args.count == 1 ? !ta_push_slot(state, arg) : !ta_console_message(state, args)) return false;
             state->effect_undefined_result = true;
             if (ta_effect(state, TA_INTRINSIC_LOG_VALUE)) return true;
             if (state->hot.status != TA_TINYSCRIPT_EFFECT) state->effect_undefined_result = false;

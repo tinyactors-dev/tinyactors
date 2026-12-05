@@ -128,14 +128,32 @@ echo 'export function main() { return JSON.stringify({total: 4}) === "{\"total\"
 test "$("$binary" run "$scratch/stringify.js")" = '0'
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
 test "$("$binary" run tests/date.js)" = 0
+# console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
+test "$("$binary" run tests/console.js)" = '1 a 2 true null undefined
+Ann is 42 years, 3.5%%, 7 extra 8
+warn [object Object] 1,2
+error 1,2,3
+ styled
+5 %s
+NaN NaN
+no specifier 1
+[object Object]
+Symbol(q) %s Symbol(r)
+via value
+from an array
+1 2 3
+1
+plain
+warnerrorlog'
 echo 'export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }' > "$scratch/date.js"
 if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments' "$scratch/error"
-# console.log and Date.now read as values finish their call with the direct call's effect.
+# console.log and Date.now read as values finish their call with the direct call's effect; map's call logs
+# every argument it passes.
 printf '%s\n' 'export function main() { const log = console.log, now = Date.now;' \
     '  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);' \
     '  return typeof now() === "number" && log(0) === undefined ? 0 : 1; }' > "$scratch/effect-natives.js"
-test "$("$binary" run "$scratch/effect-natives.js")" = "$(printf 'order 7\norder 7\n7\n1\n8\n0\n0')"
+test "$("$binary" run "$scratch/effect-natives.js")" = "$(printf 'order 7\norder 7\n7\n1\n8 0 8\n0\n0')"
 # JSON.parse and JSON.stringify read as values are refused at compile time, by name.
 for member in parse stringify; do
     echo "export function main() { const f = JSON.$member; return 0; }" > "$scratch/json-value.js"
