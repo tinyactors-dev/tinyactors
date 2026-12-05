@@ -508,19 +508,19 @@ the plan, so update both in one commit):
 | p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
 | p1-grammar-tables | done (0272007d) | Generated parsers read their grammar in place |
 | p1-grammar-upstream | done (0e255a73ae033088f74b0cedc1750f83426974ee) | The grammar overrides upstreamed into tinyparse's standard grammars |
-| p1-grammar-census | todo | The grammar gaps census 2 found, closed in tinyparse's standard grammars |
+| p1-grammar-census | doing | The grammar gaps census 2 found, closed in tinyparse's standard grammars |
 | p1-drivers | done (868b2b6b) | The protocol drivers generated from the spec |
 | p1-tables | done (d05191d9) | Switches that are tables, generated |
 | p1-lower-frame | todo | The frame the lowering families share |
 | p1-resolve | done (b1baf935) | A resolve pass over the tree |
-| p1-lower-expressions | todo | Expressions lowered from the tree |
-| p1-lower-statements | todo | Statements and control flow lowered from the tree |
-| p1-lower-patterns | todo | Patterns lowered from the tree |
-| p1-lower-functions | todo | Functions, closures, generators, async functions and classes lowered from the tree |
-| p1-lower-modules | todo | Modules and the entry's host forms lowered from the tree |
-| p1-code-quality | todo | The lowering stays generated and data-driven, without arbitrary limits, and agents are told how |
+| p1-lower-expressions | doing | Expressions lowered from the tree |
+| p1-lower-statements | doing | Statements and control flow lowered from the tree |
+| p1-lower-patterns | doing | Patterns lowered from the tree |
+| p1-lower-functions | doing | Functions, closures, generators, async functions and classes lowered from the tree |
+| p1-lower-modules | doing | Modules and the entry's host forms lowered from the tree |
+| p1-code-quality | doing | The lowering stays generated and data-driven, without arbitrary limits, and agents are told how |
 | p1-summaries | todo | Functions compiled callees first, against summaries |
-| p1-retire | doing | The token compiler removed |
+| p1-retire | done (37cea3938) | The token compiler removed |
 | p1-estree | done (8cb62966) | The ESTree projection generated from a mapping in the spec |
 | p1-baseline | todo | The new baseline: instructions and memory against QuickJS-ng |
 | p1-interpreter-cases | later | The interpreter's numeric cases generated from instruction semantics |
@@ -533,7 +533,7 @@ the plan, so update both in one commit):
 | p2-typescript | todo | Erasable TypeScript as libraries write it |
 | p2-enums | done (ed3ed8ec) | TypeScript enums: their values as tsc emits them, their members as constants |
 | p2-parameter-properties | done (40142b58) | TypeScript parameter properties, with defaults and beside destructured parameters |
-| p2-cli-results | todo | The command-line tool prints any result as JSON, raw text or flat lines |
+| p2-cli-results | doing | The command-line tool prints any result as JSON, raw text or flat lines |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
@@ -544,11 +544,11 @@ the plan, so update both in one commit):
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | done (638506cb) | Map, Set, Date, Math and Number complete |
 | p2-regexp | done (7a729a08) | Regular expressions complete |
-| p2-host-protocol | todo | Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads |
-| p2-web-platform | todo | The pure web-platform APIs as built-ins |
+| p2-host-protocol | doing | Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads |
+| p2-web-platform | doing | The pure web-platform APIs as built-ins |
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
 | p2-linked-parity | done (39330ed4) | Code compiled at run time is indistinguishable from code compiled ahead of time |
-| p2-complete | todo | The complete tier |
+| p2-complete | doing | The complete tier |
 | p3-datamodel | done (043887c8) | The SCXML adapter becomes a datamodel |
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
 | p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
