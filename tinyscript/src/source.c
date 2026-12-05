@@ -269,6 +269,22 @@ static bool ta_expected_message(ta_tinyscript_compiler *scanner, ta_bytes help)
     return true;
 }
 
+/* Whether a JavaScript source that does not parse would parse as TypeScript: its syntax error is
+ * then the dialect's (a type annotation in a .js file), said as such. Only on the error path. */
+static bool ta_parses_as_typescript(ta_tinyscript_compiler *scanner, ta_bytes text)
+{
+    tinyparse_grammar *grammar = NULL;
+    tinyparse_parser *parser = NULL;
+    ta_lexical_view view = {.invalid = SIZE_MAX};
+    tinyparse_result status = typescript_load(scanner->engine, &grammar);
+    if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
+    if (text.length && status == TINYPARSE_OK) status = ta_push_source(parser, text, &view);
+    if (status == TINYPARSE_OK && view.invalid == SIZE_MAX) status = typescript_run(parser);
+    bool parsed = status == TINYPARSE_OK && view.invalid == SIZE_MAX && !tinyparse_parser_diagnostic_count(parser);
+    if (parser) tinyparse_parser_free(parser);
+    return parsed;
+}
+
 static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_parse_request request, ta_parse_output output)
 {
     const ta_tinyscript_source *source = request.source;
@@ -338,6 +354,8 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     static const char generic[] = "unsupported token or invalid source";
     if (syntax && d != NULL && d->help.length > 0 && ta_equal(ta_text(reason), ta_text(generic)) &&
         ta_expected_message(scanner, (ta_bytes){d->help.pointer, d->help.length})) reason = scanner->message;
+    if (syntax && !typescript && !expression && ta_parses_as_typescript(scanner, source->text))
+        reason = "TypeScript syntax in a JavaScript source (a .ts file reads it)";
     *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" : reason, 0, offset, {0}};
     if (parser) tinyparse_parser_free(parser);
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
