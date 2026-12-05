@@ -213,14 +213,19 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
      * names: the parent's own when it keeps one (a derived constructor's this, whose dead zone the
      * arrow then sees; an arrow's), else a new cell holding the parent's value, which nothing
      * rebinds (strict code cannot assign arguments). */
-    static const char *const frame_names[3] = {"this", "new.target", "arguments"};
-    for (uint32_t which = 0; fn->arrow && which < 3; ++which) {
+    static const char *const frame_names[4] = {"this", "new.target", "arguments", "super.home"};
+    for (uint32_t which = 0; fn->arrow && which < 4; ++which) {
         if (!ta_lexical_uses(lowering->program, fn, ta_text(frame_names[which]))) continue;
         if (count == capacity || fn->captures == NULL) return 0;
-        uint32_t kept = which == 0 ? lowering->this_cell : which == 1 ? lowering->new_target_cell : lowering->arguments_cell;
+        uint32_t kept = which == 0 ? lowering->this_cell : which == 1 ? lowering->new_target_cell :
+            which == 2 ? lowering->arguments_cell : lowering->home_cell;
         uint32_t cell = 0;
         if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
-        else {
+        else if (which == 3) {
+            /* super's home: the method's own cell, which installing the method fills later. */
+            cell = ta_tree_home_cell(lowering);
+            if (cell == 0) return 0;
+        } else {
             uint32_t value = which == 0 ? ta_tree_class_this(lowering) : which == 1 ? ta_tree_new_target(lowering) :
                 lowering->arguments ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC}) : 0;
             if (value == 0) return 0;
@@ -252,16 +257,15 @@ static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tr
 static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_member_site *site);
 
 /* The closure of the nested function at node: a new function object over the definition the
- * program compiles for its body. An arrow shares its parent's this and new.target (ta_tree_capture)
- * and super; one that reads super is refused, as a method (its home object is its
- * literal's). 0 refuses. */
+ * program compiles for its body. An arrow shares its parent's this, new.target, arguments and
+ * super's home (ta_tree_capture); one that calls super() is refused. 0 refuses. */
 uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t id = 0;
     ta_lexical *fn = ta_tree_nested(lowering, node, &id);
     if (fn == NULL || fn->home || fn->method || fn->fields) return 0;
     ta_program *program = lowering->program;
-    static const char *const frame_names[] = {"super.callee", "super.home", "class.fields"};
+    static const char *const frame_names[] = {"super.callee", "class.fields"};
     for (size_t i = 0; i < sizeof frame_names / sizeof frame_names[0]; ++i)
         if (ta_lexical_uses(program, fn, ta_text(frame_names[i]))) return 0;
     return ta_tree_closure_new(lowering, &(ta_tree_member_site){node, id});
@@ -682,7 +686,8 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         ta_bytes name = lexical->captures[i].name;
         uint32_t *frame_cell = !lexical->arrow ? NULL : ta_equal(name, ta_text("this")) ? &lowering->this_cell :
             ta_equal(name, ta_text("new.target")) ? &lowering->new_target_cell :
-            ta_equal(name, ta_text("arguments")) ? &lowering->arguments_cell : NULL;
+            ta_equal(name, ta_text("arguments")) ? &lowering->arguments_cell :
+            ta_equal(name, ta_text("super.home")) ? &lowering->home_cell : NULL;
         uint32_t binding = frame_cell ? TA_RESOLVE_NONE : ta_tree_outer_binding(lowering, name);
         if (binding == TA_RESOLVE_NONE && !frame_cell) continue;
         /* An arrow's this or new.target: the cell ta_tree_class_this (lower-tree-class.c) or

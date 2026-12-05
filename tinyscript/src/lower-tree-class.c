@@ -433,12 +433,25 @@ typedef struct {
     uint32_t site;
 } ta_class_super_member;
 
-static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_class_super_member *member)
+uint32_t ta_tree_home_cell(ta_tree_lowering *lowering)
 {
     ta_ir *ir = &lowering->ir;
     const ta_lexical *lexical = lowering->body->lexical;
+    if (lowering->home_cell != 0)
+        return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->home_cell - 1, .type = TA_BOOLEAN});
+    uint32_t arity = lowering->program->arity;
+    if (lexical == NULL || !lexical->home || lexical->arrow || lowering->body->generic_source == NULL) return 0;
+    uint32_t cell[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC}),
+                        ta_class_word(ir, (int32_t)lexical->capture_count)};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
+        .type = TA_BOOLEAN, .arguments = {cell, 2}});
+}
+
+static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_class_super_member *member)
+{
+    ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->program->arity, site = member->site;
-    if (lexical == NULL || !lexical->home || lowering->body->generic_source == NULL || arity < 3 || arity + 3 > TA_MAX_LOCALS) return 0;
+    if (lowering->body->generic_source == NULL || arity < 3 || arity + 3 > TA_MAX_LOCALS) return 0;
     uint32_t this_value = ta_tree_class_this(lowering);
     if (this_value == 0) return 0;
     uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = member->this_local, .variable = TA_DYNAMIC, .value = this_value});
@@ -454,10 +467,8 @@ static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_cla
     }
     if (name == 0) return 0;
     if (ir->nodes[name].type != TA_DYNAMIC) name = ta_ir_box(ir, name, site);
-    uint32_t cell[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC}),
-                        ta_class_word(ir, (int32_t)lexical->capture_count)};
-    uint32_t handle = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
-        .type = TA_BOOLEAN, .arguments = {cell, 2}});
+    uint32_t handle = ta_tree_home_cell(lowering);
+    if (handle == 0) return 0;
     uint32_t home = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
         .arguments = {&handle, 1}});
     uint32_t arguments[TA_MAX_LOCALS + 3];

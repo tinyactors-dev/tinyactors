@@ -1115,3 +1115,5 @@ printf '/*\n**/\nclass Order { accessor = 2; static accessor; }\nconsole.log(new
 test "$("$binary" run "$scratch/accessor-name.js")" = '2 undefined'
 # An arrow's arguments is its function's object.
 test "$("$binary" run tests/arrow-arguments.js)" = 0
+# An arrow's super is its method's.
+test "$("$binary" run tests/arrow-super.js)" = 0

@@ -136,6 +136,7 @@ struct ta_tree_lowering {
     uint32_t this_cell; /* A derived constructor's or an arrow's this cell: its local + 1, or 0 (lower-tree-class.c). */
     uint32_t new_target_cell; /* An arrow's new.target: its cell's local + 1, or 0 (lower-tree-function.c). */
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
+    uint32_t home_cell; /* An arrow's super: its method's home object cell, the local holding it + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
@@ -261,6 +262,9 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* this in a function (9.4.4, ResolveThisBinding): a generic entry's receiver, a derived
  * constructor's this cell checked, undefined in a direct definition; 0 in an arrow (refused). */
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
+/* The cell holding super's home object (13.3.7.1): a method's last closure cell, or the one an
+ * arrow captured from it; 0 where there is none. */
+uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
 /* A derived constructor's returns: each value through TA_INTRINSIC_DERIVED_RESULT with its this
  * cell (15.7.14, [[Construct]] steps 10 to 12). false when the IR ran out. */
 bool ta_tree_class_returns(ta_tree_lowering *lowering);
