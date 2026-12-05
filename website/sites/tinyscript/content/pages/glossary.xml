@@ -24,7 +24,7 @@
       <term id="realm"><name>realm</name><text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text></term>
       <term id="register-block"><name>register block</name><text>A stretch of numeric code that preparation turns into a form the interpreter runs faster than the stack machine the image describes.</text></term>
       <term id="representation"><name>representation</name><text>How a value is stored: number, boolean, handle, dynamic or void. The compiler infers it across function calls.</text></term>
-      <term id="session-variable"><name>session variable</name><text>A name the host keeps in each session, such as a data element of an SCXML chart, with a slot and a read-only flag.</text></term>
+      <term id="session-variable"><name>session variable</name><text>A name the host keeps in each session, such as a field of an actor's state, with a slot and a read-only flag.</text></term>
       <term id="shape"><name>shape</name><text>The order of an object's fields as the compiler predicts it, from TypeScript types or the host's hints. The run time checks each prediction and falls back to ordinary lookup on a miss.</text></term>
       <term id="site"><name>site</name><text>The source position a call or a throw reports in an error message.</text></term>
       <term id="summary"><name>summary</name><text>What a function's callers need from it: the representations of its parameters and its result. The compiler compiles callees first, against their summaries.</text></term>

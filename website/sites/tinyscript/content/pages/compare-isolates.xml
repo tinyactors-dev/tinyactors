@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-isolates" path="/compare/isolates/">
+  <title>tinyscript and V8 isolates · Compare</title>
+  <description>How tinyscript compares with V8 isolates, as Cloudflare Workers and isolated-vm use them: speed, security boundary, memory and bounding a call.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and V8 isolates</headline>
+    <lede>V8 isolates power Cloudflare Workers, and they are the fastest way to run JavaScript there is. Running untrusted code in them safely takes more than an isolate, by V8's own account. Here is the difference.</lede>
+    <actions>
+      <action to="compare-isolates" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What V8 isolates do well</heading>
+    <problem>Most JavaScript in the world was written for V8, and expects all of the language at full speed.</problem>
+    <passage>An isolate is an instance of V8 with completely separate state; an embedder can make many and run them on parallel threads. You get the whole current language and WebAssembly, compiled by one of the best JITs there is.</passage>
+    <passage>Cloudflare runs many tenants' isolates in one process, and that model is proven at enormous scale. Nothing tinyscript does will match V8's peak speed on long-running hot code.</passage>
+  </section>
+
+  <section id="differences">
+    <heading>An isolate is not a boundary alone</heading>
+    <problem>Putting code you don't trust in an isolate feels like a sandbox, and V8 says it isn't one.</problem>
+    <passage>V8's security policy says embedders running untrusted code must isolate V8 inside an OS-sandboxed process. Cloudflare does exactly that, and adds cordons, seccomp, frozen timers and fast patching on top.</passage>
+    <passage>tinyscript has no ambient capability to take away: it only has the buffer you gave it and the messages you answer. It has no external audit yet, so treat that as design, not proof.</passage>
+    <claims>
+      <claim>
+        <statement>V8 asks for a process sandbox</statement>
+        <p>Embedders executing untrusted code must always isolate V8 inside an OS-sandboxed process; a V8 isolate is not a process-level boundary.</p>
+        <source href="https://chromium.googlesource.com/v8/v8/+/HEAD/SECURITY.md">V8, SECURITY.md</source>
+      </claim>
+      <claim>
+        <statement>A call is terminated, not paused</statement>
+        <p>TerminateExecution forcefully ends the current thread of JavaScript execution with an uncatchable exception.</p>
+        <source href="https://v8.github.io/api/head/classv8_1_1Isolate.html">V8 API, v8::Isolate</source>
+      </claim>
+    </claims>
+    <table>
+      <head><cell>Question</cell><cell>V8 isolates</cell><cell>tinyscript</cell></head>
+      <row><cell>Language and speed</cell><cell>All of it, JIT-compiled</cell><cell>62.9% of test262; an interpreter</cell></row>
+      <row><cell>Boundary</cell><cell>An isolate inside a sandboxed process</cell><cell>A message interface by construction</cell></row>
+      <row><cell>Memory</cell><cell>Around 3 MB each, Cloudflare said in 2018</cell><cell>A realm's heap and about 166 KB of stacks</cell></row>
+      <row><cell>Bounding a call</cell><cell>A time limit that terminates</cell><cell>Exact fuel; the call continues</cell></row>
+      <row><cell>Snapshots</cell><cell>Start-up snapshots, trusted input only</cell><cell>Sessions saved as their values</cell></row>
+    </table>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which engine to try first.</problem>
+    <list>
+      <item><term>Use V8 isolates when</term><text>you need the whole language at full speed, can run each trust level in its own sandboxed process, and a call that runs too long may simply be killed.</text></item>
+      <item><term>Use tinyscript when</term><text>you need hundreds of thousands of sessions in one process, every effect under your control, and calls you can pause and continue.</text></item>
+    </list>
+    <actions>
+      <action href="https://v8.dev">Visit V8</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

@@ -8,19 +8,22 @@
     <headline>QuickJS, but faster and deterministic</headline>
     <lede>tinyscript compiles your JavaScript, and TypeScript as compiler hints, to bytecode and runs it inside a buffer your application owns. It burns fuel as it runs, so even an endless loop never freezes your application.</lede>
     <stats>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
     </stats>
+    <progress src="../../data/test262.json" rows="all language built-ins">
+      <caption>test262, the ECMAScript conformance suite, in strict mode at tinyscript's pinned commit: the tests that pass, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">tinyscript's own run</link>.</caption>
+    </progress>
     <actions>
-      <action to="why">Why tinyscript</action>
       <action to="playground">Measure it yourself</action>
-      <action to="reference">Read the reference</action>
+      <action to="why">Why tinyscript</action>
+      <action to="compare">Compare engines</action>
     </actions>
   </hero>
 
   <section id="use-cases">
     <heading>Built for what QuickJS doesn't fit</heading>
-    <p>QuickJS is a great engine, and hard to beat on speed. tinyscript is for the workloads it was never designed for.</p>
+    <p>QuickJS is a great engine, and hard to beat on speed. tinyscript is built for the workloads QuickJS was never designed for.</p>
     <features>
       <feature to="why" section="density"><name>Many small sessions</name><text>Hundreds of thousands of sessions in one process, with nothing running for the idle ones.</text></feature>
       <feature to="why" section="safe"><name>Untrusted code</name><text>Run what a user or a model wrote, in a sandbox it can't leave.</text></feature>
@@ -37,7 +40,7 @@
       <claim>
         <statement>Effects cross a message boundary</statement>
         <p>A script calls the host through <code>request(method, args)</code>; the runtime parks the call, and the host answers with a CBOR reply to that request.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
       </claim>
     </claims>
   </section>
@@ -45,37 +48,23 @@
   <section id="fuel" answers="embedder.bounds agent-builder.no-freeze">
     <heading>An endless loop never freezes your application</heading>
     <p>One tenant's runaway loop shouldn't take a thread from every other tenant. tinyscript runs a call for the fuel you give it, then hands control back.</p>
-    <p>You decide whether to continue the call where it stopped or abandon it. Either way, your event loop keeps turning.</p>
+    <p>You continue the call exactly where it stopped, or abandon it. Either way, your event loop keeps turning.</p>
     <claims>
       <claim>
         <statement>Every call is pausable and resumable</statement>
         <p><code>ta_tinyscript_run</code> runs a call for at most the fuel it is given. When the fuel runs out, it returns, and the next run continues where it stopped.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
       </claim>
     </claims>
   </section>
 
   <section id="instructions" answers="embedder.instructions embedder.evaluate platform.per-request">
-    <heading>Fewer instructions than QuickJS on 17 workloads</heading>
-    <p>Callgrind counted the instructions each engine retired on the same 18 JavaScript workloads, with identical output required. tinyscript retired fewer than upstream QuickJS on 17 of them.</p>
-    <p>It lost one: folding byte counts across telemetry batches took 0.1% more.</p>
-    <table>
-      <caption>Instructions retired, counted by Callgrind 3.24.0 on an AMD EPYC 9V74 at tinyscript commit <code>18ad163d</code>, 4 December 2026, against QuickJS's 2026-06-04 release. Six of the 18 workloads.</caption>
-      <head><cell>Workload</cell><cell>tinyscript</cell><cell>QuickJS</cell><cell>Change</cell></head>
-      <row><cell>Clamp a retry deadline with <code>Math.min</code> and <code>Math.max</code></cell><cell>31,802,378</cell><cell>95,503,891</cell><cell>66.7% fewer</cell></row>
-      <row><cell>Resume a generator 10,000 times</cell><cell>8,774,019</cell><cell>20,179,998</cell><cell>56.5% fewer</cell></row>
-      <row><cell>Select a delivery policy for each event</cell><cell>4,991,776</cell><cell>9,702,991</cell><cell>48.6% fewer</cell></row>
-      <row><cell>Branching reconnect policy</cell><cell>221,553,748</cell><cell>328,454,104</cell><cell>32.5% fewer</cell></row>
-      <row><cell>Deduplicate message IDs within each batch</cell><cell>31,287,525</cell><cell>35,740,038</cell><cell>12.5% fewer</cell></row>
-      <row><cell>Fold delivered byte counts across telemetry batches</cell><cell>4,079,393</cell><cell>4,074,794</cell><cell>0.1% more</cell></row>
-    </table>
-    <claims>
-      <claim>
-        <statement>All 18 workloads, with how to rerun them</statement>
-        <p>The results list every workload, QuickJS-ng beside upstream QuickJS, and the commands that reproduce the counts.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
-      </claim>
-    </claims>
+    <heading>Less work than QuickJS, 17 times in 18</heading>
+    <p>Callgrind counts the instructions each engine retires on the same JavaScript, with identical output required. Shorter is better, and tinyscript is shorter on 17 of the 18 workloads.</p>
+    <p>It loses one, by a hair: folding byte counts across telemetry batches.</p>
+    <comparison src="../../data/instructions.json" rows="deadline calls callbacks reconnect deduplicate reduction">
+      <caption>Instructions retired, counted by Callgrind 3.24.0 on an AMD EPYC 9V74 against QuickJS's 2026-06-04 release and QuickJS-ng 0.17.0: six of the 18 workloads, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">the published results</link>, which say how to rerun them.</caption>
+    </comparison>
     <actions>
       <action to="playground">Run the workloads</action>
     </actions>
@@ -89,43 +78,54 @@
       <claim>
         <statement>A type is a hint, not a promise</statement>
         <p>Reading <code>session.attempt</code> on a parameter typed <code>{ id: number, attempt: number }</code> tries the second own slot first, and looks the property up normally when the key there differs.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/README.md">tinyscript, <code>README.md</code></source>
       </claim>
     </claims>
   </section>
 
   <section id="real-code" answers="agent-builder.real-code script-author.rewrite">
-    <heading>Made to run real software</heading>
-    <p>A sandbox is only useful if your code runs in it. tinyscript's target is the libraries agents and actors already use: zod, xstate with @xstate/store, and Pi's packages, compiled from their published JavaScript unmodified.</p>
-    <p>Each library's own tests run under tinyscript and QuickJS-ng, and must print the same.</p>
-    <claims>
-      <claim>
-        <statement>Published packages, their own tests</statement>
-        <p>The real-code gate lists each library, the vendored packages it is and the tests that check it.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/corpus/real-code.xml">tinyscript, <code>corpus/real-code.xml</code></source>
-      </claim>
-    </claims>
+    <heading>Runs real software: zod, xstate and Pi</heading>
+    <p>A sandbox is only useful if your code runs in it. tinyscript compiles the libraries agents already use from their published JavaScript, unmodified, and runs their own tests.</p>
+    <p>Every result must match what QuickJS-ng prints. Here is how far each library has come.</p>
+    <progress src="../../data/real-code.json">
+      <caption>The real-code gate's last run, as <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/spec/tinyscript.xml">tinyscript's specification</link> records it; the libraries and their tests are listed in <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/corpus/real-code.xml"><code>corpus/real-code.xml</code></link>.</caption>
+    </progress>
   </section>
 
   <section id="strict" answers="script-author.strict script-author.coverage embedder.subset">
     <heading>Strict mode, by default</heading>
-    <p>tinyscript runs every source as strict code. It departs from strict mode only where the W3C SCXML conformance suite requires it, which is why <code>with</code> is always an error.</p>
-    <p>The reference names each feature as MDN does and says how far it works: implemented, partial, planned or excluded.</p>
+    <p>tinyscript runs every source as strict code, so <code>with</code> is always an error and <code>this</code> is never the global object by accident.</p>
+    <p>The reference names each feature as MDN does and says how far it works today.</p>
     <actions>
       <action to="reference">Read the reference</action>
       <action to="glossary">Learn the words</action>
     </actions>
   </section>
 
+  <section id="compare" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
+    <heading>How tinyscript compares</heading>
+    <p>Each guide says what the other engine does well, in its own project's words, and where tinyscript differs.</p>
+    <features>
+      <feature to="compare-djs"><name>djs</name><text>A Rust engine in WebAssembly for code mode, with fuel and snapshots, ahead on coverage today.</text></feature>
+      <feature to="compare-psychoscript"><name>Psychoscript</name><text>A resumable interpreter in TypeScript, for a strict subset of JavaScript.</text></feature>
+      <feature to="compare-quickjs-wasi"><name>quickjs-wasi</name><text>QuickJS-ng in a WebAssembly sandbox, with snapshots between calls.</text></feature>
+      <feature to="compare-isolates"><name>V8 isolates</name><text>Full speed and the whole language, but not a security boundary on their own.</text></feature>
+      <feature to="compare-scriptc"><name>scriptc</name><text>TypeScript compiled ahead of time to native binaries, with Node.js APIs.</text></feature>
+    </features>
+    <actions>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+
   <section id="questions">
     <heading>Frequently asked questions</heading>
     <list as="questions">
-      <item><term>Is tinyscript ready to replace QuickJS?</term><text>Not yet. tinyscript is an early alpha: things will break, APIs will change and its internals can't be relied on. Its first mission is to power actors in <link href="https://tinyactors.dev">tinyactors</link>.</text></item>
-      <item><term>Why not QuickJS under a WebAssembly engine?</term><text>On a server, QuickJS needs a WebAssembly engine around it to be a sandbox. tinyscript is a sandbox by construction, in your process. <link to="why" section="others">Compare the options</link>.</text></item>
-      <item><term>Why not a V8 isolate?</term><text>An isolate is too heavy to keep one per session, and it is not a security boundary. <link to="why" section="others">Compare the options</link>.</text></item>
+      <item><term>Can I use tinyscript today?</term><text>Yes, as an alpha: build it from source and expect its APIs to change between releases. The bars above show how far the language and real libraries have come.</text></item>
+      <item><term>Why not QuickJS under a WebAssembly engine?</term><text>That gives you a sandbox, at the cost of a second engine around the first. tinyscript is a sandbox by construction, in your process. <link to="compare-quickjs-wasi">Compare it with quickjs-wasi</link>.</text></item>
+      <item><term>Why not a V8 isolate?</term><text>An isolate is too heavy to keep one per session, and V8 says it is not a security boundary. <link to="compare-isolates">Compare it with V8 isolates</link>.</text></item>
       <item><term>Does tinyscript check my types?</term><text>No, and it never will. TypeScript annotations are hints for the compiler; run <code>tsc</code> to check them.</text></item>
       <item><term>What happens when a script loops forever?</term><text>The call runs out of fuel and returns to your application, which can continue it later or abandon it.</text></item>
-      <item><term>Is tinyscript open source?</term><text>Yes. tinyscript is part of tinyactors, and its <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>.</text></item>
+      <item><term>Who builds tinyscript?</term><text>The maintainers of <link href="https://tinyactors.dev">tinyactors</link>, an actor runtime, whose actors it runs first. Its <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>.</text></item>
     </list>
   </section>
 

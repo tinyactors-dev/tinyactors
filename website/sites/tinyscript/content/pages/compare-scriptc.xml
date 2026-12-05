@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-scriptc" path="/compare/scriptc/">
+  <title>tinyscript and scriptc · Compare</title>
+  <description>How tinyscript compares with scriptc, Vercel's ahead-of-time compiler from TypeScript to native binaries and WASI modules.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and scriptc</headline>
+    <lede>scriptc, from Vercel Labs, compiles typed TypeScript ahead of time to a small native binary that starts in milliseconds. tinyscript does its work ahead of time too, but for a different job. Here is which job is yours.</lede>
+    <actions>
+      <action to="compare-scriptc" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What scriptc does well</heading>
+    <problem>Shipping a TypeScript tool usually means shipping Node.js with it, and paying its start-up on every run.</problem>
+    <passage>scriptc type-checks your code with the real TypeScript compiler, uses the types to pick native representations, and writes a native executable or a WASI module through LLVM. Untyped code can fall back to an embedded quickjs-ng.</passage>
+    <passage>The result is a binary of about 320 KB that uses Node.js APIs. It is experimental, and it is a genuinely different way to run TypeScript.</passage>
+    <claims>
+      <claim>
+        <statement>Native start-up in milliseconds</statement>
+        <p>A compiled binary starts in about 4 ms, against about 35 ms for Node.js.</p>
+        <source href="https://scriptc.dev/quickstart">scriptc, quickstart</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="differences">
+    <heading>A program, not a sandbox</heading>
+    <problem>Ahead-of-time compilation is only safe to run in your process when the code is yours.</problem>
+    <passage>scriptc's output is a program with Node.js APIs for files, processes, the network and C, and its docs don't call it a sandbox. That is the right design for code you wrote.</passage>
+    <passage>tinyscript compiles ahead of time for the opposite case: someone else's code, run many times inside your process, where every effect goes through you. Its images are WebAssembly that only reaches the world by asking.</passage>
+    <table>
+      <head><cell>Question</cell><cell>scriptc</cell><cell>tinyscript</cell></head>
+      <row><cell>Output</cell><cell>A native binary or a WASI module</cell><cell>A WebAssembly image your process runs</cell></row>
+      <row><cell>Ambient I/O</cell><cell>Node.js APIs and C FFI</cell><cell>None: every effect is a message</cell></row>
+      <row><cell>eval and new Function</cell><cell>Throw EvalError</cell><cell>Compiled at run time</cell></row>
+      <row><cell>Bounding a call</cell><cell>The operating system's, on its process</cell><cell>Exact fuel; the call continues</cell></row>
+    </table>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which tool fits the code they have.</problem>
+    <list>
+      <item><term>Use scriptc when</term><text>you write typed TypeScript you trust and want a small native binary or WASI module that starts fast and uses Node.js APIs.</text></item>
+      <item><term>Use tinyscript when</term><text>the code is someone else's and runs inside your process, many times, under your control.</text></item>
+    </list>
+    <actions>
+      <action href="https://github.com/vercel-labs/scriptc">Visit scriptc</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

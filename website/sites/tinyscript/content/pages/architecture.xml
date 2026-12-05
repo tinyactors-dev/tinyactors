@@ -15,7 +15,7 @@
 
   <section id="path">
     <heading>Source becomes an image before it runs</heading>
-    <problem>An application that evaluates a chart's expressions on every event cannot afford to parse them each time. Two evaluators, one for source and one for compiled code, would also disagree on edge cases.</problem>
+    <problem>An application that runs the same handler on every event cannot afford to parse it each time. Two evaluators, one for source and one for compiled code, would also disagree on edge cases.</problem>
     <passage>tinyscript has one way in: its compiler. The compiler parses each source file into a syntax tree, resolves names across the program, and lowers each function into WebAssembly, callees first.</passage>
     <passage>The result is an image, an ordinary WebAssembly module. There is no second evaluator that reads source or walks a tree, so code built at run time with <code>new Function</code> goes through the same compiler. Before the image runs, preparation reads it once.</passage>
     <table>

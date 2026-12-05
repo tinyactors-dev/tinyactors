@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-psychoscript" path="/compare/psychoscript/">
+  <title>tinyscript and Psychoscript · Compare</title>
+  <description>How tinyscript compares with Psychoscript, Anomaly's confined, resumable JavaScript interpreter for agent code mode.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and Psychoscript</headline>
+    <lede>Psychoscript is a confined, resumable JavaScript interpreter from Anomaly, the makers of opencode. It is the shortest path to running model-written code inside a Node.js or Bun app. Here is where it and tinyscript part ways.</lede>
+    <actions>
+      <action to="compare-psychoscript" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What Psychoscript does well</heading>
+    <problem>An agent that waits minutes for a tool can't keep a whole process alive for each run it has parked.</problem>
+    <passage>Psychoscript compiles a strict-mode subset of JavaScript to bytecode and runs it on a VM written in TypeScript, inside your JavaScript process. There is no WebAssembly and no native addon: you install it from npm.</passage>
+    <passage>Its centre is durability. A run that waits on a host call can be saved to bytes and resumed in another process, so a long-running program survives a restart.</passage>
+    <passage>Ignore the satirical "NormalScript" marketing on its site. The README is precise, and names its own gaps.</passage>
+    <claims>
+      <claim>
+        <statement>Suspended while waiting, resumed elsewhere</statement>
+        <p>A run can be suspended while it waits, saved to bytes, and resumed later, in the same process or another one.</p>
+        <source href="https://github.com/anomalyco/psychoscript/blob/fe37f2273bc9b520fcfe8eb0f4f68f468e6f48a3/README.md">Psychoscript, README</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="differences">
+    <heading>Where tinyscript differs</heading>
+    <problem>A subset chosen for safety is also a list of code that will not run.</problem>
+    <passage>Psychoscript rejects eval, new Function, Proxy, Reflect, private members and TypeScript syntax by design. tinyscript compiles new Function through the same compiler, runs Proxy and Reflect, and reads TypeScript as compiler hints.</passage>
+    <table>
+      <head><cell>Question</cell><cell>Psychoscript</cell><cell>tinyscript</cell></head>
+      <row><cell>Language</cell><cell>A subset; 19,802 of the 22,469 test262 files it keeps</cell><cell>62.9% of all of test262 in strict mode</cell></row>
+      <row><cell>TypeScript</cell><cell>Rejected</cell><cell>Erased, used as hints</cell></row>
+      <row><cell>Bounding a call</cell><cell>Active time, checked between steps</cell><cell>Exact fuel; the call continues</cell></row>
+      <row><cell>Clock and randomness</cell><cell>Host's own; no seed option</cell><cell>Always the host's</cell></row>
+      <row><cell>Where it runs</cell><cell>Node.js, Bun, browsers; a Rust VM too</cell><cell>A C library and a command-line tool</cell></row>
+    </table>
+    <passage>The two test262 numbers count different things: Psychoscript's its own kept files, tinyscript's every strict-mode test. Don't set them side by side as one measure.</passage>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which engine to try first.</problem>
+    <list>
+      <item><term>Use Psychoscript when</term><text>your agent lives in Node.js, Bun or a browser, its programs fit the subset, and runs must survive restarts while they wait on tools.</text></item>
+      <item><term>Use tinyscript when</term><text>you need TypeScript, Proxy, Reflect or new Function, exact fuel, or an engine embedded from C rather than from JavaScript.</text></item>
+    </list>
+    <actions>
+      <action href="https://github.com/anomalyco/psychoscript">Visit Psychoscript</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

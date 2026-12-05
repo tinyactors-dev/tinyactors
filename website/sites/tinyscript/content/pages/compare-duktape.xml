@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-duktape" path="/compare/duktape/">
+  <title>tinyscript and Duktape · Compare</title>
+  <description>How tinyscript compares with Duktape, the small embeddable ES5 interpreter in C: language level, footprint, sandboxing and timeouts.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and Duktape</headline>
+    <lede>Duktape is the classic embeddable JavaScript engine in C: three files, a stack API and a footprint that fits a microcontroller. tinyscript is embedded from C too. Here is where they part.</lede>
+    <actions>
+      <action to="compare-duktape" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What Duktape does well</heading>
+    <problem>A device with kilobytes of RAM still wants a scripting language its users already know.</problem>
+    <passage>Duktape is portable C focused on a small footprint. It runs on devices with 160 kB of flash and 64 kB of RAM, and a low-memory build says hello in 27 kB.</passage>
+    <passage>Its last release, 2.7.0, came in 2022, and its master branch is moving to 3.x. For ES5 on small hardware, it is still the reference.</passage>
+    <claims>
+      <claim>
+        <statement>Small enough for a microcontroller</statement>
+        <p>Start-up RAM for hello world on x86 is 78 kB by default and 27 kB in low-memory builds.</p>
+        <source href="https://duktape.org/">Duktape, home page</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="differences">
+    <heading>Where tinyscript differs</heading>
+    <problem>A timeout checked every few hundred thousand instructions is not a bound on hostile code.</problem>
+    <passage>Duktape's own sandboxing guide says its execution timeout is not reliable against deliberately malicious code, and is not checked inside built-ins. It calls its sandboxing not yet a complete solution.</passage>
+    <passage>tinyscript counts exact fuel, built-ins included, and a call that runs out continues later. It targets modern JavaScript with TypeScript hints, where Duktape stops near ES5.</passage>
+    <table>
+      <head><cell>Question</cell><cell>Duktape</cell><cell>tinyscript</cell></head>
+      <row><cell>Language</cell><cell>ES5.1, parts of ES2015 and ES2016</cell><cell>Modern JavaScript; 62.9% of test262</cell></row>
+      <row><cell>Footprint</cell><cell>27 to 78 kB for hello world</cell><cell>About 166 KB of stacks per realm</cell></row>
+      <row><cell>Bounding a call</cell><cell>A coarse timeout that throws</cell><cell>Exact fuel; the call continues</cell></row>
+      <row><cell>Untrusted code</cell><cell>Not a complete solution, by its own guide</cell><cell>Designed for it</cell></row>
+    </table>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which engine to try first.</problem>
+    <list>
+      <item><term>Use Duktape when</term><text>your device has kilobytes of RAM, your scripts are ES5 and you trust them.</text></item>
+      <item><term>Use tinyscript when</term><text>you run modern JavaScript or TypeScript from people you don't trust, and need exact bounds.</text></item>
+    </list>
+    <actions>
+      <action href="https://duktape.org">Visit Duktape</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

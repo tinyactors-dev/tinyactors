@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The content model of tinyscript's competitor research
+  (research/competitors.xml): the axes every engine is judged on, and for
+  each competitor its sourced facts, an assessment per axis against
+  tinyscript, and when to choose it. A technical writer turns one
+  competitor into a comparison guide (content/pages/compare-*.xml) from it
+  alone, so it says what the competitor excels at as plainly as where
+  tinyscript does. mise run validate checks it.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/research"
+           targetNamespace="https://www.tinyactors.dev/ns/research"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="research">
+    <xs:annotation><xs:documentation>
+      One report: whom it compares (`subject`), when it was researched
+      (`date`), the axes, tinyscript's own position on each, and the
+      competitors. Every competitor assesses every axis exactly once, and
+      every axis is assessed by tinyscript.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="purpose" type="prose"/>
+        <xs:element ref="axes"/>
+        <xs:element ref="subject"/>
+        <xs:element ref="competitor" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+      <xs:assert test="(: every axis has tinyscript's position :) every $a in axes/axis/@id satisfies count(subject/position[@axis = $a]) = 1"/>
+      <xs:assert test="(: every competitor assesses every axis once :) every $c in competitor, $a in axes/axis/@id satisfies count($c/assessment[@axis = $a]) = 1"/>
+      <xs:assert test="(: positions and assessments name declared axes :) every $r in (subject/position/@axis, competitor/assessment/@axis) satisfies $r = axes/axis/@id"/>
+      <xs:assert test="(: a verdict either way stands on a fact: the competitor's, or tinyscript's on that axis :) every $a in competitor/assessment[not(@verdict = ('unknown', 'even'))] satisfies exists($a/fact) or exists(subject/position[@axis = $a/@axis]/fact)"/>
+      <xs:assert test="(: a fact's source is declared by its competitor or the subject :) every $f in .//fact satisfies $f/@source = ($f/ancestor::*[self::competitor or self::subject][1]/sources/source/@id)"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="axes">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="axis" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>
+            One dimension of the comparison: its `name`, the reader's
+            question it answers (`question`), and how to judge it
+            (`measure`): what counts as better, in units where there are any.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="text"/>
+              <xs:element name="question" type="text"/>
+              <xs:element name="measure" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:ID" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="subject">
+    <xs:annotation><xs:documentation>
+      tinyscript: its sources, and its position on each axis, as designed
+      (`design`) and as today's build measures (`today`), so a comparison
+      can write the design with confidence and show the progress honestly.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="name" type="text"/>
+        <xs:element ref="sources"/>
+        <xs:element name="position" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="design" type="prose"/>
+              <xs:element name="today" type="prose"/>
+              <xs:element ref="fact" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="axis" type="xs:IDREF" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="competitor">
+    <xs:annotation><xs:documentation>
+      One engine compared. `id` is the comparison page's suffix
+      (compare-ID); `kind` what it is. Its `summary` says what it is in its
+      own project's terms; `excels` what it does better than tinyscript;
+      `assessment`, one per axis, the facts and a verdict; `use-when`, the
+      recommendations, for it and for tinyscript; `guidance`, what the
+      writer must keep in mind (a claim easy to overstate, a source that is
+      old). `status` "unrelated" marks a project researched and found not
+      to be a JavaScript engine: it gets no page.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="name" type="text"/>
+        <xs:element name="maker" type="text"/>
+        <xs:element name="licence" type="text"/>
+        <xs:element name="maturity" type="prose"/>
+        <xs:element name="summary" type="prose"/>
+        <xs:element ref="sources"/>
+        <xs:element name="excels" type="prose"/>
+        <xs:element ref="assessment" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="use-when" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="prose">
+                <xs:attribute name="choose" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:token">
+                      <xs:enumeration value="competitor"/>
+                      <xs:enumeration value="tinyscript"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="guidance" type="prose" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:NCName" use="required"/>
+      <xs:attribute name="href" type="https" use="required"/>
+      <xs:attribute name="kind" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="interpreter"/>
+            <xs:enumeration value="jit-engine"/>
+            <xs:enumeration value="wasm-sandboxed-interpreter"/>
+            <xs:enumeration value="aot-compiler"/>
+            <xs:enumeration value="language"/>
+            <xs:enumeration value="other"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="status" default="compared">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="compared"/>
+            <xs:enumeration value="unrelated"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: a compared engine says when to choose it and when tinyscript :) @status = 'unrelated' or (use-when[@choose = 'competitor'] and use-when[@choose = 'tinyscript'])"/>
+      <xs:assert test="(: an unrelated project has no assessments :) not(@status = 'unrelated') or empty(assessment)"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="assessment">
+    <xs:annotation><xs:documentation>
+      The competitor on one axis: its facts, each with its source, then the
+      verdict against tinyscript's design (`verdict`): "competitor" when it
+      is ahead, "tinyscript" when tinyscript is, "even", or "unknown" when
+      the sources do not settle it. The text says why, fairly.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="fact" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="text" type="prose"/>
+      </xs:sequence>
+      <xs:attribute name="axis" type="xs:IDREF" use="required"/>
+      <xs:attribute name="verdict" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="competitor"/>
+            <xs:enumeration value="tinyscript"/>
+            <xs:enumeration value="even"/>
+            <xs:enumeration value="unknown"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="sources">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="source" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="id" type="xs:NCName" use="required"/>
+                <xs:attribute name="href" type="https" use="required"/>
+                <xs:attribute name="official" type="xs:boolean" default="true"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="fact">
+    <xs:annotation><xs:documentation>
+      One claim, as its source states it (`source`, an id of the
+      competitor's sources). `verified` "false" marks what the research
+      inferred or could not confirm: a writer never states it as fact.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:simpleContent>
+        <xs:extension base="prose">
+          <xs:attribute name="source" type="xs:NCName" use="required"/>
+          <xs:attribute name="verified" type="xs:boolean" default="true"/>
+        </xs:extension>
+      </xs:simpleContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="prose">
+    <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="https">
+    <xs:restriction base="xs:anyURI"><xs:pattern value="https://\S+"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-djs" path="/compare/djs/">
+  <title>tinyscript and djs · Compare</title>
+  <description>How tinyscript compares with djs, earendil-works' WebAssembly engine for code mode: language coverage, fuel, snapshots and where each runs.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and djs</headline>
+    <lede>djs is the engine closest to what tinyscript is for: model-written code, run deterministically, on fuel, in a sandbox. It is also ahead of tinyscript on the language today. Here is where each one fits.</lede>
+    <actions>
+      <action to="compare-djs" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What djs does well</heading>
+    <problem>An agent's code mode needs an engine that runs what a model wrote, stops it on a budget and never touches the host on its own.</problem>
+    <passage>djs is a JavaScript and TypeScript engine in no_std Rust, built mainly for WebAssembly, made to replace QuickJS in the pi coding agent's code mode. Each sandbox is its own WebAssembly instance.</passage>
+    <passage>It covers nearly the whole current language in strict mode, erases TypeScript while parsing, and charges fuel per instruction so a budget always stops at the same place. Its sandboxes start in tens of microseconds.</passage>
+    <passage>I read its guide expecting a prototype. It is not one: it publishes its test262 numbers, its start-up times and its memory per sandbox.</passage>
+    <claims>
+      <claim>
+        <statement>Nearly all of its test262 group</statement>
+        <p>djs passes 39,325 of the 39,365 test262 tests in its active group, of 53,597 in all; the rest are skipped by design.</p>
+        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</source>
+      </claim>
+      <claim>
+        <statement>A sandbox in microseconds</statement>
+        <p>A sandbox is made in 62.2 µs and runs its first program in 85.7 µs, after the module compiles once per process in about 5 ms.</p>
+        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</source>
+        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/js/README.md">djs, js/README.md</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="differences">
+    <heading>Where tinyscript differs</heading>
+    <problem>Two engines with the same goals still make different bets, and the bets decide where each one fits.</problem>
+    <passage>djs bets on WebAssembly around the interpreter: the host's engine is the boundary, and any JavaScript host can load it. tinyscript bets on WebAssembly as the bytecode: a C library in your process, compiling ahead of time.</passage>
+    <table>
+      <head><cell>Question</cell><cell>djs</cell><cell>tinyscript</cell></head>
+      <row><cell>Language today</cell><cell>39,325 of 39,365 in its test262 group</cell><cell>62.9% of test262 in strict mode</cell></row>
+      <row><cell>Bounding a call</cell><cell>Deterministic fuel; a sliced run continues</cell><cell>Exact fuel; a run continues where it stopped</cell></row>
+      <row><cell>Saving a run</cell><cell>Heap images in a process; waiting runs across processes</cell><cell>Sessions saved as their values</cell></row>
+      <row><cell>Where it runs</cell><cell>Node.js, Bun, Deno, browsers, Workers, native Rust</cell><cell>A C library and a command-line tool</cell></row>
+      <row><cell>Boundary</cell><cell>One WebAssembly instance per sandbox</cell><cell>A message interface in your process</cell></row>
+    </table>
+    <passage>Speed is open: both are interpreters, and nobody has run them on the same workloads yet. tinyscript's answer is to emit one WebAssembly module of your whole program, which a host's JIT then compiles.</passage>
+    <progress src="../../data/test262.json" rows="all language built-ins">
+      <caption>How far tinyscript has come on test262 in strict mode, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
+    </progress>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which engine to try first.</problem>
+    <list>
+      <item><term>Use djs when</term><text>your host is JavaScript (Node.js, Bun, Deno, a browser or Workers) and you want broad language coverage with fuel and snapshots today, and an experimental API is acceptable.</text></item>
+      <item><term>Use tinyscript when</term><text>you embed from C, want no WebAssembly engine between your process and the interpreter, and run the same code many times, where compiling it ahead of time pays.</text></item>
+    </list>
+    <actions>
+      <action href="https://github.com/earendil-works/djs">Visit djs</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

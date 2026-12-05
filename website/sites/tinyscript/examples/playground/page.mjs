@@ -10,7 +10,6 @@ import { median } from './bench.mjs';
 import { inQuickJS } from './quickjs.mjs';
 
 const DEADLINE = 5000;
-const count = new Intl.NumberFormat('en-US');
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
 function element(tag, attributes = {}, ...children) {
@@ -61,13 +60,19 @@ export async function mount(root) {
       counted.append(element('p', {}, 'Edited program: Callgrind counts exist only for the workloads as tinyscript measured them.'));
       return;
     }
+    // The kit's comparison bars (style/bars.css): lengths, never raw counts.
+    const engines = [['tinyscript', workload.tinyscript], ['QuickJS', workload.quickjs], ['QuickJS-ng', workload.quickjs_ng]];
+    const largest = Math.max(...engines.map(([, value]) => value));
     const fewer = 1 - workload.tinyscript / workload.quickjs;
     counted.append(
-      element('p', { class: 'bench__counted-head' }, `Instructions Callgrind counted for this workload, natively, at tinyscript commit ${measured}`),
-      element('dl', {},
-        element('div', {}, element('dt', {}, 'tinyscript'), element('dd', {}, count.format(workload.tinyscript))),
-        element('div', {}, element('dt', {}, 'QuickJS'), element('dd', {}, count.format(workload.quickjs))),
-        element('div', {}, element('dt', {}, 'Change'), element('dd', {}, `${(Math.abs(fewer) * 100).toFixed(1)}% ${fewer >= 0 ? 'fewer' : 'more'}`))));
+      element('p', { class: 'bench__counted-head' }, `Instructions Callgrind counted for this workload, natively, at tinyscript commit ${measured}: shorter is better.`),
+      element('ul', { class: 'comparison__legend', role: 'list' },
+        ...engines.map(([name], i) => element('li', { class: `comparison__key comparison__key--${i + 1}` }, name))),
+      element('div', { class: `comparison__row${fewer >= 0 ? '' : ' comparison__row--lost'}` },
+        element('span', { class: 'comparison__label' }, workload.name),
+        element('span', { class: 'comparison__bars' },
+          ...engines.map(([name, value], i) => element('span', { class: `comparison__bar comparison__bar--${i + 1}`, style: `width: ${(100 * value / largest).toFixed(2)}%`, role: 'img', 'aria-label': `${name}: ${Math.round(100 * value / largest)}% of the largest` }))),
+        element('span', { class: 'comparison__verdict' }, `${(Math.abs(fewer) * 100).toFixed(1)}% ${fewer >= 0 ? 'fewer' : 'more'} than QuickJS`)));
   }
 
   function row(engine, outcome) {

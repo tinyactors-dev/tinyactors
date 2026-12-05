@@ -16,3 +16,11 @@
 /reference/typescript/
 /playground/
 /why/
+/compare/
+/compare/djs/
+/compare/psychoscript/
+/compare/quickjs-wasi/
+/compare/isolates/
+/compare/scriptc/
+/compare/duktape/
+/compare/assemblyscript/

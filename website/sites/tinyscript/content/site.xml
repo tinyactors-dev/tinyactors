@@ -9,7 +9,7 @@
   <audiences>
     <audience id="embedder">
       <name>Embedder</name>
-      <description>An engineer who runs JavaScript inside an application, in C or through WebAssembly, for many sessions at once (statechart expressions, rules, actors), and is choosing the engine for it.</description>
+      <description>An engineer who runs JavaScript inside an application, in C or through WebAssembly, for many sessions at once (actors, rules, workflow steps), and is choosing the engine for it.</description>
       <knows>QuickJS, quickjs-ng and quickjs-wasi; WebAssembly runtimes such as wasmtime; Lua; V8 isolates and what one costs in memory.</knows>
       <want id="instructions">What a call costs against QuickJS, with the benchmark behind the number</want>
       <want id="density">Hundreds of thousands of sessions in one process, with nothing spent on the idle ones</want>
@@ -18,6 +18,7 @@
       <want id="snapshot">A session saved, restored and inspected as data</want>
       <want id="standard">Standard WebAssembly out, which standard tools inspect</want>
       <want id="design">How the compiler and the interpreter work, before depending on them</want>
+      <want id="compare">How tinyscript compares with the engine they run now, fairly and with sources</want>
       <task id="evaluate">Evaluate it against QuickJS</task>
       <task id="embed">Embed it in a C or WebAssembly host</task>
       <objection id="subset">Which parts of JavaScript are missing?</objection>
@@ -45,7 +46,7 @@
     </audience>
     <audience id="script-author">
       <name>Script author</name>
-      <description>A developer or a coding agent writing the JavaScript or TypeScript an application runs inside tinyscript: a chart's expressions, a tool, a plugin, a small program.</description>
+      <description>A developer or a coding agent writing the JavaScript or TypeScript an application runs inside tinyscript: an actor's logic, a tool, a plugin, a small program.</description>
       <knows>JavaScript and TypeScript, MDN and Node.js. Little about WebAssembly.</knows>
       <want id="coverage">Which language features work, by their MDN names, and how far</want>
       <want id="typescript">TypeScript without a separate build step</want>
@@ -90,7 +91,9 @@
       <rule id="address">The reader is "you"; contractions are fine. No "we": the product is the subject.</rule>
       <rule id="problem">Open with a problem the reader has had, in their code or their words, before the answer: the cost or the risk first, then what tinyscript does.</rule>
       <rule id="proof">Each section is a few sentences and then the proof: a measurement, a table or a claim with its source.</rule>
-      <rule id="honest">Say where tinyscript loses or is not done yet, beside where it wins: a benchmark it lost, a feature still planned.</rule>
+      <rule id="honest">Write tinyscript as it is designed to work, with confidence, and show how far today's build has come with a measured bar beside it: a benchmark it lost, a test suite part-way passed.</rule>
+      <rule id="audience-words">The reader is shopping for a JavaScript engine: never assume they know tinyactors, statecharts or SCXML. Say "a session", "an actor" or "a plugin", never "a chart".</rule>
+      <rule id="raw-numbers">Never show raw instruction counts: compare engines with bars and a percentage.</rule>
       <rule id="analogy">At most one concrete analogy per page, to something the reader runs; no decorative metaphors.</rule>
     </voice>
     <voice id="how-to" kinds="how-to" extends="reference">
@@ -109,15 +112,25 @@
       <rule id="output">After the output, one sentence names what to look for in it; no fact the step's own output does not show.</rule>
       <rule id="example">One thing is built across all the steps, and each step adds one idea to it.</rule>
     </voice>
+    <!-- The maintainer, 2026-12-05: "Use the Dario voice more for
+         explanations". tinyactors.dev's Dario voice (website/content/site.xml),
+         over the reference voice's rules, so the facts and terms still hold. -->
     <voice id="explanation" kinds="explanation" extends="reference">
-      <name>Explanation</name>
-      <description>A chapter of a book that argues: a reader follows it from start to end to understand the compiler and the interpreter, and their costs, before depending on them.</description>
-      <rule id="address">The reader is "you"; "we" is the maintainers, for what they decided, measured or got wrong. Contractions are fine.</rule>
-      <rule id="lede">The lede sets the context a newcomer lacks: what the thing is, what problem the page explains, and what the reader can judge after it.</rule>
-      <rule id="paragraphs">The prose is passages of up to five sentences, each at most 32 words, varying in length.</rule>
-      <rule id="proof">Each section opens with a problem, the concrete situation it solves with its stakes, never a question; passages build the idea, then a figure, a table or a claim with its source proves it.</rule>
-      <rule id="limits">Say what the design does not fix and what it costs.</rule>
-      <rule id="order">Terms are introduced before they are used, and each section ends where the next one's question starts.</rule>
+      <name>Dario</name>
+      <description>A first-person account of figuring something out, with enough detail for the reader to follow the reasoning or try the thing themselves: why tinyscript is built the way it is, and how it compares with what the reader runs today.</description>
+      <rule id="opening">Open on the friction that made the piece worth writing, a specific scene, or the job the tool does. Give the reader something concrete in the first paragraph.</rule>
+      <rule id="lede">The lede says what the page explains and what the reader can judge after it, in the writer's own words.</rule>
+      <rule id="expectations">When an attempt drives the piece, say what you expected and what actually happened. Keep the failed attempt if it explains why you changed course.</rule>
+      <rule id="evidence">Give the detail that lets the reader check the point: a command and its output, a measurement with its unit and circumstances, a link to the source.</rule>
+      <rule id="cause">Say what you think caused the result and why it mattered. If you have a hunch, call it a hunch and say what would help you check it.</rule>
+      <rule id="address">Use “I” or “we” for the maintainers' choices, mistakes and observations. Use “you” for an action the reader can take or a real question they can answer. Contractions are natural.</rule>
+      <rule id="questions">Ask a question when the answer could change a decision or make the explanation clearer. Answer it where you can.</rule>
+      <rule id="rhythm">Use a longer sentence when it takes one to carry the reasoning, within 32 words. Give a surprise, verdict or change of mind a short sentence of its own.</rule>
+      <rule id="paragraphs">The prose is passages of up to five sentences; each section opens with its problem, the concrete situation it solves, never a question.</rule>
+      <rule id="fair">A comparison says what the other tool does well, in its own project's words with a link, before where tinyscript differs.</rule>
+      <rule id="progress">Write tinyscript as it is designed to work. Where today's build falls short, show how far it has come with the measurement and its source, never an apology.</rule>
+      <rule id="humor">Let the joke come from something that happened. A dry aside is enough.</rule>
+      <rule id="ending">End at the point the piece got you to: a choice the reader can now make, or the next thing to try.</rule>
     </voice>
     <voice id="news" kinds="news">
       <name>News</name>
@@ -139,12 +152,29 @@
     <link to="reference">Reference</link>
     <link to="glossary">Glossary</link>
     <link to="playground">Playground</link>
+    <group label="Compare">
+      <link to="compare">All engines</link>
+      <link to="compare-djs">djs</link>
+      <link to="compare-psychoscript">Psychoscript</link>
+      <link to="compare-quickjs-wasi">quickjs-wasi</link>
+      <link to="compare-isolates">V8 isolates</link>
+      <link to="compare-scriptc">scriptc</link>
+      <link to="compare-duktape">Duktape</link>
+      <link to="compare-assemblyscript">AssemblyScript</link>
+    </group>
     <link to="news">News</link>
   </nav>
 
   <pages>
     <page src="pages/home.xml"/>
     <page src="pages/why.xml"/>
+    <page src="pages/compare-djs.xml"/>
+    <page src="pages/compare-psychoscript.xml"/>
+    <page src="pages/compare-quickjs-wasi.xml"/>
+    <page src="pages/compare-isolates.xml"/>
+    <page src="pages/compare-scriptc.xml"/>
+    <page src="pages/compare-duktape.xml"/>
+    <page src="pages/compare-assemblyscript.xml"/>
     <page src="pages/architecture.xml"/>
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
@@ -194,6 +224,6 @@
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
   <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main"
-        commit="bcc4303164d08db5d03b1226313a1c675c2666a8"
+        commit="ef90baf70d8974072e9007c482190ec61043ce7c"
         src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

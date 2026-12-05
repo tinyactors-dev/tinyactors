@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Validate every source document against its schema: the content against schema/site.xsd (over the kit's), the design tokens against the kit's tokens.xsd, and tinyscript's specification, at the commit site.xml pins, against its own schema. build and test depend on it"
-#MISE sources=["content/**/*.xml", "schema/**/*", "../../kit/schema/**/*", "../../kit/design/**/*", "../../kit/lib/**/*", "mise/site.rb", "mise/tasks/validate"]
+#MISE sources=["content/**/*.xml", "research/**/*.xml", "schema/**/*", "../../kit/schema/**/*", "../../kit/design/**/*", "../../kit/lib/**/*", "mise/site.rb", "mise/tasks/validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 

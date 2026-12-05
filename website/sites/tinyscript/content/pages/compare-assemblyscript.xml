@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-assemblyscript" path="/compare/assemblyscript/">
+  <title>tinyscript and AssemblyScript · Compare</title>
+  <description>How tinyscript compares with AssemblyScript, a TypeScript-like language compiled to WebAssembly: language, speed and when each fits.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and AssemblyScript</headline>
+    <lede>AssemblyScript looks like TypeScript and compiles straight to fast WebAssembly. It is a different language, though, and your existing JavaScript won't run in it. Here is when that matters.</lede>
+    <actions>
+      <action to="compare-assemblyscript" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What AssemblyScript does well</heading>
+    <problem>Writing WebAssembly by hand, or in Rust, is a lot to ask of a TypeScript developer.</problem>
+    <passage>AssemblyScript compiles a variant of TypeScript ahead of time to WebAssembly with Binaryen, using WebAssembly's own types such as i32 and f64. There is no interpreter in the way.</passage>
+    <passage>For numeric kernels written for WebAssembly, it gives you small, fast modules in a syntax you already read.</passage>
+  </section>
+
+  <section id="differences">
+    <heading>A stricter language, not JavaScript</heading>
+    <problem>Code that relies on dynamic objects, closures or promises has nowhere to go in a language without them.</problem>
+    <passage>AssemblyScript has no union types but nullable classes, no closures that capture locals, no iterators, no Promises and no dynamic objects, and throwing aborts the program. It says that dynamicness is out by design.</passage>
+    <passage>tinyscript runs JavaScript as written, with its objects, closures, generators and promises, and uses TypeScript only as hints. Both end up as WebAssembly; only one runs the code you already have.</passage>
+    <claims>
+      <claim>
+        <statement>Dynamic JavaScript is out by design</statement>
+        <p>Closures that capture locals, iterators, Promises, prototypes and undeclared properties are not supported.</p>
+        <source href="https://www.assemblyscript.org/status.html">AssemblyScript, implementation status</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which tool fits the code they have.</problem>
+    <list>
+      <item><term>Use AssemblyScript when</term><text>you are writing new, typed code for WebAssembly and want it fast and small.</text></item>
+      <item><term>Use tinyscript when</term><text>you run JavaScript that already exists, or that users and models write, with its dynamic objects, closures and promises.</text></item>
+    </list>
+    <actions>
+      <action href="https://www.assemblyscript.org">Visit AssemblyScript</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

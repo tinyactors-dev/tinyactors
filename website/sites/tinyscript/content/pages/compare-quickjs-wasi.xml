@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-quickjs-wasi" path="/compare/quickjs-wasi/">
+  <title>tinyscript and quickjs-wasi · Compare</title>
+  <description>How tinyscript compares with quickjs-wasi, Vercel's snapshotable QuickJS-ng in WebAssembly: language, sandboxing, snapshots and bounding a call.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+
+  <hero>
+    <headline>tinyscript and quickjs-wasi</headline>
+    <lede>quickjs-wasi puts QuickJS-ng inside a WebAssembly sandbox and lets you snapshot it. It is what most people reach for when they want QuickJS on a server. Here is what that costs, and what tinyscript does instead.</lede>
+    <actions>
+      <action to="compare-quickjs-wasi" section="choose">Skip to the verdict</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </hero>
+
+  <section id="what">
+    <heading>What quickjs-wasi does well</heading>
+    <problem>QuickJS on a server needs a sandbox around it, and wiring one up by hand is fiddly work.</problem>
+    <passage>quickjs-wasi, from Vercel Labs, compiles QuickJS-ng to a WASI reactor of about 1.4 MB and drives it from TypeScript in Node.js, Deno, Bun or a browser. Each VM is its own WebAssembly instance, with no shared memory between VMs.</passage>
+    <passage>Because all of the engine's state lives in linear memory, a snapshot is a copy of that memory, and a restore writes it into a fresh instance. That is a neat trick, and it works today.</passage>
+    <claims>
+      <claim>
+        <statement>The whole VM in a snapshot</statement>
+        <p>A snapshot holds the runtime, context, all objects, the heap, atoms and pending promise jobs.</p>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/main/README.md">quickjs-wasi, README</source>
+      </claim>
+      <claim>
+        <statement>Deterministic when you override WASI</statement>
+        <p>It does no implicit file or network I/O; overriding clock_time_get and random_get fixes Date.now(), Math.random and crypto.</p>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/main/README.md">quickjs-wasi, README</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="differences">
+    <heading>Where tinyscript differs</heading>
+    <problem>Two engines in a row, a WebAssembly engine running an interpreter, pay twice for every instruction.</problem>
+    <passage>We built tinyscript so the sandbox is the engine itself: it only asks for a buffer and talks through messages, so nothing has to be wrapped around it. On native upstream QuickJS's own workloads, it retires fewer instructions on 17 of 18.</passage>
+    <passage>The trade is coverage. QuickJS-ng runs far more of the language than tinyscript does today, and quickjs-wasi runs anywhere WebAssembly does.</passage>
+    <table>
+      <head><cell>Question</cell><cell>quickjs-wasi</cell><cell>tinyscript</cell></head>
+      <row><cell>Language</cell><cell>QuickJS-ng, scripts only</cell><cell>62.9% of test262 in strict mode</cell></row>
+      <row><cell>Bounding a call</cell><cell>An interrupt that throws</cell><cell>Exact fuel; the call continues</cell></row>
+      <row><cell>Saving a run</cell><cell>Whole-VM snapshots between calls</cell><cell>Sessions saved as their values</cell></row>
+      <row><cell>Boundary</cell><cell>One WebAssembly instance per VM</cell><cell>A message interface in your process</cell></row>
+    </table>
+    <comparison src="../../data/instructions.json" rows="deadline calls reconnect reduction">
+      <caption>Instructions retired, counted by Callgrind on native builds: shorter is better. quickjs-wasi runs QuickJS-ng inside a WebAssembly engine, which these counts do not include. From <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">tinyscript's published results</link>.</caption>
+    </comparison>
+  </section>
+
+  <section id="choose">
+    <heading>Which one to choose</heading>
+    <problem>Most readers need one answer: which engine to try first.</problem>
+    <list>
+      <item><term>Use quickjs-wasi when</term><text>you need broad language coverage in a JavaScript or TypeScript host today, and snapshots between calls are enough.</text></item>
+      <item><term>Use tinyscript when</term><text>calls must pause on fuel and continue, the same code runs many times, and you embed from C or want no WebAssembly engine around the interpreter.</text></item>
+    </list>
+    <actions>
+      <action href="https://github.com/vercel-labs/quickjs-wasi">Visit quickjs-wasi</action>
+      <action to="compare">Compare every engine</action>
+    </actions>
+  </section>
+</page>

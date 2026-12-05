@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'json'
 require 'pathname'
+require 'set'
 require_relative '../../../kit/lib/kit'
 
 # tinyscript.tinyactors.dev on the site kit (website/kit/lib/kit.rb): what
@@ -70,14 +71,25 @@ module Tinyscript
       files = show.call('Makefile')[/^BENCHMARKS := (.+)$/, 1].split
       fail!("bench/RESULTS.md has #{rows.size} rows, the Makefile #{files.size} benchmarks") unless rows.size == files.size
       measured = results[/^At commit `([0-9a-f]+)`/, 1] or fail!('bench/RESULTS.md names no commit')
-      list = files.zip(rows).filter_map do |file, (name, tinyscript, quickjs)|
+      list = files.zip(rows).filter_map do |file, (name, tinyscript, quickjs, quickjs_ng)|
         source = show.call(file)
         next if source.include?('export function*')
 
         { id: File.basename(file, '.js'), name: name, source: source,
-          tinyscript: Integer(tinyscript.delete(',')), quickjs: Integer(quickjs.delete(',')) }
+          tinyscript: Integer(tinyscript.delete(',')), quickjs: Integer(quickjs.delete(',')),
+          quickjs_ng: Integer(quickjs_ng.delete(',')) }
       end
       { commit: commit, measured: measured, workloads: list }
+    end
+
+    # The pages' comparison of the instructions each engine retired
+    # (data/instructions.json, the kit's <comparison>): the workloads'
+    # counts, the fewer the better.
+    def instructions_file = root.join('data/instructions.json')
+
+    def instructions(data = workloads)
+      { better: 'lower', names: ['tinyscript', 'QuickJS', 'QuickJS-ng'],
+        rows: data[:workloads].map { |w| { id: w[:id], label: w[:name], values: [w[:tinyscript], w[:quickjs], w[:quickjs_ng]] } } }
     end
 
     def workloads!
@@ -85,22 +97,102 @@ module Tinyscript
       data = workloads
       workloads_file.write("#{JSON.pretty_generate(data)}\n")
       puts "tinyscript: #{data[:workloads].size} workloads in #{workloads_file.relative_path_from(root)}"
+      instructions_file.dirname.mkpath
+      instructions_file.write("#{JSON.pretty_generate(instructions(data))}\n")
+      puts "tinyscript: their counts in #{instructions_file.relative_path_from(root)}"
+    end
+
+    # How much of test262 tinyscript passes (data/test262.json, the kit's
+    # <progress>), as tinyscript's own run counts it (test262/run.sh): every
+    # test of annexB, built-ins, harness, intl402 and language at the commit
+    # test262/pin.txt names, but those flagged noStrict, raw or
+    # CanBlockIsTrue, run in strict mode; a test passes unless
+    # test262/expected-failures.txt lists it. The checkout is fetched into
+    # build/test262.
+    def test262_file = root.join('data/test262.json')
+    TEST262_AREAS = [['all', 'All of test262, in strict mode', nil], ['language', 'Language syntax and semantics', 'language'],
+                     ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
+                     ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
+    TEST262_SKIPPED = %w[noStrict raw CanBlockIsTrue].freeze
+
+    def test262
+      commit = spec['commit']
+      show = ->(path) { capture('git', 'show', "#{commit}:tinyscript/#{path}", chdir: Kit::REPO).then { |text, ok| ok ? text : fail!("#{path} is not in #{commit}:\n#{text}") } }
+      pin = show.call('test262/pin.txt').lines.to_h { |line| line.split(' ', 2).map(&:strip) }
+      checkout = build.join('test262')
+      head, ok = capture('git', 'rev-parse', 'HEAD', chdir: checkout) if checkout.join('.git').directory?
+      unless ok && head.strip == pin['commit']
+        checkout.mkpath
+        run('git', 'init', '-q', chdir: checkout)
+        capture('git', 'remote', 'add', 'origin', pin['repository'], chdir: checkout)
+        run('git', 'fetch', '-q', '--depth', '1', 'origin', pin['commit'], chdir: checkout)
+        run('git', 'checkout', '-q', '--force', 'FETCH_HEAD', chdir: checkout)
+      end
+      failing = show.call('test262/expected-failures.txt').lines.map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.to_set
+      tests = Dir.chdir(checkout.join('test')) { Dir.glob('{annexB,built-ins,harness,intl402,language}/**/*.js').reject { |path| path.end_with?('_FIXTURE.js') } }
+      run = tests.reject do |path|
+        front = checkout.join('test', path).read(encoding: 'UTF-8', invalid: :replace)[%r{/\*---(.*?)---\*/}m, 1].to_s
+        flags = front[/^flags:\s*\[([^\]]*)\]/, 1].to_s.split(',').map(&:strip)
+        flags.intersect?(TEST262_SKIPPED)
+      end
+      rows = TEST262_AREAS.map do |id, label, area|
+        here = area ? run.select { |path| path.start_with?("#{area}/") } : run
+        { id: id, label: label, done: here.count { |path| !failing.include?(path) }, of: here.size }
+      end
+      { test262: pin['commit'], tinyscript: commit, rows: rows }
+    end
+
+    # How much of the real-code gate passes (data/real-code.json): each
+    # library's selected tests and the corpus, as the specification's
+    # finding "real-code" records mise run real-code's last numbers.
+    def real_code_file = root.join('data/real-code.json')
+    REAL_CODE = [['zod', 'zod', /zod [0-9.]+, .*?(\d+) of (\d+) selected tests/],
+                 ['xstate', 'xstate', /xstate [0-9a-z.-]+, .*?(\d+) of (\d+) tests/],
+                 ['xstate-store', '@xstate/store', %r{@xstate/store [0-9a-z.-]+, .*?(\d+) of (\d+) test\b}],
+                 ['pi', "Pi's packages", /Pi's packages [0-9.]+.*?(\d+) of (\d+) tests/]].freeze
+
+    def real_code
+      finding = spec_file.read[%r{<finding name="real-code">(.*?)</finding>}m, 1] or fail!('the specification has no finding "real-code"')
+      finding = finding.gsub('&apos;', "'")
+      measured = finding[/at ([0-9a-f]{7,40})/, 1] or fail!('the finding "real-code" names no commit')
+      corpus = finding.match(/the corpus runs \d+ of \d+ on QuickJS-ng and (\d+) of (\d+) on Tinyscript/) or fail!('the finding "real-code" has no corpus count')
+      rows = [{ id: 'corpus', label: 'Real-world programs in the corpus', done: Integer(corpus[1]), of: Integer(corpus[2]) }]
+      REAL_CODE.each do |id, label, pattern|
+        match = finding.match(pattern) or fail!("the finding \"real-code\" has no test count for #{label}")
+        rows << { id: id, label: "#{label}: its own tests", done: Integer(match[1]), of: Integer(match[2]) }
+      end
+      { measured: measured, tinyscript: spec['commit'], rows: rows }
+    end
+
+    # Both progress files (mise run progress).
+    def progress!
+      { test262_file => test262, real_code_file => real_code }.each do |file, data|
+        file.dirname.mkpath
+        file.write("#{JSON.pretty_generate(data)}\n")
+        lead = data[:rows].first
+        puts "tinyscript: #{lead[:label]}: #{lead[:done]} of #{lead[:of]}, in #{file.relative_path_from(root)}"
+      end
     end
 
     # The content against this site's schema and the tokens against
     # theirs (the kit's), and the specification against its own schema.
     def sources
       spec!
-      super.merge(spec_schema => [spec_file])
+      super.merge(spec_schema => [spec_file], research_schema => [research_file])
     end
+
+    # The competitor research the comparison pages are written from, and
+    # the /compare/ index made from it (render/site.xsl).
+    def research_file = root.join('research/competitors.xml')
+    def research_schema = root.join('schema/research.xsd')
 
     # The stylesheet reads the specification (render/site.xsl).
     def transform_params
       spec!
-      ["--param=spec=#{spec_file.expand_path.to_s.then { |path| "file://#{path}" }}"]
+      ["--param=spec=file://#{spec_file.expand_path}", "--param=research=file://#{research_file.expand_path}"]
     end
 
-    def version_inputs = [root.join('render/site.xsl')]
+    def version_inputs = [root.join('render/site.xsl'), research_file]
 
     private
 

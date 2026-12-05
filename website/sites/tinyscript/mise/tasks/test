@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
-#MISE sources=["content/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE sources=["content/**/*", "data/**/*", "research/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
 #MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
@@ -41,6 +41,11 @@ puts "tinyscript: the reference lists #{rows} of #{features} features"
 
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
+failures << 'data/instructions.json is stale: mise run workloads' unless site.instructions_file.read == "#{JSON.pretty_generate(site.instructions)}\n"
+{ site.test262_file => site.test262, site.real_code_file => site.real_code }.each do |file, data|
+  failures << "#{file.relative_path_from(site.root)} is stale: mise run progress" unless file.file? && file.read == "#{JSON.pretty_generate(data)}\n"
+end
+puts 'tinyscript: the progress and comparison data are those of the pinned commit'
 playground = site.examples.join('playground')
 site.run('npm', 'ci', '--no-audit', '--no-fund', chdir: playground) unless playground.join('node_modules/.package-lock.json').file?
 out, ok = site.capture('node', 'main.mjs', chdir: playground)

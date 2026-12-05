@@ -17,7 +17,5 @@
 .bench__status { margin: 0; font: var(--type-body-sm); color: var(--fg-2); min-height: 1.5em; }
 .bench__results:has(tbody:empty) { display: none; }
 .bench__counted { font: var(--type-body-sm); color: var(--fg-2); border-top: 1px solid var(--border-1); padding-top: var(--space-4); }
+.bench__counted { display: grid; gap: var(--space-3); }
 .bench__counted p { margin: 0; }
-.bench__counted dl { margin: var(--space-3) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-6); }
-.bench__counted dt { font: var(--type-body-sm); color: var(--fg-3); }
-.bench__counted dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-18); color: var(--fg-1); font-variant-numeric: tabular-nums; }

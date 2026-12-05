@@ -1,0 +1,163 @@
+{
+  "better": "lower",
+  "names": [
+    "tinyscript",
+    "QuickJS",
+    "QuickJS-ng"
+  ],
+  "rows": [
+    {
+      "id": "scalar",
+      "label": "Numeric loop",
+      "values": [
+        72903466,
+        83279226,
+        155584112
+      ]
+    },
+    {
+      "id": "checksum",
+      "label": "Rolling 32-bit checksum with Math.imul",
+      "values": [
+        5115953,
+        6721892,
+        11917449
+      ]
+    },
+    {
+      "id": "calls",
+      "label": "Numeric loop with a helper",
+      "values": [
+        72903486,
+        156179616,
+        236884502
+      ]
+    },
+    {
+      "id": "reconnect",
+      "label": "Branching reconnect policy",
+      "values": [
+        221553748,
+        328454104,
+        576553938
+      ]
+    },
+    {
+      "id": "deadline",
+      "label": "Clamp a retry deadline with Math.min/max",
+      "values": [
+        31802378,
+        95503891,
+        155639727
+      ]
+    },
+    {
+      "id": "fragments",
+      "label": "Append status lines and branch from a saved header",
+      "values": [
+        2101759,
+        2601207,
+        3445453
+      ]
+    },
+    {
+      "id": "deduplicate",
+      "label": "Deduplicate message IDs within each batch",
+      "values": [
+        31287525,
+        35740038,
+        93969313
+      ]
+    },
+    {
+      "id": "offsets",
+      "label": "Track the last offset for each of 64 partitions",
+      "values": [
+        11287264,
+        13125404,
+        39035133
+      ]
+    },
+    {
+      "id": "recent",
+      "label": "Maintain a rolling total in a 16-sample latency buffer",
+      "values": [
+        6706295,
+        8699925,
+        15294250
+      ]
+    },
+    {
+      "id": "backlog",
+      "label": "Sum pending counts across live partition records",
+      "values": [
+        6013928,
+        8454660,
+        11364454
+      ]
+    },
+    {
+      "id": "policy",
+      "label": "Read inherited and overridden session retry delays",
+      "values": [
+        7040945,
+        7929299,
+        13001222
+      ]
+    },
+    {
+      "id": "callbacks",
+      "label": "Select a delivery policy for each event",
+      "values": [
+        4991776,
+        9702991,
+        14758176
+      ]
+    },
+    {
+      "id": "closures",
+      "label": "Advance a captured high-water mark per delivered offset",
+      "values": [
+        7274196,
+        10630073,
+        15740653
+      ]
+    },
+    {
+      "id": "reduction",
+      "label": "Fold delivered byte counts across telemetry batches",
+      "values": [
+        4079393,
+        4074794,
+        4068815
+      ]
+    },
+    {
+      "id": "requests",
+      "label": "Keep the latest cyclic request receipt per partition",
+      "values": [
+        27701751,
+        31491346,
+        44157837
+      ]
+    },
+    {
+      "id": "telemetry",
+      "label": "Decode telemetry frames and recover from invalid JSON",
+      "values": [
+        1280985,
+        2447149,
+        2153778
+      ]
+    },
+    {
+      "id": "dispatch",
+      "label": "Dispatch decoded telemetry event tags",
+      "values": [
+        44218969,
+        105763163,
+        196323913
+      ]
+    }
+  ]
+}
