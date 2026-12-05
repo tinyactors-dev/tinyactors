@@ -640,6 +640,9 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
         if (source->this_value && (program->script_entries || ta_script_source(program, i))) program->families = TA_FAMILY_ALL;
     }
     ta_note_proxy_names(program);
+    bool names_proxy = false;
+    for (uint32_t i = 0; i < compilation.source_count; ++i) names_proxy = names_proxy || program->sources[i]->names_proxy;
+    if (names_proxy && program->arity < 4) program->arity = 4; /* A trap's frame takes up to four arguments. */
     if ((program->dynamic_visitors || program->extended_visitors) && program->arity < 4) program->arity = 4;
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;

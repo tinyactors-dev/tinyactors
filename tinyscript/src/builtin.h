@@ -484,7 +484,7 @@ typedef struct {
  * when falsy, else a raw true (strict code); a construct's to a TypeError when not an object. */
 enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_TRAP_CONSTRUCT };
 /* A frame's return_mode for a setter: the value of TA_TRAP_GET, whose trap needs no conversion. */
-enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET };
+enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1 };
 
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the

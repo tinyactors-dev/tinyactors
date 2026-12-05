@@ -755,8 +755,17 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
     uint32_t native = op == TA_INTRINSIC_OBJECT_KEYS ? TA_NATIVE_STATIC_OBJECT_KEYS : op == TA_INTRINSIC_OBJECT_NAMES ?
         TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES : op == TA_INTRINSIC_OBJECT_SYMBOLS ? TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS :
         TA_NATIVE_STATIC_REFLECT_OWNKEYS;
-    return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_push_slot(state, ta_pack_value(TA_NATIVE, native)) &&
-        ta_push_slot(state, proxy) && ta_push(state, 1) && ta_call_native(state, (ta_native_frame){.width = 1, .counted = true});
+    uint32_t frames = state->frame_count;
+    if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_push_slot(state, ta_pack_value(TA_NATIVE, native)) ||
+        !ta_push_slot(state, proxy) || !ta_push(state, 1) || !ta_call_native(state, (ta_native_frame){.width = 1, .counted = true}))
+        return false;
+    /* The intrinsic answers an array's handle, the guest body an array: the frame that returns here converts. */
+    if (state->frame_count > frames) {
+        ta_frame_at(state, frames)->return_mode = TA_RETURN_HANDLE;
+        return true;
+    }
+    ta_binary64 answer = ta_pop_slot(state);
+    return ta_tag_kind(answer.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(answer)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
 /* A program's JSON.parse or JSON.stringify call: the live member once it is replaced

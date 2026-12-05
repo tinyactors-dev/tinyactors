@@ -530,6 +530,16 @@ warnerrorlog
     <file name="dates.js">console.log(["5", "0", "12", "13", "49", "50", "100", "2022", " 05 ", "012", "-5", "Sun Dec 04 2022", new Date(1670139203496).toDateString()].map(v =&gt; { const d = new Date(v); return isNaN(d) ? "NaN" : d.toISOString(); }).join(" "));</file>
     <command args="run --script dates.js"><stdout>2001-05-01T00:00:00.000Z 2000-01-01T00:00:00.000Z 2001-12-01T00:00:00.000Z NaN 2049-01-01T00:00:00.000Z 1950-01-01T00:00:00.000Z 0100-01-01T00:00:00.000Z 2022-01-01T00:00:00.000Z 2001-05-01T00:00:00.000Z NaN NaN 2022-12-04T00:00:00.000Z 2022-12-04T00:00:00.000Z</stdout></command>
   </case>
+  <case id="proxy-listing-library-image">
+    <description>Object.getOwnPropertyNames read by a computed key, in a program that links no wide visitor, runs the proxy's key listing in the library image's body and answers its keys.</description>
+    <file name="listing.js">export function main() { const p = new Proxy({ id: 1, total: 2 }, {}); const names = Object["get" + "OwnPropertyNames"]; return names(p).join(); }</file>
+    <command args="run listing.js"><stdout>"id,total"</stdout></command>
+  </case>
+  <case id="proxy-trap-width">
+    <description>A program whose own calls pass at most one argument still runs a get trap (target, key, receiver) and a set trap (target, key, value, receiver): naming Proxy makes its argument width at least four.</description>
+    <file name="traps.js">export function main() { const log = []; const p = new Proxy({}, { get: (t, k) =&gt; k, set(t, k, v, r) { log.push(k, v, r === p); return true; } }); p.total = 1; return log.join() + p.id; }</file>
+    <command args="run traps.js"><stdout>"total,1,trueid"</stdout></command>
+  </case>
   <case id="console-inspect">
     <description>console.log formats values as util.inspect does in Node (d-console-inspect): quoting, keys, holes, depth, circular references, class instances, functions and classes, getters, errors without a stack, -0 and bigints, one line or one entry a line, numbers in columns. The expected text is Node 22's.</description>
     <file name="inspect.js"><![CDATA[

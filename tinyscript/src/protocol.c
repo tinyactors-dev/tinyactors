@@ -687,7 +687,8 @@ void ta_library_source(ta_buffer *units)
         ta_library_text(units, name);
         ta_library_text(units, ",");
     }
-    ta_library_text(units, "String(x), Number(x)];");
+    /* Proxy links the proxy family's bodies (the Proxy internal methods, d-intrinsic-families). */
+    ta_library_text(units, "String(x), Number(x), Proxy];");
 }
 
 bool ta_build_visitors(const ta_tree_unit *unit, ta_program *p)

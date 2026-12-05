@@ -241,6 +241,7 @@ typedef struct {
     ta_literal_site *literals;
     bool names_search, names_regexp;
     bool this_value; /* It uses this other than as this.name: in a Script, the global object as a value. */
+    bool names_proxy; /* It names Proxy, whose traps take up to four arguments (target, key, value, receiver). */
     uint8_t families; /* The intrinsic families its text can reach (TA_FAMILY_*). */
     bool async_generator; /* It has an async generator: async function* or an async * method. */
     /* One past where it first names requestAsync (tinyscript:host's, whose promise needs the promise

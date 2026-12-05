@@ -171,6 +171,8 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
+    if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */
+        return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode == TA_TRAP_CONSTRUCT)
         return ta_object_type(ta_tag_kind(value.bits)) ? ta_push_slot(state, value) :
             ta_language_error(state, TA_ERROR_TYPEERROR, "'construct' on proxy: trap returned a value that is not an object");
