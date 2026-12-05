@@ -1144,4 +1144,19 @@ const Order = class Order extends Object { name() { return Order.name; } };
 console.log(made(() =&gt; class Payment extends Payment {}), made(() =&gt; class Refund extends (0, Refund) {}), new Order().name());
     </file>
     <command args="run heritage.js"><stdout>ReferenceError ReferenceError Order</stdout></command>
-  </case></cases>
+  </case>
+  <case id="derived-return-in-catching-try">
+    <description>A derived constructor checks its result once its body has ended, so no catch in it can catch the TypeError: a return in a try with a catch clause is refused by name until the check moves past the catch. A base class's is not refused.</description>
+    <file name="derived.js"><![CDATA[
+class Base {}
+class Order extends Base { constructor() { super(); try { return 0; } catch (e) { return; } } }
+console.log(typeof new Order());
+]]></file>
+    <file name="base.js"><![CDATA[
+class Payment { constructor() { try { return 0; } catch (e) {} } }
+console.log(typeof new Payment());
+]]></file>
+    <command args="run derived.js"><exit>failure</exit><contains stream="output">a return in a derived constructor's try with a catch clause</contains></command>
+    <command args="run base.js"><stdout>object</stdout></command>
+  </case>
+</cases>

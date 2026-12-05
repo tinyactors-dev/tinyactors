@@ -475,8 +475,29 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
 
 /* The function's result so far: the returns' common type, tagged where two differ (d-summaries).
  * A return through a finally keeps its value in a local until the finally has run. */
+/* Whether a return is in the body of a try statement that has a catch clause. */
+static bool ta_tree_return_caught(const ta_tree_lowering *lowering)
+{
+    for (uint32_t at = lowering->frame_count - 1; at-- > 0;) {
+        if (lowering->frames[at].symbol != TA_GRAMMAR_try_statement ||
+            lowering->frames[at + 1].symbol != TA_GRAMMAR_statement_block) continue;
+        tinyparse_tree_cursor_storage child = lowering->frames[at].node;
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        do if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_catch_clause) return true;
+        while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    }
+    return false;
+}
+
 static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    /* A derived constructor checks what it returns once its body has ended (10.2.2 [[Construct]]
+     * step 10), so a catch around the return cannot catch the TypeError; the check is made at the
+     * return (ta_tree_class_returns), inside the try, which a catch would wrongly catch. */
+    if (lowering->this_cell != 0 && !(lowering->body->lexical != NULL && lowering->body->lexical->arrow) &&
+        ta_tree_return_caught(lowering))
+        return ta_tree_unsupported(lowering, &frame->node, "a return in a derived constructor's try with a catch clause");
     /* A Script or a Module holds no return (ECMA-262 16.1.1, 16.2.1.1: [~Return]). */
     if (lowering->function == TA_RESOLVE_NONE || ta_tree_eval_code(lowering, false))
         return ta_tree_early_error(lowering, &frame->node, "return outside a function");
