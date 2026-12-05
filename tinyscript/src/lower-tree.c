@@ -284,6 +284,9 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next) {
         if (other == binding || !ta_equal(resolved->bindings[other].name, entry->name)) continue;
+        /* A parameter is declared first; a body's var or function of its name refers to it later. */
+        if (entry->kind == TA_BIND_PARAMETER && ta_tree_var_scoped(resolved->bindings[other].kind) &&
+            resolved->bindings[other].kind != TA_BIND_PARAMETER) continue;
         /* A lexical name declared twice, or beside a var, is an early error, not lowered yet; so is a
          * function declared twice in a block, where it is lexical (ECMA-262 14.2.1). */
         if (!ta_tree_var_scoped(entry->kind) || entry->kind == TA_BIND_PARAMETER || !ta_tree_var_scoped(resolved->bindings[other].kind) ||

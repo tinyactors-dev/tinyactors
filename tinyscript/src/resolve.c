@@ -288,6 +288,13 @@ static ta_inferred ta_inferred_name(const ta_resolve_walk *walk, ta_grammar_symb
     return ta_key_name(walk, cursor, key == TA_GRAMMAR_FIELD_key || key == TA_GRAMMAR_FIELD_property);
 }
 
+static uint32_t ta_field_end(const ta_resolve_walk *walk, ta_grammar_field field)
+{
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    return ta_goto_field(walk->request->syntax, cursor, field) ? tinyparse_tree_cursor_end_byte(cursor) : 0;
+}
+
 static uint32_t ta_field_start(const ta_resolve_walk *walk, ta_grammar_field field)
 {
     tinyparse_tree_cursor_storage storage = walk->storage;
@@ -834,6 +841,7 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
                 view->symbol == TA_GRAMMAR_method_definition ? TA_FORM_METHOD : TA_FORM_NONE;
             *fn = (ta_resolved_function){.start = view->start, .end = view->end, .symbol = (uint16_t)view->symbol,
                 .form = form, .parameters = ta_field_start(walk, TA_GRAMMAR_FIELD_parameters),
+                .parameters_end = ta_field_end(walk, TA_GRAMMAR_FIELD_parameters),
                 .inferred_name = name.start, .computed_name = name.computed, .has_inferred_name = name.found,
                 .parent = walk->function, .scope = out->scope_count};
         } else index = walk->functions_seen++;
@@ -884,13 +892,21 @@ bool ta_resolve_same_name(ta_bytes left, ta_bytes right)
     return left_at == left.length && right_at == right.length;
 }
 
-/* The binding a name finds from the current scope outward, or TA_RESOLVE_NONE. */
-static uint32_t ta_lookup(const ta_resolve_walk *walk, ta_bytes name)
+/* The binding a name at offset finds from the current scope outward, or TA_RESOLVE_NONE. In a
+ * function's formal parameters only its parameters (and its own name) are in its scope: its body's
+ * declarations are in environments the parameter list does not see (10.2.11 steps 27 and 28). */
+static uint32_t ta_lookup(const ta_resolve_walk *walk, ta_bytes name, uint32_t at)
 {
     const ta_resolved_source *out = walk->out;
-    for (uint32_t scope = walk->scope; scope != TA_RESOLVE_NONE; scope = out->scopes[scope].parent)
-        for (uint32_t b = out->scopes[scope].first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
-            if (ta_resolve_same_name(out->bindings[b].name, name)) return b;
+    for (uint32_t scope = walk->scope; scope != TA_RESOLVE_NONE; scope = out->scopes[scope].parent) {
+        const ta_resolved_scope *entry = &out->scopes[scope];
+        bool in_parameters = entry->kind == TA_SCOPE_FUNCTION && entry->function != TA_RESOLVE_NONE &&
+            out->functions[entry->function].scope == scope && out->functions[entry->function].parameters != 0 &&
+            at >= out->functions[entry->function].parameters && at < out->functions[entry->function].parameters_end;
+        for (uint32_t b = entry->first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
+            if (ta_resolve_same_name(out->bindings[b].name, name) &&
+                (!in_parameters || out->bindings[b].kind == TA_BIND_PARAMETER || out->bindings[b].kind == TA_BIND_SELF)) return b;
+    }
     return TA_RESOLVE_NONE;
 }
 
@@ -958,7 +974,7 @@ static void ta_visit_private(ta_resolve_walk *walk, const ta_node_view *view)
         return;
     }
     /* The declaring key; a second accessor's key refers to the name its pair declared. */
-    uint32_t binding = ta_lookup(walk, name);
+    uint32_t binding = ta_lookup(walk, name, view->start);
     if (key && binding != TA_RESOLVE_NONE && out->bindings[binding].start == view->start) return;
     uint32_t index = out->reference_count++;
     out->references[index] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
@@ -1004,13 +1020,13 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
      * declaration names the function's variable, but its initializer and a for-in's or for-of's
      * turns write the parameter, which the identifier refers to as well. */
     if (declared == 1 + TA_BIND_VAR) {
-        uint32_t caught = ta_lookup(walk, ta_node_text(walk, view));
+        uint32_t caught = ta_lookup(walk, ta_node_text(walk, view), view->start);
         if (caught != TA_RESOLVE_NONE && out->bindings[caught].kind == TA_BIND_CATCH && !out->bindings[caught].pattern)
             out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = caught, .function = walk->function};
         return;
     }
     if (declared != TA_CONTEXT_NONE || view->symbol != TA_GRAMMAR_identifier || ta_label(view)) return;
-    uint32_t binding = ta_lookup(walk, ta_node_text(walk, view));
+    uint32_t binding = ta_lookup(walk, ta_node_text(walk, view), view->start);
     uint32_t index = out->reference_count++;
     out->references[index] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
     if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)

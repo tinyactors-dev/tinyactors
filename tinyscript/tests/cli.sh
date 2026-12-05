@@ -1283,11 +1283,21 @@ test "$("$binary" run tests/parameter-closures.js)" = 0
 printf '%s\n' 'function f(a = 1) { "use strict"; return a; }' > "$scratch/strict-defaults.js"
 if "$binary" run --script "$scratch/strict-defaults.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'strict-defaults.js:1:[0-9]*: syntax error: "use strict" in a function with non-simple parameters' "$scratch/error"
-for source in 'function f(x, g = () => x) { var x = 2; return g(); }' 'function f(g = () => y) { var y = 1; return g(); }'; do
-    printf '%s\n' "$source" > "$scratch/parameter-scope.js"
-    if "$binary" run --script "$scratch/parameter-scope.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q 'outside the supported profile: a ' "$scratch/error"
-done
+# The parameters' scope: the body's declarations are not visible from it; a body var of a parameter's
+# name is a second binding starting with its value.
+cat > "$scratch/parameter-scope.js" <<'SOURCE'
+let rate = "outer";
+function price(read = () => rate) { var rate = 1; return read(); }
+function total(amount, read = () => amount, write = (value) => { amount = value; }) {
+    var amount;
+    const before = amount;
+    write(5);
+    amount = 7;
+    return [before, amount, read()].join();
+}
+console.log(price(), total(1));
+SOURCE
+test "$("$binary" run --script "$scratch/parameter-scope.js")" = 'outer 1,7,5'
 # ++ and -- through parentheses and assertions; a computed key converted once for a read and a
 # write of one reference (o[k]++, o[k] += v, o[k] ||= v), after a null base throws; an update of
 # this, a call or eval is a SyntaxError (p1-lower-expressions).

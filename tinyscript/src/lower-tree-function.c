@@ -542,26 +542,14 @@ static bool ta_tree_own_default(ta_tree_lowering *lowering, const tinyparse_tree
     }
 }
 
-/* Whether the formal parameters (under the cursor) read the names they would read in the scope
- * ECMA-262 10.2.11 gives them. The parameters and the body's top level are one scope here, while
- * with expressions in the parameters the body's var and function declarations are in an
- * environment of their own (step 28), which the parameter list does not see: a name the body
- * declares, read from the list (a default or a closure in one), would find the outer binding, and
- * a body's var of a parameter's name is a second binding, starting with the parameter's value. A
- * parameter read in its own or a later parameter (from a closure called early, or directly) is
- * in its dead zone. Each is refused, by name, until the parameters get a scope of their own. */
+/* Whether the formal parameters (under the cursor) read their parameters where ECMA-262 10.2.11
+ * lets them: a parameter read in its own or a later parameter is in its dead zone; directly, it
+ * throws; from a closure, it reads the parameter's cell, initialized when the list reaches it. The
+ * body's declarations are not in the list's scope (resolve's ta_lookup). */
 static bool ta_tree_parameter_scope(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *list)
 {
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t scope = resolved->functions[lowering->function].scope;
-    for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
-        if (resolved->bindings[binding].kind == TA_BIND_PARAMETER) continue;
-        for (uint32_t other = resolved->scopes[scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
-            if (resolved->bindings[other].kind == TA_BIND_PARAMETER &&
-                ta_equal(resolved->bindings[other].name, resolved->bindings[binding].name))
-                return ta_tree_unsupported(lowering, list,
-                    "a body's var of a parameter's name beside parameter expressions is not lowered yet");
-    }
     tinyparse_tree_cursor_storage parameter = *list;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameter;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
@@ -569,9 +557,9 @@ static bool ta_tree_parameter_scope(ta_tree_lowering *lowering, const tinyparse_
         uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
         for (uint32_t i = ta_tree_first_reference(resolved, start); i < resolved->reference_count && resolved->references[i].start < end; ++i) {
             uint32_t binding = resolved->references[i].binding;
-            if (binding == TA_RESOLVE_NONE || resolved->bindings[binding].scope != scope) continue;
-            if (resolved->bindings[binding].kind != TA_BIND_PARAMETER)
-                return ta_tree_unsupported(lowering, list, "a parameter expression naming a body's declaration is not lowered yet");
+            /* Resolve finds no body declaration from here (ta_lookup): a parameter, or the function's own name. */
+            if (binding == TA_RESOLVE_NONE || resolved->bindings[binding].scope != scope ||
+                resolved->bindings[binding].kind != TA_BIND_PARAMETER) continue;
             if (resolved->bindings[binding].start > resolved->references[i].start && !ta_tree_dead_read(lowering, i))
                 return ta_tree_unsupported(lowering, list, "too many parameters read in their dead zone");
         }
@@ -664,6 +652,44 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
         ++index;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return index == source->parameter_count;
+}
+
+/* A body's var or function of a parameter's name, beside non-simple parameters, is a second binding
+ * that starts with the parameter's value (10.2.11 step 28.f.i.4): a closure the parameter list made
+ * keeps the parameter's cell, and the body's code, which refers to the name by the same binding,
+ * reads and writes a new cell holding its value from here on. */
+static bool ta_tree_parameter_environment(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
+{
+    if (lowering->parameter_zone == UINT32_MAX) return true;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t scope = resolved->functions[lowering->function].scope;
+    for (uint32_t parameter = resolved->scopes[scope].first_binding; parameter != TA_RESOLVE_NONE;
+         parameter = resolved->bindings[parameter].next) {
+        if (resolved->bindings[parameter].kind != TA_BIND_PARAMETER || !resolved->bindings[parameter].captured) continue;
+        bool redeclared = false;
+        for (uint32_t other = resolved->scopes[scope].first_binding; other != TA_RESOLVE_NONE && !redeclared;
+             other = resolved->bindings[other].next) {
+            if (!ta_equal(resolved->bindings[other].name, resolved->bindings[parameter].name)) continue;
+            if (resolved->bindings[other].kind == TA_BIND_FUNCTION)
+                return ta_tree_unsupported(lowering, body, "a body's function of a captured parameter's name is not lowered yet");
+            redeclared = resolved->bindings[other].kind == TA_BIND_VAR;
+        }
+        ta_tree_local *local = NULL;
+        for (uint32_t i = 0; i < lowering->local_count; ++i)
+            if (lowering->locals[i].binding == parameter) local = &lowering->locals[i];
+        if (!redeclared || local == NULL || !local->cell) continue;
+        ta_function *function = lowering->body->function;
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot >= TA_MAX_LOCALS) return false;
+        function->local_types[function->local_count++] = TA_BOOLEAN;
+        uint32_t handle = ta_tree_cell_handle(lowering, local->slot);
+        uint32_t value = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ,
+            .type = TA_DYNAMIC, .arguments = {&handle, 1}});
+        ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot,
+            .variable = TA_BOOLEAN, .value = ta_tree_cell_new(lowering, value)}));
+        local->slot = slot;
+    }
+    return !lowering->ir.failed;
 }
 
 /* A frame local of the given type, after the locals so far; UINT32_MAX when the frame is full. */
@@ -816,6 +842,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     if (start_first && !ta_tree_generator_start(lowering, prologue)) return false;
     if (!ta_tree_arguments_object(lowering, body, prologue)) return false;
     if (!ta_tree_parameters(lowering, body, prologue)) return false;
+    if (!ta_tree_parameter_environment(lowering, body, prologue)) return false;
     if (!start_first && !ta_tree_generator_start(lowering, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {

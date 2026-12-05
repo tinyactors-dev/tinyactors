@@ -91,6 +91,7 @@ typedef struct {
     uint16_t symbol;
     uint8_t form; /* TA_FORM_FUNCTION, _ARROW, _DECLARATION, _METHOD; TA_FORM_NONE for a class field or static block. */
     uint32_t parameters; /* Start byte of the formal parameters, 0 for none. */
+    uint32_t parameters_end; /* End byte of the formal parameters, 0 for none. */
     uint32_t inferred_name; /* Start byte of the name it gets from where it is assigned (named evaluation), */
     bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
     bool has_inferred_name;
