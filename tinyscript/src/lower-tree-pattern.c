@@ -1112,6 +1112,9 @@ uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_colle
     if (guarded == 0) return 0;
     uint32_t built = ta_ir_box(ir, ta_pattern_get(&walk, sink.local, kind), walk.site);
     uint32_t slow = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){made, opened, guarded, built}, 4}});
+    /* The walk's locals given back, as a destructuring's are: the collection's value is read above,
+     * so a later expression may take them (c21f865d kept them for the rest of the function). */
+    ta_pattern_done(&walk, true);
     return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = fast,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&request->fast, 1}}),
         .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow, 1}})});

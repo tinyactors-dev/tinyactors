@@ -72,6 +72,13 @@ test "$("$binary" run "$scratch/blocks.js")" = '7 399'
 { echo 'function sum(t) {'; i=0; while [ $i -lt 300 ]; do echo "const x$i = t + $i;"; i=$((i + 1)); done
   echo 'return x0 + x299; }'; echo 'console.log(sum(1));'; } > "$scratch/locals.js"
 "$binary" run "$scratch/locals.js" 2>&1 | grep -q 'a function needs more than 256 locals'
+# Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function,
+# and a module of 120 statements and declarations each making a Set, fit in 256 locals.
+{ echo 'function many() { let n = 0;'; for i in $(seq 100); do echo "{ const s = new Set([$i, 0]); n += s.size; }"; done; echo 'return n; }'
+  for i in $(seq 60); do echo "console.log(new Set([$i, 0]).size);"; echo "const s$i = new Set([$i, $i]).size;"; done
+  echo 'console.log(many(), s60);'; } > "$scratch/temporaries.js"
+test "$("$binary" run "$scratch/temporaries.js" | tail -1)" = '200 1'
+test "$("$binary" run "$scratch/temporaries.js" | grep -c '^2$')" = 60
 test "$("$binary" run tests/call-depth.js)" = '64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200'
 test "$("$binary" run tests/language-core.js)" = 0
 test "$("$binary" run tests/tree-statements.js)" = 0

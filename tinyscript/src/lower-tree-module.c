@@ -489,10 +489,14 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
         lowering->has_refused = true;
         return false;
     }
-    uint32_t height = lowering->value_count;
+    uint32_t height = lowering->value_count, taken = lowering->taken_count;
     if (!ta_tree_lower(lowering, node)) return false;
     for (uint32_t i = height; i < lowering->value_count; ++i) ta_ir_attach(&lowering->ir, walk->root, lowering->values[i]);
     lowering->value_count = height;
+    /* A module statement's temporaries, as a statement's in a block (ta_tree_close): the next
+     * statement may take them, so a module of many calls does not run out of locals. A using
+     * declaration's are held to the module's end. */
+    if (!ta_tree_keeps_resources(lowering, node)) ta_tree_give_back(lowering, taken);
     return true;
 }
 

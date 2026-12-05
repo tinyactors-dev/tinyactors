@@ -352,6 +352,11 @@ uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type);
 /* A completion local's write of value: undefined for a statement of no value (ta_tree_completes). */
 uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value);
+/* The temporaries taken since lowering->taken_count was taken, given back as spares. */
+void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken);
+/* Whether a declaration at node keeps what it holds past its end: a using or await using
+ * declaration, whose resources are disposed of when its block or module ends. */
+bool ta_tree_keeps_resources(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 uint32_t ta_tree_token_start(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
 /* Moves to the node's first child that is no comment or space: a key's leaf after a comment in it.
  * False, unmoved, when it has none. */

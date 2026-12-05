@@ -553,21 +553,38 @@ uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
     return slot;
 }
 
+/* Whether a declaration keeps what it holds past its end: a using or await using declaration, whose
+ * resources are disposed of when its block ends. */
+bool ta_tree_keeps_resources(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_lexical_declaration) return false;
+    tinyparse_tree_cursor_storage first = *node;
+    if (!ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&first)) return true;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&first);
+    return symbol == TA_GRAMMAR_kw_using || symbol == TA_GRAMMAR_kw_await;
+}
+
 /* Whether a frame's statement gives back its temporaries when it closes: an expression, return,
- * throw or compound statement of a statement list, whose temporaries nothing after it reads. */
+ * throw or compound statement of a statement list, a let, const or var declaration there (not using)
+ * or an export, whose temporaries nothing after it reads (its bindings are locals or module bindings). */
 static bool ta_tree_statement_scoped(const ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return false;
-    uint16_t symbol = lowering->frames[lowering->frame_count - 1].symbol;
+    const ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
+    uint16_t symbol = frame->symbol;
     uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    bool declaration = (symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_variable_declaration) &&
+        !ta_tree_keeps_resources(lowering, &frame->node);
+    /* An export of a declaration or a value at a module's top: the same, its bindings module bindings. */
+    bool exported = symbol == TA_GRAMMAR_export_statement;
     /* A compound statement's temporaries (a loop's iterator, a try's completion) are dead after it,
-     * as an expression statement's are; a declaration's are not (a using declaration's disposal). */
+     * as an expression statement's are; a using declaration's are kept for its disposal. */
     return (symbol == TA_GRAMMAR_expression_statement || symbol == TA_GRAMMAR_return_statement ||
             symbol == TA_GRAMMAR_throw_statement || symbol == TA_GRAMMAR_if_statement ||
             symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_while_statement ||
             symbol == TA_GRAMMAR_do_statement || symbol == TA_GRAMMAR_try_statement ||
             symbol == TA_GRAMMAR_switch_statement || symbol == TA_GRAMMAR_labeled_statement ||
-            symbol == TA_GRAMMAR_statement_block) &&
+            symbol == TA_GRAMMAR_statement_block || declaration || exported) &&
         (parent == TA_GRAMMAR_statement_block || parent == TA_GRAMMAR_program || parent == TA_GRAMMAR_switch_case ||
          parent == TA_GRAMMAR_switch_default);
 }
@@ -656,6 +673,13 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
         lowering->taken_count = frame->taken;
     }
     return true;
+}
+
+void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken)
+{
+    for (uint32_t i = taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
+        lowering->spare[lowering->spare_count++] = lowering->taken[i];
+    if (taken < lowering->taken_count) lowering->taken_count = taken;
 }
 
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
