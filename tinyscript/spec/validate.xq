@@ -63,7 +63,7 @@ declare function local:ir-tree-errors($container as element(), $root) as element
   let $types := $root/export-abi/type/@name ! string(.)
   let $valued := $ir/representation[@name != 'handle']/@name ! string(.)
   let $simple := $root/instructions/instruction[@operand = 'none']/@name ! string(.)
-  let $literal := '^(-?[0-9]+|TA_[A-Z0-9_]+)$'
+  let $literal := '^(-?[0-9]+|0x[0-9a-f]+|TA_[A-Z0-9_]+( \+ TA_[A-Z0-9_]+)?)$'
   let $parameters := $container/parameter
   let $locals := $container/local/@name ! string(.)
   let $tree := $container/*[not(self::about or self::parameter or self::local)]/descendant-or-self::*
@@ -96,7 +96,7 @@ declare function local:ir-tree-errors($container as element(), $root) as element
        or exists($element/@*[not(starts-with(., '$')) and not(
             if (local-name() = 'opcode') then . = $simple
             else if (local-name() = 'intrinsic') then . = $root/wasm-intrinsics/intrinsic/@name
-            else if (local-name() = ('type', 'tag', 'variable')) then . = ($valued, $types)
+            else if (local-name() = ('type', 'variable') or (local-name() = 'tag' and $element/self::i64_const)) then . = ($valued, $types)
             else if (local-name() = 'local') then matches(., $literal) or . = $locals
             else if (local-name() = 'label') then true()
             else matches(., $literal))])
@@ -146,7 +146,7 @@ declare function local:ir-errors($root) as xs:string* {
   let $instructions := $root/instructions/instruction
   let $simple := $instructions[@operand = 'none']/@name ! string(.)
   let $names := ($representations/@name, $operands/@name, $kinds/@name, $ir/fragment/@name) ! string(.)
-  let $literal := '^(-?[0-9]+|TA_[A-Z0-9_]+)$'
+  let $literal := '^(-?[0-9]+|0x[0-9a-f]+|TA_[A-Z0-9_]+( \+ TA_[A-Z0-9_]+)?)$'
   return (
     (for $name in distinct-values($names) where count($names[. = $name]) gt 1 or $name = ('box', 'use', 'repeat', 'when', 'unless', 'local_run')
      return 'An IR name is spelled twice or reserved: ' || $name),

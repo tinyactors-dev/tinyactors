@@ -438,7 +438,7 @@ and `spec/validate.xq` checks each declaration first.
 | the grammar's symbol and field enums | the grammar | being built (`p1-tree`) |
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| the drivers (`ta_driver_*` in `build/ir.inc`; the descriptor, own-value and iterable drivers so far, the others moving one by one in `p1-drivers`) | the specification, as IR written in XML | `spec/ir.xsl` |
+| the drivers (`ta_driver_*` in `build/ir.inc`; the descriptor, own-value, iterable and coercion drivers so far (the coercion adapters are put together from fragments in `lower-protocol.c`), the others moving one by one in `p1-drivers`) | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
 | the static calls the lowering inlines (`Object.keys`, `BigInt.asIntN`, ...) and the instructions an inlined branch body may hold (`build/instructions.inc`) | the specification's members and instructions | `spec/instructions.xsl` |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
