@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 68e49250 of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
+  <about>tinyscript's work packets at commit 41f6664c of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -673,6 +673,7 @@
         <item>A return at the top level of an SCXML script is an early error (w3c 277, 487, 528); a LIMIT with an empty message on 10 TypeScript type-only xstate transcripts gets its message.</item>
         <item>package.json subpath imports: xstate's packages/core/src stops at import isDevelopment from '#is-development' ("import must name a supplied relative JS or TS file"); resolve # specifiers through the package's imports field, with its conditions (found by p2-parameter-properties, 2026-12-05).</item>
         <item>A conditions list on the compile request (the matched package.json conditions, default "import", "default") once a host needs others: Workers-style hosts match "workerd" and "worker" (d-subpath-imports).</item>
+        <item>Bare specifiers resolved as Node's ES module resolution, per d-bare-specifiers, tested on a scratch project whose node_modules links Pi's packages from corpus/vendor (found running Pi's dist entries, 2026-12-05).</item>
       </list>
       <list label="Done when">
         <item>suite: as p1-lower-expressions, with no function lowered by the old compiler.</item>
@@ -696,6 +697,8 @@
         <item>Helpers: one helper per job across lower-tree*.c (super places, yield and await checks, message interning, cleanup entries); delete the duplicates and move shared ones to lower-tree.c with their declarations in lower-tree.h.</item>
         <item>Guidance: a skill, .agents/skills/tinyscript-lowering, for any agent changing the compiler: how a construct is lowered (resolve pass, row table, handler), which files are generated from which spec element or grammar (the table in docs/compiler.md, kept as its one source), how to add a fragment, an intrinsic or a generated table instead of hand IR, the refusal rules (right or refused, UNSUPPORTED naming the construct, LIMIT naming the bound, INVALID for early errors), the no-limits rule, and the fast gate; AGENTS.md points at it. Each lower-tree*.c opens with a comment naming the generated files it uses, their spec sources and the skill.</item>
         <item>Check: the coverage tests (tests/cli.sh, the test262 slices touched this wave, W3C 191/191) give the same results before and after, and Callgrind's workloads move by no more than d-executor-cost allows.</item>
+        <item>Guest call depth: TA_FRAME_DEPTH (src/runtime.h:12) keeps 128 frames inline in each invocation and a guest call takes two, so recursion deeper than 63 calls is LIMIT. Frames grow on demand past a small inline set, so an idle session pays nothing more, up to a configured depth; past it the guest gets a catchable RangeError, as engines throw (repro: function f(n){ return n === 0 ? 0 : 1 + f(n-1) } f(64); found by grammar-census, 2026-12-05).</item>
+        <item>The compilation workspace: zod's v4/locales (nl.js, nn.js: "functions exceed compilation workspace"; no.js: "resolve tables exceed workspace", binding.c ta_reserve_closure and the resolve tables) stop about 80 modules into zod. The workspace grows with the program instead (d-compile-memory), and the xstate and zod transcripts go past it (found by functions-classes, 2026-12-05).</item>
       </list>
       <list label="Done when">
         <item>command: No fixed bound in src/lower-tree*.c, resolve.c, binding.c or hints.c that a program can reach without a decision; each remaining limit is LIMIT naming itself, with a test at ten times its old value; no ta_equal against a literal name in the lowering outside generated tables; the skill exists and every lower-tree*.c names its generated sources.</item>
@@ -1200,6 +1203,7 @@
         <item>Done so far (90d204e2 to daa9852f): console with any number of arguments, Uint8Array, DOMException with atob and btoa, TextEncoder and TextDecoder (UTF-8, UTF-16LE and UTF-16BE); WPT base64 80/80 and encoding labels 4/40 with the other 36 listed. Left in this packet: URL and URLSearchParams (urltestdata is pinned in wpt/pin.txt), structuredClone, AbortController and AbortSignal, Headers, Request and Response, and the replay drivers' globals; and two refusals of its own: Object.create(DOMException.prototype).toString() reads the accessor instead of throwing, and a TextDecoder option that is an accessor ({get fatal() { return true }}) is refused.</item>
         <item>WPT's testharness-based encoding tests (textdecoder-fatal, streaming, encodeInto .any.js) once ArrayBuffer and the other typed arrays exist: they need testharness.js; tests/encoding.js covers their cases meanwhile.</item>
         <item>The replay drivers give a program setTimeout, TextEncoder, TextDecoder and console.warn as the CLI does, so mise run real-code's tests that QuickJS-ng's host runs today run on both (a third of Pi's entries need them).</item>
+        <item>performance.now() and performance.timeOrigin through the host's clock effect, as Date.now (d-date-policy, d-web-platform; repro: performance.now() is a ReferenceError; Pi's pi-telemetry dist/memory.js:14, found 2026-12-05).</item>
       </list>
       <list label="Done when">
         <item>suite: The pinned WPT data files pass, except listed failures.</item>
@@ -1276,6 +1280,7 @@
         <item>Proper tail calls (ECMA-262 15.10, strict mode) are not implemented: coalesce/tco-pos-*, logical-*/tco-right and the other tco tests exceed resource limits (found by p1-lower-expressions, 2026-12-05). Decide whether to implement them (the interpreter's call path and its frames) or list the tco tests as a deviation with that reason; no engine but JavaScriptCore ships them.</item>
         <item>Reflect.construct as a value (not a direct call) is refused: a native is needed (d-effect-natives; 49a5b160 lowers the call form).</item>
         <item>BigInt64Array and BigUint64Array: a typed array element read that may allocate, for BigInt elements. ta_exotic_index and ta_record_own (object.c) are const reads that cannot allocate, and a BigInt element needs a heap object. The design belongs to whoever owns property reads; until then both stay planned globals (found by planned-globals after 597da6de, 2026-12-05).</item>
+        <item>Map, Set, WeakMap and WeakSet constructors take any iterable through the iterator protocol, not only an array, a collection of their kind or a string (repro: new Set(new Set([1]).values()), a generator, Map.prototype.entries(); Pi's pi-schema; found 2026-12-05).</item>
       </list>
       <list label="Done when">
         <item>suite: test262's tests of each pass in strict mode, except listed failures.</item>
