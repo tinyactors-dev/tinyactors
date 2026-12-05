@@ -1,5 +1,5 @@
-/* Bytes per SCXML session: Tinyscript's SCXML adapter (tests/scxml.c,
- * included whole so its datamodel is measured as it is) against
+/* Bytes per SCXML session: Tinyscript's SCXML adapter (tests/scxml-datamodel.c,
+ * through its header, tests/scxml.c included for its compiler) against
  * tinyactors-core's QuickJS "ecmascript" datamodel, in the same system,
  * the same chart and the same harness.
  *
@@ -31,6 +31,7 @@
 #define main ta_memory_adapter_main
 #include "../../tests/scxml.c"
 #undef main
+#include "tinyscript.h"
 #include <tinyactors/datamodel_ecmascript.h>
 #include "quickjs.h"
 #include "count.h"
@@ -49,7 +50,7 @@ enum {
 };
 static const char *const memory_entry_names[MEMORY_ENTRIES] = {
     "create", "init_data", "bind_event", "evaluate", "capture", "release", "other"};
-enum { MEMORY_MAX_FIELDS = 8, MEMORY_MAX_PROCESSORS = 8, MEMORY_BATCH = 4096 };
+enum { MEMORY_MAX_FIELDS = 8, MEMORY_MAX_PROCESSORS = 8, MEMORY_BATCH = 4096, MEMORY_SCRATCH = 512 * 1024 };
 
 typedef struct {
     int64_t engine, heap;
@@ -69,13 +70,19 @@ typedef struct {
 
 static memory_measure measured;
 
+/* The adapter whose sessions are measured (Tinyscript only). */
+static ta_scxml_datamodel *measured_adapter;
+
+static struct ta_tinyscript_invocation *memory_realm(uint64_t instance) {
+    return ta_scxml_datamodel_realm(measured_adapter, instance);
+}
+
 static int64_t memory_engine(uint64_t instance) {
     if (measured.engine == MEMORY_QUICKJS)
         return (int64_t)(ta_datamodel_ecmascript_heap_bytes(measured.ecmascript) +
                          2 * sizeof(size_t) * ta_datamodel_ecmascript_heap_blocks(measured.ecmascript));
-    if (!instance) return 0;
-    const chart_instance *session = (const chart_instance *)(uintptr_t)instance;
-    return session->realm ? (int64_t)ta_memory_realm_bytes(session->realm) : 0;
+    const struct ta_tinyscript_invocation *realm = instance ? memory_realm(instance) : NULL;
+    return realm ? (int64_t)ta_memory_realm_bytes(realm) : 0;
 }
 
 static memory_mark memory_mark_now(uint64_t instance) {
@@ -101,8 +108,7 @@ static ta_status memory_create(void *datamodel, const ta_datamodel_start *start,
     else {
         memory_mark_add(MEMORY_CREATE, before, *out);
         if (measured.counting) {
-            chart_instance *session = (chart_instance *)(uintptr_t)*out;
-            measured.workspace_reserved += (int64_t)ta_memory_realm_reserved(session->realm);
+            measured.workspace_reserved += (int64_t)ta_memory_realm_reserved(memory_realm(*out));
         }
     }
     if (measured.counting && measured.instance_count < measured.instance_capacity)
@@ -291,7 +297,7 @@ static memory_blocks_sample memory_blocks_now(const memory_options *options) {
     sample.free = (int64_t)info.fordblks;
     if (options->engine != MEMORY_TINYSCRIPT) return sample;
     for (size_t i = 0; i < measured.instance_count; ++i) {
-        ta_memory_blocks one = ta_memory_realm_blocks(((chart_instance *)(uintptr_t)measured.instances[i])->realm);
+        ta_memory_blocks one = ta_memory_realm_blocks(memory_realm(measured.instances[i]));
         sample.blocks.record += one.record;
         sample.blocks.main += one.main;
         sample.blocks.live += one.live;
@@ -335,14 +341,8 @@ static ta_payload memory_payload(const memory_options *options, memory_host *hos
         return ta_datamodel_ecmascript_payload_from_cbor(host->datamodel, cbor, &payload) == TA_OK
                    ? payload : 0;
     }
-    message_data *message = malloc(sizeof *message + cbor.length);
-    if (!message) return 0;
-    memcpy(message->bytes, cbor.pointer, cbor.length);
-    message->size = cbor.length;
-    message->dom_size = 0;
-    message->refs = 1;
-    ++((observation *)host->datamodel)->live_payloads;
-    return (uintptr_t)message;
+    ta_payload payload = 0;
+    return measured.inner->from_wire(host->datamodel, cbor, &payload) == TA_OK ? payload : 0;
 }
 
 static int memory_send(const memory_options *options, memory_host *host, uint32_t actor) {
@@ -433,7 +433,7 @@ int main(int argc, char **argv) {
     if (ta_system_layout(&image, &config, &need) != TA_OK ||
         ta_system_layout(&image, &single, &need_single) != TA_OK) return 1;
 
-    observation stats = {0};
+    observation none = {0}, *adapter_stats = &none;
     memory_host host = {0};
     ta_datamodel_vtable wrapped;
     measured.engine = options.engine;
@@ -444,8 +444,12 @@ int main(int argc, char **argv) {
         measured.inner = ta_datamodel_ecmascript_vtable();
         host.datamodel = measured.ecmascript;
     } else {
-        measured.inner = &vtable;
-        host.datamodel = &stats;
+        measured_adapter = ta_scxml_datamodel_new();
+        if (!measured_adapter) return 1;
+        ta_datamodel_binding adapter = ta_scxml_datamodel_binding(measured_adapter);
+        measured.inner = adapter.vtable;
+        host.datamodel = adapter.datamodel;
+        adapter_stats = ta_scxml_datamodel_observation(measured_adapter);
     }
     wrapped = memory_vtable(measured.inner);
     ta_datamodel_binding binding = {&wrapped, host.datamodel};
@@ -502,10 +506,12 @@ int main(int argc, char **argv) {
         JS_RunGC(ta_datamodel_ecmascript_js_runtime(measured.ecmascript));
         collected = memory_engine(0) - baseline.engine;
     } else {
+        ta_tinyscript_buffer scratch = {malloc(MEMORY_SCRATCH), MEMORY_SCRATCH, 0};
+        if (!scratch.data) return 1;
         for (size_t i = 0; i < measured.instance_count; ++i) {
-            chart_instance *session = (chart_instance *)(uintptr_t)measured.instances[i];
             ta_tinyscript_collection result;
-            if (ta_tinyscript_collect(session->realm, runtime()->scratch, &result) != TA_TINYSCRIPT_OK)
+            scratch.length = 0;
+            if (ta_tinyscript_collect(memory_realm(measured.instances[i]), scratch, &result) != TA_TINYSCRIPT_OK)
                 return 1;
             collected_before += (int64_t)result.before_bytes;
             collected += (int64_t)result.after_bytes;
@@ -515,7 +521,7 @@ int main(int argc, char **argv) {
     int64_t reserved_after = 0;
     if (options.engine == MEMORY_TINYSCRIPT)
         for (size_t i = 0; i < measured.instance_count; ++i)
-            reserved_after += (int64_t)ta_memory_realm_reserved(((chart_instance *)(uintptr_t)measured.instances[i])->realm);
+            reserved_after += (int64_t)ta_memory_realm_reserved(memory_realm(measured.instances[i]));
 
     uint32_t n = options.count;
     const char *engine = options.engine == MEMORY_QUICKJS ? "quickjs" : "tinyscript";
@@ -526,7 +532,7 @@ int main(int argc, char **argv) {
            options.chart, ta_image_expression_count(&image, 0), ta_image_data_count(&image, 0), n);
     printf("  sessions left: %u of %u; ended %llu; errors: execution %llu, adapter %u, guest exceptions %u\n",
            system_stats.actors, sessions, (unsigned long long)host.ended,
-           (unsigned long long)chart_stats.errors_execution, stats.errors, stats.exceptions);
+           (unsigned long long)chart_stats.errors_execution, adapter_stats->errors, adapter_stats->exceptions);
     printf("  core region reserved          %10.0f\n", region);
     printf("                                      idle   after one event\n");
     printf("  resident (RssAnon)            %10.0f %10.0f\n", memory_per(idle.resident - baseline.resident, n),
@@ -555,7 +561,7 @@ int main(int argc, char **argv) {
         int64_t heap = 0, handles = 0;
         for (size_t i = 0; i < measured.instance_count; ++i) {
             ta_memory_realm realm =
-                ta_memory_realm_of(((chart_instance *)(uintptr_t)measured.instances[i])->realm);
+                ta_memory_realm_of(memory_realm(measured.instances[i]));
             parts.header = realm.header;
             heap += (int64_t)realm.heap;
             handles += (int64_t)realm.handles;

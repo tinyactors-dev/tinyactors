@@ -26,6 +26,8 @@ ta_scxml_observation *ta_scxml_datamodel_observation(ta_scxml_datamodel *datamod
 const char *ta_scxml_datamodel_error(const ta_scxml_datamodel *datamodel);
 /* A payload's data as the value table's CBOR, a view valid until the payload's release. */
 ta_bytes ta_scxml_payload_bytes(const ta_scxml_datamodel *datamodel, ta_payload payload);
+/* The realm of a resident session (create's handle), or NULL: what bench/memory measures. */
+struct ta_tinyscript_invocation *ta_scxml_datamodel_realm(const ta_scxml_datamodel *datamodel, uint64_t instance);
 /* Every session and payload, for a host snapshot (ta_host_snapshot_pack's datamodel state), into
  * out: TA_ERROR_NO_MEMORY with out->length the room it needs; TA_ERROR_UNSUPPORTED when a session
  * holds a value outside the value table. */

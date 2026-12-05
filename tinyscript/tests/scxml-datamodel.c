@@ -1753,3 +1753,8 @@ ta_bytes ta_scxml_payload_bytes(const ta_scxml_datamodel *datamodel, ta_payload 
     const message_data *message = payload_of(datamodel, payload);
     return message ? (ta_bytes){message->bytes, message->size} : (ta_bytes){0};
 }
+
+ta_tinyscript_invocation *ta_scxml_datamodel_realm(const ta_scxml_datamodel *datamodel, uint64_t instance) {
+    chart_instance *const *row = ta_table_get(&datamodel->sessions, instance);
+    return row && *row ? (*row)->realm : NULL;
+}
