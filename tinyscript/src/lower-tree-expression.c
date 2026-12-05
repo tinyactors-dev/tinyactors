@@ -2619,9 +2619,25 @@ static bool ta_tree_optional_tag(ta_tree_lowering *lowering, const ta_tree_frame
     return false;
 }
 
+/* Whether the tail starts an optional chain on new without arguments (new a?.b, new a.b?.()): an
+ * early error, reported: an optional chain follows a member or a call expression (13.3), and new
+ * without arguments is neither. */
+static bool ta_tree_optional_new(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage first = frame->node, head, arguments;
+    if (lowering->frame_count < 2 || !ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_QUESTION_DOT) return false;
+    head = lowering->frames[lowering->frame_count - 2].node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_new_expression) return false;
+    arguments = head;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return false;
+    return (void)ta_tree_early_error(lowering, &frame->node, "an optional chain on new without arguments"), true;
+}
+
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (ta_tree_optional_tag(lowering, frame)) return false;
+    if (ta_tree_optional_tag(lowering, frame) || ta_tree_optional_new(lowering, frame)) return false;
     if (lowering->enum_skip_link == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) + 1) {
         lowering->enum_skip_link = 0; /* The folded const enum member's link (lower-tree-enum.c). */
         frame->visit = TA_TREE_NONE;
@@ -3684,6 +3700,27 @@ static bool ta_tree_member_node(const ta_tree_lowering *lowering, tinyparse_tree
     }
 }
 
+/* Whether a member before this one of the object literal sets the prototype too: a second
+ * __proto__: value is an early error (13.2.5.1), however its key is spelled. */
+static bool ta_tree_proto_again(const ta_tree_lowering *lowering, const ta_tree_frame *object, const tinyparse_tree_cursor_storage *member)
+{
+    tinyparse_tree_cursor_storage child = object->node;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)member);
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return false;
+    do {
+        if (tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&child) >= start) return false;
+        tinyparse_tree_cursor_storage pair = child, name;
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_object_member ||
+            !ta_tree_member_node(lowering, &pair) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&pair) != TA_GRAMMAR_pair)
+            continue;
+        name = pair;
+        if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_key, &name) &&
+            ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name) &&
+            ta_tree_proto_key(lowering, &name, ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name))) return true;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+    return false;
+}
+
 /* One fixed key of a literal's layout: a shorthand name, or a pair's name or string with a value
  * that takes no name from it and does not set the prototype. false for any other member. */
 static bool ta_tree_layout_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *object_member, ta_literal *token)
@@ -3919,7 +3956,11 @@ static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *fra
             !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name);
         if (ta_tree_anonymous(lowering, &member)) intrinsic = TA_INTRINSIC_OBJECT_DEFINE_NAMED;
-        if (ta_tree_proto_key(lowering, &name, symbol)) intrinsic = TA_INTRINSIC_OBJECT_LITERAL_PROTO;
+        if (ta_tree_proto_key(lowering, &name, symbol)) {
+            if (ta_tree_proto_again(lowering, object, &frame->node))
+                return ta_tree_early_error(lowering, &member, "a duplicate __proto__ in an object literal");
+            intrinsic = TA_INTRINSIC_OBJECT_LITERAL_PROTO;
+        }
         if (symbol == TA_GRAMMAR_identifier_name) {
             if (values.count != 1) return false;
             key = ta_tree_name_string(lowering, &name);
