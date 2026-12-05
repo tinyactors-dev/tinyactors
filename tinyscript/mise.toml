@@ -9,6 +9,8 @@
 #   mise run bench        the workloads against QuickJS-ng
 #   mise run callgrind    the same, counted by Callgrind
 #   mise run plan         where the plan stands (status, next, show <packet>)
+#   mise run workspace    an agent's private workspace: an export of origin/tinyscript
+#   mise run land         a workspace's change merged, checked on a clean export, pushed
 #
 # Each task takes --build DIR (default build), so builds of one checkout run
 # side by side, and reads SXML for the sxml binary (default: sxml on PATH).
