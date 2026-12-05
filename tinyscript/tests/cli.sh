@@ -1821,3 +1821,23 @@ test "$("$binary" run --script "$scratch/own-name.js")" = '1,id 3'
 printf '%s\n' 'function cheapest(prices) { return Math.min(...prices.map((p) => p[1])) + Number(...["1"]); }' \
     'console.log(cheapest([["a", 3], ["b", 2]]));' > "$scratch/math-spread.js"
 test "$("$binary" run --script "$scratch/math-spread.js")" = 3
+# A write to a function's const throws a TypeError once its value is made: c = v (a ReferenceError
+# in its dead zone), c op= v after reading c, c++; a declaration may take the assignment's value.
+cat > "$scratch/const-writes.js" <<'SOURCE'
+const out = [];
+function attempt(label, f) { try { f(); out.push(label + ":none"); } catch (e) { out.push(label + ":" + e.constructor.name); } }
+function plain() { const c = 1; let seen = 0; attempt("set", () => { c = (seen++, 2); }); return seen + "/" + c; }
+out.push(plain());
+function compound() { const c = 1; attempt("add", () => { c += 2; }); return c; }
+out.push(compound());
+function update() { const c = 1; attempt("post", () => { c++; }); attempt("pre", () => { --c; }); return c; }
+out.push(update());
+function direct() { const c = 5; try { c = 6; } catch (e) { return e.constructor.name + c; } }
+out.push(direct());
+function dead() { try { c = 1; } catch (e) { return e.constructor.name; } const c = 0; }
+out.push(dead());
+function value() { const c = 1; try { const r = (c = 3); return r; } catch (e) { return e.name; } }
+out.push(value());
+console.log(out.join(" "));
+SOURCE
+test "$("$binary" run --script "$scratch/const-writes.js")" = 'set:TypeError 1/1 add:TypeError 1 post:TypeError pre:TypeError 1 TypeError5 ReferenceError TypeError'
