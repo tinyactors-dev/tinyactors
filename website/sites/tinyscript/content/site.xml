@@ -1,32 +1,56 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
-  <tagline>JavaScript and TypeScript compiled to standard WebAssembly, run inside your application with bounded time, memory and effects.</tagline>
+  <tagline>QuickJS, but faster and deterministic: JavaScript and TypeScript compiled to bytecode and run in a buffer your application owns, with fuel so it never freezes.</tagline>
 
-  <!-- Who reads the site. Pages name them in their purpose, sections the
-       needs they answer. -->
+  <!-- Who reads the site, from the maintainer's position (2026-12-05):
+       the use cases QuickJS is not a great fit for. Pages name them in
+       their purpose, sections the needs they answer. -->
   <audiences>
     <audience id="embedder">
       <name>Embedder</name>
-      <description>An engineer who runs other people's code inside an application (statechart expressions, rules, plugins, request handlers) and is choosing the engine for it, in C or through WebAssembly.</description>
-      <knows>QuickJS and QuickJS-ng; WebAssembly runtimes such as wasmtime; Lua; V8 isolates and what one costs in memory.</knows>
+      <description>An engineer who runs JavaScript inside an application, in C or through WebAssembly, for many sessions at once (statechart expressions, rules, actors), and is choosing the engine for it.</description>
+      <knows>QuickJS, quickjs-ng and quickjs-wasi; WebAssembly runtimes such as wasmtime; Lua; V8 isolates and what one costs in memory.</knows>
       <want id="instructions">What a call costs against QuickJS, with the benchmark behind the number</want>
+      <want id="density">Hundreds of thousands of sessions in one process, with nothing spent on the idle ones</want>
       <want id="bounds">Bounds on each call: how long it may run and how much memory it may take</want>
       <want id="no-io">No ambient I/O: every clock read, message and file goes through the host</want>
+      <want id="snapshot">A session saved, restored and inspected as data</want>
       <want id="standard">Standard WebAssembly out, which standard tools inspect</want>
       <want id="design">How the compiler and the interpreter work, before depending on them</want>
       <task id="evaluate">Evaluate it against QuickJS</task>
       <task id="embed">Embed it in a C or WebAssembly host</task>
       <objection id="subset">Which parts of JavaScript are missing?</objection>
       <objection id="maturity">Is it ready to replace QuickJS?</objection>
+      <objection id="why-not-quickjs">Why not QuickJS under a WebAssembly engine?</objection>
+    </audience>
+    <audience id="agent-builder">
+      <name>Agent builder</name>
+      <description>An engineer whose agent writes code and runs it (code mode, tool scripts, experiments), who must run what a model wrote without trusting it.</description>
+      <knows>Code mode and MCP; containers, Firecracker and V8 isolates as sandboxes; Deno and Node.js permissions.</knows>
+      <want id="sandbox">A sandbox the model's code cannot leave, with every tool call going through the agent</want>
+      <want id="no-freeze">A loop the model got wrong never stalls the agent</want>
+      <want id="real-code">The libraries agents already use (zod, Pi, xstate) running unmodified</want>
+      <task id="run-untrusted">Run code a model wrote</task>
+      <objection id="isolates">Why not a V8 isolate?</objection>
+    </audience>
+    <audience id="platform">
+      <name>Platform builder</name>
+      <description>An engineer offering server-side plugins to their own users: code a customer uploads and the platform evaluates on every request.</description>
+      <knows>Cloudflare Workers and V8 isolates; Lua in nginx and Redis; WebAssembly plugin systems such as Extism.</knows>
+      <want id="per-request">A small cost per request, because the same plugin runs many times</want>
+      <want id="tenants">Tenants that cannot see or slow each other</want>
+      <task id="host-plugins">Run customers' code per request</task>
+      <objection id="native">Why not compile plugins ahead of time to native code?</objection>
     </audience>
     <audience id="script-author">
       <name>Script author</name>
-      <description>A developer or a coding agent writing the JavaScript or TypeScript an application runs inside tinyscript: a chart's expressions, a tool, a small program.</description>
+      <description>A developer or a coding agent writing the JavaScript or TypeScript an application runs inside tinyscript: a chart's expressions, a tool, a plugin, a small program.</description>
       <knows>JavaScript and TypeScript, MDN and Node.js. Little about WebAssembly.</knows>
       <want id="coverage">Which language features work, by their MDN names, and how far</want>
       <want id="typescript">TypeScript without a separate build step</want>
       <want id="errors">A clear error for a construct that is not supported, instead of a guess</want>
+      <want id="strict">Which mode the code runs in, and where it differs from Node.js</want>
       <want id="words">What the words in the documentation mean</want>
       <task id="look-up">Look up whether a feature works</task>
       <task id="run">Compile and run a script</task>
@@ -110,6 +134,7 @@
   </voices>
 
   <nav>
+    <link to="why">Why tinyscript</link>
     <link to="architecture">Architecture</link>
     <link to="reference">Reference</link>
     <link to="glossary">Glossary</link>
@@ -119,6 +144,7 @@
 
   <pages>
     <page src="pages/home.xml"/>
+    <page src="pages/why.xml"/>
     <page src="pages/architecture.xml"/>
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>

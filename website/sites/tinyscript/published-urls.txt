@@ -15,3 +15,4 @@
 /reference/web-platform/
 /reference/typescript/
 /playground/
+/why/

@@ -1,36 +1,61 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
-  <title>tinyscript · JavaScript compiled to WebAssembly</title>
-  <description>tinyscript compiles JavaScript and TypeScript to standard WebAssembly and runs it inside your application, with fuel, a caller-owned workspace and no ambient I/O.</description>
-  <purpose kind="pitch" for="embedder script-author"/>
+  <title>tinyscript · QuickJS, but faster and deterministic</title>
+  <description>tinyscript compiles JavaScript and TypeScript to WebAssembly bytecode and runs it in a buffer your application owns, with fuel so a script never freezes your application.</description>
+  <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
 
   <hero>
-    <headline>JavaScript that asks your application before it acts</headline>
-    <lede>tinyscript compiles JavaScript and TypeScript to a standard WebAssembly module and runs it with a small interpreter inside your application. Every clock read and message goes through your code.</lede>
+    <headline>QuickJS, but faster and deterministic</headline>
+    <lede>tinyscript compiles your JavaScript, and TypeScript as compiler hints, to bytecode and runs it inside a buffer your application owns. It burns fuel as it runs, so even an endless loop never freezes your application.</lede>
     <stats>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
     </stats>
     <actions>
+      <action to="why">Why tinyscript</action>
+      <action to="playground">Measure it yourself</action>
       <action to="reference">Read the reference</action>
-      <action to="architecture">See how it works</action>
     </actions>
   </hero>
 
-  <section id="effects" answers="embedder.no-io">
-    <heading>No clock, file or socket of its own</heading>
-    <p>A script that reads the clock or opens a socket inside your engine is a script you can't replay or bound. tinyscript's core has no ambient filesystem, clock, output or random source.</p>
-    <p>A program asks for each of them as an effect. The interpreter parks the call, and your code replies when it chooses.</p>
+  <section id="use-cases">
+    <heading>Built for what QuickJS doesn't fit</heading>
+    <p>QuickJS is a great engine, and hard to beat on speed. tinyscript is for the workloads it was never designed for.</p>
+    <features>
+      <feature to="why" section="density"><name>Many small sessions</name><text>Hundreds of thousands of sessions in one process, with nothing running for the idle ones.</text></feature>
+      <feature to="why" section="safe"><name>Untrusted code</name><text>Run what a user or a model wrote, in a sandbox it can't leave.</text></feature>
+      <feature to="why" section="safe"><name>Deterministic runs</name><text>Your application owns the clock, the randomness and every message.</text></feature>
+      <feature to="why" section="fast"><name>The same code, many times</name><text>Compile once, ahead of time, and run the result on every event or request.</text></feature>
+    </features>
+  </section>
+
+  <section id="effects" answers="embedder.no-io agent-builder.sandbox platform.tenants">
+    <heading>Safe by construction</heading>
+    <p>A sandbox that has to block a script's file and network access can miss one. tinyscript never had any: all it asks of your program is a buffer of bytes, and it does all of its work in there.</p>
+    <p>When a script needs the outside world, it writes a message into another buffer and parks. Your program decides what to answer, and when.</p>
     <claims>
       <claim>
         <statement>Effects cross a message boundary</statement>
-        <p>The runtime parks an invocation on a request and resumes it on a validated reply with the same request number.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Effects</source>
+        <p>A script calls the host through <code>request(method, args)</code>; the runtime parks the call, and the host answers with a CBOR reply to that request.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
       </claim>
     </claims>
   </section>
 
-  <section id="instructions" answers="embedder.instructions embedder.evaluate">
+  <section id="fuel" answers="embedder.bounds agent-builder.no-freeze">
+    <heading>An endless loop never freezes your application</heading>
+    <p>One tenant's runaway loop shouldn't take a thread from every other tenant. tinyscript runs a call for the fuel you give it, then hands control back.</p>
+    <p>You decide whether to continue the call where it stopped or abandon it. Either way, your event loop keeps turning.</p>
+    <claims>
+      <claim>
+        <statement>Every call is pausable and resumable</statement>
+        <p><code>ta_tinyscript_run</code> runs a call for at most the fuel it is given. When the fuel runs out, it returns, and the next run continues where it stopped.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="instructions" answers="embedder.instructions embedder.evaluate platform.per-request">
     <heading>Fewer instructions than QuickJS on 17 workloads</heading>
     <p>Callgrind counted the instructions each engine retired on the same 18 JavaScript workloads, with identical output required. tinyscript retired fewer than upstream QuickJS on 17 of them.</p>
     <p>It lost one: folding byte counts across telemetry batches took 0.1% more.</p>
@@ -38,7 +63,7 @@
       <caption>Instructions retired, counted by Callgrind 3.24.0 on an AMD EPYC 9V74 at tinyscript commit <code>18ad163d</code>, 4 December 2026, against QuickJS's 2026-06-04 release. Six of the 18 workloads.</caption>
       <head><cell>Workload</cell><cell>tinyscript</cell><cell>QuickJS</cell><cell>Change</cell></head>
       <row><cell>Clamp a retry deadline with <code>Math.min</code> and <code>Math.max</code></cell><cell>31,802,378</cell><cell>95,503,891</cell><cell>66.7% fewer</cell></row>
-      <row><cell>Dispatch decoded telemetry event tags</cell><cell>44,218,969</cell><cell>105,763,163</cell><cell>58.2% fewer</cell></row>
+      <row><cell>Resume a generator 10,000 times</cell><cell>8,774,019</cell><cell>20,179,998</cell><cell>56.5% fewer</cell></row>
       <row><cell>Select a delivery policy for each event</cell><cell>4,991,776</cell><cell>9,702,991</cell><cell>48.6% fewer</cell></row>
       <row><cell>Branching reconnect policy</cell><cell>221,553,748</cell><cell>328,454,104</cell><cell>32.5% fewer</cell></row>
       <row><cell>Deduplicate message IDs within each batch</cell><cell>31,287,525</cell><cell>35,740,038</cell><cell>12.5% fewer</cell></row>
@@ -48,62 +73,68 @@
       <claim>
         <statement>All 18 workloads, with how to rerun them</statement>
         <p>The results list every workload, QuickJS-ng beside upstream QuickJS, and the commands that reproduce the counts.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
       </claim>
     </claims>
-  </section>
-
-  <section id="bounds" answers="embedder.bounds">
-    <heading>Bound each call's time and memory</heading>
-    <p>An engine that allocates as it pleases turns one script's spike into every tenant's outage. tinyscript compiles in a workspace your application supplies, and each call runs in an arena its invocation owns.</p>
-    <p>The interpreter counts fuel as it runs, so your application decides how long a call may run.</p>
-    <claims>
-      <claim>
-        <statement>Fuel bounds a call</statement>
-        <p>The interpreter counts fuel, so that an application can bound how long a call may run.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
-      </claim>
-      <claim>
-        <statement>Memory comes from the caller</statement>
-        <p>The compiler works in one block of memory the request supplies. An invocation owns an arena, which a tracing collector compacts.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Heap and identity</source>
-      </claim>
-    </claims>
-  </section>
-
-  <section id="standard" answers="embedder.standard">
-    <heading>Standard WebAssembly you can inspect</heading>
-    <p>An image is an ordinary WebAssembly module, so standard tools read it. tinyscript's own data, such as source positions and layouts, travels in custom sections that other hosts may ignore.</p>
-    <p>The command-line tool disassembles an image, and a debug build carries its source text.</p>
-    <claims>
-      <claim>
-        <statement>Custom sections carry the rest</statement>
-        <p>Sections such as <code>tinyscript.abi</code> and <code>tinyscript.positions</code> say how exports take values and where each call and throw is in the source.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
-      </claim>
-    </claims>
+    <actions>
+      <action to="playground">Run the workloads</action>
+    </actions>
   </section>
 
   <section id="typescript" answers="script-author.typescript">
-    <heading>TypeScript types become layout predictions</heading>
-    <p>tinyscript parses erasable TypeScript itself, with no separate build step. A record type tells the compiler which slot a field is likely in.</p>
-    <p>The run time checks each prediction, so an object of another shape still works through ordinary lookup.</p>
+    <heading>TypeScript as hints, never as checks</heading>
+    <p>tinyscript reads erasable TypeScript itself, with no build step. A record type tells the compiler which slot a field is likely in, and the run time checks each guess.</p>
+    <p>It doesn't check types, and it never will: the TypeScript compiler is good at that.</p>
     <claims>
       <claim>
         <statement>A type is a hint, not a promise</statement>
         <p>Reading <code>session.attempt</code> on a parameter typed <code>{ id: number, attempt: number }</code> tries the second own slot first, and looks the property up normally when the key there differs.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/README.md">tinyscript, <code>README.md</code></source>
       </claim>
     </claims>
   </section>
 
-  <section id="status" answers="script-author.coverage script-author.errors embedder.subset">
-    <heading>Every feature with its status</heading>
-    <p>tinyscript compiles a profile of JavaScript, not all of it yet. The reference names each feature as MDN does and says whether it is implemented, partial, planned or excluded.</p>
-    <p>A construct the compiler has no case for fails with an error that names it, instead of a guess.</p>
+  <section id="real-code" answers="agent-builder.real-code script-author.rewrite">
+    <heading>Made to run real software</heading>
+    <p>A sandbox is only useful if your code runs in it. tinyscript's target is the libraries agents and actors already use: zod, xstate with @xstate/store, and Pi's packages, compiled from their published JavaScript unmodified.</p>
+    <p>Each library's own tests run under tinyscript and QuickJS-ng, and must print the same.</p>
+    <claims>
+      <claim>
+        <statement>Published packages, their own tests</statement>
+        <p>The real-code gate lists each library, the vendored packages it is and the tests that check it.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/corpus/real-code.xml">tinyscript, <code>corpus/real-code.xml</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="strict" answers="script-author.strict script-author.coverage embedder.subset">
+    <heading>Strict mode, by default</heading>
+    <p>tinyscript runs every source as strict code. It departs from strict mode only where the W3C SCXML conformance suite requires it, which is why <code>with</code> is always an error.</p>
+    <p>The reference names each feature as MDN does and says how far it works: implemented, partial, planned or excluded.</p>
     <actions>
       <action to="reference">Read the reference</action>
       <action to="glossary">Learn the words</action>
+    </actions>
+  </section>
+
+  <section id="questions">
+    <heading>Frequently asked questions</heading>
+    <list as="questions">
+      <item><term>Is tinyscript ready to replace QuickJS?</term><text>Not yet. tinyscript is an early alpha: things will break, APIs will change and its internals can't be relied on. Its first mission is to power actors in <link href="https://tinyactors.dev">tinyactors</link>.</text></item>
+      <item><term>Why not QuickJS under a WebAssembly engine?</term><text>On a server, QuickJS needs a WebAssembly engine around it to be a sandbox. tinyscript is a sandbox by construction, in your process. <link to="why" section="others">Compare the options</link>.</text></item>
+      <item><term>Why not a V8 isolate?</term><text>An isolate is too heavy to keep one per session, and it is not a security boundary. <link to="why" section="others">Compare the options</link>.</text></item>
+      <item><term>Does tinyscript check my types?</term><text>No, and it never will. TypeScript annotations are hints for the compiler; run <code>tsc</code> to check them.</text></item>
+      <item><term>What happens when a script loops forever?</term><text>The call runs out of fuel and returns to your application, which can continue it later or abandon it.</text></item>
+      <item><term>Is tinyscript open source?</term><text>Yes. tinyscript is part of tinyactors, and its <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>.</text></item>
+    </list>
+  </section>
+
+  <section id="start" layout="closing">
+    <heading>See where tinyscript wins and loses</heading>
+    <p>Run the benchmark workloads in your browser, then read how the compiler and the interpreter get there.</p>
+    <actions>
+      <action to="playground">Open the playground</action>
+      <action to="architecture">Read the architecture</action>
     </actions>
   </section>
 </page>

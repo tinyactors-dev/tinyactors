@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+  <title>Why tinyscript</title>
+  <description>Why tinyactors needed a JavaScript engine other than QuickJS: many sessions in one process, determinism, a sandbox for untrusted code and work done ahead of time.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
+
+  <hero>
+    <headline>Why another JavaScript engine</headline>
+    <lede>QuickJS, especially as quickjs-ng and quickjs-wasi, is a great engine. This page explains the four workloads it is not a great fit for, and how tinyscript is designed for them. After it, you can judge whether yours is one of them.</lede>
+    <actions>
+      <action to="why" section="fits">See the four workloads</action>
+      <action to="architecture">Read the architecture</action>
+    </actions>
+  </hero>
+
+  <section id="hard-to-beat">
+    <heading>QuickJS is hard to beat</heading>
+    <problem>An engine that is slower than QuickJS on ordinary code would have to justify itself on everything else.</problem>
+    <passage>QuickJS is small, complete and quick to start. It is really hard to beat on speed with an interpreter built from naive instructions, which is what we learned when we started.</passage>
+    <passage>So tinyscript is measured against it on every change. Callgrind counts the instructions both engines retire on the same workloads, and the counts are published with the commands that reproduce them.</passage>
+    <claims>
+      <claim>
+        <statement>Fewer instructions on 17 of 18</statement>
+        <p>At commit <code>18ad163d</code>, tinyscript used fewer instructions than upstream QuickJS on 17 of 18 workloads.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="fits">
+    <heading>Four workloads QuickJS does not fit</heading>
+    <problem>Each of these needs something an engine has to be designed for from the start, not added later.</problem>
+    <list>
+      <item><term>Many sessions in one process</term><text>Hundreds of thousands of JavaScript sessions, with no overhead for the ones that aren't running.</text></item>
+      <item><term>Full control over the outside world</term><text>A fully deterministic runtime, whose clock, randomness and messages all come from your application.</text></item>
+      <item><term>Untrusted code</term><text>A safe sandbox for code your users or a model wrote.</text></item>
+      <item><term>The same code, many times</term><text>Work done ahead of time pays for itself when a program runs on every event or every request.</text></item>
+    </list>
+    <passage>tinyactors needs a runtime for all four. So do agents running code mode and similar experiments, and platforms that offer server-side plugins and evaluate them on every request.</passage>
+  </section>
+
+  <section id="others">
+    <heading>The alternatives each miss one</heading>
+    <problem>On a server, the usual ways to run untrusted JavaScript each trade away one of the four.</problem>
+    <table>
+      <head><cell>Option</cell><cell>What it costs</cell></head>
+      <row><cell>QuickJS</cell><cell>It needs a WebAssembly engine around it to be a sandbox.</cell></row>
+      <row><cell>V8 isolates</cell><cell>Too heavy to keep one per session, and not a security boundary.</cell></row>
+      <row><cell>Ahead-of-time compilers such as scriptc</cell><cell>They produce native binaries, not code you can safely run in your process.</cell></row>
+    </table>
+    <passage>tinyscript aims at all four workloads at once, inside your process.</passage>
+  </section>
+
+  <section id="safe" answers="embedder.no-io embedder.snapshot agent-builder.sandbox platform.tenants">
+    <heading>Safe by construction</heading>
+    <problem>A sandbox that filters a script's access to files and sockets is only as safe as its filter.</problem>
+    <passage>All tinyscript asks of your program is a buffer of bytes, and it does all of its work in there. When it needs to communicate, it writes a message into another buffer, and your program writes the answer back.</passage>
+    <passage>It never touches the outside world directly, so you decide what it can and cannot do. Because everything is deterministic and kept in buffers you own, you can save a session, restore it later, or inspect everything it holds.</passage>
+    <claims>
+      <claim>
+        <statement>The host owns the buffers</statement>
+        <p>A host request is written into a packet buffer the host supplies, and the host answers it with a CBOR reply.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_set_host_buffers</code></source>
+      </claim>
+      <claim>
+        <statement>Sessions are saved as data</statement>
+        <p>The SCXML datamodel writes every session into a host snapshot and reads it back into a new datamodel.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, <code>ta_tinyscript_datamodel_snapshot</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="density" answers="embedder.density embedder.bounds agent-builder.no-freeze">
+    <heading>Idle sessions cost no time</heading>
+    <problem>An engine that runs each script to completion makes every session wait for the slowest one, and one endless loop waits forever.</problem>
+    <passage>tinyscript runs a call for the fuel you give it, then returns to your program. You continue the call later or abandon it, so a session that is not running takes no time at all.</passage>
+    <passage>One prepared program runs in many realms, each with its own globals and heap. A realm's stacks are dead between calls; only a suspended call holds live frames.</passage>
+    <claims>
+      <claim>
+        <statement>Fuel bounds every call</statement>
+        <p><code>ta_tinyscript_run</code> runs a call for at most the fuel it is given, and the next run continues where it stopped.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="fast" answers="platform.per-request embedder.standard">
+    <heading>Fast by design</heading>
+    <problem>Parsing and checking the same plugin on every request spends most of the request before the plugin runs.</problem>
+    <passage>tinyscript compiles to bytecode once and runs the bytecode through its VM. TypeScript annotations are hints for that compiler; it does not check types and never will, because the TypeScript compiler does that well.</passage>
+    <passage>QuickJS was born in a world without WebAssembly. Now WebAssembly is everywhere, even where you don't see it, so we chose it as tinyscript's bytecode.</passage>
+    <passage>That choice paves the way for whole-program compilation: JavaScript or TypeScript in, one WebAssembly module of your whole program out. Node.js, Bun, a browser or any other WebAssembly runtime can then compile that module to native code.</passage>
+    <claims>
+      <claim>
+        <statement>An image is standard WebAssembly</statement>
+        <p>A pure numeric module instantiates with <code>new WebAssembly.Instance(module)</code> in a standard engine.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/8bbabb6be8f405769e3f1ebe6987378bb830983c/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="early-days" answers="embedder.maturity embedder.subset">
+    <heading>Early days</heading>
+    <problem>Depending on an engine means knowing what it does not do yet.</problem>
+    <passage>tinyscript is in its early alpha: things will break, APIs will change and its internals cannot be relied on. Its first mission is to power the actors of tinyactors.</passage>
+    <passage>It runs every source as strict code, so <code>with</code> is always an error. The reference measures each feature against test262 and says how far it works.</passage>
+    <actions>
+      <action to="reference">Read the reference</action>
+      <action to="playground">Measure it yourself</action>
+    </actions>
+  </section>
+</page>
