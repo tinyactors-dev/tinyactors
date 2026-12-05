@@ -19,6 +19,9 @@ export function main() {
   if (new URL("file:///C|/orders.csv").pathname !== "/C:/orders.csv") return 9;
   if (new URL("mailto:support@shop.example").pathname !== "support@shop.example") return 10;
   if (!throws(TypeError, () => new URL("/orders")) || !throws(TypeError, () => new URL("http://exa mple.com/"))) return 11;
+  if (URL.parse("nope") !== null || URL.canParse("nope") || !URL.canParse("/a", "https://x.example/")) return 12;
+  if (!(URL.parse("https://x.example/") instanceof URL) || URL.parse("/a", "https://x.example/b").href !== "https://x.example/a") return 13;
+  if (URL.parse.length !== 1 || URL.parse.name !== "parse" || URL.canParse.name !== "canParse") return 28;
   const edit = new URL("https://user:pass@shop.example/cart");
   edit.protocol = "wss";
   edit.username = "a b";

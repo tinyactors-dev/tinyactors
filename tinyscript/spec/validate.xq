@@ -290,7 +290,7 @@ let $native-names := (
   'CONSOLE_LOG', 'CONSOLE_WARN', 'CONSOLE_ERROR', (: console is a Web API, not in mdn-surface.xml (d-effect-natives) :)
   ($intrinsics[@function-length], $root/native-methods/method)/@name ! upper-case(.),
   $root/features/feature[@native-length]/@name ! ('GLOBAL_' || upper-case(.)),
-  $root/member-coverage/member[@static-length]/@path ! ('STATIC_' || upper-case(translate(., '.@', '_'))),
+  $root/member-coverage/member[@static-length]/@path ! ('STATIC_' || upper-case(translate(replace(., '_static$', ''), '.@', '_'))),
   $root/member-coverage/member[@prototype-length]/@path ! ('PROTO_' || upper-case(translate(., '.@', '_'))),
   $root/member-coverage/member[@getter-name]/@path ! ('GET_' || upper-case(translate(., '.@', '_'))),
   $root/member-coverage/member[@setter-name]/@path ! ('SET_' || upper-case(translate(., '.@', '_'))),
@@ -373,7 +373,8 @@ return
     then error((), 'Invalid intrinsic constructor descriptor')
   else if (exists($claims[@static-intrinsic][not(@static-length) or not(@static-intrinsic=$root/wasm-intrinsics/intrinsic/@name)]))
     then error((), 'Invalid native static operation')
-  else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.][A-Za-z][A-Za-z0-9]*$')) or xs:integer(@static-length) gt 255])
+  (: The catalog names a web interface's statics with _static (URL.parse_static); their native drops it. :)
+  else if (exists($claims[@static-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.][A-Za-z][A-Za-z0-9]*(_static)?$')) or xs:integer(@static-length) gt 255])
            or exists($root/number-members/method[@implementation='global-alias'][not(@name = $features[@native-length]/@name)]))
     then error((), 'Invalid callable static member or alias')
   (: A prototype member's owner is a feature with a prototype and a constructor, or TypedArray, the

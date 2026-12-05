@@ -1535,6 +1535,20 @@ static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_web_cal
     return ta_url_object(&context, &url, prototype);
 }
 
+/* URL.parse (a URL object over URL.prototype, or null) and URL.canParse (whether it parses). */
+static bool ta_url_static(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    ta_url_context context = {state};
+    ta_url_record url;
+    ta_url_arguments arguments = ta_url_arguments_of(call->args);
+    int result = ta_url_parse_arguments(&context, &arguments, &url);
+    if (result == TA_URL_ERROR) return false;
+    if (call->id == TA_NATIVE_STATIC_URL_CANPARSE) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, result == TA_URL_OK));
+    if (result == TA_URL_FAILURE) return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
+    ta_binary64 prototype;
+    return ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_URL), &prototype) && ta_url_object(&context, &url, prototype);
+}
+
 /* A new URLSearchParams of the URL (undefined for one of its own) with the prototype, pushed;
  * its box, or NULL when it failed. */
 typedef struct {
@@ -1857,6 +1871,7 @@ bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call)
     switch (call->id) {
         case TA_NATIVE_GLOBAL_URL: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor URL requires 'new'");
         case TA_NATIVE_GLOBAL_URLSEARCHPARAMS: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor URLSearchParams requires 'new'");
+        case TA_NATIVE_STATIC_URL_PARSE: case TA_NATIVE_STATIC_URL_CANPARSE: return ta_url_static(state, call);
         default: break;
     }
     return ta_url_params_id(call->id) ? ta_params_member(state, call) : ta_url_member(state, call);
