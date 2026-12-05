@@ -321,7 +321,7 @@ test "$("$binary" run tests/patched-builtins.js)" = 0
 test "$("$binary" run tests/web.js)" = 0
 test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
-test "$("$binary" run tests/console.js)" = '1 a 2 true null undefined
+test "$("$binary" run --raw tests/console.js)" = '1 a 2 true null undefined
 Ann is 42 years, 3.5%%, 7 extra 8
 warn [object Object] 1,2
 error 1,2,3
