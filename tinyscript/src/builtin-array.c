@@ -159,7 +159,7 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
     } else if (kind == TA_NATIVE) {
         uint32_t id = (uint32_t)receiver.bits;
         if (!id || id >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        *length = ta_native_methods[id].arity;
+        *length = ta_native_method_at(id)->arity;
     } else {
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : ta_object_prototype(state);
         if (record && record->indices == TA_INDICES_BYTES) { /* A typed array: its length, as TypedArrayLength reads it. */
@@ -1294,7 +1294,7 @@ bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_
         return true;
     } else if (id == TA_NATIVE_PROTO_STRING_ITERATOR || id == TA_NATIVE_PROTO_MAP_ENTRIES || id == TA_NATIVE_PROTO_SET_ENTRIES ||
                id == TA_NATIVE_PROTO_MAP_KEYS || id == TA_NATIVE_PROTO_MAP_VALUES || id == TA_NATIVE_PROTO_SET_VALUES) {
-        uint16_t owner = ta_native_methods[id].owner;
+        uint16_t owner = ta_native_method_at(id)->owner;
         if (owner == TA_STRING) {
             if (!ta_value_string(state, iterable)) return false;
             iterable = ta_pack_value(TA_STRING, ta_pop(state));
@@ -1417,7 +1417,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         }
         default: break;
     }
-    if (ta_native_methods[call->id].owner == TA_STRING) {
+    if (ta_native_method_at(call->id)->owner == TA_STRING) {
         /* A String method converts its receiver and arguments in guest code only when one of
          * them is an object or a Symbol (ToPrimitive can call a guest method; ToString(Symbol)
          * throws); primitives stay with the native kernel. */
@@ -1452,7 +1452,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
              * a subclass instance's through the collection it boxes. forEach passes its callback the
              * instance itself, so it takes the pair [collection, instance]. */
             call->list = ta_collection_value(state, receiver);
-            if (ta_tag_kind(call->list.bits) != ta_native_methods[call->id].owner)
+            if (ta_tag_kind(call->list.bits) != ta_native_method_at(call->id)->owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
             if (call->list.bits == receiver.bits ||
                 (call->id != TA_NATIVE_PROTO_MAP_FOREACH && call->id != TA_NATIVE_PROTO_SET_FOREACH))

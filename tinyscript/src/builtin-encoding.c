@@ -525,7 +525,7 @@ bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native)
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)}))
         return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == (encoder ? TA_TEXTENCODER : TA_TEXTDECODER) &&
+        if (ta_native_method_at(id)->owner == (encoder ? TA_TEXTENCODER : TA_TEXTDECODER) &&
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {
         {"encoding", TA_NATIVE_GET_TEXTENCODER_ENCODING}, {"encoding", TA_NATIVE_GET_TEXTDECODER_ENCODING},

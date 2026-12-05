@@ -347,14 +347,14 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_
 {
     uint32_t id = call->id;
     ta_binary64 this_value = call->receiver, first = call->argument, second = call->second;
-    uint16_t owner = ta_native_methods[id].owner;
+    uint16_t owner = ta_native_method_at(id)->owner;
     ta_binary64 receiver = ta_collection_value(state, this_value);
     if (ta_tag_kind(receiver.bits) != owner)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
     if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
-    unsigned arity = ta_native_methods[id].arity;
+    unsigned arity = ta_native_method_at(id)->arity;
     if ((arity && !ta_push_slot(state, first)) || (arity == 2 && !ta_push_slot(state, second))) return false;
-    uint32_t op = ta_native_methods[id].intrinsic;
+    uint32_t op = ta_native_method_at(id)->intrinsic;
     bool ok;
     if (owner == TA_MAP) ok = ta_map_instruction(state, op);
     else if (owner == TA_SET) {
@@ -362,7 +362,7 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_
         ok = ta_set_instruction(state, op);
     } else if (owner == TA_WEAK_REF) ok = ta_weak_ref_instruction(state, op);
     else ok = ta_weak_instruction(state, op);
-    uint8_t result = ta_native_methods[id].result;
+    uint8_t result = ta_native_method_at(id)->result;
     if (!ok || result == TA_DYNAMIC) return ok;
     if (result == owner && this_value.bits != receiver.bits) { ta_drop(state, 1); return ta_push_slot(state, this_value); }
     return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
@@ -469,7 +469,7 @@ bool ta_finalization_prototype(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
             .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY &&
+        if (ta_native_method_at(id)->owner == TA_FINALIZATIONREGISTRY &&
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);

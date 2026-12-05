@@ -318,7 +318,7 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     ta_tree_name session = ta_tree_session_name(lowering, name);
     if (session.kind == TA_TREE_NAME_SESSION) return ta_tree_session_read(lowering, &session);
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
-        if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name)))
+        if (ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name)))
             return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
                 .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)ta_initial_globals[i])}, 1}});
     uint32_t key;
@@ -903,7 +903,7 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
         ta_callable(lowering->program, lowering->place->source_index, name) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, name)) return 0;
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
-        if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name))) return 0;
+        if (ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name))) return 0;
     if (ta_equal(name, ta_text("undefined")) || ta_equal(name, ta_text("NaN")) || ta_equal(name, ta_text("Infinity")) ||
         ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) || ta_equal(name, ta_text("String")) ||
         ta_equal(name, ta_text("Object"))) return 0;

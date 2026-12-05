@@ -330,8 +330,9 @@ unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, c
         const uint16_t *ids = ta_native_by_owner + ta_native_owners[owner].first;
         for (unsigned at = 0; at < ta_native_owners[owner].count; ++at) {
             unsigned id = ids[at];
-            if (id > TA_NATIVE_ERROR_TOSTRING && id != TA_NATIVE_PROTO_STRING_ITERATOR &&
-                ta_equal(name.units, (ta_bytes){ta_native_methods[id].units, ta_native_methods[id].length})) return id;
+            if (id <= TA_NATIVE_ERROR_TOSTRING || id == TA_NATIVE_PROTO_STRING_ITERATOR) continue;
+            const ta_native_method *method = ta_native_method_at(id);
+            if (ta_equal(name.units, (ta_bytes){method->units, method->length})) return id;
         }
         break;
     }
@@ -369,7 +370,7 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
     uint32_t handle = (uint32_t)ta_pop(state);
     ta_array *array = ta_new_array_at(state, handle);
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id) {
-        if (ta_native_methods[id].owner != TA_ARRAY) continue;
+        if (ta_native_method_at(id)->owner != TA_ARRAY) continue;
         ta_map_pair field = {.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id).bits};
         field.key.hidden = true;
         if (!ta_map_put(&array->elements, &field, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -468,7 +469,7 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
     uint32_t intrinsic = (uint32_t)(int32_t)ta_pop(state);
     ta_binary64 receiver = state->hot.values[--state->hot.value_count];
     unsigned id = intrinsic < TA_ALL_INTRINSICS ? ta_intrinsics[intrinsic].native : 0;
-    if (!id || ta_tag_kind(receiver.bits) != TA_STRING || ta_native_methods[id].owner != TA_STRING)
+    if (!id || ta_tag_kind(receiver.bits) != TA_STRING || ta_native_method_at(id)->owner != TA_STRING)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 value = {.bits = ta_tag_prefix(0)};
     if (state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]) {
@@ -713,7 +714,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         bool named = key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("name"));
         bool inherited = !length && !named && ta_inherited_method(state, (ta_property_reference){owner, &key}, &value);
         if (has) return ta_push(state, length || named || inherited);
-        if (length) return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_native_methods[id].arity));
+        if (length) return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_native_method_at(id)->arity));
         return ta_push_slot(state, named ? ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)id) : value);
     }
     if (!array && !record && intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
@@ -852,7 +853,7 @@ bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner)
             if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, id)})) return false;
             continue;
         }
-        if (id != TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE && ta_native_methods[id].owner == owner &&
+        if (id != TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE && ta_native_method_at(id)->owner == owner &&
             !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
     if (owner == TA_SYMBOL) {

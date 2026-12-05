@@ -1834,8 +1834,8 @@ bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 }
 
 /* A member of a prototype, in WebIDL's order: a method, or an accessor's getter and setter (0 for
- * none). They are named here, not found by their owner in ta_native_methods: a file that reads that
- * table (as ta_native_key does) holds a copy of it, 67 KB. */
+ * none). They are listed here, in that order, which the natives' ids do not keep; the methods and
+ * the accessors are one list, as the interfaces interleave them. */
 typedef struct {
     const char *name;
     uint16_t method, getter, setter;

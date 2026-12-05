@@ -1589,17 +1589,9 @@ static inline void ta_write_ascii_units(ta_writer *out, ta_bytes text)
     }
 }
 
-static inline ta_key ta_native_key(unsigned id)
-{
-    ta_key key = {.type = TA_STRING, .value = TA_NATIVE_NAME_REFERENCE + (int32_t)id};
-    ta_bytes units = {ta_native_methods[id].units, ta_native_methods[id].length};
-    if (units.length > sizeof ((ta_string_view *)0)->single) key.tail = units;
-    else {
-        key.bits = (uint64_t)units.length << 32;
-        for (size_t i = 0; i < units.length; ++i) key.bits |= (uint64_t)units.data[i] << (8 * i);
-    }
-    return key;
-}
+/* native.c: the property key of a native's name. Only native.c reads ta_native_methods itself
+ * (ta_native_method_at for the others), so the other object files hold no copy of it. */
+ta_key ta_native_key(unsigned id);
 
 static inline ta_key ta_fixed_key(int32_t reference)
 {

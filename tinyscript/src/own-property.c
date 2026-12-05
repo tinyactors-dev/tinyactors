@@ -60,7 +60,7 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
         case TA_NATIVE:
             if (ref < 1 || ref >= (double)TA_NATIVE_COUNT) return false;
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_LENGTH,
-                ta_pack_value(TA_NUMBER, ta_native_methods[(unsigned)ref].arity).bits);
+                ta_pack_value(TA_NUMBER, ta_native_method_at((unsigned)ref)->arity).bits);
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_NAME, ta_pack_value(TA_STRING, (double)TA_NATIVE_NAME_REFERENCE + ref).bits);
             break;
         case TA_WEAK_REF: return ta_object_at(state, ref, TA_OBJECT_WEAK_REF) != NULL;

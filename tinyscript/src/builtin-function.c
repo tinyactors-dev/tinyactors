@@ -131,7 +131,7 @@ static bool ta_ensure_function_prototype(ta_tinyscript_executor *state)
         !ta_hidden_field(state, r, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION)}) ||
         !ta_hidden_field(state, r, (ta_property_entry){.key = fixed, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id) {
-        if (ta_native_methods[id].owner != TA_FUNCTION || id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE ||
+        if (ta_native_method_at(id)->owner != TA_FUNCTION || id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE ||
             id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) continue;
         if (!ta_hidden_field(state, r, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
@@ -421,7 +421,7 @@ static bool ta_collection_prototype(ta_tinyscript_executor *state, unsigned kind
     ta_record *record = ta_new_record_at(state, handle);
     if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == kind && !ta_hidden_field(state, record, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
+        if (ta_native_method_at(id)->owner == kind && !ta_hidden_field(state, record, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     unsigned iterator = kind == TA_MAP ? TA_NATIVE_PROTO_MAP_ENTRIES : kind == TA_SET ? TA_NATIVE_PROTO_SET_VALUES : 0;
     if (iterator && !ta_hidden_field(state, record, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, iterator)}))
@@ -528,11 +528,11 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
         key.read_only = true;
         key.permanent = true;
-        if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_methods[native].arity), .name = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)}) ||
+        if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_method_at(native)->arity), .name = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)}) ||
             (native != TA_NATIVE_GLOBAL_PROXY && /* Proxy has no prototype property (28.2.2). */
              !ta_hidden_field(state, record, (ta_property_entry){.key = key, .value = prototype}))) return false;
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
-            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_methods[native].name))) continue;
+            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_method_at(native)->name))) continue;
             uint32_t id = ta_static_functions[i].id;
             if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
         }
@@ -618,7 +618,7 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
          * itself and hold their prototype, fixed (27.7.2, 27.3.2, 27.4.2). */
         r->prototype = ta_tag_kind(made.bits) == TA_RECORD ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION) : ta_function_proto_ref();
         ta_binary64 name = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native);
-        if (!ta_function_header(state, r, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_methods[native].arity), .name = name})) return false;
+        if (!ta_function_header(state, r, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_method_at(native)->arity), .name = name})) return false;
         ta_key fixed = ta_fixed_key(TA_FIELD_PROTOTYPE);
         fixed.read_only = fixed.permanent = true;
         if (ta_tag_kind(made.bits) == TA_RECORD && !ta_hidden_field(state, r, (ta_property_entry){.key = fixed, .value = made})) return false;

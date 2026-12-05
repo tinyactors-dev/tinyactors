@@ -431,7 +431,7 @@ bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *
     if (kind == TA_STRING) {
         if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
     } else if (!ta_value_string(state, receiver)) return false;
-    uint8_t intrinsic = ta_native_methods[id].intrinsic;
+    uint8_t intrinsic = ta_native_method_at(id)->intrinsic;
     unsigned signature = ta_intrinsics[intrinsic].type;
     unsigned inputs = ta_signatures[signature].count;
     if (inputs >= 2) {
@@ -442,7 +442,7 @@ bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *
     }
     if (inputs >= 3 && !ta_push_slot(state, second)) return false;
     if (!ta_apply_text_method(state, intrinsic)) return false;
-    uint8_t result = ta_native_methods[id].result;
+    uint8_t result = ta_native_method_at(id)->result;
     if (result == TA_DYNAMIC) return true;
     return ta_push_slot(state, ta_pack_value(result, ta_pop(state)));
 }

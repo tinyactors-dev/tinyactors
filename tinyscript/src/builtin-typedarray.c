@@ -819,7 +819,7 @@ static bool ta_typedarray_base(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, typed, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY)}))
         return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
+        if (ta_native_method_at(id)->owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     /* @@iterator is values, and toString is Array.prototype.toString, the same function objects
      * (23.2.3.37, 23.2.3.35). */
@@ -1037,7 +1037,7 @@ bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
             .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == TA_ARRAYBUFFER &&
+        if (ta_native_method_at(id)->owner == TA_ARRAYBUFFER &&
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {
@@ -1187,7 +1187,7 @@ bool ta_dataview_prototype(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
             .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATAVIEW)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == TA_DATAVIEW &&
+        if (ta_native_method_at(id)->owner == TA_DATAVIEW &&
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {

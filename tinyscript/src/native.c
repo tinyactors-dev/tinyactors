@@ -1,6 +1,25 @@
 /* Native calls: argument counts and the dispatch of built-in functions and methods. */
 #include "runtime.h"
 
+/* The table of natives is read here only: in any other file a read of it would make a copy of it,
+ * 67 KB, in that file's object. */
+const ta_native_method *ta_native_method_at(uint32_t id)
+{
+    return &ta_native_methods[id];
+}
+
+ta_key ta_native_key(unsigned id)
+{
+    ta_key key = {.type = TA_STRING, .value = TA_NATIVE_NAME_REFERENCE + (int32_t)id};
+    ta_bytes units = {ta_native_methods[id].units, ta_native_methods[id].length};
+    if (units.length > sizeof ((ta_string_view *)0)->single) key.tail = units;
+    else {
+        key.bits = (uint64_t)units.length << 32;
+        for (size_t i = 0; i < units.length; ++i) key.bits |= (uint64_t)units.data[i] << (8 * i);
+    }
+    return key;
+}
+
 /* A spread call's list wider than the frame (d-wide-spread). */
 typedef struct {
     ta_binary64 list, callee;

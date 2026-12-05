@@ -56,7 +56,8 @@ bool ta_string_view_at(const ta_tinyscript_executor *invocation, double referenc
     }
     if (reference > (double)TA_NATIVE_NAME_REFERENCE && reference < (double)(TA_NATIVE_NAME_REFERENCE + TA_NATIVE_COUNT)) {
         unsigned id = (unsigned)(reference - (double)TA_NATIVE_NAME_REFERENCE);
-        *view = (ta_string_view){.units = {ta_native_methods[id].units, ta_native_methods[id].length}};
+        const ta_native_method *method = ta_native_method_at(id);
+        *view = (ta_string_view){.units = {method->units, method->length}};
         return true;
     }
     if (reference > (double)TA_SYMBOL_MEMBER_REFERENCE && reference < (double)(TA_SYMBOL_MEMBER_REFERENCE + TA_SYMBOL_COUNT)) {

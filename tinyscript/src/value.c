@@ -178,7 +178,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             case TA_NATIVE_PROTO_NUMBER_VALUEOF: case TA_NATIVE_PROTO_BIGINT_VALUEOF: {
                 uint32_t id = (uint32_t)method;
                 *result = ta_pack_value(TA_RECORD, record->identity);
-                if (!ta_primitive_receiver(state, result, (uint8_t)ta_native_methods[id].owner)) return false; /* A primitive tag kind. */
+                if (!ta_primitive_receiver(state, result, (uint8_t)ta_native_method_at(id)->owner)) return false; /* A primitive tag kind. */
                 if (id == TA_NATIVE_PROTO_SYMBOL_TOSTRING || id == TA_NATIVE_PROTO_BOOLEAN_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_BIGINT_TOSTRING)
                     *result = ta_pack_value(TA_BOXED_PRIMITIVE_TEXT, record->identity);
                 return true;
@@ -347,7 +347,7 @@ static bool ta_write_callable_text(ta_tinyscript_executor *state, ta_binary64 re
     if (ta_tag_kind(receiver.bits) == TA_NATIVE) {
         uint32_t id = (uint32_t)receiver.bits;
         if (!id || id >= TA_NATIVE_COUNT) return false;
-        name = ta_text(ta_native_methods[id].name);
+        name = ta_text(ta_native_method_at(id)->name);
     } else if (!ta_bound_at(state, receiver)) {
         ta_bytes source = ta_function_info(state, receiver).source;
         if (source.length) {
