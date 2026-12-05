@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 8011f98a of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 5fdd1666 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -986,6 +986,23 @@
       <ref label="After" card="p1-drivers"/>
       <field label="Gates">g-real-code</field>
       <field label="Decisions">d-cli-results</field>
+    </card>
+    <card id="p2-cli-cases" status="doing">
+      <title>The command-line tests are XML cases, run by one data-driven runner</title>
+      <field label="Now">tests/cli.sh is 2,250 lines of shell with about 400 checks; every session appends to it, a failure is a line number, and the first failure stops the run.</field>
+      <field label="Then">Every check is a case in tests/cases/*.xml, validated by spec/cases.xsd, run by one runner that reports each failing case by id and goes on; tests/cli.sh is gone.</field>
+      <list label="Work">
+        <item>Inventory: classify every check in tests/cli.sh by what it asserts (exact stdout, a substring of stderr, the exit status, a refusal and its position, disassembly lines, a pair relation, a generated program), and write spec/cases.xsd for those kinds, with an id per case and a short description.</item>
+        <item>A runner (a mise task and the Makefile's check target in place of sh tests/cli.sh) that reads the cases with sxml, runs each with the built binary in its own scratch directory, compares, reports failures by id with expected and actual, and runs one case (--case ID) or one file; generated programs (the 128 fillers, repeated spreads) are a generator element of the case, not shell.</item>
+        <item>Convert every check, grouped into files by area (run, compile, disassemble, linked parity, errors and positions, typescript, results, host.wasm); the count of cases equals the count of checks converted, and a check that already fails on main stays as a case marked with the failure it shows, never dropped.</item>
+        <item>Delete tests/cli.sh, and change the brief and docs that say to add tests there (tinyscript/AGENTS.md, docs) to say tests/cases/.</item>
+      </list>
+      <list label="Done when">
+        <item>command: tests/cli.sh is gone; the runner runs every case and reports per case; cases that failed before the conversion are the only failures, each named; spec/cases.xsd validates every file.</item>
+      </list>
+      <ref label="After" card="p0-land"/>
+      <field label="Gates">g-corpus</field>
+      <field label="Decisions">d-cli-cases</field>
     </card>
     <card id="p2-bindings" status="done">
       <title>Destructuring, spread, rest and default values</title>
