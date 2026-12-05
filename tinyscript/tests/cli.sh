@@ -55,9 +55,9 @@ test "$("$binary" run tests/generators.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.
 test "$("$binary" run tests/planned-globals.js)" = 0
-echo 'export function main() { try { Uint8Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
+echo 'export function main() { try { Uint16Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
 if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
-grep -qx 'tinyscript: unsupported runtime operation: Uint8Array' "$scratch/error"
+grep -qx 'tinyscript: unsupported runtime operation: Uint16Array' "$scratch/error"
 # Promise jobs run after main returns, in the order a V8 run of the same program gives.
 test "$("$binary" run tests/promises.js)" = 'start
 identity true [object Promise]
@@ -128,6 +128,7 @@ echo 'export function main() { return JSON.stringify({total: 4}) === "{\"total\"
 test "$("$binary" run "$scratch/stringify.js")" = '0'
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
 test "$("$binary" run tests/date.js)" = 0
+test "$("$binary" run tests/uint8array.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
 test "$("$binary" run tests/console.js)" = '1 a 2 true null undefined
 Ann is 42 years, 3.5%%, 7 extra 8

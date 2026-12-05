@@ -179,6 +179,10 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_record_text(state, record, result);
             case TA_NATIVE_PROTO_DATE_TOSTRING: case TA_NATIVE_PROTO_DATE_VALUEOF:
                 return ta_date_primitive(state, &(ta_primitive_call){record, hint, method, result});
+            case TA_NATIVE_PROTO_ARRAY_TOSTRING: /* %TypedArray%.prototype.toString is Array.prototype.toString. */
+                if (record->indices != TA_INDICES_BYTES || !ta_typedarray_text(state, record)) return false;
+                *result = ta_pop_slot(state);
+                return true;
             case TA_NATIVE_ISPROTOTYPEOF: *result = ta_pack_value(TA_BOOLEAN, 0); return true;
             case TA_NATIVE_PROPERTYISENUMERABLE: case TA_NATIVE_HASOWNPROPERTY: {
                 static const uint8_t def[] = "d\0e\0f\0a\0u\0l\0t";
@@ -244,7 +248,8 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             ta_record_lookup(state, object->value.ordinary.record, &key, &custom);
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
                 object->value.ordinary.brand == TA_BRAND_ARGUMENTS ? "Arguments" :
-                object->value.ordinary.brand == TA_BRAND_DATE ? "Date" : "Object";
+                object->value.ordinary.brand == TA_BRAND_DATE ? "Date" :
+                object->value.ordinary.brand == TA_BRAND_UINT8ARRAY ? "Uint8Array" : "Object";
             if (object->value.ordinary.boxed && object->value.ordinary.brand == TA_BRAND_NONE) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
                 if (primitive == TA_BOOLEAN) name = "Boolean";

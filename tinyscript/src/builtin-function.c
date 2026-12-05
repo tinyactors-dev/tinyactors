@@ -406,6 +406,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_PROMISE) { /* An ordinary prototype of its own (ta_promise_prototype). */
             if (!ta_promise_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_UINT8ARRAY) { /* Over %TypedArray%.prototype (ta_typedarray_prototype). */
+            if (!ta_typedarray_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
@@ -435,10 +438,13 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
                                 ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native)) ||
             !ta_hidden_field(state, record, key, prototype)) return false;
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
-            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_methods[native].name))) continue;
+            /* Uint8Array holds %TypedArray%'s from and of itself: no %TypedArray% constructor is made. */
+            if (!ta_equal(ta_text(ta_static_functions[i].owner), ta_text(ta_native_methods[native].name)) &&
+                !(native == TA_NATIVE_GLOBAL_UINT8ARRAY && ta_equal(ta_text(ta_static_functions[i].owner), ta_text("TypedArray")))) continue;
             uint32_t id = ta_static_functions[i].id;
             if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
         }
+        if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_bytes_per_element(state, record)) return false;
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE;
         if (promise && !ta_promise_statics(state, record)) return false;
         if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise) {
@@ -645,6 +651,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
+    if (id == TA_NATIVE_GLOBAL_UINT8ARRAY) return ta_typedarray_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_REGEXP)
         return ta_regexp_construct(state, &(ta_regexp_construction){new_target, first,
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});

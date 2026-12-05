@@ -4,11 +4,11 @@ function check(condition) { if (!condition) throw new Error("planned globals"); 
 
 export function main() {
     check(typeof Atomics === "undefined");
-    check(typeof Uint8Array === "undefined");
+    check(typeof Uint16Array === "undefined");
     check(typeof globalThis.Temporal === "undefined");
     check(!("Proxy" in globalThis));
     check(Object.getOwnPropertyNames(globalThis).indexOf("ArrayBuffer") < 0);
-    const lengthOf = typeof Uint8Array !== "undefined" && Uint8Array.prototype;
+    const lengthOf = typeof Uint16Array !== "undefined" && Uint16Array.prototype;
     check(lengthOf === false);
     if (typeof DataView === "function") return new DataView(new ArrayBuffer(1)).byteLength;
     return 0;

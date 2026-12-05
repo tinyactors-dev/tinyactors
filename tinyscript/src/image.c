@@ -93,8 +93,7 @@ __attribute__((noinline)) ta_record *ta_writable_image_record(ta_tinyscript_exec
     const ta_object *image = ta_image_slot(state, id);
     if (!image || image->value.ordinary.record != record) return (ta_record *)(uintptr_t)record; /* Already the copy. */
     ta_arena *arena = &state->hot.managed;
-    size_t bytes = record->string_indices ? sizeof(ta_string_box) :
-        image->value.ordinary.boxed ? sizeof(ta_boxed_record) : sizeof(ta_record);
+    size_t bytes = ta_record_size(image);
     ta_record *copy = ta_allocate(arena, bytes, _Alignof(ta_boxed_record));
     if (!copy) return NULL;
     ta_copy(copy, record, bytes);
@@ -136,7 +135,7 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
         const ta_object *slot = top - k;
         if (slot->kind != TA_OBJECT_RECORD) continue;
         const ta_record *record = slot->value.ordinary.record;
-        if (record->string_indices && ((const ta_string_box *)record)->units.length) *keys = (ta_key_filter){{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX}}; /* Its indices are read-only. */
+        if (record->indices == TA_INDICES_STRING && ((const ta_string_box *)record)->units.length) *keys = (ta_key_filter){{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX}}; /* Its indices are read-only. */
         if (record->field_count == TA_RECORD_SHAPED) {
             for (uint32_t i = 0; i < record->compact.shape->count; ++i)
                 if (record->compact.shape->keys[i].read_only) ta_key_filter_add(keys, &record->compact.shape->keys[i]);
