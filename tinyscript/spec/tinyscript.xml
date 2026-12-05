@@ -1804,6 +1804,14 @@ if (option === 8) {
   }
   return coerce(list, result);
 }
+if (option === 16) {
+  const p = promiseOperation(4, intrinsic, undefined);
+  const done = callback;
+  try {
+    promiseJob(list, [(v) =&gt; { resolveWith(p, {value: v, done: done}); return undefined; }, (e) =&gt; { settle(p, e, 2); return undefined; }], 14);
+  } catch (error) { settle(p, error, 2); }
+  return p;
+}
 if (option === 15) {
   if (callback[1]) settle(list, callback[0], 2);
   else resolveWith(list, callback[0]);

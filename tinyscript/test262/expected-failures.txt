@@ -16862,8 +16862,6 @@ language/statements/empty/cptn-value.js
 language/statements/expression/S12.4_A1.js
 language/statements/expression/S12.4_A2_T1.js
 language/statements/expression/S12.4_A2_T2.js
-language/statements/for-await-of/async-from-sync-iterator-continuation-abrupt-completion-get-constructor.js
-language/statements/for-await-of/ticks-with-sync-iter-resolved-promise-and-constructor-lookup.js
 language/statements/for-in/S12.6.4_A3.1.js
 language/statements/for-in/S12.6.4_A3.js
 language/statements/for-in/S12.6.4_A4.1.js

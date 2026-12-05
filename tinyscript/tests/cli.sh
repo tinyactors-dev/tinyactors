@@ -207,6 +207,7 @@ own iterator 40
 replaced patched
 restored 40,15'
 # for await, over a sync and an async iterable (p2-async).
+test "$("$binary" run tests/for-await-ticks.js)" = 'pre,constructor,pre,tick 1,tick 2,order o1,caught no constructor,tick 3,tick 4,order o2,tick 5'
 test "$("$binary" run tests/for-await.js)" = '10,20,30,order-1,order-2,order-1,closed,caught declined,settled'
 test "$("$binary" run tests/async-generators.js)" = 'c1-1a,c1-1b,c1-2a,c1-2b,released c1,c2-1a/c2-1b,released c2,{"value":"stop","done":true},{"done":true},retry timeout,rejected early,[object AsyncGenerator],true,done'
 test "$("$binary" run tests/spread-calls.js)" = '12 23 0 bx a @ 7

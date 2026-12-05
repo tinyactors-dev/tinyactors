@@ -1059,6 +1059,9 @@ enum { TA_TREE_OF_SOURCE = 2, TA_TREE_OF_CURSOR, TA_TREE_OF_ITERATOR, TA_TREE_OF
  * while the body runs (leaving it closes the iterator). */
 enum { TA_TREE_OF_STEPPING = -1, TA_TREE_OF_INSIDE = -2 };
 
+/* The promise driver's operation an async-from-sync step is (promise.c, TA_PROMISE_FROM_SYNC). */
+static const double TA_TREE_PROMISE_FROM_SYNC = 11;
+
 /* Whether a for statement's head is a for-in (false: a for-of or a classical for). */
 static bool ta_tree_for_in(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
 {
@@ -1195,14 +1198,16 @@ static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
 
 /* A for await's first step and each step (14.7.5.6, 7.4.3 GetIterator(obj, async)): at the first,
  * the iterator from @@asyncIterator, or else from @@iterator, whose results the loop then takes as
- * CreateAsyncFromSyncIterator gives them (27.1.6): each next result awaited unless the iterator is
- * sync, each value awaited when it is. The sync flag is the local after the for-of's. */
+ * CreateAsyncFromSyncIterator gives them (27.1.6): an async iterator's next result awaited; a sync
+ * one's done and value read, and the promise the async-from-sync step makes of them
+ * (AsyncFromSyncIteratorContinuation, the driver's from-sync mode) awaited. The sync flag and the
+ * done read are the locals after the for-of's. */
 static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loop_head *head)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t base = head->base, source = base + TA_TREE_OF_SOURCE, cursor = base + TA_TREE_OF_CURSOR;
     uint32_t iterator = base + TA_TREE_OF_ITERATOR, method = base + TA_TREE_OF_METHOD, value = base + TA_TREE_OF_VALUE;
-    uint32_t sync = base + TA_TREE_OF_LOCALS, arity = lowering->program->arity;
+    uint32_t sync = base + TA_TREE_OF_LOCALS, done_read = sync + 1, arity = lowering->program->arity;
     uint32_t start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
         ta_tree_set(ir, source, ta_ir_box(ir, head->right, 0)),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, 0, TA_ITERATOR)})}, 2}});
@@ -1219,7 +1224,14 @@ static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loo
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT}))};
     uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = arity});
     uint32_t awaited = ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_get(ir, value, TA_DYNAMIC), 0));
-    uint32_t value_awaited = ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_get(ir, value, TA_DYNAMIC), 0));
+    /* A sync result: its done, then its value, into the promise the step makes, awaited. */
+    uint32_t from_sync_steps[2] = {
+        ta_tree_set(ir, done_read, ta_ir_box(ir, ta_tree_truth(lowering, ta_ir_protocol_read(ir,
+            (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0), 0)),
+        ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_call(ir, TA_INTRINSIC_PROMISE_OPERATION, (ta_ir_children){(uint32_t[]){
+            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = TA_TREE_PROMISE_FROM_SYNC}), 0),
+            ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_VALUE}),
+            ta_tree_get(ir, done_read, TA_DYNAMIC)}, 3}), 0))};
     uint32_t not_sync = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = ta_tree_get(ir, sync, TA_BOOLEAN)});
     uint32_t done = ta_tree_truth(lowering, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0);
     uint32_t steps[] = {
@@ -1228,9 +1240,9 @@ static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loo
         ta_tree_set(ir, value, result),
         ta_tree_when(ir, not_sync, (ta_ir_children){&awaited, 1}),
         ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, value, TA_DYNAMIC)}, 1})),
+        ta_tree_when(ir, ta_tree_get(ir, sync, TA_BOOLEAN), (ta_ir_children){from_sync_steps, 2}),
         ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = head->exit, .condition = done}),
         ta_tree_set(ir, value, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_VALUE})),
-        ta_tree_when(ir, ta_tree_get(ir, sync, TA_BOOLEAN), (ta_ir_children){&value_awaited, 1}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_INSIDE, TA_ITERATOR)})};
     uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, sizeof steps / sizeof steps[0]}});
     return !ir->failed && ta_tree_push(lowering, start) && ta_tree_push(lowering, step);
@@ -1504,8 +1516,9 @@ static bool ta_tree_for_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint32_t base = lowering->ir.nodes[entry].index;
     for (uint32_t i = 0; i < TA_TREE_OF_LOCALS - TA_TREE_OF_SOURCE; ++i)
         if (ta_tree_temporary(lowering, types[i]) != base + TA_TREE_OF_SOURCE + i) return false;
-    /* A for await's flag: its iterator came from @@iterator. */
-    if (ta_tree_for_awaits(lowering, &frame->node) && ta_tree_temporary(lowering, TA_BOOLEAN) != base + TA_TREE_OF_LOCALS) return false;
+    /* A for await's flag (its iterator came from @@iterator) and a sync result's done. */
+    if (ta_tree_for_awaits(lowering, &frame->node) && (ta_tree_temporary(lowering, TA_BOOLEAN) != base + TA_TREE_OF_LOCALS ||
+        ta_tree_temporary(lowering, TA_DYNAMIC) != base + TA_TREE_OF_LOCALS + 1)) return false;
     frame->state[2] = entry;
     return true;
 }

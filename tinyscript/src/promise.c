@@ -11,6 +11,7 @@
 enum ta_promise_operation {
     TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
     TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD, TA_PROMISE_SETTLED,
+    TA_PROMISE_FROM_SYNC, /* An async-from-sync iterator's step (27.1.6.4): the driver's from-sync mode. */
     TA_PROMISE_DRIVER = 16, /* 16 + mode: the promise driver in that mode, as a call. */
     TA_PROMISE_GENERATOR_DRIVER = 32 /* 32 + mode: the async generator driver in that mode, as a call. */
 };
@@ -19,8 +20,11 @@ enum ta_promise_mode {
     TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
     TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
     TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE,
-    TA_PROMISE_AWAIT_MODE, TA_PROMISE_SETTLE_MODE, TA_PROMISE_MODES
+    TA_PROMISE_AWAIT_MODE, TA_PROMISE_SETTLE_MODE,
+    TA_PROMISE_CALLED_MODES, /* The modes an operation from TA_PROMISE_DRIVER names; those after only by name. */
+    TA_PROMISE_FROM_SYNC_MODE = TA_PROMISE_CALLED_MODES
 };
+_Static_assert((int)TA_PROMISE_DRIVER + (int)TA_PROMISE_CALLED_MODES <= (int)TA_PROMISE_GENERATOR_DRIVER, "the driver's operations end where the async generator driver's begin");
 
 /* The async generator driver's modes: a request (next, throw or return, as the resumer's kinds), and
  * the continuation of what it awaited. */
@@ -199,7 +203,7 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
 {
     ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
     unsigned mode = (unsigned)operation.number - TA_PROMISE_DRIVER;
-    if (mode < TA_PROMISE_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, false});
+    if (mode < TA_PROMISE_CALLED_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, false});
     mode = (unsigned)operation.number - TA_PROMISE_GENERATOR_DRIVER;
     if (mode < TA_ASYNC_GENERATOR_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, true});
     switch ((unsigned)operation.number) {
@@ -223,6 +227,7 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
             return ta_push_slot(state, requests ? ta_pack_value(TA_ARRAY, (int32_t)requests) : ta_pack_value(TA_VOID, 0));
         }
         case TA_PROMISE_SETTLED: return ta_promise_settled(state, first);
+        case TA_PROMISE_FROM_SYNC: return ta_promise_start(state, &(ta_promise_call){first, second, TA_PROMISE_FROM_SYNC_MODE, false});
         case TA_PROMISE_IS_YIELD: /* An async generator's body gives its driver a yield as [value], an await as a result object. */
             return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(first.bits) == TA_ARRAY));
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
