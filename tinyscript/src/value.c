@@ -135,9 +135,12 @@ static bool ta_primitive_refused(ta_tinyscript_executor *state)
 }
 
 /* ToPrimitive by @@toPrimitive (exotic) or, else, OrdinaryToPrimitive, when the methods are natives. */
-static bool ta_primitive_by_methods(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint,
-                                    uint64_t method, ta_binary64 *result)
+static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_call call)
 {
+    const ta_record *record = call.record;
+    ta_primitive_hint hint = call.hint;
+    uint64_t method = call.method;
+    ta_binary64 *result = call.result;
     bool exotic = method != ta_tag_prefix(TA_VOID) && method != ta_tag_prefix(TA_NULL);
     if (exotic && method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOPRIMITIVE).bits) {
         /* Date.prototype[@@toPrimitive] is OrdinaryToPrimitive with string first but for a number hint. */
@@ -174,7 +177,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, const ta_reco
             case TA_NATIVE_TOSTRING: *result = ta_pack_value(TA_OBJECT_TAG_TEXT, record->identity); return true;
             case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_record_text(state, record, result);
             case TA_NATIVE_PROTO_DATE_TOSTRING: case TA_NATIVE_PROTO_DATE_VALUEOF:
-                return ta_date_primitive(state, record, (uint32_t)method, result);
+                return ta_date_primitive(state, &(ta_primitive_call){record, hint, method, result});
             case TA_NATIVE_ISPROTOTYPEOF: *result = ta_pack_value(TA_BOOLEAN, 0); return true;
             case TA_NATIVE_PROPERTYISENUMERABLE: case TA_NATIVE_HASOWNPROPERTY: {
                 static const uint8_t def[] = "d\0e\0f\0a\0u\0l\0t";
@@ -197,7 +200,7 @@ bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record,
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t method = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, record, &special, &method);
-    return ta_primitive_by_methods(state, record, hint, method, result);
+    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, result});
 }
 
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
@@ -205,7 +208,7 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
     if (ta_tag_kind(value->bits) != TA_RECORD) return ta_binary_primitive(state, value, hint);
     const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
     if (!record) return false;
-    if (!ta_primitive_by_methods(state, record, hint, ta_tag_prefix(TA_VOID), value)) {
+    if (!ta_primitive_by_methods(state, (ta_primitive_call){record, hint, ta_tag_prefix(TA_VOID), value})) {
         if (state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return false;
         /* OrdinaryToPrimitive: neither method callable is a TypeError; a native that converts nothing here is refused. */
         for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {

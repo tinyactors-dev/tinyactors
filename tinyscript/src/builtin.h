@@ -661,12 +661,17 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT };
 bool ta_date_prototype(ta_tinyscript_executor *state);
 bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
-bool ta_date_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args);
+/* A Date native's call: its id, its receiver, its arguments. */
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_date_call;
+bool ta_date_method(ta_tinyscript_executor *state, const ta_date_call *call);
 /* The reply to a clock effect, on top of the stack: replaced by the form's Date or string. */
 bool ta_date_from_clock(ta_tinyscript_executor *state, enum ta_date_form form);
+/* ToPrimitive by an object's native methods (value.c): the record, the hint, the method (its
+ * @@toPrimitive, else undefined; the native that converts, for ta_date_primitive) and the result. */
+typedef struct { const ta_record *record; ta_primitive_hint hint; uint64_t method; ta_binary64 *result; } ta_primitive_call;
 /* A Date record's primitive by one of Date.prototype's natives (toString, valueOf, @@toPrimitive) for
- * ToPrimitive; false when the record is not a Date. */
-bool ta_date_primitive(ta_tinyscript_executor *state, const ta_record *record, uint32_t method, ta_binary64 *result);
+ * ToPrimitive; a TypeError when the record is not a Date. */
+bool ta_date_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call);
 /* From the run loop: Date's clock, read as Date.now's effect whose reply ta_date_from_clock turns into
  * the form, and the time zone of the realm swapped in (UTC without one). */
 bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form);
