@@ -125,6 +125,7 @@ test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
 	./$(BUILD)/ir-test
 	sh tests/ir-spec.sh $(SXML)
+	sh tests/operator-spec.sh $(SXML)
 
 clean:
 	rm -rf $(BUILD)

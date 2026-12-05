@@ -329,7 +329,7 @@ and `spec/validate.xq` checks each declaration first.
 
 | Generated | From | By |
 |---|---|---|
-| the instruction set, intrinsics, native methods and error names (`build/instructions.inc`) | the specification | `spec/instructions.xsl` |
+| the instruction set and the pseudo-opcodes beside it, intrinsics, native methods and error names (`build/instructions.inc`) | the specification | `spec/instructions.xsl` |
 | the library's array methods (`build/array-visitors.inc`) | the specification | `spec/array-visitors.xsl` |
 | Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
 | the JavaScript and TypeScript parsers | `grammar/*.scm` | `tools/generate-parser.c` |
@@ -337,7 +337,8 @@ and `spec/validate.xq` checks each declaration first.
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
 | the drivers (`ta_driver_*` in `build/ir.inc`; the descriptor and own-value drivers so far, the others moving one by one in `p1-drivers`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| operator-to-instruction tables | the specification | being built (`p1-tables`) |
+| the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
+| the static calls the lowering inlines (`Object.keys`, `BigInt.asIntN`, ...) and the instructions an inlined branch body may hold (`build/instructions.inc`) | the specification's members and instructions | `spec/instructions.xsl` |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
 
 Code whose choices depend on the source program stays C. A template that
@@ -467,8 +468,9 @@ compiler does not yet work this way:
   each tree into an array of tokens, keeping some of its structure as
   flags on the tokens. The lowering code (src/lower-*.c) then re-reads the
   tokens with `ta_reader`, matching their text. It has an operator
-  precedence table of its own (`ta_binary`), though the grammar already
-  decided precedence. It has done this since the first version.
+  precedence table of its own (`ta_binary_operators`, generated from the
+  specification's `<operators>` and keyed by the operator's text), though
+  the grammar already decided precedence. It has done this since the first version.
 - **It hardly uses the IR yet.** The IR exists (`src/ir.c`,
   `build/ir.inc`, checked by `tests/ir.c` against the bytes the lowering
   writes). One lowering file builds IR: `src/lower-assignment.c`

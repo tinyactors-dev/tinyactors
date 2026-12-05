@@ -71,12 +71,9 @@ ta_inline_exit ta_inline_branch_body(const ta_function *function, uint32_t first
             case TA_OP_RETURN:
                 if (position != code.length - 2) exit = TA_RETURN_BLOCK;
                 break;
-            case TA_OP_ELSE: case TA_OP_END: case TA_OP_UNREACHABLE:
-            case TA_OP_I32_EQZ: case TA_OP_I32_EQ: case TA_OP_I32_NE: case TA_OP_DROP: case TA_OP_F64_NEG:
-            case TA_OP_F64_ADD: case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV:
-            case TA_OP_F64_EQ: case TA_OP_F64_NE: case TA_OP_F64_LT: case TA_OP_F64_GT:
-            case TA_OP_F64_LE: case TA_OP_F64_GE: break;
-            default: return TA_NO_INLINE;
+            /* The operand-free instructions the specification marks inline (ta_inline_instructions):
+             * copied as they are. */
+            default: if (!ta_inline_instructions[opcode]) return TA_NO_INLINE;
         }
     }
     return exit;

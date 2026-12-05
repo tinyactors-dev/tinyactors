@@ -210,6 +210,42 @@ declare function local:ir-errors($root) as xs:string* {
   )
 };
 
+(: The pseudo-opcodes and the operator tables (d-operator-tables): a pseudo-opcode's code is no real
+   opcode's and no other pseudo-opcode's; an instruction an inlined branch body may hold has no
+   operand; every operator names a declared opcode, intrinsic or comparison, each text once in its
+   table, each opcode once among the operators (the BigInt table is keyed by it); a static call's
+   result is a declared type. :)
+declare function local:operator-errors($root) as xs:string* {
+  let $instructions := $root/instructions/instruction
+  let $pseudo := $root/instructions/pseudo-instruction
+  let $opcodes := ($instructions/@name, $pseudo/@name) ! string(.)
+  let $operators := $root/operators
+  let $binary := $operators/binary
+  let $unary := $operators/unary
+  let $assignments := ($binary[@compound = 'true']/(@text || '='), $operators/assignment/@text ! string(.))
+  let $intrinsics := $root/wasm-intrinsics/intrinsic/@name ! string(.)
+  let $keyed := ($binary, $unary)/@opcode ! string(.)
+  return (
+    (for $p in $pseudo
+     where xs:integer($p/@code) = $instructions/@code ! xs:integer(.) or
+           count($pseudo[xs:integer(@code) = xs:integer($p/@code)]) gt 1
+     return 'A pseudo-opcode clashes with an opcode: ' || $p/@name || ' ' || $p/@code),
+    (for $p in $pseudo
+     where not(matches($p/@name, '^[a-z][a-z_]*$')) or count($pseudo[@name = $p/@name]) gt 1 or $p/@name = $instructions/@name
+     return 'A pseudo-opcode is misspelled or named twice: ' || $p/@name),
+    $instructions[@inline = 'true'][@operand != 'none'] ! ('An instruction an inlined body copies has an operand: ' || @name),
+    ($binary, $unary, $operators/assignment)[@opcode][not(@opcode = $opcodes)] ! ('An operator names an unknown opcode: ' || @text),
+    ($binary, $unary)[@bigint][not(@bigint = $intrinsics) or @bigint-compare] ! ('An operator names an unknown BigInt intrinsic: ' || @text),
+    $binary[@bigint-compare][not(@bigint-compare = $instructions[@operand = 'none']/@name)] ! ('An operator names an unknown comparison: ' || @text),
+    (for $text in distinct-values($binary/@text) where count($binary[@text = $text]) gt 1 return 'A binary operator is declared twice: ' || $text),
+    (for $text in distinct-values($unary/@text) where count($unary[@text = $text]) gt 1 return 'A unary operator is declared twice: ' || $text),
+    (for $text in distinct-values($assignments) where count($assignments[. = $text]) gt 1 return 'An assignment operator is declared twice: ' || $text),
+    (for $opcode in distinct-values($keyed) where count($keyed[. = $opcode]) gt 1 return 'Two operators share an opcode: ' || $opcode),
+    $root/member-coverage/member[@static-result][not(@static-intrinsic) or not(@static-result = $root/export-abi/type/@name)]
+      ! ('A static call result is not a declared type: ' || @path)
+  )
+};
+
 let $root := /tinyscript
 let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
@@ -424,4 +460,5 @@ return
   else if (exists($blocks[not(@packet = ($packet-ids, 'shared'))]))
     then error((), 'An id block names an unknown packet: ' || string-join($blocks[not(@packet = ($packet-ids, 'shared'))]/@packet, ', '))
   else if (exists(local:ir-errors($root))) then error((), local:ir-errors($root)[1])
+  else if (exists(local:operator-errors($root))) then error((), local:operator-errors($root)[1])
   else 'Tinyscript specification valid'

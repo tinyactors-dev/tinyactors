@@ -8,6 +8,12 @@
     <xsl:variable name="key" select="substring-after($path, '.')"/>
     <xsl:sequence select="if (starts-with($key, '@@')) then '[Symbol.' || substring($key, 3) || ']' else $key"/>
   </xsl:function>
+  <xsl:function name="wasm:opcode" as="xs:string">
+    <!-- An opcode's constant: a WebAssembly instruction's TA_OP_ name, or a pseudo-opcode's TA_ name. -->
+    <xsl:param name="name" as="xs:string"/>
+    <xsl:param name="instructions" as="xs:string*"/>
+    <xsl:sequence select="if ($name = $instructions) then 'TA_OP_' || upper-case(translate($name, '.', '_')) else 'TA_' || upper-case($name)"/>
+  </xsl:function>
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
     <xsl:text>/* Generated from spec/tinyscript.xml. */
@@ -16,6 +22,9 @@ enum ta_opcode {
 </xsl:text>
     <xsl:for-each select="instructions/instruction">
       <xsl:value-of select="'    TA_OP_' || upper-case(translate(@name, '.', '_')) || ' = ' || xs:integer(@code) || ',&#xA;'"/>
+    </xsl:for-each>
+    <xsl:for-each select="instructions/pseudo-instruction">
+      <xsl:value-of select="'    TA_' || upper-case(@name) || ' = ' || xs:integer(@code) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 static const struct { const char *name; uint8_t operand; } ta_instructions[256] = {
@@ -323,6 +332,38 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
     <xsl:for-each select="wasm-intrinsics/intrinsic[@member]">
       <xsl:variable name="owner" select="upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_'))"/>
       <xsl:value-of select="'    { &quot;' || substring-after(@member, '.') || '&quot;, TA_' || $owner || ', TA_INTRINSIC_' || upper-case(@name) || ', TA_' || upper-case(@result-kind) || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+</xsl:text>
+    <xsl:variable name="instruction-names" select="instructions/instruction/@name ! string(.)"/>
+    <xsl:text>static const bool ta_inline_instructions[256] = {
+</xsl:text>
+    <xsl:for-each select="instructions/instruction[@inline = 'true']">
+      <xsl:value-of select="'    [' || wasm:opcode(@name, $instruction-names) || '] = true,&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+static const struct { const char *text; uint8_t opcode, precedence; } ta_binary_operators[] = {
+</xsl:text>
+    <xsl:for-each select="operators/binary">
+      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || '&quot;, ' || wasm:opcode(@opcode, $instruction-names) || ', ' || @precedence || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+static const struct { const char *text; uint8_t opcode; } ta_assignment_operators[] = {
+</xsl:text>
+    <xsl:for-each select="operators/assignment[not(@opcode)], operators/binary[@compound = 'true'], operators/assignment[@opcode]">
+      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || (if (self::binary) then '=' else '') || '&quot;, ' || (if (@opcode) then wasm:opcode(@opcode, $instruction-names) else '0') || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+static const struct { uint8_t result, compare; uint32_t intrinsic; } ta_bigint_operations[256] = {
+</xsl:text>
+    <xsl:for-each select="operators/(binary | unary)[@bigint or @bigint-compare]">
+      <xsl:value-of select="'    [' || wasm:opcode(@opcode, $instruction-names) || '] = { ' || (if (@bigint) then 'TA_BIGINT, 0, TA_INTRINSIC_' || upper-case(@bigint) else 'TA_BOOLEAN, ' || wasm:opcode(@bigint-compare, $instruction-names) || ', TA_INTRINSIC_BIGINT_COMPARE') || ' },&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+static const struct { const char *owner, *member; uint32_t intrinsic; uint8_t arity, result; } ta_static_calls[] = {
+</xsl:text>
+    <xsl:for-each select="member-coverage/member[@static-intrinsic]">
+      <xsl:value-of select="'    { &quot;' || substring-before(@path, '.') || '&quot;, &quot;' || substring-after(@path, '.') || '&quot;, TA_INTRINSIC_' || upper-case(@static-intrinsic) || ', ' || @static-length || ', TA_' || upper-case((@static-result, 'dynamic')[1]) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
