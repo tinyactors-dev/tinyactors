@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit f46648f0 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 8011f98a of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1408,7 +1408,7 @@
       <ref label="After" card="p2-complete"/>
       <field label="Gates">g-instructions, g-memory</field>
     </card>
-    <card id="p4-resumable-compile" status="todo">
+    <card id="p4-resumable-compile" status="doing">
       <title>The compiler resolves imports through the host protocol, resumably</title>
       <field label="Now">A compile request reads the sources it imports through the callback ta_tinyscript_resolve_source, synchronously; an import() whose specifier is not a string literal is refused.</field>
       <field label="Then">A compile stops when it needs sources, names them through the host protocol, and goes on when the embedder answers; the callback is gone and every caller migrated; an import() with a computed specifier fetches its module at run time through the same protocol.</field>
