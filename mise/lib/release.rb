@@ -62,7 +62,10 @@ module Release
     [match[1].to_i, match[2].to_i, match[3].to_i, match[4]]
   end
 
-  # Semver precedence: a prerelease sorts before its release.
+  # Semver precedence: a prerelease sorts before its release, and two
+  # prereleases compare identifier by identifier, numbers as numbers and
+  # before words, a shorter list first when the rest is equal (semver 11.4),
+  # so dev.20261205.1038 is above dev.20261205.961.
   def compare_versions(a, b)
     a = parse_version(a)
     b = parse_version(b)
@@ -72,7 +75,11 @@ module Release
     return 1 if a[3].nil?
     return -1 if b[3].nil?
 
-    a[3] <=> b[3]
+    prerelease_identifiers(a[3]) <=> prerelease_identifiers(b[3])
+  end
+
+  def prerelease_identifiers(text)
+    text.split('.').map { |part| part.match?(/\A\d+\z/) ? [0, part.to_i, ''] : [1, 0, part] }
   end
 
   # The versions of the tags `<prefix>v<version>`, oldest first.
