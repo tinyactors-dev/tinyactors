@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit e248d177 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit de3aad55 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -922,7 +922,11 @@
         <item>Type-parameter defaults and constraints on classes, functions and aliases; infer with extends.</item>
         <item>An import of a name that is only a type in the published JavaScript it resolves to is a type import.</item>
         <item>A census of the corpus's TypeScript (p0-census's tool) lists any construct still refused.</item>
-        <item>Refused after p2-enums (ed3ed8ec): a const enum read longer than E.X (P.L.toFixed()), and a computed enum member name that is not a string; the bare name of an imported const enum stays refused as tsc errors on it.</item>
+        <item>Refused after p2-enums (ed3ed8ec): a computed enum member name that is not a string, a syntax error as tsc's checker gives one; the bare name of an imported const enum stays refused as tsc errors on it. A const enum read longer than E.X (P.L.toFixed()) works (census, docs/typescript.md).</item>
+        <item>Namespaces (census, docs/typescript.md): a namespace of types only is erased whole; a namespace with values (internal_module, module) is refused, and c-stately-agent's setupAgent merges one into a function of the same name, which --erasableSyntaxOnly also refuses.</item>
+        <item>let x!: T at a module's top level is refused with "module initializer type mismatch" (census, docs/typescript.md); in a function the same declaration is erased.</item>
+        <item>Namespaces (census, docs/typescript.md): a namespace of types only is erased whole; a namespace with values (internal_module, module) is refused, and c-stately-agent's setupAgent merges one into a function of the same name, which --erasableSyntaxOnly also refuses.</item>
+        <item>let x!: T at a module's top level is refused with "module initializer type mismatch" (census, docs/typescript.md); in a function the same declaration is erased.</item>
       </list>
       <list label="Done when">
         <item>corpus: Every corpus program compiled from TypeScript gets past type erasure.</item>
@@ -1082,14 +1086,16 @@
       <field label="Decisions">d-strict, d-generators-early</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/e689a796">e689a796</link>
     </card>
-    <card id="p2-async-memory" status="todo">
-      <title>A pending promise and a suspended async generator at QuickJS's size</title>
+    <card id="p2-async-memory" status="doing">
+      <title>Native promises: a pending promise and an async generator at QuickJS's size and speed</title>
       <field label="Now">A pending promise is a record and a guest array of slots [state, result, handled, reactions...]: about 300 B live against QuickJS's 193 (p2-async measured 320 B); an unstarted async generator is 424 to 472 B against 326 (p3-datamodel's probe, p3tools/promprobe.c). The probe also printed about 992 B a promise, perhaps the handle table's high-water mark from construction's temporaries (unverified).</field>
       <field label="Then">A promise's state, result and handled flag, and an async generator's, are native fields of their records, with the reactions the only guest storage, and each is at most QuickJS's size.</field>
       <list label="Work">
         <item>Explain the 992 B the probe printed against the 300 B the parts add up to: count the handle table's high-water mark separately.</item>
         <item>State, result and handled as native fields of ta_promise_record; reactions in a list that is empty for a promise nobody awaits yet.</item>
         <item>The same for the async generator's record.</item>
+        <item>From the orders.js audit (docs/audits/orders-a5e9ad93.xml, S1): promises, reactions, resolving functions and the async function and async generator drivers in C, replacing the guest library's promiseJob and asyncGeneratorJob; a settle costs 4.8 M instructions against QuickJS-ng's 107 K and keeps about 62 objects alive, and async settlement is 10.35 G of the repeated profile's 12.35 G gap. Measure the audit's three profiles before and after.</item>
+        <item>Then measure again whether packing a parked session only once it is cold (the audit's Q3, d-heap-gap) still pays, and the audit's S4 and S5 (block mode for what still runs in step mode; Proxy traps and linked calls off the generic path).</item>
       </list>
       <list label="Done when">
         <item>measure: 10,000 pending promises and 10,000 unstarted async generators held in an array cost at most QuickJS's bytes each, live after a collection.</item>
@@ -1098,6 +1104,21 @@
       <ref label="After" card="p2-async"/>
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-memory, g-instructions</field>
+    </card>
+    <card id="p2-library-ahead" status="doing">
+      <title>The guest library lowered when Tinyscript is built</title>
+      <field label="Now">The library bodies a program reaches are parsed and lowered from source in every compile that links them: 210 M of the 312 M instructions orders.js's compile takes, and about 20 M of each new Function (the orders.js audit, docs/audits/orders-a5e9ad93.xml, S3). QuickJS-ng's whole run of the once profile is 18.8 M.</field>
+      <field label="Then">The library's functions are lowered once, when Tinyscript is built, into a form a compile links without parsing them, so a compile pays only for the program's own code and a new Function compile costs under 1 M instructions.</field>
+      <list label="Work">
+        <item>Design note: the form of the pre-lowered library (IR or image functions), how a compile links what a program reaches, what d-linked-images' library image already holds; refuted by a fresh agent before code.</item>
+        <item>Build it, and measure the once profile and new Function against the audit's numbers.</item>
+      </list>
+      <list label="Done when">
+        <item>measure: orders.js's once profile compiles in at most a third of the audit's 312 M instructions, and a new Function compile in under 1 M.</item>
+      </list>
+      <ref label="After" card="p1-baseline"/>
+      <field label="Gates">g-instructions</field>
+      <field label="Decisions">d-ahead-of-time, d-linked-images</field>
     </card>
     <card id="p2-strings" status="done">
       <title>Strings and templates complete</title>
