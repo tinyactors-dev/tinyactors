@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* POSIX 2008 with realpath */
 #include "tinyscript.h"
 #include "wire.h"
 #include "bigint.h"
@@ -120,8 +120,10 @@ static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
         read_file(path) : (ta_tinyscript_bytes){0};
     free(path);
     if (source->data == NULL) {
-        if (set->unreadable == NULL) set->unreadable = copy;
-        else free(copy);
+        /* The latest: the import that failed the compilation is the last name asked (a package.json
+         * looked for in vain before it is not). */
+        free(set->unreadable);
+        set->unreadable = copy;
         return TA_TINYSCRIPT_INVALID;
     }
     set->sources[set->count++] = (ta_tinyscript_source){text(copy), *source};
@@ -138,16 +140,37 @@ static void free_sources(source_set *set)
     free(set->root);
 }
 
+/* The sources' root for an entry file: the folder of the nearest package.json at or above the entry's
+ * folder, whose imports field the compiler reads for # specifiers (d-subpath-imports), else the entry's
+ * folder. *entry becomes the entry's name below the root. */
 static char *source_root(const char *path, const char **entry)
 {
-    const char *slash = strrchr(path, '/');
-    if (slash == NULL) {
-        *entry = path;
-        return strdup(".");
+    char *full = realpath(path, NULL);
+    if (full == NULL) return NULL;
+    char *slash = strrchr(full, '/');
+    size_t folder = slash != NULL ? (size_t)(slash - full) : 0;
+    for (size_t at = folder;;) {
+        char *candidate = malloc(at + sizeof "/package.json");
+        if (candidate == NULL) break;
+        memcpy(candidate, full, at);
+        memcpy(candidate + at, "/package.json", sizeof "/package.json");
+        struct stat status;
+        int found = stat(candidate, &status) == 0 && S_ISREG(status.st_mode);
+        free(candidate);
+        if (found) { folder = at; break; }
+        if (at == 0) break;
+        while (at != 0 && full[at - 1] != '/') --at;
+        if (at != 0) --at;
     }
-    *entry = slash + 1;
-    return slash == path ? strdup("/") : strndup(path, (size_t)(slash - path));
+    /* The entry's name below the root (the CLI keeps it until it exits). */
+    char *root = folder == 0 ? strdup("/") : strndup(full, folder);
+    char *name = root != NULL ? strdup(full + folder + 1) : NULL;
+    free(full);
+    if (name == NULL) { free(root); return NULL; }
+    *entry = name;
+    return root;
 }
+
 
 static int source_input(const command *options, source_set *set, const char **entry)
 {
@@ -205,7 +228,7 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
              * is neither: it says which file. */
             const char *kind = status == TA_TINYSCRIPT_INVALID ? "syntax error: " :
                 status == TA_TINYSCRIPT_UNSUPPORTED ? "outside the supported profile: " : "";
-            if (set.unreadable != NULL)
+            if (set.unreadable != NULL && strcmp(diagnostic.message, "could not resolve imported source") == 0)
                 fprintf(stderr, "tinyscript: %s:%zu:%zu: could not read imported source %s\n",
                         (const char *)source.name.data, line, column, set.unreadable);
             else

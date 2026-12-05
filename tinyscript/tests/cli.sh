@@ -1340,6 +1340,21 @@ import("./refund-link.js").then(() => "fulfilled", (error) => error.name)
   .then((outcome) => import("./settings.json", { with: { type: "json" } }).then((s) => console.log(outcome, s.default.currency)));
 JS
 test "$("$binary" run "$scratch/dynamic/link.js")" = 'SyntaxError EUR'
+# # specifiers through package.json's imports field (its conditions matched as import, then default;
+# a pattern's *); the CLI's root is the nearest package.json's folder, so a module below it sees it.
+mkdir -p "$scratch/package/src/checkout" "$scratch/package/src/taxes"
+cat > "$scratch/package/package.json" <<'JSON'
+{"name": "shop", "imports": {"#is-development": {"development": "./src/true.js", "default": "./src/false.js"},
+ "#taxes/*": "./src/taxes/*.js", "#vendor": "lodash"}}
+JSON
+printf '%s\n' 'export default false;' > "$scratch/package/src/false.js"
+printf '%s\n' 'export const rate = 0.2;' > "$scratch/package/src/taxes/vat.js"
+printf '%s\n' 'import development from "#is-development";' 'import { rate } from "#taxes/vat";' \
+    'console.log(development, rate);' > "$scratch/package/src/checkout/total.js"
+test "$("$binary" run "$scratch/package/src/checkout/total.js")" = 'false 0.2'
+printf '%s\n' 'import vendor from "#vendor";' > "$scratch/package/src/checkout/vendor.js"
+if "$binary" run "$scratch/package/src/checkout/vendor.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: src/checkout/vendor.js:1:20: outside the supported profile: ' "$scratch/error"
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

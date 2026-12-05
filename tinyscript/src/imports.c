@@ -68,10 +68,13 @@ const uint8_t ta_compiler_source[] =
 
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */
+static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic);
+
 static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
 {
     ta_bytes path = ta_node_text(reader->tree, specifier);
     if (ta_node_symbol(specifier) != TA_GRAMMAR_string || path.length < 2) return UINT32_MAX;
+    if (path.length > 2 && path.data[1] == '#') return ta_subpath_import(reader, specifier, dynamic);
     static const struct { const char *specifier, *name; const uint8_t *text; size_t length; } builtins[] = {
         {"tinyscript:host", "tinyscript:host.ts", ta_host_source, sizeof ta_host_source - 1},
         {"tinyscript:compiler", "tinyscript:compiler.ts", ta_compiler_source, sizeof ta_compiler_source - 1},
@@ -334,6 +337,177 @@ static uint32_t ta_json_module(const ta_module_reader *reader, uint32_t source, 
     uint32_t module = compilation->source_count++;
     compilation->sources[module] = (ta_tinyscript_source){{spelled, name.length + sizeof suffix - 1}, {text.data, text.length}};
     return module;
+}
+
+/* ---- # specifiers: the package's subpath imports (package.json's "imports", as Node resolves them,
+ * d-subpath-imports). The nearest package.json at or above the importer's folder is asked of the
+ * resolver; its imports field maps the specifier, by its exact key or a pattern with one *, to a target
+ * in the package, its conditions matched as "import" then "default". */
+
+/* A JSON value at *at skipped (the text is valid JSON: ta_json_text checked it). */
+static void ta_json_skip(ta_bytes text, size_t *at)
+{
+    ta_json_space(text, at);
+    if (*at >= text.length) return;
+    uint8_t byte = text.data[*at];
+    if (byte == '"') { (void)ta_json_string(text, at); return; }
+    if (byte != '{' && byte != '[') { (void)ta_json_scalar(text, at); return; }
+    uint32_t depth = 0;
+    do {
+        byte = text.data[*at];
+        if (byte == '"') { (void)ta_json_string(text, at); continue; }
+        if (byte == '{' || byte == '[') ++depth;
+        else if (byte == '}' || byte == ']') --depth;
+        ++*at;
+    } while (depth != 0 && *at < text.length);
+}
+
+/* An object's members in order: *at at its brace, then after each member; false past the last. The
+ * key is a string's raw contents (escapes left as written: such a key matches nothing). */
+typedef struct { ta_bytes key; size_t value; } ta_json_member;
+
+static bool ta_json_next_member(ta_bytes text, size_t *at, ta_json_member *member)
+{
+    ta_json_space(text, at);
+    if (*at >= text.length) return false;
+    if (text.data[*at] == '{' || text.data[*at] == ',') ++*at;
+    ta_json_space(text, at);
+    if (*at >= text.length || text.data[*at] != '"') return false;
+    size_t start = *at + 1;
+    if (!ta_json_string(text, at)) return false;
+    member->key = (ta_bytes){text.data + start, *at - start - 1};
+    ta_json_space(text, at);
+    ++*at; /* the colon */
+    ta_json_space(text, at);
+    member->value = *at;
+    ta_json_skip(text, at);
+    return true;
+}
+
+static bool ta_json_is(ta_bytes text, size_t at, uint8_t byte)
+{
+    return at < text.length && text.data[at] == byte;
+}
+
+/* The target a value of the imports field gives: a string's contents, or a conditions object's first
+ * matching condition's, depth first; an array (a fallback list) or null gives none. */
+static bool ta_subpath_target(ta_bytes text, size_t at, ta_bytes *target)
+{
+    for (uint32_t depth = 0; depth < 16; ++depth) {
+        if (ta_json_is(text, at, '"')) {
+            size_t end = at;
+            if (!ta_json_string(text, &end)) return false;
+            *target = (ta_bytes){text.data + at + 1, end - at - 2};
+            return true;
+        }
+        if (!ta_json_is(text, at, '{')) return false;
+        size_t cursor = at;
+        ta_json_member member;
+        bool chosen = false;
+        while (!chosen && ta_json_next_member(text, &cursor, &member))
+            if (ta_equal(member.key, ta_text("import")) || ta_equal(member.key, ta_text("default"))) {
+                at = member.value;
+                chosen = true;
+            }
+        if (!chosen) return false;
+    }
+    return false;
+}
+
+/* The imports field's entry for specifier: an exact key, else the pattern key Node's
+ * PATTERN_KEY_COMPARE puts first (the longest prefix before its *, then the longest key), whose * part
+ * goes in the target's *. */
+typedef struct { ta_bytes specifier; ta_bytes target; ta_bytes star; bool patterned; } ta_subpath_match;
+
+static bool ta_subpath_entry(ta_bytes text, size_t imports, ta_subpath_match *match)
+{
+    ta_bytes specifier = match->specifier, best = {0};
+    size_t cursor = imports, best_value = 0;
+    ta_json_member member;
+    while (ta_json_next_member(text, &cursor, &member)) {
+        if (ta_equal(member.key, specifier)) return ta_subpath_target(text, member.value, &match->target);
+        size_t star = 0;
+        while (star < member.key.length && member.key.data[star] != '*') ++star;
+        if (star == member.key.length) continue;
+        ta_bytes prefix = {member.key.data, star}, suffix = {member.key.data + star + 1, member.key.length - star - 1};
+        if (specifier.length < prefix.length + suffix.length || !ta_equal((ta_bytes){specifier.data, prefix.length}, prefix) ||
+            !ta_equal((ta_bytes){specifier.data + specifier.length - suffix.length, suffix.length}, suffix)) continue;
+        size_t best_star = 0;
+        while (best_star < best.length && best.data[best_star] != '*') ++best_star;
+        if (best.length && (star < best_star || (star == best_star && member.key.length <= best.length))) continue;
+        best = member.key;
+        best_value = member.value;
+        match->star = (ta_bytes){specifier.data + prefix.length, specifier.length - prefix.length - suffix.length};
+    }
+    if (!best.length) return false;
+    match->patterned = true;
+    return ta_subpath_target(text, best_value, &match->target);
+}
+
+/* The source a # specifier names, or UINT32_MAX (a refusal reported) or, for an import(), TA_SOURCE_MISSING. */
+static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
+{
+    ta_compilation *compilation = reader->compilation;
+    const ta_tinyscript_compile_request *request = compilation->request;
+    ta_bytes quoted = ta_node_text(reader->tree, specifier);
+    ta_subpath_match match = {.specifier = {quoted.data + 1, quoted.length - 2}};
+    ta_place place = ta_reader_place(reader, ta_node_start(specifier));
+    for (size_t i = 0; i < match.specifier.length; ++i)
+        if (match.specifier.data[i] == '\\') return ta_error(&place, "an escaped # specifier is not supported"), UINT32_MAX;
+    ta_bytes caller = compilation->sources[reader->tree->source].name;
+    size_t folder = caller.length;
+    while (folder != 0 && caller.data[folder - 1] != '/') --folder;
+    if (request->resolve == NULL) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
+    /* The nearest package.json: the importer's folder, then each one above it up to the root. */
+    ta_bytes package = {0};
+    for (;;) {
+        uint8_t *name = ta_allocate(&compilation->arena, folder + sizeof "package.json" - 1, 1);
+        if (!name) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        ta_copy(name, caller.data, folder);
+        ta_copy(name + folder, "package.json", sizeof "package.json" - 1);
+        if (request->resolve(request->resolve_context, (ta_bytes){name, folder + sizeof "package.json" - 1}, &package) ==
+            TA_TINYSCRIPT_OK && package.data) break;
+        package = (ta_bytes){0};
+        if (folder == 0) break;
+        --folder;
+        while (folder != 0 && caller.data[folder - 1] != '/') --folder;
+    }
+    if (!package.data) return ta_error(&place, "a # specifier with no package.json at or above its module"), UINT32_MAX;
+    if (ta_json_text(package) != TA_TINYSCRIPT_OK) return ta_error(&place, "the package.json a # specifier reads is not JSON"), UINT32_MAX;
+    size_t cursor = 0, imports = SIZE_MAX;
+    ta_json_member member;
+    ta_json_space(package, &cursor);
+    if (ta_json_is(package, cursor, '{'))
+        while (ta_json_next_member(package, &cursor, &member))
+            if (ta_equal(member.key, ta_text("imports")) && ta_json_is(package, member.value, '{')) imports = member.value;
+    if (imports == SIZE_MAX || !ta_subpath_entry(package, imports, &match)) {
+        if (dynamic) return TA_SOURCE_MISSING;
+        return ta_error(&place, "the package's imports field maps no target for this # specifier"), UINT32_MAX;
+    }
+    /* A target in the package: ./ and a path that stays in it (a bare package name is not resolved). */
+    ta_bytes target = match.target;
+    if (target.length < 3 || target.data[0] != '.' || target.data[1] != '/')
+        return ta_error(&place, "a # specifier whose target is not ./ in its package is not supported"), UINT32_MAX;
+    size_t star = target.length;
+    if (match.patterned) for (star = 0; star < target.length && target.data[star] != '*'; ++star) {}
+    size_t length = target.length - 2 + (star < target.length ? match.star.length - 1 : 0);
+    uint8_t *relative = ta_allocate(&compilation->arena, length + 1, 1);
+    if (!relative) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+    size_t written = 0;
+    for (size_t i = 2; i < target.length; ++i) {
+        if (i == star) { ta_copy(relative + written, match.star.data, match.star.length); written += match.star.length; }
+        else relative[written++] = target.data[i];
+    }
+    ta_bytes path = {relative, written};
+    ta_bytes base = {caller.data, folder};
+    for (uint32_t index = 0; index < compilation->source_count; ++index) {
+        ta_bytes name = compilation->sources[index].name;
+        if (name.length == base.length + path.length && ta_equal((ta_bytes){name.data, base.length}, base) &&
+            ta_equal((ta_bytes){name.data + base.length, path.length}, path)) return index;
+    }
+    /* ta_relative_path refuses a target that leaves the package (a .. part). */
+    if (!ta_relative_path(path)) return ta_error(&place, "a # specifier's target leaves its package"), UINT32_MAX;
+    return ta_resolve_source(reader, (ta_source_path){base, path, ta_node_start(specifier), dynamic});
 }
 
 /* Whether a source's name ends in .json. */
