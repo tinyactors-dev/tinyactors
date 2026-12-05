@@ -1119,3 +1119,11 @@ test "$("$binary" run "$scratch/accessor-name.js")" = '2 undefined'
 test "$("$binary" run tests/arrow-arguments.js)" = 0
 # An arrow's super is its method's.
 test "$("$binary" run tests/arrow-super.js)" = 0
+# An import phase is refused, not imported eagerly; `import defer from` is a default import (p1-grammar-census).
+mkdir -p "$scratch/phases"
+echo 'export default 7;' > "$scratch/phases/orders.js"
+echo 'import defer * as orders from "./orders.js"; console.log(orders.default);' > "$scratch/phases/main.js"
+if "$binary" run "$scratch/phases/main.js" 2> "$scratch/phases.err"; then exit 1; fi
+grep -q 'import defer and import source are not supported' "$scratch/phases.err"
+echo 'import defer from "./orders.js"; console.log(defer);' > "$scratch/phases/main.js"
+test "$("$binary" run "$scratch/phases/main.js")" = 7

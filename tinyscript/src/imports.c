@@ -339,7 +339,11 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_type) type_only = true;
-        else if (symbol == TA_GRAMMAR_import_attributes) {
+        /* An import phase (import defer, import source): its deferred or source-only evaluation is not built. */
+        else if (symbol == TA_GRAMMAR_kw_defer || symbol == TA_GRAMMAR_kw_source) {
+            ta_place place = ta_reader_place(reader, ta_node_start(&child));
+            return ta_error(&place, "import defer and import source are not supported");
+        } else if (symbol == TA_GRAMMAR_import_attributes) {
             attributes = child;
             has_attributes = true;
         } else if (symbol == TA_GRAMMAR_import_clause) {

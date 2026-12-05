@@ -1,0 +1,23 @@
+# The import phases: `import defer * as ns` and `import source s` carry a phase;
+# `import defer from` and `import source from` are default imports of that name
+# (test262 language/import/import-defer, language/import/source-phase-import).
+<<<grammar
+std.javascript
+<<<input
+import defer * as ns from "./orders.js";
+import source s from "./orders.wasm";
+import defer from "./orders.js";
+import source from "./orders.js";
+import source from from "./orders.js";
+import.defer("./orders.js");
+import.source("./orders.wasm");
+import("./orders.js");
+import.meta.url;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 phase: kw_source
+out-count 2 phase: kw_defer
+out-count 2 import_clause
+out-count 3 import_expression
+out-count 1 meta_property

@@ -248,7 +248,8 @@
   (token kw_continue (not (seq "continue" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "continue"))
   (token kw_debugger (not (seq "debugger" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "debugger"))
   (token kw_default (not (seq "default" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "default"))
-  (token kw_delete (not (seq "delete" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "delete"))
+  (token kw_defer (not (seq "defer" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "defer"))
+  (token kw_delete (not (seq "delete" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "delete"))
   (token kw_do (not (seq "do" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "do"))
   (token kw_else (not (seq "else" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "else"))
   (token kw_enum (not (seq "enum" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "enum"))
@@ -270,7 +271,8 @@
   (token kw_null (not (seq "null" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "null"))
   (token kw_of (not (seq "of" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "of"))
   (token kw_return (not (seq "return" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "return"))
-  (token kw_set (not (seq "set" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "set"))
+  (token kw_set (not (seq "set" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "set"))
+  (token kw_source (not (seq "source" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "source"))
   (token kw_static (not (seq "static" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "static"))
   (token kw_super (not (seq "super" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "super"))
   (token kw_switch (not (seq "switch" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "switch"))
@@ -555,9 +557,16 @@
   ; --------------------------------------------------------------- import/export
   ; The `import` statement. A trailing import-attributes clause -- `with { type:
   ; "json" }` (or the older `assert { ... }`) -- is optional after the source.
+  ; The import phases (the import-defer and source-phase-imports proposals):
+  ; `import defer * as ns from "m"` and `import source s from "m"`. Each is tried
+  ; before the plain clause, which takes `import defer from "m"` and
+  ; `import source from "m"` (a default import of that name) when the phase form
+  ; finds no namespace or no `from` after its name.
   (rule import_statement
     (seq kw_import
          (choice
+           (seq (field phase: kw_defer) namespace_import kw_from (field source: string))
+           (seq (field phase: kw_source) identifier kw_from (field source: string))
            (seq import_clause kw_from (field source: string))
            (field source: string))
          (optional import_attributes)
@@ -1003,7 +1012,10 @@
   ; Dynamic import: `import(specifier)` is a call expression whose callee is the
   ; `import` keyword. The arguments tail in the member/call chain then applies, so
   ; `import("a").then(...)` chains like any other call.
-  (rule import_expression (seq kw_import (field arguments: arguments)))
+  ; `import.defer(m)` and `import.source(m)` name an import phase.
+  (rule import_expression
+    (choice (seq kw_import "." (field phase: (choice kw_defer kw_source)) (field arguments: arguments))
+            (seq kw_import (field arguments: arguments))))
 
   ; =============================================================== JSX
   ; A JSX element is either a paired element with children, or a self-closing

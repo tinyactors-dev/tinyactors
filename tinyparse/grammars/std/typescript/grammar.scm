@@ -534,6 +534,8 @@
   (override (rule import_statement
     (seq kw_import
          (choice
+           (seq (field phase: kw_defer) namespace_import kw_from (field source: string))
+           (seq (field phase: kw_source) identifier kw_from (field source: string))
            (seq import_clause kw_from (field source: string))
            (seq (choice kw_typeof kw_type) import_clause kw_from (field source: string))
            (field source: string))
