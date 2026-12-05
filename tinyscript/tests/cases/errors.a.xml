@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="errors">
+  <case id="a-max-memory-invalid">
+    <description>--max-memory takes bytes, or K, M or G: another suffix is refused.</description>
+    <command args="run --max-memory 12X tests/conversions.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-locals-limit">
+    <description>A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.</description>
+    <file name="locals.js">
+function sum(t) {
+<repeat count="300">const x<i/> = t + <i/>;
+</repeat>return x0 + x299; }
+console.log(sum(1));
+    </file>
+    <command args="run locals.js"><exit>any</exit><contains stream="output">a function needs more than 256 locals</contains></command>
+  </case>
+  <case id="a-assertion-invalid-and">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &amp; the type cannot use.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as number &amp; -b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="a-assertion-invalid-or">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: | the type cannot use.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a satisfies number | -b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="a-assertion-invalid-shift">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &lt;&lt; after a type's name.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as Foo &lt;&lt; 2);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="a-assertion-invalid-less">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &lt; after a type's name (its type arguments).</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as Foo &lt; b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="a-script-let-var-redeclared">
+    <description>A let redeclared by a var in a block of a script's top level (no function to hoist it to).</description>
+    <file name="redeclared.js">{ let f; var f; }</file>
+    <command args="run --script redeclared.js"><exit>failure</exit><contains stream="output">syntax error: a var redeclares a lexical name</contains></command>
+  </case>
+  <case id="a-expected-token">
+    <description>A syntax error with no reason of its own names what the parser expected there, keywords as written.</description>
+    <file name="expected.js">class Order { total( }</file>
+    <command args="compile --out build/ expected.js"><exit>failure</exit><matches stream="stderr" pattern="expected.js:1:22: syntax error: expected .*`\)` here"/></command>
+  </case>
+  <case id="a-too-deep">
+    <description>Nesting deeper than the parsers take (20,000 parentheses) is a limit at its position, never a syntax error.</description>
+    <file name="too-deep.js">export function main() { return <repeat count="20000">(</repeat>1<repeat count="20000">)</repeat>; }</file>
+    <command args="compile --out build/ too-deep.js"><exit>failure</exit><matches stream="stderr" pattern="too-deep.js:1:[0-9]*: nesting deeper than"/></command>
+  </case>
+  <case id="a-invalid-private-undeclared">
+    <description>A private name read that its class does not declare is an early error.</description>
+    <file name="invalid-private.js">export function main(){ class C { #a = 1; m() { return this.#b; } } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="a-invalid-private-outside">
+    <description>A private name outside any class is an early error.</description>
+    <file name="invalid-private.js">export function main(){ function f(o) { return o.#a; } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="a-invalid-private-bare">
+    <description>A bare private name, not after a dot or before in, is an early error.</description>
+    <file name="invalid-private.js">export function main(){ class C { #a = 1; m() { return #a; } } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="a-planned-global">
+    <description>A planned global is absent to feature detection and refused, by name, where it is used.</description>
+    <file name="planned.js">export function main() { try { BigUint64Array.of(1); } catch (error) { return 1; } return 2; }</file>
+    <command args="run planned.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: BigUint64Array</contains></command>
+  </case>
+  <case id="a-this-parameter-arrow">
+    <description>An arrow function has no 'this' parameter: a syntax error.</description>
+    <file name="this-parameter.ts">const f = (this: number) => 1;</file>
+    <command args="run this-parameter.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: this-parameter.ts:1:[0-9]*: syntax error: .*'this' parameter"/></command>
+  </case>
+  <case id="a-this-parameter-not-first">
+    <description>A 'this' parameter that is not the first is a syntax error.</description>
+    <file name="this-parameter.ts">function f(a: number, this: number) {}</file>
+    <command args="run this-parameter.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: this-parameter.ts:1:[0-9]*: syntax error: .*'this' parameter"/></command>
+  </case>
+  <case id="a-entry-async-generator">
+    <description>The entry module's exports are the embedder's: an exported async generator there has no host form, refused.</description>
+    <file name="entry-async-generator.js">export async function* g() { yield 1; }</file>
+    <command args="run entry-async-generator.js"><exit>failure</exit><contains stream="stderr">an exported async generator has no host form</contains></command>
+  </case>
+  <case id="a-entry-async-generator-list">
+    <description>An async generator exported by an export list from the entry module is refused too.</description>
+    <file name="entry-async-generator-list.js">
+async function* g() { yield 1; }
+export { g };
+export function main() { return 1; }
+    </file>
+    <command args="run entry-async-generator-list.js"><exit>failure</exit><contains stream="stderr">an exported async generator has no host form</contains></command>
+  </case>
+  <case id="a-direct-eval-module-binding">
+    <description>A module's bindings are out of a direct eval's reach: refused where the eval code reads one, never read wrong.</description>
+    <file name="direct-eval.js">
+let x = 1;
+export function main() { return (function () { return eval("x"); })(); }
+    </file>
+    <command args="run direct-eval.js"><exit>failure</exit><contains stream="stderr">a direct eval reading a binding of</contains></command>
+  </case>
+  <case id="a-direct-eval-module-top">
+    <description>At a module's top level its bindings are out of a direct eval's reach: refused where it runs.</description>
+    <file name="direct-eval.js">
+export function main() { return 1; }
+eval("2");
+    </file>
+    <command args="run direct-eval.js"><exit>failure</exit><contains stream="stderr">direct eval at a module's top level</contains></command>
+  </case>
+  <case id="a-collection-iterable-refusal">
+    <description>A built-in's refusal carries its reason too.</description>
+    <file name="collection.js">export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }</file>
+    <command args="run collection.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string</contains></command>
+  </case>
+  <case id="a-proxy-for-in">
+    <description>A for-in over a Proxy is refused by name until its traps run in guest code, never a trap of the engine.</description>
+    <file name="proxy-for-in.js">for (const key in new Proxy({ id: 1 }, {})) console.log(key);</file>
+    <command args="run proxy-for-in.js"><exit>failure</exit><contains stream="stderr">unsupported runtime operation: a for-in or a key listing of a Proxy</contains></command>
+  </case>
+  <case id="a-date-subclass-no-arguments">
+    <description>A Date subclass constructed with no arguments is refused, naming why.</description>
+    <file name="date.js">export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }</file>
+    <command args="run date.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments</contains></command>
+  </case>
+  <case id="a-reflect-construct-value">
+    <description>Reflect.construct read as a value is refused, by name: its call needs a construct path of its own.</description>
+    <file name="construct-value.js">export function main() { const make = Reflect.construct; return 0; }</file>
+    <command args="compile --out build/ construct-value.js"><exit>failure</exit><contains stream="output">Reflect.construct as a value waits for the library image (d-effect-natives)</contains></command>
+  </case>
+  <case id="a-bigint-cast-0-5">
+    <description>BigInt of 0.5 throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(0.5, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-infinity">
+    <description>BigInt of Infinity throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(Infinity, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-nan">
+    <description>BigInt of NaN throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(Number.NaN, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-plus">
+    <description>BigInt of "+" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("+", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-negative-hex">
+    <description>BigInt of "-0xff" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("-0xff", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-octal-digit">
+    <description>BigInt of "0o8" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("0o8", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-empty-hex">
+    <description>BigInt of "0x" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("0x", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-separator">
+    <description>BigInt of "1_2" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("1_2", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-cast-suffix">
+    <description>BigInt of "123n" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("123n", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-divide-zero">
+    <description>1n / 0n throws, from a compiled image.</description>
+    <file name="zero.js">export function main() { return 1n / 0n; }</file>
+    <command args="compile --out build/ zero.js"/>
+    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="a-bigint-remainder-zero">
+    <description>1n % 0n throws, from a compiled image.</description>
+    <file name="zero.js">export function main() { return 1n % 0n; }</file>
+    <command args="compile --out build/ zero.js"/>
+    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="a-invalid-list-let-twice">
+    <description>A declaration list that declares a let twice is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1,a=2; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-invalid-list-let-var">
+    <description>A var redeclaring a let is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1; var a; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-invalid-list-second-let-var">
+    <description>A var redeclaring the second let of a list is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1,b=2; var b; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-invalid-list-const-uninitialized">
+    <description>A const without an initializer in a list is refused.</description>
+    <file name="invalid-list.js">export function main(){ const a=1,b; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-invalid-list-for-let-twice">
+    <description>A for head's let list that declares a name twice is refused.</description>
+    <file name="invalid-list.js">export function main(){ for(let a=1,a=2;false;){} return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-invalid-field-constructor">
+    <description>A field named constructor is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { constructor = 1; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="a-invalid-field-static-prototype">
+    <description>A static field named prototype is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { static prototype = 1; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="a-invalid-field-static-return">
+    <description>A return in a static block is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { static { return; } } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="a-invalid-field-arguments">
+    <description>arguments in a field initializer is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { x = arguments; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="a-invalid-field-arrow-arguments">
+    <description>arguments in an arrow of a field initializer is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { x = () => typeof arguments; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="a-invalid-accessor-getter-parameter">
+    <description>A getter with a parameter is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { get v(x){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="a-invalid-accessor-setter-none">
+    <description>A setter without a parameter is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { set v(){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="a-invalid-accessor-setter-two">
+    <description>A setter with two parameters is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { set v(x,y){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="a-invalid-accessor-constructor">
+    <description>A getter named constructor is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { get constructor(){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="a-invalid-accessor-static-prototype">
+    <description>A static setter named prototype is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { static set prototype(v){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="a-invalid-delete-name">
+    <description>delete of an unqualified name is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete field; }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="a-invalid-delete-parenthesized">
+    <description>delete of a parenthesized unqualified name is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete ((field)); }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="a-invalid-delete-undefined">
+    <description>delete undefined is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete undefined; }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="a-invalid-new-target-top">
+    <description>new.target at a module's top level is an early error.</description>
+    <file name="invalid-new-target.js">const invalid = new.target; export function main() { return invalid; }</file>
+    <command args="compile --out build/ invalid-new-target.js"><exit>failure</exit><matches stream="output" pattern="new.target requires an enclosing function|new.target outside a function"/></command>
+  </case>
+  <case id="a-invalid-new-target-arrow">
+    <description>new.target in an arrow at a module's top level is an early error.</description>
+    <file name="invalid-new-target.js">const invalid = () => new.target; export function main() { return invalid; }</file>
+    <command args="compile --out build/ invalid-new-target.js"><exit>failure</exit><matches stream="output" pattern="new.target requires an enclosing function|new.target outside a function"/></command>
+  </case>
+  <case id="a-invalid-debugger">
+    <description>A debugger statement followed by another on the same line is a syntax error.</description>
+    <file name="invalid-debugger.js">export function main(){ debugger return 1; }</file>
+    <command args="compile --out build/ invalid-debugger.js"><exit>failure</exit></command>
+  </case>
+  <case id="a-cover-initializer">
+    <description>{ a = 1 } in an object literal is a SyntaxError.</description>
+    <file name="cover-name.js">export function main() { const o = { a = 1 }; return 0; }</file>
+    <command args="run cover-name.js"><exit>failure</exit><contains stream="output">syntax error: an initializer in an object literal</contains></command>
+  </case>
+  <case id="a-static-await-parameter">
+    <description>In a class static block, an arrow's parameters may not bind await.</description>
+    <file name="static-await-parameter.js">class Ledger { static { ((await) => 0); } }</file>
+    <command args="run --script static-await-parameter.js"><exit>failure</exit><contains stream="output">syntax error: </contains></command>
+  </case>
+  <case id="a-script-using">
+    <description>A using declaration at a script's top level is a syntax error.</description>
+    <file name="script-using.js">using c = null;</file>
+    <command args="run --script script-using.js"><exit>failure</exit><contains stream="output">syntax error: a using declaration at a script's top level</contains></command>
+  </case>
+  <case id="a-linked-parity-throw-positions">
+    <description>What a function compiled at run time throws is at the same line and column as the same function compiled ahead of time, in the file "anonymous".</description>
+    <command args="run tests/linked-parity-aot.js"><exit>failure</exit><matches stream="stderr" pattern="at linked-parity-aot.js:3:13$"/></command>
+    <command args="run tests/linked-parity-throw.js"><exit>failure</exit><matches stream="stderr" pattern="at anonymous:3:13$"/></command>
+  </case>
+</cases>
