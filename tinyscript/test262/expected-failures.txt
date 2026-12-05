@@ -16069,7 +16069,6 @@ language/expressions/conditional/in-branch-2.js
 language/expressions/conditional/in-condition.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
-language/expressions/delete/super-property-topropertykey.js
 language/expressions/division/S11.5.2_A1.js
 language/expressions/division/no-magic-asi-from-block-eval.js
 language/expressions/does-not-equals/S11.9.2_A1.js
@@ -16611,10 +16610,8 @@ language/expressions/object/method-definition/early-errors-object-method-eval-in
 language/expressions/object/method-definition/gen-meth-dflt-params-ref-later.js
 language/expressions/object/method-definition/gen-meth-dflt-params-ref-self.js
 language/expressions/object/method-definition/gen-yield-as-identifier-reference.js
-language/expressions/object/method-definition/generator-super-prop-param.js
 language/expressions/object/method-definition/meth-dflt-params-ref-later.js
 language/expressions/object/method-definition/meth-dflt-params-ref-self.js
-language/expressions/object/method-definition/name-super-prop-param.js
 language/expressions/object/method-definition/private-name-early-error-async-fn-inside-class.js
 language/expressions/object/method-definition/private-name-early-error-async-gen-inside-class.js
 language/expressions/object/method-definition/private-name-early-error-get-method-inside-class.js

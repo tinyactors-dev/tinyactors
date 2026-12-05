@@ -1121,6 +1121,15 @@ printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
 # An AwaitExpression's early errors are syntax errors, not profile gaps.
+# A function expression's own name is immutable: assigning it throws, in every kind of function.
+printf 'var settle = async function* charge() { charge = 1; };\nsettle().next().catch((error) => console.log(error.name));\n' > "$scratch/self-assign.js"
+test "$("$binary" run "$scratch/self-assign.js")" = TypeError
+# super.x only where a home object is: a method, a field's initializer, a static block.
+for source in '(function () { super.total; });' '(async function* (a = super.total) {});' 'class C { [super.total]() {} }'; do
+    printf '%s\n' "$source" > "$scratch/super-property.js"
+    if "$binary" run --script "$scratch/super-property.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -qx "tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here" "$scratch/error"
+done
 # An escaped await (\u0061wait) is await: reserved in async code as await is.
 printf '%s\n' 'async function *drain() { var \u0061wait; }' > "$scratch/escaped-await.js"
 if "$binary" run --script "$scratch/escaped-await.js" > "$scratch/error" 2>&1; then exit 1; fi

@@ -1130,10 +1130,43 @@ static bool ta_rest_comma(ta_resolve_walk *walk, const ta_node_view *view)
     return false;
 }
 
+/* super.x and super[x] (13.3.7) only where a home object is: a method's parameters and body, a
+ * field's initializer or a static block, arrows inheriting theirs (15.2.1, 15.7.1 early errors: a
+ * FunctionBody, FormalParameters or Script that Contains SuperProperty). A computed key belongs to
+ * the code around its method or field. super(...) is the class lowering's (lower-tree-class.c). */
+static bool ta_super_property(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE || view->symbol != TA_GRAMMAR_kw_super) return false;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    /* Its tail: a property or an index, not a call. */
+    tinyparse_tree_cursor_storage tail = walk->storage;
+    if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) return false;
+    tinyparse_tree_cursor_storage first = tail;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_arguments) return false;
+    for (;;) {
+        ta_grammar_field from = ta_field(syntax, cursor);
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) break;
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_class_static_block) return false;
+        if (symbol == TA_GRAMMAR_method_definition &&
+            (from == TA_GRAMMAR_FIELD_parameters || from == TA_GRAMMAR_FIELD_body)) return false;
+        if (symbol == TA_GRAMMAR_field_definition && from == TA_GRAMMAR_FIELD_value) return false;
+        if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression) break;
+    }
+    ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+        "'super' keyword unexpected here", walk->request->source, view->start});
+    return true;
+}
+
 static bool ta_enter(ta_resolve_walk *walk)
 {
     ta_node_view view = ta_view(walk);
     if (ta_module_await(walk, &view)) return false;
+    if (ta_super_property(walk, &view)) return false;
     if (ta_rest_comma(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
