@@ -166,6 +166,12 @@ enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FO
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
        TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END, TA_ASSERTION, TA_OVERLOAD };
 
+/* A function compiled at run time (d-linked-images): where its wrapper put the parameters' parentheses
+ * and the body's braces, as byte offsets in source 0. Its parameters and body are each valid alone
+ * (CreateDynamicFunction, 20.2.1.1.1) when the parse of the whole has the function's
+ * formal_parameters and statement_block at exactly these. All zero: not such a compilation. */
+typedef struct { uint32_t function_start, parameters_open, parameters_close, body_open, body_close; } ta_wrapped_function;
+
 typedef struct {
     const ta_tinyscript_compile_request *request;
     ta_tinyscript_source *sources;
@@ -173,6 +179,7 @@ typedef struct {
     ta_tinyscript_diagnostic *diagnostic;
     ta_arena arena;
     ta_tinyscript_status status;
+    ta_wrapped_function wrapped;
 } ta_compilation;
 
 typedef struct ta_ts_declaration {
@@ -308,6 +315,7 @@ typedef struct {
     ta_tinyscript_compile_result *result;
     uint32_t literal_base;
     bool linked;
+    ta_wrapped_function wrapped;
 } ta_compile_call;
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
 /* The library image's body (d-linked-images), in UTF-16 code units of its one parameter x: it names

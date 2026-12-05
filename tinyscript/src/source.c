@@ -767,6 +767,39 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
     return status;
 }
 
+/* A field of a node and the bytes its child must span. */
+typedef struct { const char *field; uint32_t start, end; } ta_field_span;
+
+/* Whether the cursor's node has a child under the field spanning exactly the bytes given. */
+static bool ta_field_spans(tinyparse_tree_cursor_storage storage, const ta_field_span *span)
+{
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_bytes field = ta_text(span->field);
+    return tinyparse_tree_cursor_goto_first_child_by_field(cursor, (tinyparse_string){field.data, (uint32_t)field.length}) &&
+        tinyparse_tree_cursor_start_byte(cursor) == span->start && tinyparse_tree_cursor_end_byte(cursor) == span->end;
+}
+
+/* Whether a function compiled at run time has its parameters and its body each where the wrapper put
+ * them (ta_wrapped_function): the first function expression, in document order, is the wrapper's,
+ * and neither part reached past its own delimiters, as parsing each alone would show
+ * (CreateDynamicFunction, 20.2.1.1.1: new Function("", "}; {") is a SyntaxError). */
+static bool ta_wrapped_parts(const tinyparse_tree *tree, const ta_wrapped_function *wrapped)
+{
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    for (;;) {
+        tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
+        if (ta_equal((ta_bytes){symbol.pointer, symbol.length}, ta_text("function_expression"))) break;
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+    }
+    return tinyparse_tree_cursor_start_byte(cursor) == wrapped->function_start &&
+        ta_field_spans(storage, &(ta_field_span){"parameters", wrapped->parameters_open, wrapped->parameters_close + 1}) &&
+        ta_field_spans(storage, &(ta_field_span){"body", wrapped->body_open, wrapped->body_close + 1});
+}
+
 bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
 {
     ta_compilation *compilation = request.compilation;
@@ -774,6 +807,13 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
     ta_tinyscript_status status = ta_parse_source(scanner, &compilation->sources[index], false, &parser, &diagnostic);
+    if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
+        !ta_wrapped_parts(tinyparse_parser_tree(parser), &compilation->wrapped)) {
+        tinyparse_parser_free(parser);
+        status = TA_TINYSCRIPT_INVALID;
+        diagnostic = (ta_tinyscript_diagnostic){"the parameters or the body of a function compiled at run time are not valid alone",
+            0, compilation->wrapped.parameters_open};
+    }
     if (status != TA_TINYSCRIPT_OK) {
         diagnostic.source = index;
         ta_fail(compilation, status, diagnostic);
