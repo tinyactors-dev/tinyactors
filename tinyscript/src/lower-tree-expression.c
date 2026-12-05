@@ -2878,12 +2878,15 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
             if (ta_tree_script_binding(lowering, b)) continue;
             if (!ta_tree_eval_name(scope, &(ta_tree_eval_entry){resolved->bindings[b].name, 'u', 0})) return 0;
         }
-    /* The records, one line per name: its kind, then the name. */
-    size_t bytes = 0;
+    /* The records: whether the call is in a method, whose super the code may name ('1', else '0'), then
+     * one line per name: its kind, then the name. */
+    size_t bytes = 1;
     for (uint32_t i = 0; i < scope->count; ++i) bytes += scope->names[i].length + 2;
-    uint8_t *text = bytes ? ta_allocate(program->scratch, bytes, 1) : NULL;
-    if (bytes && text == NULL) return 0;
+    uint8_t *text = ta_allocate(program->scratch, bytes, 1);
+    if (text == NULL) return 0;
+    const ta_lexical *method = ta_tree_this_function(lowering);
     size_t length = 0;
+    text[length++] = method != NULL && method->method ? '1' : '0';
     for (uint32_t i = 0; i < scope->count; ++i) {
         text[length++] = scope->kinds[i];
         ta_copy(text + length, scope->names[i].data, scope->names[i].length);

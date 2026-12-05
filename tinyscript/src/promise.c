@@ -71,9 +71,24 @@ typedef struct { ta_binary64 list, callback; unsigned mode; bool async_generator
 
 static bool ta_promise_start(ta_tinyscript_executor *state, const ta_promise_call *call)
 {
-    uint32_t index = call->async_generator ? state->module->async_generator_driver : state->module->promise_driver;
+    const ta_tinyscript_module *module = state->module;
+    uint32_t index = call->async_generator ? module->async_generator_driver : module->promise_driver;
+    if (!index && state->linked) {
+        /* A module with no driver of its own: the program's, or else that of the session's code compiled
+         * at run time that has one, behind a bridge that gives the running module back when the driver
+         * returns. The drivers are the same code in every image. */
+        const ta_tinyscript_module *program = ta_linked_program(module);
+        const ta_tinyscript_module *other = (call->async_generator ? program->async_generator_driver : program->promise_driver) ?
+            program : ta_linked_driver(state, call->async_generator);
+        if (!other) return ta_unsupported(state, "a promise where neither the program nor its code compiled at run time has async code");
+        /* A drain runs with no frame below the driver: its end gives the program's module back
+         * (ta_promise_drained), not a bridge. */
+        if (state->frame_count && !ta_linked_bridge(state, false)) return false;
+        state->module = module = other;
+        index = call->async_generator ? other->async_generator_driver : other->promise_driver;
+    }
     if (!index) return ta_unsupported(state, call->async_generator ? "AsyncGenerator" : "Promise");
-    const ta_prepared_function *driver = &state->module->functions[index - 1];
+    const ta_prepared_function *driver = &module->functions[index - 1];
     if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) ||
         !ta_push_slot(state, (ta_binary64){.number = call->mode}) || !ta_start_frame(state, driver))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -300,4 +315,5 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
     outcome->thrown = (kept & TA_PROMISE_KEPT_THROWN) != 0;
     outcome->lane = (uint8_t)(kept / TA_PROMISE_KEPT_LANE);
     state->promise_draining = false;
+    if (state->module->linked) state->module = ta_linked_program(state->module); /* A driver of code compiled at run time ran it. */
 }

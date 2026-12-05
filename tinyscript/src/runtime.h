@@ -574,6 +574,9 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
  * module back when the generator leaves, with its truth result). */
 const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure);
 bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result);
+/* A module of the session's code compiled at run time that has the promise driver (or the async
+ * generator driver), for a promise its program cannot drive; NULL when none has. */
+const ta_tinyscript_module *ta_linked_driver(const ta_tinyscript_executor *state, bool async_generator);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
  * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
 typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;

@@ -178,9 +178,9 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
         uint32_t wanted = (uint32_t)index.number, line = 0, cell_index = 0;
         size_t count = text.units.length / 2;
         uint16_t kind = 0;
-        for (size_t at = 0; at < count; ++at) {
+        for (size_t at = 1; at < count; ++at) { /* After the method flag. */
             uint16_t unit = (uint16_t)(text.units.data[2 * at] | text.units.data[2 * at + 1] << 8);
-            bool first = at == 0 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
+            bool first = at == 1 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
             if (!first) continue;
             if (line == wanted) { kind = unit; break; }
             if (unit != 'u') ++cell_index;
@@ -223,6 +223,17 @@ const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executo
 {
     const ta_linked_instance *instance = ta_linked_closure(state, closure, NULL);
     return instance ? &instance->module : NULL;
+}
+
+const ta_tinyscript_module *ta_linked_driver(const ta_tinyscript_executor *state, bool async_generator)
+{
+    const ta_linked_cache *cache = state->linked;
+    for (uint32_t i = 0; cache && i < cache->link_count; ++i) {
+        if (cache->links[i].session != state->current) continue;
+        const ta_tinyscript_module *module = &cache->links[i].instance->module;
+        if (async_generator ? module->async_generator_driver : module->promise_driver) return module;
+    }
+    return NULL;
 }
 
 bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result)
@@ -397,9 +408,9 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
 static bool ta_linked_supported(const ta_tinyscript_module *module)
 {
     /* A generator runs on its frame, which a resume brings back with its image's module; an async
-     * function or generator needs the promise drivers, which an image has not yet. */
+     * function or generator runs on the image's own promise drivers. */
     if (module->global_count || module->regexp_count || module->namespace_count || module->layout_count ||
-        module->start_function || module->promise_driver || module->async_generator_driver) return false;
+        module->start_function) return false;
     for (uint32_t i = 0; i < module->import_count; ++i) {
         unsigned intrinsic = module->imports[i];
         if (intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED ||
@@ -407,8 +418,7 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
             intrinsic == TA_INTRINSIC_BIGINT_LITERAL || intrinsic == TA_INTRINSIC_REGEXP_NEW ||
             intrinsic == TA_INTRINSIC_SHAPE_LITERAL || intrinsic == TA_INTRINSIC_HOST_REQUEST ||
             intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY ||
-            intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE || intrinsic == TA_INTRINSIC_COMPILE_SOURCE ||
-            intrinsic == TA_INTRINSIC_ASYNC_START) return false;
+            intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE || intrinsic == TA_INTRINSIC_COMPILE_SOURCE) return false;
     }
     return true;
 }
@@ -525,7 +535,7 @@ static size_t ta_linked_decoding_room(ta_bytes image)
 static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
 {
     uint32_t index = 0;
-    size_t at = 0, count = records.length / 2;
+    size_t at = 1, count = records.length / 2; /* After the method flag. */
     while (at < count) {
         uint16_t kind = (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
         size_t end = at + 1;
@@ -576,7 +586,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const f = " - 1, (uint32_t)text.length - 3,
-                (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false};
+                (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false,
+                source->parameters.length >= 2 && source->parameters.data[0] == '1'};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -591,7 +602,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true, false, false};
+                (uint32_t)text.length - 1, 0, true, false, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -755,7 +766,10 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;
-        module->promise_driver = 0;
+        /* Its own promise drivers, compiled in when its source is async or names Promise: they run its
+         * async functions and generators on its module; a resume brings each frame's module back. */
+        module->promise_driver = code->promise_driver;
+        module->async_generator_driver = code->async_generator_driver;
         module->array_visitor = code->array_visitor;
         module->array_visitor_version = code->array_visitor_version;
         module->literal_layouts = NULL;

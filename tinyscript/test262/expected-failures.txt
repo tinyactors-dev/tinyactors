@@ -848,24 +848,12 @@ built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-p
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
 
 # built-ins/AsyncFunction: 8 failing (runtime-error 8); most often unsupported runtime operation
-built-ins/AsyncFunction/AsyncFunction-construct.js
 built-ins/AsyncFunction/AsyncFunction-is-subclass.js
-built-ins/AsyncFunction/instance-construct-throws.js
 built-ins/AsyncFunction/is-a-constructor.js
 built-ins/AsyncFunction/proto-from-ctor-realm.js
 
 # built-ins/AsyncGeneratorFunction: 16 failing (runtime-error 16); most often unsupported runtime operation
 built-ins/AsyncGeneratorFunction/has-instance.js
-built-ins/AsyncGeneratorFunction/instance-await-expr-in-param.js
-built-ins/AsyncGeneratorFunction/instance-construct-throws.js
-built-ins/AsyncGeneratorFunction/instance-length.js
-built-ins/AsyncGeneratorFunction/instance-name.js
-built-ins/AsyncGeneratorFunction/instance-prototype.js
-built-ins/AsyncGeneratorFunction/instance-yield-expr-in-param.js
-built-ins/AsyncGeneratorFunction/invoked-as-constructor-no-arguments.js
-built-ins/AsyncGeneratorFunction/invoked-as-function-multiple-arguments.js
-built-ins/AsyncGeneratorFunction/invoked-as-function-no-arguments.js
-built-ins/AsyncGeneratorFunction/invoked-as-function-single-argument.js
 built-ins/AsyncGeneratorFunction/is-a-constructor.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
@@ -1294,7 +1282,6 @@ built-ins/BigInt/wrapper-object-ordinary-toprimitive.js
 
 # built-ins/Boolean: 4 failing (unsupported 1, runtime-error 3); most often test: outside the supported profile: incomplete expression
 built-ins/Boolean/S15.6.1.1_A1_T5.js
-built-ins/Boolean/S9.2_A1_T1.js
 built-ins/Boolean/S9.2_A6_T1.js
 built-ins/Boolean/proto-from-ctor-realm.js
 
@@ -1913,8 +1900,6 @@ built-ins/Function/prototype/call/S15.3.4.4_A6_T3.js
 built-ins/Function/prototype/call/S15.3.4.4_A6_T4.js
 built-ins/Function/prototype/caller-arguments/accessor-properties.js
 built-ins/Function/prototype/caller/prop-desc.js
-built-ins/Function/prototype/toString/AsyncFunction.js
-built-ins/Function/prototype/toString/AsyncGenerator.js
 built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
@@ -2791,7 +2776,6 @@ built-ins/Object/values/order-after-define-property.js
 built-ins/Object/values/tamper-with-global-object.js
 
 # built-ins/Promise: 98 failing (1 run now: runtime-error 1; 97 not run); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
-built-ins/Promise/all/ctx-non-ctor.js
 built-ins/Promise/allKeyed/arg-is-function.js
 built-ins/Promise/allKeyed/arg-not-object-reject-bigint.js
 built-ins/Promise/allKeyed/arg-not-object-reject.js
@@ -2836,7 +2820,6 @@ built-ins/Promise/allKeyed/resolve-not-callable-reject-with-typeerror.js
 built-ins/Promise/allKeyed/resolves-empty-object.js
 built-ins/Promise/allKeyed/result-property-descriptors.js
 built-ins/Promise/allKeyed/symbol-keys.js
-built-ins/Promise/allSettled/ctx-non-ctor.js
 built-ins/Promise/allSettledKeyed/arg-is-function.js
 built-ins/Promise/allSettledKeyed/arg-not-object-reject-bigint.js
 built-ins/Promise/allSettledKeyed/arg-not-object-reject.js
@@ -2880,15 +2863,8 @@ built-ins/Promise/allSettledKeyed/resolved-all-rejected.js
 built-ins/Promise/allSettledKeyed/resolves-empty-object.js
 built-ins/Promise/allSettledKeyed/result-property-descriptors.js
 built-ins/Promise/allSettledKeyed/symbol-keys.js
-built-ins/Promise/any/ctx-non-ctor.js
 built-ins/Promise/get-prototype-abrupt.js
 built-ins/Promise/proto-from-ctor-realm.js
-built-ins/Promise/prototype/finally/this-value-proxy.js
-built-ins/Promise/race/ctx-non-ctor.js
-built-ins/Promise/reject/ctx-non-ctor.js
-built-ins/Promise/resolve/ctx-non-ctor.js
-built-ins/Promise/try/ctx-non-ctor.js
-built-ins/Promise/withResolvers/ctx-non-ctor.js
 
 # built-ins/Proxy: 238 failing (runtime-error 238); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/arguments-realm.js
@@ -3957,7 +3933,6 @@ built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
 # built-ins/String: 57 failing (13 run now: runtime-error 13; 44 not run); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.2.1_A1_T10.js
 built-ins/String/S15.5.2.1_A1_T11.js
@@ -3965,14 +3940,10 @@ built-ins/String/S15.5.2.1_A1_T12.js
 built-ins/String/S15.5.2.1_A1_T13.js
 built-ins/String/S15.5.2.1_A1_T7.js
 built-ins/String/S15.5.2.1_A1_T8.js
-built-ins/String/S9.8_A1_T1.js
 built-ins/String/proto-from-ctor-realm.js
 built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js
-built-ins/String/prototype/charAt/S15.5.4.4_A1.1.js
-built-ins/String/prototype/charCodeAt/S15.5.4.5_A1.1.js
 built-ins/String/prototype/concat/S15.5.4.6_A2.js
 built-ins/String/prototype/indexOf/S15.5.4.7_A1_T9.js
-built-ins/String/prototype/indexOf/S15.5.4.7_A3_T2.js
 built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T9.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T10.js
 built-ins/String/prototype/match/S15.5.4.10_A1_T11.js
@@ -4002,16 +3973,12 @@ built-ins/String/prototype/slice/S15.5.4.13_A1_T9.js
 built-ins/String/prototype/split/separator-override-valueof.js
 built-ins/String/prototype/substring/S15.5.4.15_A1_T5.js
 built-ins/String/prototype/substring/S15.5.4.15_A1_T9.js
-built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T3.js
 built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T9.js
 built-ins/String/prototype/toLocaleLowerCase/special_casing_conditional.js
-built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T3.js
 built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T9.js
-built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T3.js
 built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T9.js
 built-ins/String/prototype/toLowerCase/special_casing_conditional.js
 built-ins/String/prototype/toString/non-generic-realm.js
-built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T3.js
 built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T9.js
 built-ins/String/prototype/valueOf/non-generic-realm.js
 
@@ -10554,14 +10521,7 @@ built-ins/encodeURIComponent/S15.1.3.4_A2.2_T1.js
 built-ins/encodeURIComponent/S15.1.3.4_A6_T1.js
 
 # built-ins/global: 8 failing (runtime-error 8); most often unsupported runtime operation: direct eval (eval called by its name)
-built-ins/global/S10.2.3_A1.3_T1.js
-built-ins/global/S10.2.3_A1.3_T2.js
 built-ins/global/S10.2.3_A1.3_T3.js
-built-ins/global/S10.2.3_A1.3_T4.js
-built-ins/global/S10.2.3_A2.3_T1.js
-built-ins/global/S10.2.3_A2.3_T2.js
-built-ins/global/S10.2.3_A2.3_T3.js
-built-ins/global/S10.2.3_A2.3_T4.js
 
 # built-ins/isFinite: 7 failing (runtime-error 7); most often execution trapped or output failed
 built-ins/isFinite/return-abrupt-from-tonumber-number.js
@@ -10589,7 +10549,6 @@ built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
 # built-ins/undefined: 1 failing (runtime-error 1); most often unsupported runtime operation: eval
-built-ins/undefined/S15.1.1.3_A1.js
 
 # harness: 17 failing (wrong-output 1, unsupported 8, runtime-error 8); most often deepEqual.js: outside the supported profile: member update is unsupported
 harness/assert-throws-same-realm.js
@@ -14108,55 +14067,25 @@ language/comments/hashbang/eval-indirect.js
 language/comments/hashbang/eval.js
 language/comments/hashbang/function-constructor.js
 language/comments/hashbang/no-line-separator.js
-language/comments/mongolian-vowel-separator-single-eval.js
 language/comments/single-line-html-close-without-lt.js
 
 # language/destructuring: 1 failing (runtime-error 1); most often unsupported runtime operation
 language/destructuring/binding/typedarray-backed-by-resizable-buffer.js
 
 # language/eval-code: 125 failing (runtime-error 125); most often unsupported runtime operation: eval
-language/eval-code/direct/block-decl-eval-source-is-strict-onlystrict.js
-language/eval-code/direct/block-decl-onlystrict.js
-language/eval-code/direct/cptn-nrml-empty-block.js
-language/eval-code/direct/cptn-nrml-empty-do-while.js
-language/eval-code/direct/cptn-nrml-empty-empty.js
-language/eval-code/direct/cptn-nrml-empty-for.js
-language/eval-code/direct/cptn-nrml-empty-if.js
-language/eval-code/direct/cptn-nrml-empty-switch.js
-language/eval-code/direct/cptn-nrml-empty-var.js
-language/eval-code/direct/cptn-nrml-empty-while.js
 language/eval-code/direct/cptn-nrml-expr-obj.js
 language/eval-code/direct/cptn-nrml-expr-prim.js
-language/eval-code/direct/cptn-thrw-prim.js
 language/eval-code/direct/global-env-rec-eval.js
-language/eval-code/direct/lex-env-distinct-cls.js
-language/eval-code/direct/lex-env-distinct-const.js
-language/eval-code/direct/lex-env-distinct-let.js
 language/eval-code/direct/lex-env-heritage.js
 language/eval-code/direct/new.target-arrow.js
 language/eval-code/direct/new.target-fn.js
-language/eval-code/direct/new.target.js
-language/eval-code/direct/non-string-object.js
-language/eval-code/direct/non-string-primitive.js
-language/eval-code/direct/parse-failure-1.js
-language/eval-code/direct/parse-failure-3.js
-language/eval-code/direct/parse-failure-4.js
-language/eval-code/direct/parse-failure-5.js
 language/eval-code/direct/super-call-arrow.js
-language/eval-code/direct/super-call.js
 language/eval-code/direct/super-prop-arrow.js
 language/eval-code/direct/super-prop-method.js
-language/eval-code/direct/super-prop.js
 language/eval-code/direct/switch-case-decl-eval-source-is-strict-onlystrict.js
 language/eval-code/direct/switch-case-decl-onlystrict.js
 language/eval-code/direct/switch-dflt-decl-eval-source-is-strict-onlystrict.js
 language/eval-code/direct/switch-dflt-decl-onlystrict.js
-language/eval-code/direct/this-value-global.js
-language/eval-code/direct/var-env-gloabl-lex-strict-caller.js
-language/eval-code/direct/var-env-global-lex-strict-source.js
-language/eval-code/direct/var-env-lower-lex-strict-caller.js
-language/eval-code/direct/var-env-lower-lex-strict-source.js
-language/eval-code/direct/var-env-var-strict-caller-2.js
 language/eval-code/indirect/always-non-strict.js
 language/eval-code/indirect/cptn-nrml-expr-obj.js
 language/eval-code/indirect/cptn-nrml-expr-prim.js
@@ -14176,7 +14105,6 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
 # language/expressions: 1162 failing (3 run now: runtime-error 3; 1159 not run); most often unsupported runtime operation: eval
-language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-identifier-strict-futurereservedword.js
@@ -14501,18 +14429,10 @@ language/expressions/async-arrow-function/prototype.js
 language/expressions/async-function/early-errors-expression-not-simple-assignment-target.js
 language/expressions/async-function/escaped-async.js
 language/expressions/async-generator/eval-body-proto-realm.js
-language/expressions/bitwise-and/S11.10.1_A1.js
-language/expressions/bitwise-not/S11.4.8_A1.js
 language/expressions/bitwise-not/bigint-non-primitive.js
-language/expressions/bitwise-or/S11.10.3_A1.js
-language/expressions/bitwise-xor/S11.10.2_A1.js
-language/expressions/call/S11.2.3_A1.js
 language/expressions/call/S11.2.4_A1.3_T1.js
-language/expressions/call/eval-first-arg.js
-language/expressions/call/eval-no-args.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
-language/expressions/call/eval-spread-empty.js
 language/expressions/call/eval-spread.js
 language/expressions/call/tco-call-args.js
 language/expressions/call/tco-member-args.js
@@ -14675,20 +14595,13 @@ language/expressions/class/subclass-builtins/subclass-Uint32Array.js
 language/expressions/class/subclass-builtins/subclass-Uint8ClampedArray.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
-language/expressions/comma/S11.14_A1.js
 language/expressions/comma/S11.14_A3.js
 language/expressions/comma/tco-final.js
-language/expressions/concatenation/S9.8_A1_T2.js
-language/expressions/conditional/S11.12_A1.js
 language/expressions/conditional/in-branch-1.js
 language/expressions/conditional/in-branch-2.js
 language/expressions/conditional/in-condition.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
-language/expressions/division/S11.5.2_A1.js
-language/expressions/division/no-magic-asi-from-block-eval.js
-language/expressions/does-not-equals/S11.9.2_A1.js
-language/expressions/does-not-equals/S11.9.2_A6.1.js
 language/expressions/dynamic-import/assign-expr-get-value-abrupt-throws.js
 language/expressions/dynamic-import/assignment-expression/additive-expr.js
 language/expressions/dynamic-import/assignment-expression/array-literal.js
@@ -14946,15 +14859,10 @@ language/expressions/dynamic-import/usage/syntax-nested-block-labeled-eval-gtbnd
 language/expressions/dynamic-import/usage/syntax-nested-block-labeled-specifier-tostring.js
 language/expressions/dynamic-import/usage/top-level-import-then-eval-gtbndng-indirect-update-dflt.js
 language/expressions/dynamic-import/usage/top-level-import-then-specifier-tostring.js
-language/expressions/equals/S11.9.1_A1.js
-language/expressions/equals/S11.9.1_A6.1.js
 language/expressions/function/dflt-params-ref-later.js
 language/expressions/function/dflt-params-ref-self.js
 language/expressions/function/name-arguments-strict.js
 language/expressions/generators/eval-body-proto-realm.js
-language/expressions/greater-than-or-equal/S11.8.4_A1.js
-language/expressions/greater-than/S11.8.2_A1.js
-language/expressions/grouping/S11.1.6_A1.js
 language/expressions/import.meta/distinct-for-each-module.js
 language/expressions/import.meta/import-meta-is-an-ordinary-object.js
 language/expressions/import.meta/not-accessible-from-direct-eval.js
@@ -14974,13 +14882,11 @@ language/expressions/import.meta/syntax/invalid-assignment-target-for-of-loop.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-destructuring-expr.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-rest-destructuring-expr.js
 language/expressions/import.meta/syntax/invalid-assignment-target-update-expr.js
-language/expressions/in/S11.8.7_A1.js
 language/expressions/in/private-field-in-nested.js
 language/expressions/in/private-field-in.js
 language/expressions/in/private-field-invalid-assignment-reference.js
 language/expressions/in/private-field-invalid-assignment-target.js
 language/expressions/in/private-field-rhs-await-absent.js
-language/expressions/instanceof/S11.8.6_A1.js
 language/expressions/instanceof/S11.8.6_A7_T3.js
 language/expressions/instanceof/S15.3.5.3_A1_T1.js
 language/expressions/instanceof/S15.3.5.3_A1_T2.js
@@ -14998,15 +14904,11 @@ language/expressions/instanceof/S15.3.5.3_A3_T2.js
 language/expressions/instanceof/prototype-getter-with-object-throws.js
 language/expressions/instanceof/prototype-getter-with-object.js
 language/expressions/instanceof/symbol-hasinstance-get-err.js
-language/expressions/left-shift/S11.7.1_A1.js
 language/expressions/left-shift/S11.7.1_A4_T1.js
 language/expressions/left-shift/S11.7.1_A4_T2.js
 language/expressions/left-shift/S11.7.1_A4_T3.js
 language/expressions/left-shift/S11.7.1_A4_T4.js
 language/expressions/left-shift/bigint-non-primitive.js
-language/expressions/less-than-or-equal/S11.8.3_A1.js
-language/expressions/less-than/S11.8.1_A1.js
-language/expressions/logical-and/S11.11.1_A1.js
 language/expressions/logical-and/tco-right.js
 language/expressions/logical-assignment/lgcl-and-assignment-operator-non-simple-lhs.js
 language/expressions/logical-assignment/lgcl-and-non-simple.js
@@ -15014,25 +14916,10 @@ language/expressions/logical-assignment/lgcl-nullish-assignment-operator-non-sim
 language/expressions/logical-assignment/lgcl-nullish-non-simple.js
 language/expressions/logical-assignment/lgcl-or-assignment-operator-non-simple-lhs.js
 language/expressions/logical-assignment/lgcl-or-non-simple.js
-language/expressions/logical-not/S11.4.9_A1.js
-language/expressions/logical-not/S9.2_A1_T2.js
 language/expressions/logical-not/S9.2_A6_T2.js
-language/expressions/logical-or/S11.11.2_A1.js
 language/expressions/logical-or/tco-right.js
-language/expressions/modulus/S11.5.3_A1.js
-language/expressions/multiplication/S11.5.1_A1.js
-language/expressions/new/S11.2.2_A1.1.js
-language/expressions/new/S11.2.2_A1.2.js
 language/expressions/new/non-ctor-err-realm.js
-language/expressions/object/11.1.5-0-1.js
-language/expressions/object/11.1.5-0-2.js
 language/expressions/object/11.1.5-1gs.js
-language/expressions/object/11.1.5_4-4-a-3.js
-language/expressions/object/11.1.5_4-4-b-1.js
-language/expressions/object/11.1.5_6-3-1.js
-language/expressions/object/11.1.5_6-3-2.js
-language/expressions/object/11.1.5_7-3-1.js
-language/expressions/object/11.1.5_7-3-2.js
 language/expressions/object/__proto__-fn-name.js
 language/expressions/object/dstr/object-rest-proxy-get-not-called-on-dontenum-keys.js
 language/expressions/object/dstr/object-rest-proxy-gopd-not-called-on-excluded-keys.js
@@ -15059,19 +14946,11 @@ language/expressions/prefix-increment/target-cover-id.js
 language/expressions/prefix-increment/target-cover-newtarget.js
 language/expressions/prefix-increment/target-cover-yieldexpr.js
 language/expressions/prefix-increment/this.js
-language/expressions/property-accessors/S11.2.1_A1.1.js
-language/expressions/property-accessors/S11.2.1_A1.2.js
-language/expressions/right-shift/S11.7.2_A1.js
 language/expressions/right-shift/S11.7.2_A4_T1.js
 language/expressions/right-shift/S11.7.2_A4_T2.js
 language/expressions/right-shift/S11.7.2_A4_T3.js
 language/expressions/right-shift/S11.7.2_A4_T4.js
 language/expressions/right-shift/bigint-non-primitive.js
-language/expressions/strict-does-not-equals/S11.9.5_A1.js
-language/expressions/strict-does-not-equals/S11.9.5_A6.1.js
-language/expressions/strict-equals/S11.9.4_A1.js
-language/expressions/strict-equals/S11.9.4_A6.1.js
-language/expressions/subtraction/S11.6.2_A1.js
 language/expressions/super/prop-dot-cls-val-from-eval.js
 language/expressions/super/prop-dot-obj-val-from-eval.js
 language/expressions/super/prop-expr-cls-val-from-eval.js
@@ -15087,22 +14966,15 @@ language/expressions/tagged-template/cache-realm.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
 language/expressions/tco-pos.js
-language/expressions/template-literal/mongolian-vowel-separator-eval.js
 language/expressions/this/S11.1.1_A1.js
 language/expressions/this/S11.1.1_A4.1.js
 language/expressions/this/S11.1.1_A4.2.js
 language/expressions/typeof/native-call.js
 language/expressions/typeof/proxy.js
-language/expressions/typeof/syntax.js
-language/expressions/unary-minus/S11.4.7_A1.js
-language/expressions/unary-plus/S11.4.6_A1.js
-language/expressions/unary-plus/S9.3_A1_T2.js
-language/expressions/unsigned-right-shift/S11.7.3_A1.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T1.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js
-language/expressions/void/S11.4.2_A1.js
 language/expressions/yield/in-iteration-stmt.js
 language/expressions/yield/rhs-template-middle.js
 language/expressions/yield/star-in-iteration-stmt.js
@@ -15112,11 +14984,8 @@ language/function-code/10.4.3-1-13-s.js
 language/function-code/10.4.3-1-13gs.js
 language/function-code/10.4.3-1-15-s.js
 language/function-code/10.4.3-1-15gs.js
-language/function-code/10.4.3-1-17gs.js
 language/function-code/10.4.3-1-19-s.js
 language/function-code/10.4.3-1-19gs.js
-language/function-code/10.4.3-1-63-s.js
-language/function-code/10.4.3-1-63gs.js
 language/function-code/10.4.3-1-64-s.js
 language/function-code/10.4.3-1-64gs.js
 language/function-code/10.4.3-1-65-s.js
@@ -15312,15 +15181,6 @@ language/import/import-defer/syntax/import-attributes.js
 language/import/import-defer/syntax/valid-defer-namespace.js
 
 # language/line-terminators: 11 failing (unsupported 2, runtime-error 9); most often unsupported runtime operation: eval
-language/line-terminators/S7.3_A5.4.js
-language/line-terminators/S7.3_A7_T1.js
-language/line-terminators/S7.3_A7_T2.js
-language/line-terminators/S7.3_A7_T3.js
-language/line-terminators/S7.3_A7_T4.js
-language/line-terminators/S7.3_A7_T5.js
-language/line-terminators/S7.3_A7_T6.js
-language/line-terminators/S7.3_A7_T7.js
-language/line-terminators/S7.3_A7_T8.js
 language/line-terminators/invalid-comment-single-cr.js
 language/line-terminators/invalid-comment-single-lf.js
 
@@ -15400,9 +15260,6 @@ language/literals/string/legacy-non-octal-escape-sequence-9-strict.js
 language/literals/string/legacy-non-octal-escape-sequence-strict.js
 language/literals/string/legacy-octal-escape-sequence-prologue-strict.js
 language/literals/string/legacy-octal-escape-sequence-strict.js
-language/literals/string/line-separator-eval.js
-language/literals/string/mongolian-vowel-separator-eval.js
-language/literals/string/paragraph-separator-eval.js
 language/literals/string/unicode-escape-nls-err-double.js
 language/literals/string/unicode-escape-nls-err-single.js
 language/literals/string/unicode-escape-no-hex-err-double.js
@@ -15467,50 +15324,18 @@ language/statementList/block-with-statment-let-declaration.js
 language/statementList/block-with-statment-regexp-literal-flags.js
 language/statementList/block-with-statment-regexp-literal.js
 language/statementList/class-block-with-labels.js
-language/statementList/eval-block-array-literal-with-item.js
-language/statementList/eval-block-array-literal.js
-language/statementList/eval-block-arrow-function-assignment-expr.js
-language/statementList/eval-block-arrow-function-functionbody.js
-language/statementList/eval-block-block-with-labels.js
-language/statementList/eval-block-block.js
-language/statementList/eval-block-expr-arrow-function-boolean-literal.js
-language/statementList/eval-block-let-declaration.js
 language/statementList/eval-block-regexp-literal-flags.js
 language/statementList/eval-block-regexp-literal.js
-language/statementList/eval-block-with-statment-array-literal-with-item.js
-language/statementList/eval-block-with-statment-array-literal.js
-language/statementList/eval-block-with-statment-arrow-function-assignment-expr.js
-language/statementList/eval-block-with-statment-arrow-function-functionbody.js
-language/statementList/eval-block-with-statment-block-with-labels.js
-language/statementList/eval-block-with-statment-block.js
-language/statementList/eval-block-with-statment-expr-arrow-function-boolean-literal.js
-language/statementList/eval-block-with-statment-let-declaration.js
 language/statementList/eval-block-with-statment-regexp-literal-flags.js
 language/statementList/eval-block-with-statment-regexp-literal.js
-language/statementList/eval-class-array-literal-with-item.js
 language/statementList/eval-class-array-literal.js
-language/statementList/eval-class-arrow-function-assignment-expr.js
-language/statementList/eval-class-arrow-function-functionbody.js
-language/statementList/eval-class-block-with-labels.js
-language/statementList/eval-class-block.js
-language/statementList/eval-class-expr-arrow-function-boolean-literal.js
-language/statementList/eval-class-let-declaration.js
 language/statementList/eval-class-regexp-literal-flags.js
 language/statementList/eval-class-regexp-literal.js
-language/statementList/eval-fn-array-literal-with-item.js
-language/statementList/eval-fn-array-literal.js
-language/statementList/eval-fn-arrow-function-assignment-expr.js
-language/statementList/eval-fn-arrow-function-functionbody.js
-language/statementList/eval-fn-block-with-labels.js
-language/statementList/eval-fn-block.js
-language/statementList/eval-fn-expr-arrow-function-boolean-literal.js
-language/statementList/eval-fn-let-declaration.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
 # language/statements: 479 failing (0 run now: none; 479 not run)
-language/statements/async-function/cptn-decl.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-null.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-undefined.js
 language/statements/await-using/gets-initializer-does-not-read-Symbol.dispose-if-Symbol.asyncDispose-exists.js
@@ -15528,7 +15353,6 @@ language/statements/await-using/syntax/with-initializer-case-expression-statemen
 language/statements/await-using/syntax/with-initializer-default-statement-list.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
-language/statements/break/S12.8_A7.js
 language/statements/class/arguments/default-constructor.js
 language/statements/class/async-gen-method-static/dflt-params-ref-later.js
 language/statements/class/async-gen-method-static/dflt-params-ref-self.js
@@ -15538,7 +15362,6 @@ language/statements/class/async-gen-method/dflt-params-ref-self.js
 language/statements/class/async-gen-method/yield-as-identifier-reference.js
 language/statements/class/async-meth-escaped-async.js
 language/statements/class/class-name-ident-static.js
-language/statements/class/cptn-decl.js
 language/statements/class/decorator/syntax/class-valid/decorator-member-expr-private-identifier.js
 language/statements/class/decorator/syntax/valid/class-element-decorator-call-expr-identifier-reference.js
 language/statements/class/decorator/syntax/valid/class-element-decorator-member-expr-decorator-member-expr.js
@@ -15719,33 +15542,18 @@ language/statements/class/subclass/superclass-async-function.js
 language/statements/class/subclass/superclass-async-generator-function.js
 language/statements/class/subclass/superclass-generator-function.js
 language/statements/class/syntax/escaped-static.js
-language/statements/const/cptn-value.js
 language/statements/const/syntax/with-initializer-label-statement.js
 language/statements/const/syntax/without-initializer-label-statement.js
-language/statements/continue/S12.7_A7.js
 language/statements/do-while/S12.6.1_A3.js
 language/statements/do-while/S12.6.1_A5.js
 language/statements/do-while/S12.6.1_A7.js
 language/statements/do-while/S12.6.1_A8.js
-language/statements/do-while/cptn-abrupt-empty.js
-language/statements/do-while/cptn-normal.js
 language/statements/do-while/tco-body.js
-language/statements/empty/cptn-value.js
 language/statements/expression/S12.4_A1.js
-language/statements/expression/S12.4_A2_T1.js
-language/statements/expression/S12.4_A2_T2.js
 language/statements/for-in/S12.6.4_A3.1.js
 language/statements/for-in/S12.6.4_A3.js
 language/statements/for-in/S12.6.4_A4.1.js
 language/statements/for-in/S12.6.4_A4.js
-language/statements/for-in/cptn-decl-abrupt-empty.js
-language/statements/for-in/cptn-decl-itr.js
-language/statements/for-in/cptn-decl-skip-itr.js
-language/statements/for-in/cptn-decl-zero-itr.js
-language/statements/for-in/cptn-expr-abrupt-empty.js
-language/statements/for-in/cptn-expr-itr.js
-language/statements/for-in/cptn-expr-skip-itr.js
-language/statements/for-in/cptn-expr-zero-itr.js
 language/statements/for-in/labelled-fn-stmt-const.js
 language/statements/for-in/labelled-fn-stmt-let.js
 language/statements/for-in/labelled-fn-stmt-lhs.js
@@ -15757,12 +15565,6 @@ language/statements/for-in/scope-head-lex-close.js
 language/statements/for-in/scope-head-lex-open.js
 language/statements/for-in/var-arguments-fn-strict-init.js
 language/statements/for-of/array-key-get-error.js
-language/statements/for-of/cptn-decl-abrupt-empty.js
-language/statements/for-of/cptn-decl-itr.js
-language/statements/for-of/cptn-decl-no-itr.js
-language/statements/for-of/cptn-expr-abrupt-empty.js
-language/statements/for-of/cptn-expr-itr.js
-language/statements/for-of/cptn-expr-no-itr.js
 language/statements/for-of/float32array-mutate.js
 language/statements/for-of/float32array.js
 language/statements/for-of/float64array-mutate.js
@@ -15797,15 +15599,8 @@ language/statements/for-of/uint8clampedarray-mutate.js
 language/statements/for-of/uint8clampedarray.js
 language/statements/for/S12.6.3_A4_T1.js
 language/statements/for/S12.6.3_A4_T2.js
-language/statements/for/S12.6.3_A5.js
-language/statements/for/cptn-decl-expr-iter.js
-language/statements/for/cptn-decl-expr-no-iter.js
-language/statements/for/cptn-expr-expr-iter.js
-language/statements/for/cptn-expr-expr-no-iter.js
 language/statements/for/head-const-bound-names-in-stmt.js
 language/statements/for/head-init-async-of.js
-language/statements/for/head-init-expr-check-empty-inc-empty-completion.js
-language/statements/for/head-init-var-check-empty-inc-empty-completion.js
 language/statements/for/head-let-bound-names-in-stmt.js
 language/statements/for/labelled-fn-stmt-const.js
 language/statements/for/labelled-fn-stmt-expr.js
@@ -15836,9 +15631,6 @@ language/statements/function/13.2-30-s.js
 language/statements/function/13.2-4-s.js
 language/statements/function/S13.2.1_A1_T1.js
 language/statements/function/S13.2.2_A8_T3.js
-language/statements/function/cptn-decl.js
-language/statements/function/name-unicode.js
-language/statements/generators/cptn-decl.js
 language/statements/generators/dflt-params-ref-later.js
 language/statements/generators/dflt-params-ref-self.js
 language/statements/generators/param-dflt-yield.js
@@ -15846,65 +15638,24 @@ language/statements/generators/restricted-properties.js
 language/statements/generators/yield-as-identifier-reference.js
 language/statements/generators/yield-star-after-newline.js
 language/statements/generators/yield-weak-binding.js
-language/statements/if/S12.5_A2.js
-language/statements/if/cptn-else-false-abrupt-empty.js
-language/statements/if/cptn-else-false-nrml.js
-language/statements/if/cptn-else-true-abrupt-empty.js
-language/statements/if/cptn-else-true-nrml.js
-language/statements/if/cptn-empty-statement.js
-language/statements/if/cptn-no-else-false.js
-language/statements/if/cptn-no-else-true-abrupt-empty.js
-language/statements/if/cptn-no-else-true-nrml.js
 language/statements/if/tco-else-body.js
 language/statements/if/tco-if-body.js
-language/statements/labeled/cptn-break.js
-language/statements/labeled/cptn-nrml.js
 language/statements/labeled/tco.js
-language/statements/let/cptn-value.js
 language/statements/let/syntax/identifier-let-allowed-as-lefthandside-expression-strict.js
 language/statements/let/syntax/with-initialisers-in-statement-positions-label-statement.js
 language/statements/let/syntax/without-initialisers-in-statement-positions-label-statement.js
 language/statements/return/tco.js
-language/statements/switch/cptn-a-abrupt-empty.js
-language/statements/switch/cptn-a-fall-thru-abrupt-empty.js
-language/statements/switch/cptn-a-fall-thru-nrml.js
-language/statements/switch/cptn-abrupt-empty.js
-language/statements/switch/cptn-b-abrupt-empty.js
-language/statements/switch/cptn-b-fall-thru-abrupt-empty.js
-language/statements/switch/cptn-b-fall-thru-nrml.js
-language/statements/switch/cptn-b-final.js
-language/statements/switch/cptn-dflt-abrupt-empty.js
-language/statements/switch/cptn-dflt-b-abrupt-empty.js
-language/statements/switch/cptn-dflt-b-fall-thru-abrupt-empty.js
-language/statements/switch/cptn-dflt-b-fall-thru-nrml.js
-language/statements/switch/cptn-dflt-b-final.js
-language/statements/switch/cptn-dflt-fall-thru-abrupt-empty.js
-language/statements/switch/cptn-dflt-fall-thru-nrml.js
-language/statements/switch/cptn-dflt-final.js
-language/statements/switch/cptn-no-dflt-match-abrupt-empty.js
-language/statements/switch/cptn-no-dflt-match-fall-thru-abrupt-empty.js
-language/statements/switch/cptn-no-dflt-match-fall-thru-nrml.js
-language/statements/switch/cptn-no-dflt-match-final.js
-language/statements/switch/cptn-no-dflt-no-match.js
 language/statements/switch/tco-case-body-dflt.js
 language/statements/switch/tco-case-body.js
 language/statements/switch/tco-dftl-body.js
 language/statements/try/completion-values.js
-language/statements/try/cptn-catch-empty-break.js
-language/statements/try/cptn-catch-empty-continue.js
 language/statements/try/cptn-catch-finally-empty-break.js
 language/statements/try/cptn-catch-finally-empty-continue.js
-language/statements/try/cptn-catch.js
 language/statements/try/cptn-finally-empty-break.js
 language/statements/try/cptn-finally-empty-continue.js
-language/statements/try/cptn-finally-from-catch.js
-language/statements/try/cptn-finally-skip-catch.js
-language/statements/try/cptn-finally-wo-catch.js
-language/statements/try/cptn-try.js
 language/statements/try/tco-catch-finally.js
 language/statements/try/tco-catch.js
 language/statements/try/tco-finally.js
-language/statements/using/cptn-value.js
 language/statements/using/global-use-before-initialization-in-declaration-statement.js
 language/statements/using/global-use-before-initialization-in-prior-statement.js
 language/statements/using/initializer-disposed-at-end-of-forstatement.js
@@ -15937,15 +15688,10 @@ language/statements/variable/arguments-fn-strict-list-middle.js
 language/statements/variable/arguments-fn-strict-list-repeated.js
 language/statements/variable/arguments-fn-strict-single-init.js
 language/statements/variable/arguments-fn-strict-single.js
-language/statements/variable/cptn-value.js
 language/statements/variable/static-init-await-binding-valid.js
-language/statements/while/S12.6.2_A3.js
 language/statements/while/S12.6.2_A5.js
 language/statements/while/S12.6.2_A7.js
 language/statements/while/S12.6.2_A8.js
-language/statements/while/cptn-abrupt-empty.js
-language/statements/while/cptn-iter.js
-language/statements/while/cptn-no-iter.js
 language/statements/while/tco-body.js
 language/statements/with/12.10.1-5-s.js
 
@@ -15966,19 +15712,4 @@ language/types/string/S8.4_A13_T3.js
 language/types/string/S8.4_A14_T3.js
 
 # language/white-space: 16 failing (runtime-error 16); most often unsupported runtime operation: eval
-language/white-space/comment-multi-form-feed.js
-language/white-space/comment-multi-horizontal-tab.js
-language/white-space/comment-multi-nbsp.js
-language/white-space/comment-multi-space.js
-language/white-space/comment-multi-vertical-tab.js
-language/white-space/comment-single-form-feed.js
-language/white-space/comment-single-horizontal-tab.js
-language/white-space/comment-single-nbsp.js
-language/white-space/comment-single-space.js
-language/white-space/comment-single-vertical-tab.js
-language/white-space/string-form-feed.js
-language/white-space/string-horizontal-tab.js
-language/white-space/string-nbsp.js
-language/white-space/string-space.js
-language/white-space/string-vertical-tab.js
 

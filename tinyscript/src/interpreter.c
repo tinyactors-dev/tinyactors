@@ -239,7 +239,7 @@ static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
     ta_generator_record *generator = ta_generator_at(state, handle);
     ta_generator_frame *saved = generator->frame;
     if (!saved || saved->capacity < locals + values) {
-        uint64_t linked = saved ? saved->linked : 0;
+        int32_t linked = saved ? saved->linked : 0;
         saved = ta_allocate(&state->hot.managed, sizeof *saved + (locals + values) * sizeof *saved->slots,
                             _Alignof(ta_generator_frame));
         if (!saved) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -277,7 +277,7 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     }
     if (!ta_generator_save(state, handle)) return false;
     /* Compiled at run time: the frame's function is its image's, which the closure keeps. */
-    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = callee.bits;
+    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = (int32_t)ta_unpack_scalar(callee);
     return ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
 }
 
@@ -286,7 +286,7 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
  * the driver returns. The generator never reaches guest code, so it has no prototype. */
 static bool ta_async_start(ta_tinyscript_executor *state)
 {
-    ta_drop(state, 1);
+    ta_binary64 callee = ta_pop_slot(state);
     ta_generator_record *generator = ta_allocate(&state->hot.managed, sizeof *generator, _Alignof(ta_generator_record));
     if (!generator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *generator = (ta_generator_record){.ordinary.prototype = ta_pack_value(TA_NULL, 0), .state = TA_GENERATOR_SUSPENDED_START};
@@ -294,6 +294,7 @@ static bool ta_async_start(ta_tinyscript_executor *state)
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
     if (!ta_generator_save(state, handle)) return false;
+    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = (int32_t)ta_unpack_scalar(callee); /* As generator_start's. */
     const ta_frame *frame = ta_pop_frame(state);
     state->hot.value_count = frame->value_base;
     return ta_promise_async(state, ta_pack_value(TA_RECORD, handle), frame->truth_result);
@@ -367,11 +368,14 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     const ta_generator_frame *saved = generator->frame;
     /* Its function's module: the program's, or the image its closure holds; run behind a bridge, which
      * gives the caller's module back, when it is not the running one. */
-    const ta_tinyscript_module *module = saved->linked ? ta_linked_closure_module(state, (ta_binary64){.bits = saved->linked}) :
-        state->module->linked ? ta_linked_program(state->module) : state->module;
-    if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    bool bridged = module != state->module;
-    if (bridged && !ta_linked_bridge(state, call->truth_result)) return false;
+    const ta_tinyscript_module *module = state->module;
+    bool bridged = false;
+    if (__builtin_expect(saved->linked != 0 || module->linked, 0)) {
+        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked)) : ta_linked_program(module);
+        if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        bridged = module != state->module;
+        if (bridged && !ta_linked_bridge(state, call->truth_result)) return false;
+    }
     const ta_prepared_function *fn = &module->functions[saved->function];
     if (saved->value_count + 1u > TA_VALUE_DEPTH - state->hot.value_count)
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -1030,6 +1034,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
     if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {
         if (!state->promise_draining) return ta_promise_drain(state, &(ta_promise_outcome){payload, carries, true, lane});
         state->promise_draining = false; /* The driver itself threw: the queued jobs go with the outcome it kept. */
+        if (state->module->linked) state->module = ta_linked_program(state->module); /* A driver compiled at run time threw. */
         state->promise_jobs = state->promise_head = 0;
     }
     ta_clear_frames(state);

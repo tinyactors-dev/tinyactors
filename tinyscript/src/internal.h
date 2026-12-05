@@ -159,6 +159,7 @@ typedef struct {
     bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
     bool direct; /* A direct eval's code: the caller's bindings are its closure's (linked.c, ta_direct_eval). */
     bool sloppy_this; /* Made by Function or its kin (CreateDynamicFunction): this binds as non-strict (d-function-this). */
+    bool method; /* A direct eval's call in a method: its code's super is the method's, which it is not given yet. */
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its

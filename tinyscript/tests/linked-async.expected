@@ -1,0 +1,9 @@
+rejected TypeError
+async 42 anonymous async function anonymous(x
+) {
+const y = await x; return y * 2;
+}
+eval-async
+direct 11
+fn 6
+ag 0,1,2
