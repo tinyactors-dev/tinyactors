@@ -65,7 +65,7 @@ extern const ta_tree_cases ta_tree_frame_cases;
 
 /* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
  * of the function being lowered, or a top-level function it calls directly. */
-typedef enum { TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION } ta_tree_name_kind;
+typedef enum { TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION, TA_TREE_NAME_CELL } ta_tree_name_kind;
 
 typedef struct {
     uint8_t kind; /* ta_tree_name_kind */
@@ -74,11 +74,14 @@ typedef struct {
 } ta_tree_name;
 
 /* A binding of the function held in a frame local: the resolve pass's binding, the slot and its
- * type. A binding that has none yet is not bound yet (a lexical one in its temporal dead zone). */
+ * type. A binding that has none yet is not bound yet (a lexical one in its temporal dead zone). A
+ * binding a nested function captures is a cell: its slot holds the cell's handle (an i32), and its
+ * value, tagged, is read and written through the cell (ta_tree_name_read, ta_tree_name_write). */
 typedef struct {
     uint32_t binding;
     uint32_t slot;
     uint8_t type;
+    bool cell;
 } ta_tree_local;
 
 struct ta_tree_lowering {
@@ -123,6 +126,20 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
 /* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, as the token compiler's ta_truth
  * chooses it by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+
+/* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
+ * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */
+bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue);
+
+/* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
+ * value, an IR node; and name = value as a statement. 0 refuses. */
+uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name);
+uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value);
+/* Declares the binding the identifier at node declares and initializes it with value, a local of
+ * the value's type, or a cell when a nested function captures it: a statement, 0 refuses. */
+uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t value);
+/* The resolve pass's binding the identifier at node declares (TA_RESOLVE_NONE for none). */
+uint32_t ta_tree_declared(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* What a binding does with the names of its target (lower-tree-pattern.c): declares them, as var,
  * let, const, a parameter or a catch parameter, or assigns to targets that exist, as an assignment
@@ -180,7 +197,7 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
 
 /* Compiles the function from its tree, if the survey covered it: true when its code is written. On
  * false nothing it wrote is left and the token compiler compiles it. held keeps the source's tree. */
-typedef struct {
+typedef struct ta_tree_unit {
     ta_compilation *compilation;
     ta_tinyscript_compiler *scanner;
     ta_tree_source *held;

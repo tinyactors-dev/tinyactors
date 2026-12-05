@@ -275,14 +275,6 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
     return true;
 }
 
-static bool ta_compile_program(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
-{
-    /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time. */
-    ta_tree_source held = {0};
-    bool compiled = ta_compile_functions(compilation, program, &(ta_tree_unit){compilation, scanner, &held});
-    ta_tree_release(&held);
-    return compiled;
-}
 
 /* promise_operation's codes the start uses (promise.c): the body's settlement, the driver's run mode. */
 enum { TA_PROMISE_SETTLED = 10, TA_PROMISE_RUN_JOBS = 16 };
@@ -694,9 +686,15 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         if (!ta_intern_string(&at, &literals, b->literal, &offset, NULL)) return compilation.status;
         b->bits |= offset;
     }
-    if (!ta_inventory_closures(&compilation, program) || !ta_mark_arguments(program) || !ta_size_definitions(program) ||
-        !ta_compile_program(&compilation, program, compiler) ||
-        !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
+    /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time, for
+     * the definitions and then for the generic entries of nested functions. */
+    ta_tree_source held = {0};
+    const ta_tree_unit unit = {&compilation, compiler, &held};
+    bool lowered = ta_inventory_closures(&compilation, program) && ta_mark_arguments(program) && ta_size_definitions(program) &&
+        ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program) &&
+        ta_build_dispatch(&compilation, &unit, program);
+    ta_tree_release(&held);
+    if (!lowered ||
         (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||
         !ta_build_visitors(&compilation, program, compiler, compilation.source_count) ||
         (program->dispatch && !ta_build_coercion_driver(&compilation, program)))

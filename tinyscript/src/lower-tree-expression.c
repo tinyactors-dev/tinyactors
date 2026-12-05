@@ -223,7 +223,7 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
 {
     ta_ir *ir = &lowering->ir;
     ta_tree_name name = ta_tree_resolve(lowering, node);
-    if (name.kind == TA_TREE_NAME_LOCAL) return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name.index, .type = name.type});
+    if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL) return ta_tree_name_read(lowering, &name);
     if (name.kind != TA_TREE_NAME_NONE) return 0;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
