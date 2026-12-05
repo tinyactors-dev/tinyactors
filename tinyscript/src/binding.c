@@ -581,8 +581,18 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
     return true;
 }
 
+/* A script's top-level functions are bindings of the global environment, which any code may
+ * replace (ECMA-262 16.1.7): a script reads them there, never as a definition of its own. */
+static bool ta_script_source(const ta_program *program, uint32_t source)
+{
+    for (uint32_t index = 0; index < program->function_count; ++index)
+        if (program->functions[index].script && program->functions[index].source == source) return true;
+    return false;
+}
+
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
 {
+    if (program->script_entries && ta_script_source(program, source)) return UINT32_MAX;
     uint32_t index = ta_find_function(program, source, name);
     if (index != UINT32_MAX) return index;
     for (uint32_t item = 0; item < program->import_count; ++item) {

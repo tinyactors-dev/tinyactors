@@ -527,9 +527,8 @@ static int script_units(regions memory)
         {ta_text("begin.js"), ta_text("var items=[step()]; function step(){return 4;} "
             "var read=()=>items[0]; if(false){var declared;} var owner=()=>this;")},
         {ta_text("work.js"), ta_text("var items; items[0]=read()+5; for(var i=0;i<2;++i){items[0]=items[0]+1;} "
-            "class CheckDelete { erase(a){return delete a.length;} } var strictError=false; "
-            "try { (new CheckDelete()).erase([]); } catch(e){strictError=e.name==='TypeError';} if(!strictError) throw 13; "
-            "this.loose=4; if (!delete loose || 'loose' in this || !delete absent || delete items.length || delete items) throw 11; "
+            "var strictError=false; try { delete items.length; } catch(e){strictError=e.name==='TypeError';} "
+            "if(!strictError) throw 13; this.loose=4; if (!delete this.loose || 'loose' in this) throw 11; "
             "if(owner()!==this || !Object.hasOwn(this,'declared') || typeof i!=='number'){throw 12;}")},
     };
     ta_tinyscript_script scripts[] = {{.source = 1, .export_name = ta_text("begin")}, {.source = 2, .export_name = ta_text("work")}};
@@ -564,15 +563,13 @@ static int script_units(regions memory)
     sources[2].text = ta_text("return 3;");
     if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                "a script cannot return a value to the embedding function")) return 0;
-    sources[2].text = ta_text("'use strict'; delete unqualified;");
-    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
-               "a strict Script rejects deletion of a bare reference")) return 0;
-    sources[2].text = ta_text("class Strict { m() { return () => { delete unqualified; }; } }");
-    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
-               "an arrow inside a class method inherits strict mode in a sloppy Script")) return 0;
-    sources[2].text = ta_text("class Strict { [delete unqualified]() {} }");
-    if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
-               "computed class keys are strict inside a sloppy Script")) return 0;
+    /* A Script is strict code without a directive (d-strict). */
+    sources[2].text = ta_text("delete unqualified;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script rejects deletion of a bare reference")) return 0;
+    sources[2].text = ta_text("function f() { return () => { delete unqualified; }; }");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script's functions are strict too")) return 0;
     sources[2].text = ta_text("let hidden=3; var hidden;");
     return check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                  "reject conflicting declarations in a single script");

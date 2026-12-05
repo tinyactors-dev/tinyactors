@@ -86,7 +86,7 @@ enum { TA_BOX_TO_OBJECT, TA_BOX_NEW_NUMBER, TA_BOX_NEW_BIGINT, TA_BOX_NEW_STRING
  * of its declarations before installing its first binding. */
 enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CHECK_FUNCTION,
        TA_ENV_CHECK_LET, TA_ENV_CHECK_CONST, TA_ENV_CREATE_VAR, TA_ENV_CREATE_FUNCTION,
-       TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST, TA_ENV_DELETE };
+       TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST };
 
 /* TA_ITER_PROTOCOL: the built-in iterator of a string, an array, a collection or an iterator,
  * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0, -1 or -2 ends. */
@@ -140,7 +140,7 @@ typedef struct {
     uint32_t class_end;
     union { uint32_t constructor_token, field_property; }; /* Class keyword only; explicit constructor parameters when present. */
     uint16_t default_constructor;
-    bool class_declaration, class_strict;
+    bool class_declaration;
     uint16_t closure; /* One-based compiler inventory entry. */
     uint8_t form;
     uint8_t lexical; /* Kind on the first token of each lexical declarator. */

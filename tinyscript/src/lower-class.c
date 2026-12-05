@@ -132,8 +132,6 @@ ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uin
     return &expr->operators[count - 1];
 }
 
-/* Modules are strict. Scripts and their nested functions inherit a strict
- * directive from any enclosing body, including a Script containing arrows. */
 /* Grouping ends a short-circuit chain but preserves a property Reference
  * for a subsequent call. Keep its evaluated receiver until that opening
  * parenthesis, including an optional call after a getter. */
@@ -154,30 +152,6 @@ uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uin
     return (grouped || optional) && after < reader->source->count && ta_is(reader->source->tokens[after], "(") ? after + 1 : 0;
 }
 
-bool ta_strict_delete(const ta_reader *reader, const ta_body *body)
-{
-    const ta_program *p = body->program;
-    if (!p->script_entries || ta_peek(reader).class_strict) return true;
-    uint32_t owner = body->owner;
-    while (owner < p->definitions + p->closure_count) {
-        const ta_lexical *child = owner < p->definitions ? NULL : p->closures[owner - p->definitions];
-        const ta_function *fn = child ? &child->source : &p->functions[owner];
-        const ta_tokens *source = p->sources[fn->source];
-        if (!child || !child->expression) {
-            for (uint32_t i = fn->body; i < fn->end && source->tokens[i].kind == TA_LITERAL_STRING; ++i) {
-                ta_token directive = source->tokens[i];
-                ta_reader end = {reader->compilation, source, fn->source, i + 1};
-                bool semi = i + 1 < fn->end && ta_is(source->tokens[i + 1], ";");
-                if (!semi && i + 1 < fn->end && !ta_line_break(&end)) break;
-                if (ta_is(directive, "\"use strict\"") || ta_is(directive, "'use strict'")) return true;
-                if (semi) ++i;
-            }
-        }
-        if (!child) return !fn->script;
-        owner = child->owner;
-    }
-    return true;
-}
 /* The actual receiver is checked before a computed key runs. Its method's
  * home prototype is read afterwards: the key may change that prototype. */
 bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr)

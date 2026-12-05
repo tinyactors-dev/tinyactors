@@ -117,17 +117,6 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
     const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
     bool declared = env && ta_record_own(env, &entry.key, &entry.value);
     bool lexical = declared && ta_environment_lexical(entry.value);
-    if (mode == TA_ENV_DELETE) {
-        bool deleted = false;
-        if (!lexical && !ta_delete_own(state, ta_record_ref(global), &entry.key, &deleted)) return false;
-        if (declared && deleted) {
-            /* The delete may have copied or moved records: take env again. */
-            ta_record *writable = ta_writable_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT)));
-            if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (!ta_remove_own_record(state, writable, &entry.key)) return false;
-        }
-        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, deleted));
-    }
     if (mode <= TA_ENV_PRESENT) {
         bool found = lexical || ta_record_lookup(state, global, &entry.key, &entry.value);
         if (mode == TA_ENV_PRESENT) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
