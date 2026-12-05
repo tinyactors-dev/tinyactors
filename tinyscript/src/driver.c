@@ -6,7 +6,9 @@
  *
  * The frame's function is ta_driver_function, the same for every executor and module, shaped like
  * the linked bridge (linked.c): instruction 0 opens a try block to 3 whose catch-all handler targets
- * 3; 2 resumes the driver with a returned value, 3 with a thrown one, 4 with nothing. The position
+ * 3, which takes the thrown value on the stack as a tagged catch does (ta_unwind), so a collection
+ * while paused before the resume roots it; 2 resumes the driver with a returned value, 3 with a
+ * thrown one, 4 with nothing. The position
  * is 2 exactly while a request is outstanding, so the catch-all catches only what a request throws;
  * otherwise it is 4. Local 0 holds the driver's kind and step, locals 1 to 7 its operands; the
  * collector roots them as any frame's locals, and parking copies them with the frame. */
@@ -35,6 +37,7 @@ static const ta_prepared_function ta_driver_function = {
 typedef bool (*ta_driver_steps)(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_JOBS] = ta_promise_jobs,
+    [TA_DRIVER_RESOLVE] = ta_promise_resolve_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)
@@ -98,10 +101,10 @@ bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op)
     unsigned at = (unsigned)(op - ta_driver_code);
     ta_driver_input input = {.how = at == TA_DRIVER_RETURNED ? TA_DRIVER_INPUT_RETURNED : at == TA_DRIVER_THREW ?
         TA_DRIVER_INPUT_THREW : TA_DRIVER_INPUT_STARTED, .value = ta_pack_value(TA_VOID, 0)};
-    if (at == TA_DRIVER_RETURNED && state->hot.value_count > driver->value_base)
+    if (at != TA_DRIVER_CONTINUE && state->hot.value_count > driver->value_base)
         input.value = state->hot.values[state->hot.value_count - 1];
     else if (at == TA_DRIVER_THREW) input.value = (ta_binary64){.bits = state->thrown.bits};
-    else if (at != TA_DRIVER_CONTINUE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    else if (at != TA_DRIVER_CONTINUE && at != TA_DRIVER_RETURNED) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     state->hot.value_count = driver->value_base;
     driver->position = TA_DRIVER_CONTINUE;
     double word = driver->locals[0].number;

@@ -759,6 +759,8 @@ bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref);
 bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info);
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args);
+/* A promise's resolving functions over the pair record [promise, alreadyResolved]: pushes resolve, then reject. */
+bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair);
 const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, ta_binary64 function);
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home);
 bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);

@@ -174,4 +174,60 @@ export function main() { seen.push("main"); return seen.join(); }
   </file>
   <command args="run module.js"><stdout>"module,main"</stdout></command>
   </case>
+  <case id="resolving-functions">
+  <description>A promise's resolve and reject are native functions of length 1 and name "" that share one alreadyResolved flag: the first call wins, a later one of either does nothing, and resolving a promise with itself rejects it with a TypeError.</description>
+  <file name="resolving.js">
+export function main() {
+    let resolve, reject;
+    const order = new Promise((res, rej) => { resolve = res; reject = rej; });
+    console.log(typeof resolve, resolve.length, resolve.name === "", reject.length, Object.getPrototypeOf(resolve) === Function.prototype);
+    resolve("paid");
+    reject(new Error("late decline"));
+    resolve("paid twice");
+    order.then((v) => console.log("order", v), (e) => console.log("not reached", e.message));
+    let self;
+    const refund = new Promise((res) => { self = res; });
+    self(refund);
+    refund.catch((e) => console.log("refund", e.name, e.message));
+    new Promise((res, rej) => { rej("card expired"); res("ignored"); }).catch((e) => console.log("payment", e));
+    return 0;
+}
+  </file>
+  <command args="run resolving.js"><stdout>
+function 1 true 1 true
+order paid
+refund TypeError A promise cannot be resolved with itself
+payment card expired
+0
+</stdout></command>
+  </case>
+  <case id="resolving-thenables">
+  <description>Resolving with an object reads its then once, through a getter if it has one: a getter that throws rejects, a then that is not callable fulfills with the object, a then that throws after resolving changes nothing, and one that throws first rejects; a native promise is adopted through its then.</description>
+  <file name="thenables.js">
+export function main() {
+    let reads = 0;
+    const invoice = { get then() { reads++; return (res) => res("invoice " + reads); } };
+    Promise.resolve(invoice).then((v) => console.log(v, reads));
+    const broken = { get then() { throw new RangeError("ledger offline"); } };
+    Promise.resolve(broken).catch((e) => console.log("broken", e.name, e.message));
+    const plain = { then: 42, id: "o9" };
+    Promise.resolve(plain).then((v) => console.log("plain", v.id, v.then));
+    const settled = { then(res) { res("shipped"); throw new Error("after"); } };
+    Promise.resolve(settled).then((v) => console.log("settled", v));
+    const failing = { then() { throw new TypeError("no carrier"); } };
+    Promise.resolve(failing).catch((e) => console.log("failing", e.message));
+    new Promise((res) => res(Promise.resolve("adopted"))).then((v) => console.log(v));
+    return 0;
+}
+  </file>
+  <command args="run thenables.js"><stdout>
+broken RangeError ledger offline
+plain o9 42
+invoice 1 1
+settled shipped
+failing no carrier
+adopted
+0
+</stdout></command>
+  </case>
 </cases>

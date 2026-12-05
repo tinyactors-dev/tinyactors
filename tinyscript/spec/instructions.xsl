@@ -165,6 +165,8 @@ static const ta_native_method ta_native_methods[TA_NATIVE_COUNT] = {
       <xsl:value-of select="'    [TA_NATIVE_' || (if ($get) then 'GET_' else 'SET_') || upper-case(translate(../@path, '.@', '_')) || '] = { &quot;' || . || '&quot;, ' || (2 * string-length(.)) || ', {' || string-join(string-to-codepoints(.) ! (string(.) || ', 0'), ', ') || '}, ' || (if ($get) then '0' else '1') || ', 0, 0, 0 },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>    [TA_NATIVE_PROTO_FUNCTION_PROTOTYPE] = { "", 0, {0}, 0, 0, 0, TA_FUNCTION },
+    [TA_NATIVE_PROMISE_RESOLVE_FUNCTION] = { "", 0, {0}, 1, 0, TA_DYNAMIC, TA_PROMISE },
+    [TA_NATIVE_PROMISE_REJECT_FUNCTION] = { "", 0, {0}, 1, 0, TA_DYNAMIC, TA_PROMISE },
 </xsl:text>
     <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },
     [TA_NATIVE_CONSOLE_LOG] = { "log", 6, {'l',0,'o',0,'g',0}, 0, 0, 0, 0 },

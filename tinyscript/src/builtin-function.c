@@ -68,15 +68,19 @@ static bool ta_function_header(ta_tinyscript_executor *state, ta_record *record,
     return ta_hidden_field(state, record, (ta_property_entry){.key = size, .value = length}) && ta_hidden_field(state, record, (ta_property_entry){.key = label, .value = name});
 }
 
-/* A Proxy revocation function (28.2.2.1.1): a bound function over PROXY_REVOKE whose length is 0 and
- * whose own name is "", as CreateBuiltinFunction(revokerClosure, 0, "") makes it, never "bound ". */
-static bool ta_make_revoker(ta_tinyscript_executor *state, ta_native_arguments args)
+/* A built-in function with state, as CreateBuiltinFunction(closure, length, "") makes one: a bound
+ * function over a native, its state the bound receiver and arguments, its length given and its own
+ * name "", never "bound ". */
+typedef struct { uint32_t native; ta_native_arguments bound; double length; } ta_builtin_closure;
+
+static bool ta_make_builtin_closure(ta_tinyscript_executor *state, const ta_builtin_closure *closure)
 {
-    ta_binary64 target = ta_pack_value(TA_NATIVE, TA_NATIVE_PROXY_REVOKE);
+    ta_binary64 target = ta_pack_value(TA_NATIVE, closure->native);
+    ta_native_arguments args = closure->bound;
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
     record->prototype = ta_function_proto_ref();
-    if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, 0),
+    if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, closure->length),
             .name = ta_pack_value(TA_STRING, INT32_MIN)})) return false;
     uint32_t count = args.count ? args.count - 1 : 0;
     ta_bound_function *f = ta_allocate(ta_heap_arena(state), sizeof *f + count * sizeof *f->arguments, _Alignof(ta_bound_function));
@@ -85,6 +89,20 @@ static bool ta_make_revoker(ta_tinyscript_executor *state, ta_native_arguments a
     for (uint32_t i = 0; i < count; ++i) f->arguments[i] = args.values[i + 1];
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_BOUND_FUNCTION, .value.bound = f})) return false;
     return ta_push_slot(state, ta_pack_value(TA_FUNCTION, ta_pop(state)));
+}
+
+/* A Proxy revocation function (28.2.2.1.1): length 0, over PROXY_REVOKE. */
+static bool ta_make_revoker(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    return ta_make_builtin_closure(state, &(ta_builtin_closure){TA_NATIVE_PROXY_REVOKE, args, 0});
+}
+
+/* A promise's resolving functions (27.2.1.3): resolve and reject, length 1, each bound to the pair's
+ * record [promise, alreadyResolved], which they share. Pushes [resolve, reject]'s two values. */
+bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair)
+{
+    return ta_make_builtin_closure(state, &(ta_builtin_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, {&pair, 1}, 1}) &&
+        ta_make_builtin_closure(state, &(ta_builtin_closure){TA_NATIVE_PROMISE_REJECT_FUNCTION, {&pair, 1}, 1});
 }
 
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args)

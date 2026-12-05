@@ -1073,7 +1073,9 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
         ta_cut_frames(state, depth);
         state->hot.value_count = frame->value_base + best->base;
         frame->position = best->target;
-        if (best->tag != TA_NO_TARGET && carries) return ta_push_slot(state, payload);
+        /* A native driver catches everything, and takes the payload on its stack, where a collection
+         * while paused before its resume finds it. */
+        if ((best->tag != TA_NO_TARGET || ta_driver_code_at(fn->instructions)) && carries) return ta_push_slot(state, payload);
         return true;
     }
     if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {

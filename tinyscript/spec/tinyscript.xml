@@ -1751,12 +1751,6 @@ if (option === 13) {
 }
 const intrinsic = promiseOperation(5, undefined, undefined);
 if (option === 0) {
-  if (list[0] === 1) {
-    const functions = resolving(list[1]);
-    try { invokeCallback(list[2], list[3], functions[0], functions[1]); }
-    catch (error) { try { invokeCallback(undefined, functions[1], error); } catch (ignored) {} }
-    return undefined;
-  }
   asyncStep(list[1], list[2], list[5] ? 1 : 0, list[4]);
   return undefined;
 }
@@ -1896,18 +1890,7 @@ function resolveWith(p, x) {
   return undefined;
 }
 function resolving(p) {
-  const done = [false];
-  return [(resolution) =&gt; {
-    if (done[0]) return undefined;
-    done[0] = true;
-    resolveWith(p, resolution);
-    return undefined;
-  }, (reason) =&gt; {
-    if (done[0]) return undefined;
-    done[0] = true;
-    settle(p, reason, 2);
-    return undefined;
-  }];
+  return promiseOperation(14, p, undefined);
 }
 function capability(C) {
   if (C === promiseOperation(5, undefined, undefined)) {
@@ -2441,7 +2424,7 @@ return -1;</body></method>
     <iterator source="Set" spec="https://tc39.es/ecma262/#sec-%25setiteratorprototype%25.next"/>
     <iterator source="String" spec="https://tc39.es/ecma262/#sec-%25stringiteratorprototype%25.next"/>
     <iterator source="RegExpString" spec="https://tc39.es/ecma262/#sec-%25regexpstringiteratorprototype%25.next"/>
-    <intrinsic-object name="THROW_TYPE_ERROR" spec="https://tc39.es/ecma262/#sec-%throwtypeerror%"/><intrinsic-object name="PROXY_SLOTS" spec="https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots"/><intrinsic-object name="PROXY_REVOKE" spec="https://tc39.es/ecma262/#sec-proxy-revocation-functions"/><intrinsic-object name="GET_TYPEDARRAY_TOSTRINGTAG" spec="https://tc39.es/ecma262/#sec-get-%typedarray%.prototype-%symbol.tostringtag%"/><intrinsic-object name="DIRECT_EVAL" spec="https://tc39.es/ecma262/#sec-performeval"/><intrinsic-object name="EVALUATE_SCRIPT" spec="https://tc39.es/ecma262/#sec-runtime-semantics-scriptevaluation"/>
+    <intrinsic-object name="THROW_TYPE_ERROR" spec="https://tc39.es/ecma262/#sec-%throwtypeerror%"/><intrinsic-object name="PROXY_SLOTS" spec="https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots"/><intrinsic-object name="PROXY_REVOKE" spec="https://tc39.es/ecma262/#sec-proxy-revocation-functions"/><intrinsic-object name="GET_TYPEDARRAY_TOSTRINGTAG" spec="https://tc39.es/ecma262/#sec-get-%typedarray%.prototype-%symbol.tostringtag%"/><intrinsic-object name="DIRECT_EVAL" spec="https://tc39.es/ecma262/#sec-performeval"/><intrinsic-object name="EVALUATE_SCRIPT" spec="https://tc39.es/ecma262/#sec-runtime-semantics-scriptevaluation"/><intrinsic-object name="PROMISE_RESOLVE_FUNCTION" spec="https://tc39.es/ecma262/#sec-promise-resolve-functions"/><intrinsic-object name="PROMISE_REJECT_FUNCTION" spec="https://tc39.es/ecma262/#sec-promise-reject-functions"/>
   </native-methods>
   <!-- These integers are part of the compiled-image ABI. Append new entries
        and preserve published assignments across feature or method reordering. -->
@@ -2721,7 +2704,7 @@ return -1;</body></method>
     <entry id="590" name="ASYNC_GENERATOR_NEXT"/>
     <entry id="591" name="ASYNC_GENERATOR_RETURN"/>
     <entry id="592" name="ASYNC_GENERATOR_THROW"/>
-    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION"/><entry id="595" name="GENERATOR_FUNCTION"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION"/><entry id="597" name="GLOBAL_EVAL"/><entry id="598" name="DIRECT_EVAL"/><entry id="599" name="EVALUATE_SCRIPT"/>
+    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION"/><entry id="595" name="GENERATOR_FUNCTION"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION"/><entry id="597" name="GLOBAL_EVAL"/><entry id="598" name="DIRECT_EVAL"/><entry id="599" name="EVALUATE_SCRIPT"/><entry id="609" name="PROMISE_RESOLVE_FUNCTION"/><entry id="610" name="PROMISE_REJECT_FUNCTION"/>
     <entry id="673" name="PROTO_MAP_FOREACH"/>
     <entry id="674" name="PROTO_MAP_GETORINSERT"/>
     <entry id="675" name="PROTO_MAP_GETORINSERTCOMPUTED"/>

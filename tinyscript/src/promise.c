@@ -15,6 +15,7 @@ enum ta_promise_operation {
     TA_PROMISE_FROM_SYNC, /* An async-from-sync iterator's step (27.1.6.4): the driver's from-sync mode. */
     TA_PROMISE_PERFORM, /* PerformPromiseThen's end (27.2.5.4.1): a reaction [capability, fulfilled, rejected]. */
     TA_PROMISE_SETTLE, /* FulfillPromise and RejectPromise (27.2.1.4, 27.2.1.7): [value, state]. */
+    TA_PROMISE_RESOLVING, /* CreateResolvingFunctions (27.2.1.3): [resolve, reject], natives. */
     TA_PROMISE_DRIVER = 16, /* 16 + mode: the promise driver in that mode, as a call. */
     TA_PROMISE_GENERATOR_DRIVER = 32 /* 32 + mode: the async generator driver in that mode, as a call. */
 };
@@ -41,6 +42,12 @@ static const uint8_t ta_promise_modes[] = {
     TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE
 };
 _Static_assert(sizeof ta_promise_modes == TA_NATIVE_PROMISE_TRY - TA_NATIVE_PROMISE_THEN + 1, "a mode per promise native");
+
+static bool ta_promise_resolution(ta_tinyscript_executor *state, const ta_promise_native_call *call);
+static bool ta_promise_resolving(ta_tinyscript_executor *state, ta_binary64 promise);
+static bool ta_promise_claim(ta_tinyscript_executor *state, ta_binary64 pair, ta_binary64 *promise);
+typedef struct { ta_binary64 promise, value; bool rejected; } ta_promise_conclusion;
+static bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion);
 
 /* What the export's frame left when the driver started below it: its value, and how it ended. */
 enum { TA_PROMISE_KEPT_RESULT = 1, TA_PROMISE_KEPT_THROWN = 2, TA_PROMISE_KEPT_LANE = 8 };
@@ -101,6 +108,8 @@ static bool ta_promise_start(ta_tinyscript_executor *state, const ta_promise_cal
  * driver's callback. The operand window from base is the caller's and is given back here. */
 bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call)
 {
+    if (call->id == TA_NATIVE_PROMISE_RESOLVE_FUNCTION || call->id == TA_NATIVE_PROMISE_REJECT_FUNCTION)
+        return ta_promise_resolution(state, call);
     if (call->id >= TA_NATIVE_ASYNC_GENERATOR_NEXT && call->id <= TA_NATIVE_ASYNC_ITERATOR) {
         /* %AsyncIteratorPrototype%[@@asyncIterator] returns its receiver (27.1.3.1); next, return and
          * throw enqueue a request with the async generator driver (27.6.1.2-4), kind 0, 2 or 1. */
@@ -159,9 +168,10 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
  * export starts it with the export's outcome kept below it (ta_promise_drain). Each job is taken
  * through the run loop, which decides with its fuel whether it starts (TA_ERROR_JOB_TAKE,
  * ta_promise_next); a reaction job calls its handler, then its capability's resolve or reject with
- * the result; a thenable job and an async function's job run as the promise driver's mode for one
- * job. Its operands: the job, the handler's result, whether that was a throw. */
-enum { TA_JOBS_TAKE, TA_JOBS_TAKEN, TA_JOBS_HANDLED, TA_JOBS_DONE };
+ * the result; a thenable job calls then with the promise's resolving functions, and reject with what
+ * it throws; an async function's job runs as the promise driver's mode for one job. Its operands: the
+ * job, the handler's result (a thenable's resolve), whether that was a throw (its reject). */
+enum { TA_JOBS_TAKE, TA_JOBS_TAKEN, TA_JOBS_HANDLED, TA_JOBS_THENABLE, TA_JOBS_DONE };
 enum { TA_JOBS_JOB = 1, TA_JOBS_RESULT, TA_JOBS_FAILED };
 
 /* The next job, or the drain's end once the queue is empty, which then lets the queue go. */
@@ -200,8 +210,17 @@ static bool ta_promise_job(ta_tinyscript_executor *state, ta_frame *driver, ta_b
     if (!job || job->length < 4) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     driver->locals[TA_JOBS_JOB] = value;
     ta_binary64 fulfilled = {.bits = ta_array_element(state, job, 2)};
-    if (ta_array_element(state, job, 0) != ta_pack_value(TA_NUMBER, 0).bits || ta_promise_is(state, fulfilled)) {
-        /* A thenable's job, or an async function's (its handlers its promise): the driver's mode for it. */
+    if (ta_array_element(state, job, 0) == ta_pack_value(TA_NUMBER, 1).bits) {
+        /* NewPromiseResolveThenableJob (27.2.2.2): then is called on the thenable with the promise's
+         * resolving functions, kept as the call's arguments; what it throws, reject takes. */
+        ta_binary64 then = {.bits = ta_array_element(state, job, 3)};
+        if (!ta_promise_resolving(state, (ta_binary64){.bits = ta_array_element(state, job, 1)})) return false;
+        driver->locals[TA_JOBS_FAILED] = ta_pop_slot(state);
+        driver->locals[TA_JOBS_RESULT] = ta_pop_slot(state);
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){then, fulfilled, &driver->locals[TA_JOBS_RESULT], 2, TA_JOBS_THENABLE});
+    }
+    if (ta_promise_is(state, fulfilled)) {
+        /* An async function's job (its handlers its promise): the driver's mode for it. */
         ta_driver_await(driver, TA_JOBS_DONE);
         return ta_promise_start(state, &(ta_promise_call){value, ta_pack_value(TA_VOID, 0), TA_PROMISE_JOB, false});
     }
@@ -222,6 +241,9 @@ bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
             driver->locals[TA_JOBS_RESULT] = input->value;
             driver->locals[TA_JOBS_FAILED] = (ta_binary64){.number = input->how == TA_DRIVER_INPUT_THREW};
             return ta_promise_capability(state, driver);
+        case TA_JOBS_THENABLE:
+            if (input->how != TA_DRIVER_INPUT_THREW) return ta_promise_take(state, driver);
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_JOBS_FAILED], ta_pack_value(TA_VOID, 0), &input->value, 1, TA_JOBS_DONE});
         default: return ta_promise_take(state, driver); /* Started, or a job done (what its capability threw is ignored). */
     }
 }
@@ -318,25 +340,115 @@ static bool ta_promise_perform(ta_tinyscript_executor *state, ta_binary64 value,
 }
 
 /* FulfillPromise and RejectPromise (27.2.1.4, 27.2.1.7): the state and result are set, and each
- * pending reaction's job is queued, in order. outcome is [value, state]. */
-static bool ta_promise_settle(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 outcome)
+ * pending reaction's job is queued, in order. Leaves nothing on the stack. */
+
+static bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion)
 {
-    ta_binary64 items[3];
-    ta_promise_record *promise = ta_promise_record_at(state, value);
-    if (!promise || !ta_promise_items(state, outcome, items)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    promise->state = items[1].number == 2 ? 2 : 1;
-    promise->result = items[0];
+    ta_promise_record *promise = ta_promise_record_at(state, conclusion->promise);
+    if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    promise->state = conclusion->rejected ? 2 : 1;
+    promise->result = conclusion->value;
     uint32_t reactions = promise->reactions;
     promise->reactions = 0;
-    bool rejection = promise->state == 2;
     for (uint32_t k = 0; reactions; k += 3) {
         const ta_array *list = ta_array_at(state, (int32_t)reactions);
         if (!list || k + 2 >= list->length) break;
         const ta_reaction_job job = {{.bits = ta_array_element(state, list, k)}, {.bits = ta_array_element(state, list, k + 1)},
-            {.bits = ta_array_element(state, list, k + 2)}, items[0], rejection};
+            {.bits = ta_array_element(state, list, k + 2)}, conclusion->value, conclusion->rejected};
         if (!ta_promise_reaction_job(state, &job)) return false;
     }
-    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    return true;
+}
+
+/* The operation's form: outcome is [value, state]. */
+static bool ta_promise_settle(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 outcome)
+{
+    ta_binary64 items[3];
+    if (!ta_promise_items(state, outcome, items)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_promise_conclude(state, &(ta_promise_conclusion){value, items[0], items[1].number == 2}) &&
+        ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+/* CreateResolvingFunctions (27.2.1.3): resolve and reject are bound to one array, [promise], which
+ * the first call of either empties; an empty pair is alreadyResolved. Pushes resolve, then reject. */
+static bool ta_promise_resolving(ta_tinyscript_executor *state, ta_binary64 promise)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, promise) ||
+        !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+    return ta_make_resolving_functions(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
+/* The resolving functions' promise, which the call takes from their pair, or undefined when one of
+ * them was already called. */
+static bool ta_promise_claim(ta_tinyscript_executor *state, ta_binary64 pair, ta_binary64 *promise)
+{
+    const ta_array *array = ta_tag_kind(pair.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(pair)) : NULL;
+    if (!array || array->length != 1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *promise = (ta_binary64){.bits = ta_array_element(state, array, 0)};
+    if (ta_tag_kind(promise->bits) == TA_VOID) return true;
+    if (!ta_push(state, ta_unpack_scalar(pair)) || !ta_push(state, 0) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_array_instruction(state, TA_INTRINSIC_ARRAY_WRITE)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* The resolve kind (27.2.1.3.2, steps 7 to 16): an object's then is read, which may run a getter or
+ * a proxy's trap; a callable then queues a thenable job, another value fulfills, a throw rejects. Its
+ * operands: the promise and the resolution. */
+enum { TA_RESOLVE_READ, TA_RESOLVE_THEN };
+enum { TA_RESOLVE_PROMISE = 1, TA_RESOLVE_VALUE };
+
+bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    ta_binary64 promise = driver->locals[TA_RESOLVE_PROMISE], value = driver->locals[TA_RESOLVE_VALUE];
+    if (input->step == TA_RESOLVE_READ) {
+        const ta_binary64 arguments[] = {value, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN)};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+            ta_pack_value(TA_VOID, 0), arguments, 2, TA_RESOLVE_THEN});
+    }
+    bool ok;
+    if (input->how == TA_DRIVER_INPUT_THREW)
+        ok = ta_promise_conclude(state, &(ta_promise_conclusion){promise, input->value, true});
+    else if (!ta_callable(input->value))
+        ok = ta_promise_conclude(state, &(ta_promise_conclusion){promise, value, false});
+    else {
+        /* NewPromiseResolveThenableJob: [1, promise, thenable, then]. */
+        const ta_binary64 items[] = {ta_pack_value(TA_NUMBER, 1), promise, value, input->value};
+        ok = ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW);
+        for (unsigned i = 0; ok && i < sizeof items / sizeof items[0]; ++i)
+            ok = ta_push_slot(state, items[i]) && ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND);
+        ok = ok && ta_promise_queue(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+        if (ok) ta_drop(state, 1);
+    }
+    return ok && ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
+}
+
+/* A call of a promise's resolve or reject function (27.2.1.3.1, 27.2.1.3.2), whose receiver is the
+ * pair the two share. */
+static bool ta_promise_resolution(ta_tinyscript_executor *state, const ta_promise_native_call *call)
+{
+    ta_binary64 value = call->arguments.count ? call->arguments.values[0] : ta_pack_value(TA_VOID, 0), promise;
+    state->hot.value_count = call->base;
+    if (!ta_promise_claim(state, call->receiver, &promise)) return false;
+    bool done = ta_tag_kind(promise.bits) == TA_VOID;
+    if (!done && call->id == TA_NATIVE_PROMISE_RESOLVE_FUNCTION && value.bits == promise.bits) {
+        if (!ta_ascii_value(state, ta_text("A promise cannot be resolved with itself"))) return false;
+        ta_binary64 message = ta_pop_slot(state);
+        if (!ta_push(state, TA_ERROR_TYPEERROR) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+            !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
+        value = ta_pack_value(TA_RECORD, ta_pop(state));
+        if (!ta_promise_conclude(state, &(ta_promise_conclusion){promise, value, true})) return false;
+        done = true;
+    } else if (!done && (call->id == TA_NATIVE_PROMISE_REJECT_FUNCTION || !ta_object_type(ta_tag_kind(value.bits)))) {
+        if (!ta_promise_conclude(state, &(ta_promise_conclusion){promise, value, call->id == TA_NATIVE_PROMISE_REJECT_FUNCTION})) return false;
+        done = true;
+    }
+    if (!done) {
+        const ta_binary64 operands[] = {promise, value};
+        return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_RESOLVE, .operands = operands, .count = 2,
+            .truth_result = call->truth_result});
+    }
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && (!call->truth_result || ta_boolean_result(state));
 }
 
 /* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
@@ -372,6 +484,13 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
         }
         case TA_PROMISE_PERFORM: return ta_promise_perform(state, first, second);
         case TA_PROMISE_SETTLE: return ta_promise_settle(state, first, second);
+        case TA_PROMISE_RESOLVING: {
+            if (!ta_promise_resolving(state, first)) return false;
+            ta_binary64 reject = ta_pop_slot(state), resolve = ta_pop_slot(state);
+            return ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) && ta_push_slot(state, resolve) &&
+                ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND) && ta_push_slot(state, reject) &&
+                ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND) && ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+        }
         case TA_PROMISE_NEW: return ta_promise_new(state, first);
         case TA_PROMISE_INTRINSIC: return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE));
         case TA_PROMISE_IS_CONSTRUCTOR: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_constructor(state, first)));

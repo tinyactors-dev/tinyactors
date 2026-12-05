@@ -21,7 +21,7 @@ by every executor and module. It has five instructions:
 | 0 | `try_table` to 3; its one handler catches everything and continues at 3 |
 | 1 | never runs |
 | 2 | *returned*: the outstanding request's result is on the value stack |
-| 3 | *threw*: the outstanding request threw; the exception is the executor's thrown value |
+| 3 | *threw*: the outstanding request threw; the exception is on the value stack |
 | 4 | *continue*: no request; the next step runs |
 
 Instructions 2 to 4 are `unreachable`s that `ta_unreachable` recognizes as the driver's (before
@@ -29,7 +29,9 @@ the linked bridge's) and hands to `ta_driver_resume`.
 
 One rule keeps the catch-all honest: **the frame's position is 2 exactly while a request is
 outstanding, and 4 otherwise.** The handler covers only position 2, so it catches what a request
-throws and never an error a step raises itself.
+throws and never an error a step raises itself. The unwinder gives the driver's handler the thrown
+value on the value stack, as it gives a tagged catch its payload, so a collection while the run is
+paused between the unwind and the resume finds it there (the executor's thrown value is no root).
 
 The frame has `TA_DRIVER_SLOTS` (8) locals. Local 0 holds the driver's kind and its step
 (`kind + 256 * step`); locals 1 to 7 hold its operands as values. The collector roots them as it
@@ -82,8 +84,21 @@ takes one job:
   the job starts or the drain ends with the rest of the queue waiting for the next call.
 - A reaction job calls its handler, then its capability's resolve or reject with the handler's
   result or exception; a missing handler passes the argument through.
-- A thenable job, and an async function's job (its handlers are its promise), run as the guest
-  promise driver's mode for one job.
+- A thenable job calls the thenable's then with the promise's resolving functions, then calls
+  reject with what then throws.
+- An async function's job (its handlers are its promise) runs as the guest promise driver's mode
+  for one job.
+
+## Resolving functions
+
+A promise's resolve and reject are natives (`PROMISE_RESOLVE_FUNCTION`, `PROMISE_REJECT_FUNCTION`),
+each a bound function over its native with length 1 and the name "", as `CreateBuiltinFunction`
+makes them. Both are bound to one array, `[promise]`, which the first call of either empties: an
+empty array is the shared alreadyResolved flag. A rejection, a fulfilment with a primitive and a
+promise resolved with itself settle in C. Resolving with an object starts the driver kind
+`TA_DRIVER_RESOLVE`, which reads the object's then through `Reflect.get` (a getter or a proxy's
+trap may run), then queues a thenable job when it is callable, fulfils with the object when it is
+not, and rejects with what the read threw.
 
 ## What a new driver needs
 
