@@ -204,8 +204,11 @@ typedef struct {
     bool blocked;
 } ta_lookup_table;
 
+struct ta_tree_trees;
+
 typedef struct {
     const ta_tinyscript_compile_request *request;
+    struct ta_tree_trees *trees; /* The parsed trees a scan keeps for lowering (lower-tree.h). */
     ta_tinyscript_source *sources;
     ta_source_shift *shifts;
     ta_lookup_table *lookup; /* A resumable compile's answers, or NULL. */

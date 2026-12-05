@@ -759,26 +759,45 @@ void ta_tree_release(ta_tree_trees *trees)
 
 ta_tree_source *ta_tree_held(const ta_tree_unit *unit)
 {
-    return unit->trees->current;
+    return unit->compilation->trees->current;
 }
 
-/* The held tree of the function's source, parsed again when another source's is held. */
+/* An empty slot, else the least recently used one, freed. */
+static uint32_t ta_tree_vacate(ta_tree_trees *trees)
+{
+    uint32_t slot = 0;
+    for (uint32_t i = 1; i < TA_TREE_KEPT && trees->kept[slot].parser != NULL; ++i)
+        if (trees->kept[i].parser == NULL || trees->used[i] < trees->used[slot]) slot = i;
+    if (trees->current == &trees->kept[slot]) trees->current = NULL;
+    ta_tree_free(&trees->kept[slot]);
+    return slot;
+}
+
+void ta_tree_retain(ta_tree_trees *trees, ta_tree_source tree)
+{
+    uint32_t slot = ta_tree_vacate(trees);
+    trees->kept[slot] = tree;
+    trees->used[slot] = ++trees->clock;
+}
+
+/* Makes the source's tree the held one: a kept tree (its scan's, or one lowering parsed), else
+ * parsed again. */
 bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
 {
-    ta_tree_trees *trees = unit->trees;
-    uint32_t slot = 0;
+    ta_tree_trees *trees = unit->compilation->trees;
+    ta_bytes text = unit->compilation->sources[source].text;
     for (uint32_t i = 0; i < TA_TREE_KEPT; ++i) {
-        if (trees->kept[i].parser != NULL && trees->kept[i].source == source) {
+        ta_tree_source *kept = &trees->kept[i];
+        if (kept->parser == NULL || kept->source != source) continue;
+        if (kept->text.data == text.data && kept->text.length == text.length) {
             trees->used[i] = ++trees->clock;
-            trees->current = &trees->kept[i];
+            trees->current = kept;
             return true;
         }
-        /* An empty slot, else the least recently used. */
-        if (trees->kept[slot].parser != NULL && (trees->kept[i].parser == NULL || trees->used[i] < trees->used[slot])) slot = i;
+        if (trees->current == kept) trees->current = NULL;
+        ta_tree_free(kept); /* parsed from a text the source no longer has */
     }
-    ta_tree_source *held = &trees->kept[slot];
-    ta_tree_free(held);
-    trees->current = NULL;
+    ta_tree_vacate(trees); /* before the parse, which may need what it frees */
     ta_tree_parsed parsed = {0};
     tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
     /* The pool reuses its freed chunks without merging them, and kept trees hold some of it, so a parse
@@ -794,10 +813,8 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
         ta_fail(unit->compilation, parsed.status, parsed.diagnostic);
         return false;
     }
-    *held = (ta_tree_source){parser, {tinyparse_parser_tree(parser), parsed.grammar}, source};
-    trees->used[slot] = ++trees->clock;
-    trees->current = held;
-    return true;
+    ta_tree_retain(trees, (ta_tree_source){parser, {tinyparse_parser_tree(parser), parsed.grammar}, source, text});
+    return ta_tree_hold(unit, source);
 }
 
 /* The function that starts at offset, found from the root: true at a function declaration; false

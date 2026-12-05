@@ -1,7 +1,8 @@
 # The guest library lowered ahead of time (p2-library-ahead): design note
 
-Status: step 1 (each source parsed once for lowering) and a line table for positions landed;
-orders.js compiles in 200.4 M, from 318.3 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
+Status: step 1 landed: each source is parsed once per compile, in its scan, and lowering keeps the
+scan's tree; positions read a line table. orders.js compiles in 146.7 M, from 318.3 M; a small new
+Function in 1.03 M, from 1.19 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
 yet. What remains is the scan's parse and the parser's cost per byte (step 2), and the guest library
 left after p2-native-builtins (step 3). From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
 S3 and f-library-source).
@@ -69,11 +70,28 @@ parser.
 | `ta_scan` | 102.6 M | 99.6 M |
 | `new Function("a", "b", "return a * b + 1;")` | 1.19 M | 1.19 M |
 
-orders.js's image is byte-identical to origin's. The new Function parses one source once, so the
-cache does not change it: its cost is the inventory (0.76 M, most of it `ta_scan`) and lowering
-(0.60 M, of which 0.35 M is the lowering parse). Keeping the scan's tree for lowering would remove
-that second parse, but the scan may reset the parser's pool, so its trees cannot be kept as they are
-(unverified how much a pool that survives the scan would cost).
+orders.js's image is byte-identical to origin's. The new Function parses one source once for
+lowering, so the cache does not change it.
+
+## The scan's tree is the lowering's (measured 2026-12-05)
+
+After the cache, each source was still parsed twice: once by its scan, which freed the tree, and
+once by lowering. The cache now belongs to the compilation, and a scan keeps its tree there. A scan
+that runs out of parser workspace frees every kept tree before it starts the engine over, as
+lowering does; no lowering runs during a scan. A kept tree records the text it was parsed from, so a
+source whose text was replaced (each array visitor's, under one source) is parsed again.
+
+| | before | after |
+|---|---|---|
+| orders.js's compile | 200.4 M | 146.7 M |
+| `tp_parser_run` (all parses) | 102.6 M, 10 parses | 51.3 M, 5 parses |
+| `new Function("a", "b", "return a * b + 1;")` | 1.19 M | 1.03 M |
+
+The image is byte-identical, with and without `-g`, and with first workspaces from 200 KB to 5 MB,
+where the parser's pool runs out and the engine starts over 6 or 7 times in a compile.
+
+What is left of the parser is its cost per byte: 51.3 M for 28.4 KB, about 1,800 instructions a
+byte. promise.js and async-generator.js are 16.9 KB of it, which p2-native-builtins removes.
 
 ## Positions: a line table per source (measured 2026-12-05)
 
@@ -186,7 +204,8 @@ Not refuted:
 ## Order of work
 
 1. Lower functions grouped by source, or keep the scan's trees, so no source is parsed twice for
-   lowering: most of 143.6 M, no output change. Done: a tree cache, 318.3 M to 221.7 M.
+   lowering: most of 143.6 M, no output change. Done: a tree cache, then the scan's tree kept for
+   lowering, 318.3 M to 146.7 M with positions' line table.
 2. Wait for S1 (the promise drivers in C).
 3. Prebuild what remains: the visitors and the wide lowered bodies, in two forms, with the
    relocations above.

@@ -572,7 +572,7 @@ static ta_tinyscript_status ta_invalid_request(ta_tinyscript_compile_result *res
     return TA_TINYSCRIPT_INVALID;
 }
 
-static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, ta_program **made)
+static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta_program **made, ta_tree_trees *trees)
 {
     ta_tinyscript_compiler *compiler = compile->compiler;
     const ta_tinyscript_compile_request *request = compile->request;
@@ -600,7 +600,7 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
     result->image.length = 0;
     result->diagnostic = (ta_tinyscript_diagnostic){0};
     ta_compilation compilation = {
-        .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
+        .request = request, .trees = trees, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
         .wrapped = compile->wrapped,
     };
@@ -678,29 +678,18 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
         if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = b->literal}, &offset)) return compilation.status;
         b->bits |= offset;
     }
-    /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time, for
-     * the definitions and then for the generic entries of nested functions. */
-    ta_tree_trees trees = {0};
-    const ta_tree_unit unit = {&compilation, compiler, &trees};
+    const ta_tree_unit unit = {&compilation, compiler};
     bool lowered = ta_inventory_closures(&compilation, program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
     ta_library_causes causes = {asked, UINT32_MAX};
-    if (!lowered) {
-        ta_tree_release(&trees);
-        return ta_library_refusal(&compilation, program, &causes);
-    }
+    if (!lowered) return ta_library_refusal(&compilation, program, &causes);
     if ((program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) ||
-        !ta_reserve_sources(&compilation, program, compilation.source_count + 1)) {
-        ta_tree_release(&trees);
+        !ta_reserve_sources(&compilation, program, compilation.source_count + 1))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    }
     causes.visitor_source = compilation.source_count;
-    if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
-        ta_tree_release(&trees);
+    if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
         return ta_library_refusal(&compilation, program, &causes);
-    }
-    ta_tree_release(&trees);
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {
@@ -753,6 +742,15 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
 
 /* An early error in a module only an import() reaches rejects that import() when it runs, which is
  * not built: the program is refused, not reported invalid. */
+/* A compile, with the trees its scans and its lowering keep parsed (lower-tree.h) freed once it ends. */
+static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, ta_program **made)
+{
+    ta_tree_trees trees = {0};
+    ta_tinyscript_status status = ta_compile_parsed(compile, made, &trees);
+    ta_tree_release(&trees);
+    return status;
+}
+
 static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
 {
     ta_program *program = NULL;

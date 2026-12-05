@@ -590,12 +590,13 @@ bool ta_tree_enum_bare(const ta_tree_lowering *lowering, const tinyparse_tree_cu
 uint32_t ta_tree_enum_member_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *facts);
 
-/* The tree a source's functions lower from, parsed again when a function of it is compiled
- * and kept until a function of another source needs its own: one tree at a time. */
+/* The tree a source's functions lower from, and the text it was parsed from: a source whose text
+ * was replaced since (each array visitor's, under one source) is parsed again. */
 typedef struct ta_tree_source {
     tinyparse_parser *parser;
     ta_syntax syntax;
     uint32_t source;
+    ta_bytes text;
 } ta_tree_source;
 
 /* What parsing a source again gives besides its parser: its grammar, or why it failed. */
@@ -613,10 +614,11 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
 /* Compiles the function from its tree: true when its code is written. On false the compilation has
  * failed: "not lowered yet: <construct>" at the construct, or the status a step set. held keeps the
  * source's tree. */
-/* The trees kept parsed while functions lower, so lowering that moves between sources (a program's
- * functions, their generic entries, the library's) parses each source once: a cache, not a limit. Past
- * TA_TREE_KEPT sources the least recently used tree is parsed again; a parse that runs out of parser
- * workspace frees every kept tree and parses again. current is the tree the last ta_tree_hold gave. */
+/* The trees a compile keeps parsed: each scan's, then the ones lowering parses, so a source is parsed
+ * once and lowering that moves between sources (a program's functions, their generic entries, the
+ * library's) finds its tree: a cache, not a limit. Past TA_TREE_KEPT sources the least recently used
+ * tree is freed, and parsed again if asked for; a parse that runs out of parser workspace frees every
+ * kept tree and parses again. current is the tree the last ta_tree_hold gave. */
 enum { TA_TREE_KEPT = 8 };
 typedef struct ta_tree_trees {
     ta_tree_source kept[TA_TREE_KEPT];
@@ -627,11 +629,12 @@ typedef struct ta_tree_trees {
 typedef struct ta_tree_unit {
     ta_compilation *compilation;
     ta_tinyscript_compiler *scanner;
-    ta_tree_trees *trees;
 } ta_tree_unit;
 bool ta_tree_function(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* Frees every kept tree. */
 void ta_tree_release(ta_tree_trees *trees);
+/* Keeps a tree, in place of the least recently used one when all are taken. */
+void ta_tree_retain(ta_tree_trees *trees, ta_tree_source tree);
 /* The source's tree, kept or parsed now, as the unit's current tree (ta_tree_held); false when the
  * parser refuses it. */
 bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source);

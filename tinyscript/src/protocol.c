@@ -598,9 +598,8 @@ static bool ta_compile_visitor(const ta_tree_unit *unit, ta_program *p, ta_visit
     compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(visitor.code)};
     ta_source_facts *facts = p->sources[source];
     *facts = (ta_source_facts){0};
-    /* Each visitor's text replaces the last one's under the same source: its tree is parsed again. The
-     * scan below may start the parser engine over, which no kept tree may outlive: all are freed. */
-    ta_tree_release(unit->trees);
+    /* Each visitor's text replaces the last one's under the same source, so the scan's tree replaces
+     * the kept one (ta_tree_hold compares texts). */
     fn->source = source;
     ta_place place = {compilation, facts, source, 0};
     if (!ta_scan(unit->scanner, (ta_scan_request){compilation, facts, source, ta_visitor_signature, &(ta_visitor_reading){compilation, fn}}))

@@ -458,9 +458,10 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
     ta_tinyscript_status status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
-    /* The pool reuses its freed chunks without merging them, so after many sources a parse can run out
-     * of a grant it fits: no parser is alive between scans (a lowering releases its tree first), and the
-     * engine starts over. */
+    /* The pool reuses its freed chunks without merging them, and kept trees hold some of it, so after
+     * many sources a parse can run out of a grant it fits: every kept tree is freed (no lowering is
+     * running during a scan), and with no parser alive the engine starts over. */
+    if (status == TA_TINYSCRIPT_LIMIT && compilation->trees) ta_tree_release(compilation->trees);
     if (status == TA_TINYSCRIPT_LIMIT && ta_scanner_reset(scanner))
         status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
     if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
@@ -482,7 +483,10 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     bool good = ta_tree_scan(&(ta_resolve_request){compilation, &syntax, index}, request.output);
     if (good && request.read)
         good = request.read(&(ta_source_tree){&syntax, compilation->sources[index].text, index, request.output}, request.context);
-    tinyparse_parser_free(parser);
+    /* Lowering parses the source's functions from this tree (ta_tree_hold): kept, not parsed again. */
+    if (good && compilation->trees)
+        ta_tree_retain(compilation->trees, (ta_tree_source){parser, syntax, index, compilation->sources[index].text});
+    else tinyparse_parser_free(parser);
     return good;
 }
 
