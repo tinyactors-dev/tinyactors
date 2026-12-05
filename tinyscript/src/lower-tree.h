@@ -347,6 +347,21 @@ typedef struct {
 } ta_tree_spread_request;
 uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request *request);
 
+/* A call or a construction whose arguments spread (13.3.8.1 ArgumentListEvaluation): the
+ * operands before the arguments (the receiver and the callee, or new.target and the constructor)
+ * kept in order, then the arguments in an array as an array literal's elements fill it, then the
+ * lanes read from the array, as Reflect.apply reads them. The array's length is checked against the
+ * image's frame width: more refuses the call at run time (LIMIT), never drops an argument. values
+ * are the arguments' in order, a spread's the value it spreads. 0 refuses. */
+typedef struct {
+    const tinyparse_tree_cursor_storage *arguments; /* The arguments node. */
+    ta_ir_children values;
+    uint32_t operands[2];
+    uint32_t definition; /* TA_CALL_DISPATCH, or UINT32_MAX to construct. */
+    uint32_t site;
+} ta_tree_spread_call;
+uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_spread_call *call);
+
 /* lower-tree-library.c, the library's own names in the bodies it compiles (ta_body.library): whether
  * a member_or_call's head is a library call, its kind kept in frame->state[0]; the call made from
  * its call tail's arguments (frame) and that kind (row); a library name read as a value, or 0. */

@@ -963,7 +963,15 @@ static bool ta_tree_try(ta_tree_lowering *lowering, ta_tree_frame *frame)
         ta_ir_attach(ir, done, values.nodes[1]);
         inner = done;
     }
-    if (frame->state[0] == 0) return ta_tree_push(lowering, inner);
+    if (frame->state[0] == 0) {
+        /* Neither the block nor the handler completes (each returns, throws or branches out): nor does
+         * the statement, which a typed function's last statement may then be. */
+        if (caught && ir->nodes[values.nodes[0]].type == TA_IR_NEVER && ir->nodes[values.nodes[1]].type == TA_IR_NEVER) {
+            uint32_t never = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+            inner = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {(uint32_t[]){inner, never}, 2}});
+        }
+        return ta_tree_push(lowering, inner);
+    }
     uint32_t entry = frame->state[0], dispatch = entry + 1;
     uint32_t kind = ir->nodes[entry].index, thrown = kind + 1;
     uint32_t normal = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {(uint32_t[]){

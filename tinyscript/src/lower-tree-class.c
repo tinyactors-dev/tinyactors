@@ -386,10 +386,12 @@ static bool ta_class_punctuation(const ta_syntax *syntax, const tinyparse_tree_c
         symbol == TA_GRAMMAR_block_comment;
 }
 
-/* The arguments of a call, lowered and boxed into values; false refuses (a spread, too many). */
+/* The arguments of a call, lowered and boxed into values; false refuses (too many, or a spread
+ * where spreads is NULL). A spread's value is the value it spreads, and *spreads says one was. */
 typedef struct {
     uint32_t *values;
     uint32_t count, capacity, site;
+    bool *spreads;
 } ta_class_argument_list;
 
 static bool ta_class_arguments(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *arguments, ta_class_argument_list *list)
@@ -398,10 +400,19 @@ static bool ta_class_arguments(ta_tree_lowering *lowering, const tinyparse_tree_
     tinyparse_tree_cursor_storage argument = *arguments;
     if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&argument)) do {
         if (ta_class_punctuation(lowering->syntax, &argument)) continue;
-        if (ta_class_symbol_is(lowering->syntax, &argument, TA_GRAMMAR_spread_element) || list->count == list->capacity)
-            return ta_class_refuse(lowering, &argument);
+        bool spread = ta_class_symbol_is(lowering->syntax, &argument, TA_GRAMMAR_spread_element);
+        if ((spread && list->spreads == NULL) || list->count == list->capacity) return ta_class_refuse(lowering, &argument);
+        tinyparse_tree_cursor_storage operand = argument;
+        if (spread) { /* ...value: the value, after the punctuator. */
+            *list->spreads = true;
+            tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&operand;
+            if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+            while (ta_class_punctuation(lowering->syntax, &operand) ||
+                   ta_class_symbol_is(lowering->syntax, &operand, TA_GRAMMAR_TOKEN_DOT_DOT_DOT))
+                if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+        }
         uint32_t height = lowering->value_count;
-        if (!ta_tree_lower(lowering, &argument) || lowering->value_count != height + 1) return false;
+        if (!ta_tree_lower(lowering, &operand) || lowering->value_count != height + 1) return false;
         uint32_t value = lowering->values[--lowering->value_count];
         list->values[list->count++] = ir->nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(ir, value, list->site);
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&argument));
@@ -415,9 +426,17 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
     if (lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t values[TA_MAX_LOCALS];
-    ta_class_argument_list list = {values, 0, TA_MAX_LOCALS, site};
+    bool spreads = false;
+    ta_class_argument_list list = {values, 0, TA_MAX_LOCALS, site, &spreads};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
-    uint32_t constructed = ta_class_construct_parent(lowering, &(ta_class_super_arguments){values, list.count, site});
+    uint32_t constructed;
+    if (spreads) { /* new.target and the parent, read before the arguments are (13.3.7.1 steps 1-3). */
+        uint32_t arity = lowering->program->arity, callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
+        constructed = ta_tree_spread_dispatch(lowering, &(ta_tree_spread_call){arguments, {values, list.count}, {
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 2, .type = TA_DYNAMIC}),
+            ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SUPER_CONSTRUCTOR,
+                .type = TA_DYNAMIC, .site = site, .arguments = {&callee, 1}})}, UINT32_MAX, site});
+    } else constructed = ta_class_construct_parent(lowering, &(ta_class_super_arguments){values, list.count, site});
     if (constructed == 0) return 0;
     uint32_t bound[2] = {ta_class_this_cell(lowering), constructed};
     return ta_class_initialized(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_BIND_SUPER,
@@ -498,7 +517,7 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     uint32_t function = ta_class_super_property(lowering, member);
     if (function == 0) return 0;
     uint32_t values[TA_MAX_LOCALS + 3];
-    ta_class_argument_list list = {values + 2, 0, arity, member->site};
+    ta_class_argument_list list = {values + 2, 0, arity, member->site, NULL};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
     values[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = member->this_local, .type = TA_DYNAMIC});
     values[1] = function;
