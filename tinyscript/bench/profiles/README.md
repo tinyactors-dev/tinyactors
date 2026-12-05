@@ -2,9 +2,12 @@
 
 The workloads in `bench/*.js` time one warm call of `main()`. A host runs code in other
 shapes too, so `mise run bench:report` also runs one program, [orders.js](orders.js), in
-three profiles on every engine. The program keeps an order book: it parses each event from
-JSON text, builds and deletes records, maps, sorts and joins arrays, and settles each
-payment with `Promise.race` between the provider's answer and a timeout.
+three profiles on every engine. The program keeps an order book: a generator (`function*`)
+produces events carrying JSON envelopes and compact wire strings parsed with `RegExp`; open
+orders live behind a `Proxy` audited via `Reflect`; payments settle through an async
+generator (`async function*` + `for await`) racing a timeout (`Promise.race`); and pricing
+and ledger aggregation rules are compiled dynamically with `new Function` and called with
+`Reflect.apply`.
 
 | Profile | What one run does |
 | --- | --- |

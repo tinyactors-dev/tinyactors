@@ -27,6 +27,7 @@
 
 enum {
     COMPILE_BYTES = 16 * 1024 * 1024,
+    COMPILE_CACHE_BYTES = 4 * 1024 * 1024,
     IMAGE_BYTES = 2 * 1024 * 1024,
     MODULE_BYTES = 2 * 1024 * 1024,
     EXECUTOR_BYTES = 1024 * 1024,
@@ -147,7 +148,9 @@ static void tinyscript_load(tinyscript *engine, const inputs *in)
     if (ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK) fail("tinyscript: the image does not prepare");
     engine->module = prepared.module;
     if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
-            .workspace = {executor, EXECUTOR_BYTES, 0}, .allocator = {NULL, heap_allocate, heap_release}}, &engine->executor) != TA_TINYSCRIPT_OK)
+            .workspace = {executor, EXECUTOR_BYTES, 0},
+            .allocator = {NULL, heap_allocate, heap_release},
+            .compile_cache_bytes = COMPILE_CACHE_BYTES}, &engine->executor) != TA_TINYSCRIPT_OK)
         fail("tinyscript: no executor");
 }
 
