@@ -9,6 +9,7 @@
     <lede>Psychoscript is built for durable agent scripts that suspend while waiting on tools, shipping as a plain npm package and a pure-Rust VM. tinyscript compiles JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter for hundreds of thousands of long-lived sessions. Each engine optimizes for a different job.</lede>
     <actions>
       <action to="compare-psychoscript" section="choose">Skip to the verdict</action>
+      <action to="compare-psychoscript-support">Exact language map</action>
       <action to="compare">Compare every engine</action>
     </actions>
   </hero>
@@ -38,7 +39,7 @@
   <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Shrinking the language for easy confinement and serialization pulls against running real JavaScript packages and dense multi-session workloads.</problem>
-    <passage>The first split is the language. Psychoscript rejects eval, new Function, Proxy, Reflect, Symbol(), WeakRef, module exports, circular object references and TypeScript syntax by design. That keeps its object graph acyclic and simpler to serialize, at the cost of real libraries and TypeScript scripts.</passage>
+    <passage>The first split is the language. Psychoscript rejects eval, new Function, Proxy, Reflect, Symbol(), WeakRef, module exports, circular object references and TypeScript syntax by design. That keeps its object graph acyclic and simpler to serialize, at the cost of real libraries and TypeScript scripts. See the <link to="compare-psychoscript-support">full Psychoscript language and library map</link> or Psychoscript's own <link href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/interpreter-support.md">interpreter-support.md</link> checklist for every supported node, global and gap.</passage>
     <passage>tinyscript compiles modern strict JavaScript through a syntax tree and typed IR, keeping TypeScript annotations as optimization hints. ES modules, Proxy, Reflect and new Function are in scope, and unmodified packages like xstate and zod are its release gate. Mid-rebuild, tinyscript passes 62.9% of strict-mode test262.</passage>
     <passage>The second split is bounds and determinism. Psychoscript bounds runs by cumulative active time (plus heap and slice caps in Rust) and permanently terminates a timed-out run. Neither its TypeScript nor its Rust VM exposes deterministic fuel, Math.random and Date stay unseeded, and catastrophic regex backtracking runs uninterruptibly in both.</passage>
     <passage>tinyscript meters exact fuel, including regex matching, so a paused call continues later from the same instruction. Every external effect — clock, randomness and I/O — goes through host packet buffers rather than ambient APIs.</passage>

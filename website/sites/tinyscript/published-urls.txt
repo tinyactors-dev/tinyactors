@@ -19,6 +19,7 @@
 /compare/
 /compare/djs/
 /compare/psychoscript/
+/compare/psychoscript/support/
 /compare/quickjs-wasi/
 /compare/isolates/
 /compare/scriptc/

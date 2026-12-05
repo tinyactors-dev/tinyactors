@@ -4,6 +4,19 @@
    wraps in body text; the kit's cells are measurements, set in one line. */
 .reference .table td:nth-child(3):nth-last-child(2) { white-space: normal; font-family: var(--font-sans); font-size: var(--fs-14); min-width: 36ch; line-height: 1.5; }
 
+/* The Psychoscript support map (/compare/psychoscript/support/): member lists, AST node
+   tables and regex boundary patterns wrap inside their cells rather than stretching the page. */
+#builtins .table td:nth-child(n+3),
+#syntax .table td:nth-child(3),
+#exclusions .table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; line-height: 1.55; vertical-align: top; }
+#builtins .table td:nth-child(1),
+#builtins .table td:nth-child(2),
+#syntax .table td:nth-child(1),
+#syntax .table td:nth-child(2),
+#exclusions .table td:nth-child(1) { vertical-align: top; }
+#builtins .items__text code,
+#exclusions .items__text code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
 /* The playground (examples/playground/page.mjs): controls in a row, the
    program in an editor, each engine's result in the kit's table, and the
    Callgrind counts as three figures. */

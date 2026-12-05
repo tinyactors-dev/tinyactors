@@ -386,7 +386,12 @@ module Tinyscript
     def sources
       spec!
       @wip ||= wip! || true
-      super.merge(spec_schema => [spec_file], research_schema => [research_file], sections_schema => [sections_file])
+      super.merge(
+        spec_schema => [spec_file],
+        research_schema => [research_file],
+        psychoscript_support_schema => [psychoscript_support_file],
+        sections_schema => [sections_file]
+      )
     end
 
     # The competitor research the comparison pages are written from, and
@@ -394,13 +399,22 @@ module Tinyscript
     def research_file = root.join('research/competitors.xml')
     def research_schema = root.join('schema/research.xsd')
 
+    # Psychoscript's extracted language and library support map
+    # (research/extract-psychoscript.xq), rendered at /compare/psychoscript/support/.
+    def psychoscript_support_file = root.join('research/psychoscript-support.xml')
+    def psychoscript_support_schema = root.join('schema/psychoscript-support.xsd')
+
     # The stylesheet reads the specification (render/site.xsl).
     def transform_params
       spec!
-      ["--param=spec=file://#{spec_file.expand_path}", "--param=research=file://#{research_file.expand_path}"]
+      [
+        "--param=spec=file://#{spec_file.expand_path}",
+        "--param=research=file://#{research_file.expand_path}",
+        "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}"
+      ]
     end
 
-    def version_inputs = [root.join('render/site.xsl'), research_file]
+    def version_inputs = [root.join('render/site.xsl'), research_file, psychoscript_support_file]
 
     private
 

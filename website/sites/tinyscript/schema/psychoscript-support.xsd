@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The content model of Psychoscript's extracted language and library
+  support map (research/psychoscript-support.xml): syntax node tables,
+  globals (TypeScript and Rust-only), error types, intrinsic prototypes,
+  per-built-in constants/statics/accessors/prototype methods, prelude-
+  installed methods, interpreter-support.md checklist gaps, and test262
+  manifest exclusions. Written by research/extract-psychoscript.xq;
+  mise run validate checks it.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://tinyscript.tinyactors.dev/ns/psychoscript-support"
+           targetNamespace="https://tinyscript.tinyactors.dev/ns/psychoscript-support"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:simpleType name="non-empty">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="sha40">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9a-f]{40}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="node-list">
+    <xs:sequence>
+      <xs:element name="node" type="non-empty" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:assert test="count(node) = @count"/>
+    <xs:assert test="count(node) = count(distinct-values(node))"/>
+  </xs:complexType>
+
+  <xs:complexType name="global-list">
+    <xs:sequence>
+      <xs:element name="global" type="non-empty" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:assert test="count(global) = @count"/>
+    <xs:assert test="count(global) = count(distinct-values(global))"/>
+  </xs:complexType>
+
+  <xs:complexType name="member-list">
+    <xs:sequence>
+      <xs:element name="item" type="non-empty" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:assert test="count(item) = count(distinct-values(item))"/>
+  </xs:complexType>
+
+  <xs:element name="psychoscript-support">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="syntax">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="statements" type="node-list"/>
+              <xs:element name="expressions" type="node-list"/>
+              <xs:element name="patterns" type="node-list"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="globals" type="global-list"/>
+        <xs:element name="rust-extra-globals" type="global-list"/>
+        <xs:element name="error-types">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="error" type="non-empty" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+            <xs:assert test="count(error) = @count"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="intrinsics">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="intrinsic" type="non-empty" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+            <xs:assert test="count(intrinsic) = @count"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="builtins">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="builtin" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="constants" type="member-list" minOccurs="0"/>
+                    <xs:element name="statics" type="member-list" minOccurs="0"/>
+                    <xs:element name="accessors" type="member-list" minOccurs="0"/>
+                    <xs:element name="prototype" type="member-list" minOccurs="0"/>
+                  </xs:sequence>
+                  <xs:attribute name="name" type="non-empty" use="required"/>
+                  <xs:attribute name="source" type="non-empty" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+            <xs:assert test="count(builtin) = @count"/>
+            <xs:assert test="count(builtin) = count(distinct-values(builtin/@name))"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="prelude-installed">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="fn" type="non-empty" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+            <xs:assert test="count(fn) = @count"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="checklist">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="section" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="gap" type="non-empty" minOccurs="0" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                  <xs:attribute name="title" type="non-empty" use="required"/>
+                  <xs:attribute name="checked" type="xs:nonNegativeInteger" use="required"/>
+                  <xs:attribute name="unchecked" type="xs:nonNegativeInteger" use="required"/>
+                  <xs:assert test="count(gap) = @unchecked"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="total-checked" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="total-unchecked" type="xs:nonNegativeInteger" use="required"/>
+            <xs:assert test="sum(section/@checked) = @total-checked"/>
+            <xs:assert test="sum(section/@unchecked) = @total-unchecked"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="test262">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="excluded-flags">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="flag" type="non-empty" minOccurs="0" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="excluded-boundaries">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="boundary" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:simpleContent>
+                          <xs:extension base="non-empty">
+                            <xs:attribute name="name" type="non-empty" use="required"/>
+                          </xs:extension>
+                        </xs:simpleContent>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="excluded-features">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="feature" type="non-empty" minOccurs="0" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                  <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+                  <xs:assert test="count(feature) = @count"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="revision" type="sha40" use="required"/>
+            <xs:attribute name="skipped-files" type="xs:nonNegativeInteger" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="repository" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:anyURI">
+            <xs:pattern value="https://github\.com/[a-z0-9-]+/[a-z0-9-]+"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="commit" type="sha40" use="required"/>
+      <xs:attribute name="version" type="non-empty" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
