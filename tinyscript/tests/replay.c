@@ -121,22 +121,20 @@ static void write_number(text *output, double number)
     text_append(output, (const char *)bytes, sizeof bytes);
 }
 
-/* Reply [1, id, value], or [2, id, error] for a host request whose reply throws
- * (d-thrown-reply). An intrinsic's value is a number or null. */
-typedef struct { uint64_t id; const step *answer; int intrinsic; double number; } reply_plan;
+/* Reply [2, id, value], or [3, id, error] for a host request whose reply throws (host protocol
+ * version 2, d-thrown-reply). An intrinsic's value is a number. */
+typedef struct { uint64_t id; const step *answer; double number; } reply_plan;
 
 static bool reply(driver *state, const reply_plan *plan)
 {
     text message = {0};
     write_head(&message, 4, 3);
-    write_head(&message, 0, plan->answer != NULL && plan->answer->throws ? 2 : 1);
+    write_head(&message, 0, plan->answer != NULL && plan->answer->throws ? 3 : 2);
     write_head(&message, 0, plan->id);
     if (plan->answer != NULL) {
         text_append(&message, (const char *)plan->answer->reply.span.data, plan->answer->reply.span.length);
-    } else if (plan->intrinsic == 1) {
-        write_number(&message, plan->number);
     } else {
-        text_string(&message, "\xf6");
+        write_number(&message, plan->number);
     }
     ta_tinyscript_status status = ta_tinyscript_reply(state->invocation,
         (ta_tinyscript_bytes){(const uint8_t *)message.data, message.length});
@@ -145,29 +143,38 @@ static bool reply(driver *state, const reply_plan *plan)
     return status == TA_TINYSCRIPT_OK;
 }
 
+/* A frame the run paused on (host protocol version 2): a notification, [4, method, arguments], is
+ * taken (console.write logged) with no reply; a request, [0, id, method, arguments], is answered. */
 static bool effect(driver *state, ta_tinyscript_bytes message)
 {
     replay_bytes input = {message.data, message.length};
     value packet;
-    if (!value_read(&input, &packet) || packet.kind != VALUE_ARRAY || packet.count != 4 ||
-        packet.items[1].kind != VALUE_NUMBER || packet.items[2].kind != VALUE_STRING ||
+    bool notification = value_read(&input, &packet) && packet.kind == VALUE_ARRAY && packet.count == 3 &&
+        packet.items[0].kind == VALUE_NUMBER && packet.items[0].number == 4;
+    if (notification) {
+        const value *arguments = &packet.items[2];
+        if (packet.items[1].kind != VALUE_STRING || arguments->kind != VALUE_ARRAY ||
+            !bytes_equal(packet.items[1].bytes, bytes_of("console.write")) || arguments->count != 1) {
+            session_fail(&state->session, "a notification that is not [4, \"console.write\", [value]]");
+            return false;
+        }
+        value logged = arguments->items[0];
+        if (logged.kind == VALUE_BYTES) logged.kind = VALUE_STRING; /* The CLI's text is UTF-8 bytes. */
+        session_log(&state->session, &logged);
+        return true;
+    }
+    if (packet.kind != VALUE_ARRAY || packet.count != 4 || packet.items[0].kind != VALUE_NUMBER ||
+        packet.items[0].number != 0 || packet.items[1].kind != VALUE_NUMBER || packet.items[2].kind != VALUE_STRING ||
         packet.items[3].kind != VALUE_ARRAY) {
-        session_fail(&state->session, "a host request that is not [1, id, method, arguments]");
+        session_fail(&state->session, "a host request that is not [0, id, method, arguments]");
         return false;
     }
     reply_plan plan = {.id = (uint64_t)packet.items[1].number};
     replay_bytes method = packet.items[2].bytes;
     const value *arguments = &packet.items[3];
-    if (bytes_equal(method, bytes_of("console.write"))) {
-        if (arguments->count != 1) return false;
-        value logged = arguments->items[0];
-        if (logged.kind == VALUE_BYTES) logged.kind = VALUE_STRING; /* The CLI's text is UTF-8 bytes. */
-        session_log(&state->session, &logged);
-    } else if (bytes_equal(method, bytes_of("clock.now"))) {
-        plan.intrinsic = 1;
+    if (bytes_equal(method, bytes_of("clock.now"))) {
         plan.number = session_now(&state->session);
     } else if (bytes_equal(method, bytes_of("random.next"))) {
-        plan.intrinsic = 1;
         plan.number = session_random(&state->session);
     } else {
         request_call call = {method, arguments};
@@ -252,6 +259,7 @@ static int run(driver *state, const ta_tinyscript_module *module)
         .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0},
         .workspace = {replay_allocate(RUN_BYTES), RUN_BYTES, 0},
         .executor = executor,
+        .host_protocol = 2,
     };
     if (ta_tinyscript_start_program(module, &request, &state->invocation) != TA_TINYSCRIPT_OK ||
         ta_tinyscript_set_host_buffers(state->invocation,
@@ -264,7 +272,7 @@ static int run(driver *state, const ta_tinyscript_module *module)
     ta_tinyscript_outcome outcome;
     for (unsigned slices = 0;;) {
         status = ta_tinyscript_run(state->invocation, SLICE, &outcome);
-        if (status == TA_TINYSCRIPT_EFFECT) {
+        if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
             if (!effect(state, outcome.message)) return 1;
         } else if (status != TA_TINYSCRIPT_YIELD || ++slices == SLICES) break;
     }
@@ -287,13 +295,13 @@ static int run(driver *state, const ta_tinyscript_module *module)
         return code;
     }
     static const char *const names[] = {"OK", "INVALID", "UNSUPPORTED", "LIMIT", "TRAP", "YIELD",
-                                        "EFFECT", "DONE", "SUSPENDED", "THROWN"};
+                                        "EFFECT", "DONE", "SUSPENDED", "THROWN", "NOTIFY"};
     /* An UNSUPPORTED outcome names its gap, borrowed from the invocation: the reason goes after the status. */
     char message[256];
     if (status == TA_TINYSCRIPT_UNSUPPORTED && outcome.message.length)
         snprintf(message, sizeof message, "the engine stopped with UNSUPPORTED: %.*s", (int)outcome.message.length,
                  (const char *)outcome.message.data);
-    else snprintf(message, sizeof message, "the engine stopped with %s", (unsigned)status < 10 ? names[status] : "?");
+    else snprintf(message, sizeof message, "the engine stopped with %s", (unsigned)status < 11 ? names[status] : "?");
     session_fail(&state->session, message);
     return 1;
 }
