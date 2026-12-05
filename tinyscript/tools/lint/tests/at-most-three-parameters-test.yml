@@ -1,0 +1,11 @@
+id: at-most-three-parameters
+valid:
+  - "static ta_status ta_call(ta_executor *executor, const ta_call_arguments *arguments, ta_value *out) { return TA_OK; }"
+  - "ta_status ta_linked_link(ta_realm *realm, const ta_link_request *request, uint32_t *function);"
+  - "typedef ta_status (*ta_native)(ta_executor *executor, const ta_value *arguments, ta_value *out);"
+  - "static void ta_free(void *context, void *pointer, size_t size) { }"
+invalid:
+  - "static int ta_helper(int a, int b, int c, int d) { return 0; }"
+  - "ta_status ta_record_primitive(ta_realm *realm, uint32_t a, uint32_t b, ta_value *out);"
+  - "typedef int (*ta_callback)(void *context, int a, int b, int c);"
+  - "typedef struct ta_hooks { int (*visit)(void *object, void *argument, int a, int b); } ta_hooks;"

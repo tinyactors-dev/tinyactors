@@ -3,6 +3,8 @@ BUILD ?= build
 CC ?= cc
 AR ?= ar
 SXML ?= sxml
+AST_GREP ?= ast-grep
+RUBY ?= ruby
 CFLAGS ?= -O2 -g
 WARN := -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic
 CPPFLAGS += -Iinclude -Isrc -I$(BUILD) -I../tinyparse/include
@@ -16,7 +18,7 @@ PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 # Headers the sources include, made before any object (-MMD records the rest).
 GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc
 
-.PHONY: all clean test spec
+.PHONY: all clean test spec lint
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
 
@@ -72,7 +74,11 @@ $(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
 $(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-test: all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test
+# The three-parameter rule over src/, against the offenders that predate it (tools/lint/).
+lint:
+	$(RUBY) tools/lint/check.rb $(AST_GREP)
+
+test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt

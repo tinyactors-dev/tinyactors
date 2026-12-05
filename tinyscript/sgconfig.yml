@@ -1,0 +1,14 @@
+# ast-grep project of Tinyscript (invoke as `ast-grep`). `make lint`, part
+# of `make test`, runs the rules' tests, then scans src/ with the rules
+# against tools/lint/baseline.txt (tools/lint/check.rb).
+#
+# The rule is the repository's (the root AGENTS.md, "At most three
+# parameters"), applied to all of Tinyscript's C as the bindings apply it:
+# it matches through tinyactors-core's utility rule four-or-more-parameters,
+# so the pattern is core's and is written once.
+ruleDirs:
+  - tools/lint/rules
+utilDirs:
+  - ../tinyactors-core/tools/lint/utils
+testConfigs:
+  - testDir: tools/lint/tests
