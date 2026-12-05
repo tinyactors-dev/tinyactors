@@ -528,6 +528,14 @@ ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)
     return zone ? *zone : (ta_tinyscript_time_zone){0};
 }
 
+ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *executor)
+{
+    if (!executor) return TA_TINYSCRIPT_INVALID;
+    if (executor->current) return TA_TINYSCRIPT_INVALID;
+    if (executor->linked) ta_linked_close(executor);
+    return TA_TINYSCRIPT_OK;
+}
+
 ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;

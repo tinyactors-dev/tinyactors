@@ -126,6 +126,10 @@ typedef struct {
 ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_request *request,
                                                  ta_tinyscript_executor **executor);
 
+/* Close an executor once its realms are closed: the code it compiled at run time goes back to its
+ * allocator. Its workspace is the caller's again; the executor is no longer usable. */
+ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *executor);
+
 typedef struct {
     ta_tinyscript_bytes image;     /* Borrowed by the prepared module. */
     ta_tinyscript_buffer workspace; /* Retained by the prepared module. It also holds the intrinsics

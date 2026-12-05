@@ -697,3 +697,17 @@ void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invo
     for (uint32_t i = executor->linked->link_count; i; --i)
         if (executor->linked->links[i - 1].session == session) ta_linked_drop(executor, i - 1);
 }
+
+void ta_linked_close(ta_tinyscript_executor *executor)
+{
+    ta_linked_cache *cache = executor->linked;
+    while (cache->link_count) ta_linked_drop(executor, cache->link_count - 1);
+    if (cache->links) ta_linked_release(executor, cache->links, cache->link_capacity * sizeof *cache->links);
+    while (cache->entries) {
+        ta_linked_entry *entry = cache->entries;
+        cache->entries = entry->next;
+        ta_linked_release(executor, entry, entry->bytes);
+    }
+    executor->linked = NULL;
+    ta_linked_release(executor, cache, sizeof *cache);
+}

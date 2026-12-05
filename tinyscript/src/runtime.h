@@ -448,6 +448,8 @@ bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary
 /* After a collection of the running session: its links to code it can no longer reach go. */
 void ta_linked_collected(ta_tinyscript_executor *state);
 void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session);
+/* Gives every entry, instance and link of the executor's cache back to its allocator. */
+void ta_linked_close(ta_tinyscript_executor *executor);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
