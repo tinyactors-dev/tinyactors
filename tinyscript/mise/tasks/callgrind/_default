@@ -2,6 +2,6 @@
 #MISE description="Count the workloads' instructions with Callgrind, against QuickJS-ng"
 # vim:ft=ruby
 
-require_relative '../lib/tinyscript'
+require_relative '../../lib/tinyscript'
 
 Tinyscript.make('callgrind')

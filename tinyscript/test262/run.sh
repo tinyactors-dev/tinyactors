@@ -14,6 +14,9 @@
 #   --update       rewrite expected-failures.txt with this run's failures
 #                  (for the tests this run covers; other entries are kept)
 #
+# TEST262 names the test262 checkout (default build/test262), fetched there at
+# the pinned commit when it is not.
+#
 # Exits nonzero when a test fails that the list does not name, or a test the
 # list names passes: the list only shrinks, and changes with the fix.
 set -eu
@@ -36,8 +39,8 @@ while test $# -gt 0; do
 done
 case $build in /*) ;; *) build=$root/$build ;; esac
 
-"$here/fetch.sh"
-TEST262=$root/build/test262
+TEST262=${TEST262:-$root/build/test262}
+"$here/fetch.sh" "$TEST262"
 TINYSCRIPT=${TINYSCRIPT:-$build/tinyscript}
 test -x "$TINYSCRIPT" || { echo "run.sh: no $TINYSCRIPT; build Tinyscript first" >&2; exit 2; }
 output=$build/test262
