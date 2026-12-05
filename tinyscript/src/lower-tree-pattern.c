@@ -789,7 +789,8 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     if (!nested && !element.has_initializer && target == TA_GRAMMAR_identifier)
         return ta_tree_push(lowering, ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,
             .value = value, .typed = binding->kind == TA_TREE_BIND_LET || binding->kind == TA_TREE_BIND_CONST}));
-    if (!nested && target != TA_GRAMMAR_identifier) return false;
+    bool member = walk.kind == TA_TREE_BIND_ASSIGN && target == TA_GRAMMAR_member_or_call;
+    if (!nested && target != TA_GRAMMAR_identifier && !member) return false;
     uint8_t type = ir->nodes[value].type;
     if (type == TA_IR_NEVER) return false;
     if (type == TA_VOID) value = ta_ir_box(ir, value, walk.site);
@@ -802,8 +803,18 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     ta_ir_attach(ir, root, ta_pattern_set(&walk, (ta_pattern_store){slot, TA_DYNAMIC, value}));
     if (!ta_pattern_default(&walk, slot, &element)) return false;
     if (!nested) {
-        uint32_t statement = ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,
-            .value = ta_pattern_get(&walk, slot, TA_DYNAMIC)});
+        /* A member (for (o.k in e)): its object and key after the value (14.7.5.7 step 6.h.i). */
+        ta_pattern_reference reference;
+        if (!ta_pattern_prepare(&walk, &element.target, &reference)) return false;
+        uint32_t statement;
+        if (reference.member) {
+            uint32_t written[] = {ta_pattern_get(&walk, reference.object, TA_DYNAMIC), ta_pattern_get(&walk, reference.key, TA_DYNAMIC),
+                ta_pattern_get(&walk, slot, TA_DYNAMIC)};
+            statement = ta_ir_drop(ir, (ta_ir_drop_fields){.value =
+                ta_pattern_intrinsic(&walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_WRITE, TA_DYNAMIC, (ta_ir_children){written, 3}})});
+        } else
+            statement = ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,
+                .value = ta_pattern_get(&walk, slot, TA_DYNAMIC)});
         if (statement == 0) return false;
         ta_ir_attach(ir, root, statement);
         return ta_tree_push(lowering, root);
