@@ -560,6 +560,13 @@ test "$("$binary" run tests/object-from-entries.js)" = 0
 test "$("$binary" run tests/array-concat.js)" = 0
 test "$("$binary" run tests/concat-sparse.js)" = "33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
 0"
+# A string key __proto__ sets the prototype by its value, its escapes decoded; a near miss or a computed key is a field.
+cat > "$scratch/proto-escape.js" <<'JS'
+const p = {k: 1};
+const a = {'\x5f_proto__': p}, b = {"__proto\u{5f}_": p}, c = {"__proto__x": p}, d = {'\x5f_proto_': p}, e = {["__proto__"]: p};
+console.log([a, b, c, d, e].map(o => Object.getPrototypeOf(o) === p).join(), Object.keys(e).join());
+JS
+test "$("$binary" run --script "$scratch/proto-escape.js")" = 'true,true,false,false,false __proto__'
 test "$("$binary" run tests/json-raw.js)" = 0
 test "$("$binary" run tests/json-reviver.js)" = 0
 test "$("$binary" run tests/json-replacer.js)" = 0

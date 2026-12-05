@@ -3450,12 +3450,17 @@ static bool ta_tree_anonymous(const ta_tree_lowering *lowering, const tinyparse_
 }
 
 /* Whether a literal key is __proto__, written as a name or a string, which sets the prototype
- * (B.3.1) when its value is given with a colon. */
+ * (B.3.1) when its value is given with a colon. A string is compared by its value, escapes
+ * decoded ("\x5f_proto__" is one too); a value longer than nine units fills the buffer and
+ * is not. */
 static bool ta_tree_proto_key(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *key, ta_grammar_symbol symbol)
 {
     if (symbol == TA_GRAMMAR_identifier_name) return ta_tree_name_is(lowering, key, ta_text("__proto__"));
-    ta_bytes text = ta_tree_text(lowering, key);
-    return symbol == TA_GRAMMAR_string && text.length == 11 && ta_equal((ta_bytes){text.data + 1, 9}, ta_text("__proto__"));
+    if (symbol != TA_GRAMMAR_string) return false;
+    uint8_t units[18];
+    ta_buffer value = {units, sizeof units, 0};
+    return ta_string_decode(ta_tree_text(lowering, key), &value) &&
+        ta_equals_ascii((ta_bytes){units, value.length}, ta_text("__proto__"));
 }
 
 /* An object member's own node, past the comments (and the space after them) the grammar puts
