@@ -606,7 +606,7 @@ The rebuild replaces this in steps, each in a packet of the plan (phase
 | `p1-tree` | generates the grammar's symbol and field enums, and measures what a kept tree costs in memory and time |
 | `p1-grammar-tables` | makes tinyparse generate the grammar as constant tables, so a run-time compile loads nothing |
 | `p1-grammar-upstream` | moves the grammar fixes into tinyparse's standard grammars |
-| `p1-drivers`, `p1-tables` | generate the drivers and the operator tables, with byte-identical images |
+| `p1-drivers`, `p1-tables` | generate the drivers and the operator tables |
 | `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source; it first settles what an object shape is in the new compiler |
 | `p1-lower-expressions` to `p1-lower-modules` | lower from the tree through the IR, one family of constructs after another |
 | `p1-summaries` | compiles callees first against summaries, replacing recompilation |
@@ -617,14 +617,25 @@ The rebuild replaces this in steps, each in a packet of the plan (phase
 During the migration both compilers are in the build. A function whose
 constructs the new lowering covers is compiled the new way, and any other
 the old way. An *oracle mode* compiles every test source both ways and
-compares the results, so each step is checked against the compiler it
-replaces as well as against QuickJS-ng.
+compares what the programs print and throw, so each step is checked
+against the compiler it replaces as well as against QuickJS-ng.
 
-### Checking that the images stay the same
+The new compiler keeps the old one's behavior, not its internals. The
+images it writes may differ: locals can be numbered differently, throw
+sites marked in another order, conversions placed elsewhere. What must
+hold is what a program does: the tests, the transcripts, the W3C suite,
+test262 with no new failure, and the corpus printing what QuickJS-ng
+prints, error positions included. The new lowering compiles whole
+functions from the tree and does not mix with the old compiler's code
+inside a function.
 
-A step that moves code onto the IR or into generated tables, such as
-`p1-emitter-proof`, `p1-drivers` and `p1-tables`, must not change a byte
-of what the compiler writes. `mise run images [REF]` checks this. It
+### Seeing which images a change touched
+
+A step that should not change output, such as moving code into
+generated tables (`p1-drivers`, `p1-tables`), can check that it did not
+with `mise run images [REF]`; `p1-emitter-proof` used it to prove the IR
+and its emitter. It is a diagnostic, not a gate: a lowering step changes
+images and is judged by what programs do. It
 compiles the same inputs with the compiler of REF (by default the commit
 the workspace started from) and with the workspace's, and compares every
 image byte for byte:
@@ -642,7 +653,7 @@ Each side builds its own library and drivers. The drivers' calls of
 `tests/image-dump.c`, which writes each image, or each refusal with its
 diagnostic, under `build/images/out/` (`ref/` and `workspace/`), so that
 a difference can be read with `tinyscript disassemble`. The task lists
-each difference and fails when there is one. Code compiled at run time,
+each difference and exits with 1 when there is one. Code compiled at run time,
 by `new Function`, is not compared.
 
 ## Why this design
