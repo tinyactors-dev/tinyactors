@@ -657,7 +657,7 @@ void ta_note_wide_names(ta_program *p, const ta_name_use *use)
             /* Object.keys, Reflect.ownKeys and the own-property listings have bodies only for a Proxy: their
              * names link the visitor only in a program that can reach one, so map.keys() alone links nothing
              * (ta_note_proxy_names). */
-            static const char *const proxy_only[] = {"keys", "ownKeys", "getOwnPropertyNames", "getOwnPropertySymbols",
+            static const char *const proxy_only[] = {"keys", "values", "entries", "ownKeys", "getOwnPropertyNames", "getOwnPropertySymbols",
                 "getOwnPropertyDescriptor", "getOwnPropertyDescriptors"};
             bool gated = false;
             for (size_t i = 0; i < sizeof proxy_only / sizeof proxy_only[0]; ++i) gated = gated || ta_equal(name, ta_text(proxy_only[i]));

@@ -1459,6 +1459,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->option = undefined;
             return true;
         case TA_NATIVE_STATIC_OBJECT_KEYS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS: /* Guest code only for a Proxy's traps. */
+        case TA_NATIVE_STATIC_OBJECT_VALUES: case TA_NATIVE_STATIC_OBJECT_ENTRIES:
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES: case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS:
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS:
             call->list = first;

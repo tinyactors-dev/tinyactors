@@ -115,5 +115,8 @@ export function main() {
   if (Object.getOwnPropertyNames(listed).join() !== "id" || Object.getOwnPropertySymbols(listed)[0] !== tag ||
       Object.getOwnPropertyDescriptor(listed, "id").value !== 10 || Reflect.getOwnPropertyDescriptor(listed, tag).value !== 2 ||
       described.id.value !== 10 || described[tag].value !== 2 || Object.getOwnPropertyDescriptor(listed, "none") !== undefined) return 19;
+  // Values and entries read each enumerable key through the get trap.
+  const priced = new Proxy({ total: 4, currency: "EUR" }, { get: (t, key) => key === "total" ? t[key] * 100 : t[key] });
+  if (Object.values(priced).join() !== "400,EUR" || Object.entries(priced).map((pair) => pair.join("=")).join() !== "total=400,currency=EUR") return 20;
   return 0;
 }

@@ -971,7 +971,19 @@ for (const key of proxyOwnKeys(list, undefined, undefined)) {
   const found = proxyOwnProperty(list, key, undefined);
   if (found !== undefined) Object.defineProperty(described, key, { value: found, writable: true, enumerable: true, configurable: true });
 }
-return described;</body></method><method name="reflectGetOwnPropertyDescriptor" path="Reflect.getOwnPropertyDescriptor" native="STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR" result="dynamic" direct="false"><body>return proxyOwnProperty(list, typeof callback === "symbol" ? callback : `${callback}`, undefined);</body></method><method name="proxyOwnKeys" path="Proxy.handler.ownKeys" lowered="true" result="dynamic" direct="false"><body>const slots = proxySlots(list);
+return described;</body></method><method name="reflectGetOwnPropertyDescriptor" path="Reflect.getOwnPropertyDescriptor" native="STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR" result="dynamic" direct="false"><body>return proxyOwnProperty(list, typeof callback === "symbol" ? callback : `${callback}`, undefined);</body></method><method name="objectValues" path="Object.values" native="STATIC_OBJECT_VALUES" result="dynamic" direct="false"><body>const values: any = [];
+for (const key of proxyOwnKeys(list, undefined, undefined)) {
+  if (typeof key !== "string") continue;
+  const found = proxyOwnProperty(list, key, undefined);
+  if (found !== undefined &amp;&amp; found.enumerable) values.push(list[key]);
+}
+return values;</body></method><method name="objectEntries" path="Object.entries" native="STATIC_OBJECT_ENTRIES" result="dynamic" direct="false"><body>const entries: any = [];
+for (const key of proxyOwnKeys(list, undefined, undefined)) {
+  if (typeof key !== "string") continue;
+  const found = proxyOwnProperty(list, key, undefined);
+  if (found !== undefined &amp;&amp; found.enumerable) entries.push([key, list[key]]);
+}
+return entries;</body></method><method name="proxyOwnKeys" path="Proxy.handler.ownKeys" lowered="true" result="dynamic" direct="false"><body>const slots = proxySlots(list);
 const target = slots[0], handler = slots[1];
 const trap = handler.ownKeys;
 if (trap === undefined || trap === null) return Reflect.ownKeys(target);

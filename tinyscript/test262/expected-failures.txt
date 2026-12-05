@@ -1912,7 +1912,7 @@ built-ins/Number/proto-from-ctor-realm.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 151 failing (runtime-error 151); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 151 failing (3 run now: runtime-error 3; 148 not run); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
 built-ins/Object/assign/source-own-prop-desc-missing.js
 built-ins/Object/assign/source-own-prop-error.js
 built-ins/Object/assign/source-own-prop-keys-error.js
@@ -2069,7 +2069,7 @@ built-ins/Object/values/order-after-define-property.js
 built-ins/Promise/get-prototype-abrupt.js
 built-ins/Promise/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 203 failing (runtime-error 203); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 203 failing (11 run now: runtime-error 11; 192 not run); most often unsupported runtime operation: a Proxy trap over a target property that is not configurable, or a target that is not extensible (its invariants are not checked yet)
 built-ins/Proxy/apply/arguments-realm.js
 built-ins/Proxy/apply/null-handler-realm.js
 built-ins/Proxy/apply/null-handler.js
