@@ -122,6 +122,11 @@ struct ta_tree_lowering {
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
     uint32_t function; /* The resolve pass's entry of the function being lowered. */
+    /* Eval code's completion value (ta_tree_eval_code): the local each expression statement writes,
+     * which the statements that start one again set to undefined, and the body returns. Inside a
+     * finally (finally_depth) nothing is written: a finally that completes normally keeps the value. */
+    bool completes;
+    uint32_t completion, finally_depth;
     ta_bytes text; /* The source's text. */
     const ta_tree_case *const *cases; /* By symbol. */
     ta_ir ir;
@@ -222,6 +227,9 @@ bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 /* Refuses with a reason (TA_TINYSCRIPT_UNSUPPORTED) at node, in place of "not lowered yet": for a
  * construct the compiler declines on purpose, whatever the types. message is static text. */
 bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
+/* Whether the function being lowered is eval code's (ta_wrapped_function.eval); through_arrows: or an
+ * arrow inside it, which has eval code's new.target. */
+bool ta_tree_eval_code(const ta_tree_lowering *lowering, bool through_arrows);
 /* A function's frame is full: a LIMIT naming its locals, at the node lowered now. UINT32_MAX. */
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
 /* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */
@@ -339,6 +347,8 @@ uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
 /* A frame local of the type for a value an expression keeps a while: a spare one of the type (a
  * slot a finished statement or pattern gave back), else a new one; UINT32_MAX when the frame is full. */
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type);
+/* A completion local's write of value: undefined for a statement of no value (ta_tree_completes). */
+uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value);
 uint32_t ta_tree_token_start(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
 /* Moves to the node's first child that is no comment or space: a key's leaf after a comment in it.
  * False, unmoved, when it has none. */

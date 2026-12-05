@@ -204,7 +204,7 @@
     <feature name="encodeURI" area="built-in" global-type="function" native-length="1" status="partial">Encodes a Unicode scalar as UTF-8 percent escapes while preserving URI delimiters. Unpaired surrogates throw URIError. The global is a first-class, writable native function. Object coercion shares the runtime’s current ToPrimitive limits.</feature>
     <feature name="encodeURIComponent" area="built-in" global-type="function" native-length="1" status="partial">Percent-encodes URI delimiters and non-ASCII scalars. Unpaired surrogates throw URIError. The global is a first-class, writable native function. Object coercion shares the runtime’s current ToPrimitive limits.</feature>
     <feature name="escape" area="built-in" global-type="function" native-length="1" status="partial">Annex B UTF-16 code-unit escapes use two hexadecimal digits for Latin-1 and four after %u for other units. The function shares the runtime’s object conversion limits.</feature>
-    <feature name="eval" area="built-in" global-type="function" status="planned">Strict direct eval needs lexical access and early-error validation. Indirect eval runs in its realm environment. Dynamic source compilation has explicit policy and resource budgets.</feature>
+    <feature name="eval" area="built-in" global-type="function" status="partial" native-length="1">Indirect eval ((0, eval)(source), or eval through any reference but its bare name called) runs the source as strict global code compiled at run time into a linked image: its var and function declarations are its own, this is the global this, and its value is the completion value of its statements; a value that is not a string is returned as it is. Direct eval (eval called by its name) is refused at compile time until it keeps the caller's variables in environment records (p2-dynamic-code). See tests/indirect-eval.js.</feature>
     <feature name="globalThis" area="built-in" global-type="object" status="partial">Each realm lazily owns an ordinary global object. Custom properties are visible to strict identifier reads, typeof and simple assignment. Replacing the globalThis property preserves the realm environment. The full set of first-class standard constructors and namespaces remains in scope.</feature>
     <feature name="isFinite" area="built-in" global-type="function" native-length="1" status="implemented">Apply ToNumber, then reject infinities and NaN. BigInt and Symbol inputs throw TypeError.</feature>
     <feature name="isNaN" area="built-in" global-type="function" native-length="1" status="implemented">Apply ToNumber and check for NaN. BigInt and Symbol inputs throw TypeError.</feature>
@@ -2634,7 +2634,7 @@ return -1;</body></method>
     <entry id="590" name="ASYNC_GENERATOR_NEXT"/>
     <entry id="591" name="ASYNC_GENERATOR_RETURN"/>
     <entry id="592" name="ASYNC_GENERATOR_THROW"/>
-    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION"/><entry id="595" name="GENERATOR_FUNCTION"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION"/>
+    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION"/><entry id="595" name="GENERATOR_FUNCTION"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION"/><entry id="597" name="GLOBAL_EVAL"/>
     <entry id="673" name="PROTO_MAP_FOREACH"/>
     <entry id="674" name="PROTO_MAP_GETORINSERT"/>
     <entry id="675" name="PROTO_MAP_GETORINSERTCOMPUTED"/>

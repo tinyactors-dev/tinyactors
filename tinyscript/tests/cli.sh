@@ -289,6 +289,13 @@ grep -q "an exported async generator has no host form" "$scratch/entry-async-gen
 test "$("$binary" run --raw tests/function-constructors.js)" = 'function AsyncFunction 1 true true true false false false false false true true true undefined
 function GeneratorFunction 1 true true true false false false false false true true true undefined
 function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined'
+test "$("$binary" run --script tests/indirect-eval.js)" = "$(cat tests/indirect-eval.expected)"
+# A direct eval waits for environment records: refused where it runs, so a program that never runs one runs.
+printf '%s\n' 'export function main() { if (false) eval("x"); return 1; }' > "$scratch/direct-eval.js"
+test "$("$binary" run "$scratch/direct-eval.js")" = 1
+printf '%s\n' 'export function main() { return eval("1"); }' > "$scratch/direct-eval.js"
+if "$binary" run "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
+grep -q "direct eval (eval called by its name)" "$scratch/direct-eval.err"
 test "$("$binary" run --script tests/function-constructor.js)" = "$(cat tests/function-constructor.expected)"
 # An async or generator function compiled at run time waits for linked images to hold generators: refused, never wrong.
 printf '%s\n' 'const A = Object.getPrototypeOf(async function () {}).constructor;' 'try { new A("return 1"); } catch (e) {}' > "$scratch/source-constructor.js"

@@ -1266,6 +1266,8 @@ static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *fra
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_kw_new) return false;
+    /* Eval code is global code: new.target there, or in an arrow of it, is an early error (19.2.1.1). */
+    if (ta_tree_eval_code(lowering, true)) return ta_tree_early_error(lowering, &frame->node, "new.target outside a function");
     uint32_t value = ta_tree_new_target(lowering);
     if (value == 0) return ta_tree_unsupported(lowering, &frame->node, "new.target here is not lowered yet");
     frame->visit = TA_TREE_NONE;

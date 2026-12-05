@@ -149,7 +149,14 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPL
  * and the body's braces, as byte offsets in source 0. Its parameters and body are each valid alone
  * (CreateDynamicFunction, 20.2.1.1.1) when the parse of the whole has the function's
  * formal_parameters and statement_block at exactly these. All zero: not such a compilation. */
-typedef struct { uint32_t function_start, parameters_open, parameters_close, body_open, body_close; } ta_wrapped_function;
+/* planned_global's index for a direct eval (eval called by its name), refused where it runs until it
+ * keeps its caller's variables in environment records (p2-dynamic-code); the others name ta_planned_globals. */
+enum { TA_PLANNED_DIRECT_EVAL = 65535 };
+
+typedef struct {
+    uint32_t function_start, parameters_open, parameters_close, body_open, body_close;
+    bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
+} ta_wrapped_function;
 
 typedef struct {
     const ta_tinyscript_compile_request *request;

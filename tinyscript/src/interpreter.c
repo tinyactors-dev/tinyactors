@@ -417,6 +417,7 @@ __attribute__((noinline, cold)) bool ta_unsupported(ta_tinyscript_executor *stat
 static __attribute__((noinline, cold)) bool ta_refuse_planned_global(ta_tinyscript_executor *state)
 {
     uint32_t index = (uint32_t)(int32_t)ta_pop(state);
+    if (index == TA_PLANNED_DIRECT_EVAL) return ta_unsupported(state, "direct eval (eval called by its name)");
     if (index >= sizeof ta_planned_globals / sizeof ta_planned_globals[0])
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_unsupported(state, ta_planned_globals[index]);

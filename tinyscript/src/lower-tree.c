@@ -440,6 +440,16 @@ bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return false;
 }
 
+bool ta_tree_eval_code(const ta_tree_lowering *lowering, bool through_arrows)
+{
+    const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
+    if (!wrapped->eval || lowering->place->source_index != 0) return false;
+    uint32_t function = lowering->function;
+    while (through_arrows && function != TA_RESOLVE_NONE && lowering->resolved->functions[function].form == TA_FORM_ARROW)
+        function = lowering->resolved->functions[function].parent;
+    return function != TA_RESOLVE_NONE && lowering->resolved->functions[function].start == wrapped->function_start;
+}
+
 bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
 {
     if (ta_tree_message(lowering, node, message)) lowering->early_status = TA_TINYSCRIPT_UNSUPPORTED;
@@ -459,6 +469,29 @@ uint32_t ta_tree_frame_full(ta_tree_lowering *lowering)
             "a function needs more than 256 locals (its bindings and temporaries)"))
         lowering->early_status = TA_TINYSCRIPT_LIMIT;
     return UINT32_MAX;
+}
+
+uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value)
+{
+    ta_ir *ir = &lowering->ir;
+    uint8_t type = value ? ir->nodes[value].type : TA_VOID;
+    if (value == 0 || type == TA_IR_NEVER) return value;
+    uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    if (type == TA_VOID) /* A statement of no value (a call of a function returning nothing): undefined after it. */
+        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){value,
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC, .value = undefined})}, 2}});
+    bool scalar = type == TA_NUMBER || type == TA_STRING || type == TA_BOOLEAN || type == TA_DYNAMIC || type == TA_NULL;
+    if (!scalar && (value = ta_ir_box(ir, value, ir->nodes[value].site)) == 0) return 0;
+    return ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC, .value = value});
+}
+
+/* The statements that start their completion value again (13.6.7, 14.7.1.1, 14.12.4, 14.15.3): if,
+ * the loops, switch, try and catch, which are undefined when nothing in them gives a value. */
+static bool ta_tree_completion_reset(uint16_t symbol)
+{
+    return symbol == TA_GRAMMAR_if_statement || symbol == TA_GRAMMAR_while_statement || symbol == TA_GRAMMAR_do_statement ||
+        symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_switch_statement || symbol == TA_GRAMMAR_try_statement ||
+        symbol == TA_GRAMMAR_catch_clause;
 }
 
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
@@ -514,6 +547,12 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count++];
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
         .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
+    if (symbol == TA_GRAMMAR_finally_clause) ++lowering->finally_depth;
+    /* A break or continue out of a finally gives eval code's completion value a rule of its own
+     * (14.15.3: the finally's completion, undefined): not followed yet. */
+    if (lowering->completes && lowering->finally_depth &&
+        (symbol == TA_GRAMMAR_break_statement || symbol == TA_GRAMMAR_continue_statement))
+        return ta_tree_unsupported(lowering, node, "break or continue inside a finally of eval code");
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
 }
 
@@ -553,6 +592,7 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
 {
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
     const ta_tree_case *entry = lowering->cases[frame->symbol];
+    if (frame->symbol == TA_GRAMMAR_finally_clause && lowering->finally_depth) --lowering->finally_depth;
     if (entry->leave == NULL) return true;
     uint32_t children = lowering->value_count;
     if (!entry->leave(lowering, frame)) return ta_tree_refuse(lowering, &lowering->frames[lowering->frame_count - 1].node);
@@ -560,6 +600,14 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
     uint32_t made = lowering->value_count - children;
     for (uint32_t i = 0; i < made; ++i) lowering->values[frame->values + i] = lowering->values[children + i];
     lowering->value_count = frame->values + made;
+    if (lowering->completes && !lowering->finally_depth && made == 1 && ta_tree_completion_reset(frame->symbol)) {
+        ta_ir *ir = &lowering->ir;
+        uint32_t statement = lowering->values[frame->values];
+        uint32_t reset = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
+            .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
+        lowering->values[frame->values] = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[statement].type,
+            .body = {(uint32_t[]){reset, statement}, 2}});
+    }
     if (ta_tree_block_scope(frame->symbol)) ta_tree_release_scope(lowering, frame);
     if (ta_tree_statement_scoped(lowering)) {
         for (uint32_t i = frame->taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
@@ -669,6 +717,14 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     lowering->function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
                                          tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)declaration));
     if (lowering->function == TA_RESOLVE_NONE) return 0;
+    /* Eval code's completion value: a local of its own, never a temporary another statement reuses. */
+    lowering->completes = ta_tree_eval_code(lowering, false);
+    lowering->finally_depth = 0;
+    if (lowering->completes) {
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
+        lowering->completion = function->parameter_count + function->local_count;
+        function->local_types[function->local_count++] = TA_DYNAMIC;
+    }
     /* The parameters: the function scope's parameter bindings, by name, in the frame's first slots;
      * a generic entry's (ta_build_dispatch) after its receiver, each a tagged value. */
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
@@ -749,6 +805,10 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     /* The result: an annotation's, or what the returns gave (d-summaries: a callee compiled before
      * its callers settles it). A body that can end without a return gives undefined. */
     bool ends = ir->nodes[ir->nodes[statements].last].kind == TA_IR_RETURN || ir->nodes[statements].type == TA_IR_NEVER;
+    if (lowering->completes) { /* Eval code returns its completion value, a tagged one; it has no return of its own. */
+        ends = ir->nodes[statements].type == TA_IR_NEVER;
+        lowering->returns = TA_DYNAMIC;
+    }
     if (function->infer_result) {
         uint8_t type = lowering->returns ? lowering->returns : TA_VOID;
         if (!ends && type != TA_VOID) type = TA_DYNAMIC;
@@ -758,13 +818,17 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     ir->result = function->result_type;
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
     ta_ir_attach(ir, root, prologue);
+    if (lowering->completes)
+        ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
+            .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}));
     ta_ir_attach(ir, root, statements);
     if (function->result_type == TA_VOID) {
         ir->nodes[root].type = TA_VOID;
         return root;
     }
     if (!ends) {
-        uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        uint32_t undefined = lowering->completes ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC}) :
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
         ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = ta_tree_generator_result(lowering, undefined)}));
     }
     /* After a body's last return, as every body ends: the call inliner reads it. */

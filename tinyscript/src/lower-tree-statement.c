@@ -461,6 +461,13 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
     for (uint32_t i = 0; i < values.count; ++i) {
         uint32_t value = values.nodes[i];
         uint8_t type = ir->nodes[value].type;
+        /* Eval code keeps the statement's value: its completion value (ta_tree_completion_write). */
+        if (i + 1 == values.count && lowering->completes && !lowering->finally_depth) {
+            uint32_t write = ta_tree_completion_write(lowering, value);
+            if (write == 0) return false;
+            ta_ir_attach(ir, sequence, write);
+            continue;
+        }
         ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_tree_discard(ir, value));
     }
     return ta_tree_push(lowering, sequence);
@@ -471,7 +478,8 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
 static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     /* A Script or a Module holds no return (ECMA-262 16.1.1, 16.2.1.1: [~Return]). */
-    if (lowering->function == TA_RESOLVE_NONE) return ta_tree_early_error(lowering, &frame->node, "return outside a function");
+    if (lowering->function == TA_RESOLVE_NONE || ta_tree_eval_code(lowering, false))
+        return ta_tree_early_error(lowering, &frame->node, "return outside a function");
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count > 1) return false;

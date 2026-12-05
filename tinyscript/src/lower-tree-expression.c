@@ -2896,6 +2896,23 @@ static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame
         .body = {steps, sizeof steps / sizeof steps[0]}}));
 }
 
+/* Whether the chain is a direct eval (13.3.6.1): the global eval, by its bare name, called first. */
+static bool ta_tree_direct_eval(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage head = frame->node, tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier || !ta_tree_name_is(lowering, &head, ta_text("eval")) ||
+        ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE || ta_tree_module_name(lowering, &head).kind != TA_TREE_NAME_NONE ||
+        ta_tree_session_name(lowering, ta_text("eval")).kind == TA_TREE_NAME_SESSION) return false;
+    tail = head;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail);
+    tinyparse_tree_cursor_storage first = tail;
+    return tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_arguments;
+}
+
 static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     uint32_t logged = ta_tree_arguments_log(lowering, &frame->node);
@@ -2904,6 +2921,15 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     tinyparse_tree_cursor_storage first = frame->node; /* super's chains are the classes' (lower-tree-class.c). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &first) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_super)
         return ta_tree_super_chain(lowering, frame);
+    if (ta_tree_direct_eval(lowering, frame)) { /* Refused where it runs, never at compile time (d-planned-globals). */
+        frame->visit = TA_TREE_NONE;
+        frame->state[0] = 0;
+        frame->state[1] = 0;
+        ta_ir *ir = &lowering->ir;
+        return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PLANNED_GLOBAL,
+            .type = TA_DYNAMIC, .site = ta_tree_site(lowering, &frame->node), .arguments = {(uint32_t[]){
+            ta_tree_word(ir, TA_PLANNED_DIRECT_EVAL)}, 1}}));
+    }
     if (ta_tree_call_enter(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_DIRECT;
         return true;

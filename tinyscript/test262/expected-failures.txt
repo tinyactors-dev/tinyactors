@@ -10819,16 +10819,7 @@ built-ins/encodeURIComponent/S15.1.3.4_A2.2_T1.js
 built-ins/encodeURIComponent/S15.1.3.4_A6_T1.js
 
 # built-ins/eval: 10 failing (runtime-error 10); most often unsupported runtime operation: eval
-built-ins/eval/length-enumerable.js
-built-ins/eval/length-non-configurable.js
-built-ins/eval/length-non-writable.js
-built-ins/eval/length-value.js
-built-ins/eval/name.js
-built-ins/eval/no-construct.js
-built-ins/eval/no-proto.js
-built-ins/eval/not-a-constructor.js
 built-ins/eval/private-identifiers-not-empty.js
-built-ins/eval/prop-desc.js
 
 # built-ins/global: 11 failing (unsupported 1, runtime-error 10); most often unsupported runtime operation: eval
 built-ins/global/10.2.1.1.3-4-18-s.js
@@ -14465,64 +14456,24 @@ language/eval-code/direct/var-env-var-strict-caller-3.js
 language/eval-code/direct/var-env-var-strict-caller.js
 language/eval-code/direct/var-env-var-strict-source.js
 language/eval-code/indirect/always-non-strict.js
-language/eval-code/indirect/block-decl-strict.js
-language/eval-code/indirect/cptn-nrml-empty-block.js
-language/eval-code/indirect/cptn-nrml-empty-do-while.js
-language/eval-code/indirect/cptn-nrml-empty-empty.js
-language/eval-code/indirect/cptn-nrml-empty-for.js
-language/eval-code/indirect/cptn-nrml-empty-if.js
-language/eval-code/indirect/cptn-nrml-empty-switch.js
-language/eval-code/indirect/cptn-nrml-empty-var.js
-language/eval-code/indirect/cptn-nrml-empty-while.js
 language/eval-code/indirect/cptn-nrml-expr-obj.js
 language/eval-code/indirect/cptn-nrml-expr-prim.js
-language/eval-code/indirect/export.js
-language/eval-code/indirect/global-env-rec-catch.js
 language/eval-code/indirect/global-env-rec-eval.js
-language/eval-code/indirect/global-env-rec-fun.js
-language/eval-code/indirect/global-env-rec.js
-language/eval-code/indirect/import.js
-language/eval-code/indirect/lex-env-distinct-cls.js
-language/eval-code/indirect/lex-env-distinct-const.js
-language/eval-code/indirect/lex-env-distinct-let.js
 language/eval-code/indirect/lex-env-heritage.js
-language/eval-code/indirect/lex-env-no-init-cls.js
-language/eval-code/indirect/lex-env-no-init-const.js
-language/eval-code/indirect/lex-env-no-init-let.js
-language/eval-code/indirect/new.target.js
-language/eval-code/indirect/non-definable-function-with-function.js
-language/eval-code/indirect/non-definable-function-with-variable.js
 language/eval-code/indirect/non-definable-global-function.js
 language/eval-code/indirect/non-definable-global-generator.js
 language/eval-code/indirect/non-definable-global-var.js
-language/eval-code/indirect/non-string-object.js
-language/eval-code/indirect/non-string-primitive.js
-language/eval-code/indirect/parse-failure-1.js
-language/eval-code/indirect/parse-failure-3.js
-language/eval-code/indirect/parse-failure-4.js
-language/eval-code/indirect/parse-failure-5.js
-language/eval-code/indirect/parse-failure-6.js
 language/eval-code/indirect/realm.js
-language/eval-code/indirect/super-call.js
-language/eval-code/indirect/super-prop.js
 language/eval-code/indirect/switch-case-decl-strict.js
 language/eval-code/indirect/switch-dflt-decl-strict.js
-language/eval-code/indirect/this-value-func.js
-language/eval-code/indirect/this-value-global.js
 language/eval-code/indirect/var-env-func-init-global-new.js
 language/eval-code/indirect/var-env-func-init-global-update-configurable.js
-language/eval-code/indirect/var-env-func-init-global-update-non-configurable.js
 language/eval-code/indirect/var-env-func-init-multi.js
 language/eval-code/indirect/var-env-func-non-strict.js
-language/eval-code/indirect/var-env-func-strict.js
 language/eval-code/indirect/var-env-global-lex-non-strict.js
-language/eval-code/indirect/var-env-global-lex-strict.js
-language/eval-code/indirect/var-env-lower-lex-non-strict.js
-language/eval-code/indirect/var-env-lower-lex-strict.js
 language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
-language/eval-code/indirect/var-env-var-strict.js
 
 # language/expressions: 1162 failing (3 run now: runtime-error 3; 1159 not run); most often unsupported runtime operation: eval
 language/expressions/addition/S11.6.1_A1.js
@@ -15510,7 +15461,6 @@ language/expressions/equals/S11.9.1_A6.1.js
 language/expressions/function/dflt-params-ref-later.js
 language/expressions/function/dflt-params-ref-self.js
 language/expressions/function/name-arguments-strict.js
-language/expressions/function/name-eval-strict.js
 language/expressions/function/named-strict-error-reassign-fn-name-in-body-in-eval.js
 language/expressions/generators/eval-body-proto-realm.js
 language/expressions/generators/named-strict-error-reassign-fn-name-in-body-in-eval.js

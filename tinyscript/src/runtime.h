@@ -559,6 +559,7 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
 typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
 bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 uint32_t ta_dynamic_kind(uint32_t native);
+bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on

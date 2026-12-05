@@ -961,8 +961,12 @@ static void ta_names_this(ta_closure_walk *walk, uint32_t offset)
  * field's initializer and a static block make none. */
 static void ta_names_arguments(ta_closure_walk *walk, uint32_t offset)
 {
+    const ta_wrapped_function *wrapped = &walk->scan->compilation->wrapped;
     for (uint32_t at = ta_innermost(walk, offset); at > 0; --at) {
         ta_scope_entry *entry = &walk->scopes[at - 1];
+        /* Eval code is global code: arguments there, or in its arrows, is a global name (19.2.1.1). */
+        if (wrapped->eval && walk->tree->source == 0 && entry->closure && !entry->arrow &&
+            entry->closure->source.text_start == wrapped->function_start) return;
         if (entry->arrow) {
             entry->closure->arrow_arguments = true;
             continue;
