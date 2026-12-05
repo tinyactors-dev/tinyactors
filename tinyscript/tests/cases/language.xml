@@ -1171,24 +1171,43 @@ export function main() {
   <command args="run wide.js"><stdout>0 7 0
 0</stdout></command>
   </case>
-  <case id="wide-spread-arguments-refused">
-  <description>A spread call wider than the frame refuses a function that names arguments: it could read every one.</description>
-  <file name="wide.js">function h() { return arguments.length; }
-export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return h(...xs); }</file>
-  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  <case id="wide-spread-arguments">
+  <description>A spread call wider than the frame reaches a function that names arguments with every one: those past the width are handed to its prologue.</description>
+  <file name="wide.js">function total() { let sum = 0; for (let i = 0; i &lt; arguments.length; i++) sum += arguments[i]; return arguments.length + "/" + sum; }
+export function main() { const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push(i); console.log(total(...xs)); return 0; }</file>
+  <command args="run wide.js"><stdout>30/465
+0</stdout></command>
   </case>
-  <case id="wide-spread-rest-refused">
-  <description>A spread call wider than the frame refuses a function with a rest parameter.</description>
-  <file name="wide.js">function r(...rest) { return rest.length; }
-export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return r(...xs); }</file>
-  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  <case id="wide-spread-rest">
+  <description>A spread call, apply, Reflect.apply and a bound function wider than the frame give a rest parameter every argument, after the formals.</description>
+  <file name="wide.js">function lines(order, ...items) { return order + ":" + items.length + ":" + items[items.length - 1]; }
+export function main() {
+  const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push(i);
+  const bound = lines.bind(null, "o-7", 0);
+  console.log(lines(...xs), lines.apply(null, xs), Reflect.apply(lines, null, xs), bound(...xs));
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>1:29:30 1:29:30 1:29:30 o-7:31:30
+0</stdout></command>
   </case>
-  <case id="wide-spread-implicit-derived-refused">
-  <description>A spread construct wider than the frame refuses an implicit derived constructor, which passes every argument to super.</description>
-  <file name="wide.js">class A { constructor(a) { this.a = a; } }
-class B extends A {}
-export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return new B(...xs).a; }</file>
-  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  <case id="wide-spread-implicit-derived">
+  <description>A spread construct wider than the frame reaches an implicit derived constructor, which passes every argument to super.</description>
+  <file name="wide.js">class Order { constructor(id, ...lines) { this.id = id; this.lines = lines; } }
+class RushOrder extends Order {}
+export function main() { const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push(i); const o = new RushOrder(...xs); console.log(o.id, o.lines.length, o.lines[28]); return 0; }</file>
+  <command args="run wide.js"><stdout>1 29 30
+0</stdout></command>
+  </case>
+  <case id="wide-spread-native">
+  <description>A built-in called with more arguments than the frame holds, by spread or apply, reads every one.</description>
+  <file name="wide.js">export function main() {
+  const amounts = []; for (let i = 1; i &lt;= 40; i++) amounts.push(i * 3);
+  const ledger = []; ledger.push(...amounts);
+  console.log(Math.max(...amounts), Math.min.apply(null, amounts), ledger.length, String.fromCharCode(...amounts.map(a =&gt; 65 + a % 26)).length);
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>120 3 40 40
+0</stdout></command>
   </case>
   <case id="wide-spread-function">
   <description>Function and its kin take a spread list wider than the frame whole (zod's doc.js compiles its factory so): its parameters joined with commas, then its body.</description>

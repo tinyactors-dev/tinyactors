@@ -139,6 +139,7 @@ struct ta_tree_lowering {
     ta_tree_local locals[TA_MAX_LOCALS];
     uint32_t local_count;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
+    uint32_t overflow; /* The slot of the arguments past the width (d-call-overflow), one-based; 0 when it takes none. */
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
     tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */

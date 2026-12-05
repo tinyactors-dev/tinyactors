@@ -305,6 +305,11 @@ struct ta_tinyscript_executor {
     ta_ordered_table *symbols;
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
     uint32_t pending_intrinsic;
+    /* A call's arguments past its frame's width (d-call-overflow): an array handle, from where a
+     * call makes it to the frame that takes it, with no guest code between. A spread call's list sets
+     * it for the dispatch or a direct call's callee; the dispatch sets it for a guest callee that
+     * reads its arguments or a rest parameter, whose prologue takes it. Zero when none is under way. */
+    uint32_t call_overflow;
     bool effect_truth_result;
     bool effect_undefined_result; /* An effect native's void effect: the reply leaves undefined. */
     uint8_t effect_date_result; /* A clock effect of Date's: the reply makes its ta_date_form, or 0. */
@@ -728,6 +733,9 @@ bool ta_value_update(ta_tinyscript_executor *state);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
+/* The arguments past a generic entry's width, which its prologue takes once its count is past it
+ * (d-call-overflow): the array handle the dispatch left for this frame. */
+bool ta_take_overflow(ta_tinyscript_executor *state);
 /* A native call's frame: the arguments it holds (width), whether a count follows them, whether it
  * constructs, and whether a bound receiver lies below it. */
 typedef struct { uint32_t width; bool counted, construct, has_receiver; } ta_native_frame;

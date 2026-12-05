@@ -1674,6 +1674,8 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_SESSION_READ || intrinsic == TA_INTRINSIC_SESSION_WRITE)
                     return ta_session_variable(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_PRIVATE_NAME) return ta_private_name(invocation); /* Once per name per class evaluation. */
+                /* Only a call past its width reaches it (d-call-overflow): last, so no other intrinsic tests it. */
+                if (intrinsic == TA_INTRINSIC_CALL_OVERFLOW) return ta_take_overflow(invocation);
                 return ta_effect(invocation, intrinsic);
             }
             if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {

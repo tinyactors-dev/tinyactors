@@ -643,9 +643,11 @@ export function main() { return `${Symbol()}${later()}`; }
     <command args="run invalid-list.js"><stdout>0</stdout></command>
   </case>
   <case id="oversized-list">
-    <description>Reflect.apply with more arguments than a call can carry is a limit.</description>
+    <description>Reflect.apply with more arguments than a call's width calls its target with them, and a list longer than the value stack holds is a limit.</description>
     <file name="oversized-list.js">export function main(){ return Reflect.apply(()=&gt;1,null,Array(17)); }</file>
-    <command args="run oversized-list.js"><exit>failure</exit><contains stream="output">limit</contains></command>
+    <file name="past-stack.js">export function main(){ return Reflect.apply(function () { return arguments.length; }, null, Array(5000)); }</file>
+    <command args="run oversized-list.js"><stdout>1</stdout></command>
+    <command args="run past-stack.js"><exit>failure</exit><contains stream="output">limit</contains></command>
   </case>
   <case id="invalid-primitive-1">
     <description>String(Object.create(null)) throws a TypeError: no primitive.</description>

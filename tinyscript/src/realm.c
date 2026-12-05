@@ -259,6 +259,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     executor->symbols = kept->symbols;
     executor->nonextensible_natives = kept->nonextensible_natives;
     executor->resume_kind = TA_TINYSCRIPT_NEXT;
+    executor->call_overflow = 0;
     executor->iterator_result_layout = kept->iterator_result_layout;
     executor->overrides = kept->overrides;
     executor->has_layouts = kept->flags & TA_KEPT_LAYOUTS;
@@ -2110,6 +2111,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     if (state->overrides) ta_heap_root(&trace, (ta_binary64){.number = state->overrides});
     if (state->hot.pending) ta_heap_root(&trace, (ta_binary64){.number = state->hot.pending});
     if (state->promise_jobs) ta_heap_root(&trace, (ta_binary64){.number = state->promise_jobs});
+    if (state->call_overflow) ta_heap_root(&trace, (ta_binary64){.number = state->call_overflow});
     if (state->pending_requests) ta_heap_root(&trace, (ta_binary64){.number = state->pending_requests});
     if (state->host_buffers) ta_heap_root(&trace, (ta_binary64){.number = state->host_buffers});
     if (state->nonextensible_natives) ta_heap_root(&trace, (ta_binary64){.number = state->nonextensible_natives});
