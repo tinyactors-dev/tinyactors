@@ -1,0 +1,23 @@
+# Enum declarations (tinyscript's p2-enums): numeric, string, string-named and
+# computed-name members with initializers naming earlier members, a const enum,
+# declare enum and declare const enum (ambient), exported forms, an empty enum,
+# a trailing comma, and an enum in a namespace.
+<<<grammar
+std.typescript
+<<<input
+enum Status { Draft, Paid = 5, Shipped, "Out of stock" = "oos", ["Refunded"] = 9 }
+const enum Priority { Low = 1 << 0, High = Low | 2 }
+declare enum Region { North, South }
+declare const enum Flag { On = 1 }
+export enum Channel { Email = "email", Sms = "sms", }
+export const enum Mode { A }
+enum Empty {}
+namespace Shop { export enum Tier { Gold } }
+<<<assert
+exit 0
+out-absent ERROR
+out-count 8 enum_declaration
+out-count 14 enum_member
+out-count 3 kw_const
+out-count 2 ambient_declaration
+out-count 1 computed_property_name
