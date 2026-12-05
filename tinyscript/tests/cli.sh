@@ -108,6 +108,10 @@ early_error 'export function main() { for (let x in {}) { var x; } return 0; }' 
 early_error 'export function main() { for (const [x, x] of []) ; return 0; }' 'a lexical name declared again'
 early_error 'export function main() { try {} catch ([e]) { var e; } return 0; }' 'a var redeclares a lexical name'
 early_error 'export function main() { { function g() {} function g() {} } return 0; }' 'a lexical name declared again'
+early_error 'export function main() { for (this of []) ; return 0; }' 'invalid assignment target'
+early_error 'export function main() { let x, y; for ([(x, y)] of []) ; return 0; }' 'invalid assignment target'
+early_error 'export function main() { for (let x = 1 of []) ; return 0; }' 'a for-in or for-of declaration with an initializer'
+early_error 'export function main() { let x; for (x of [], []) ; return 0; }' 'a comma expression after of'
 # A let redeclared by a var in a block of a script's top level (no function to hoist it to).
 printf '{ let f; var f; }\n' > "$scratch/redeclared.js"
 if "$binary" run --script "$scratch/redeclared.js" > "$scratch/error" 2>&1; then exit 1; fi

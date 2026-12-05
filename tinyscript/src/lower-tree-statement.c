@@ -1260,6 +1260,68 @@ static bool ta_tree_in_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
     return ta_tree_push(lowering, start) && ta_tree_push(lowering, step);
 }
 
+/* Whether a for-in's or for-of's left side, with no declaration, may be assigned to (ECMA-262
+ * 13.15.1, 14.7.5.1): a name, a member (not a call, an optional chain or a tagged template), a
+ * parenthesized one, or a pattern of them. False only for a form known to be invalid. */
+static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_syntax *syntax = lowering->syntax;
+    tinyparse_tree_cursor_storage child = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    switch (ta_symbol(syntax, (const tinyparse_tree_cursor *)node)) {
+    case TA_GRAMMAR_identifier: case TA_GRAMMAR_array_pattern: case TA_GRAMMAR_object_pattern: case TA_GRAMMAR_binding_target:
+        return true;
+    case TA_GRAMMAR_member_or_call: {
+        bool member = false;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+        do {
+            if (ta_symbol(syntax, cursor) != TA_GRAMMAR_call_tail) continue;
+            tinyparse_tree_cursor_storage part = child;
+            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&part)) continue;
+            /* An optional step anywhere makes the chain no target. */
+            if (ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_TOKEN_QUESTION_DOT) return false;
+            tinyparse_tree_cursor_storage field = child;
+            member = ta_goto_field(syntax, (tinyparse_tree_cursor *)&field, TA_GRAMMAR_FIELD_property) ||
+                ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_TOKEN_LEFT_BRACKET;
+        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+        return member;
+    }
+    case TA_GRAMMAR_parenthesized_expression: {
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+        while (ta_symbol(syntax, cursor) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return true;
+        ta_grammar_symbol inner = ta_symbol(syntax, cursor);
+        if (inner != TA_GRAMMAR_identifier && inner != TA_GRAMMAR_member_or_call && inner != TA_GRAMMAR_parenthesized_expression) return false;
+        return ta_tree_assignable(lowering, &child);
+    }
+    case TA_GRAMMAR_array: case TA_GRAMMAR_object:
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+        do {
+            ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+            if (symbol != TA_GRAMMAR_array_element && symbol != TA_GRAMMAR_object_member) continue;
+            tinyparse_tree_cursor_storage target = child, value;
+            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&target)) continue;
+            symbol = ta_symbol(syntax, (tinyparse_tree_cursor *)&target);
+            if (symbol == TA_GRAMMAR_pair || symbol == TA_GRAMMAR_spread_element) {
+                value = target;
+                if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&value, TA_GRAMMAR_FIELD_value)) continue;
+                target = value;
+            }
+            if (ta_symbol(syntax, (tinyparse_tree_cursor *)&target) == TA_GRAMMAR_assignment_expression) {
+                value = target;
+                if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&value, TA_GRAMMAR_FIELD_left)) continue;
+                target = value;
+            }
+            if (!ta_tree_assignable(lowering, &target)) return false;
+        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+        return true;
+    case TA_GRAMMAR_kw_this: case TA_GRAMMAR_number: case TA_GRAMMAR_string: case TA_GRAMMAR_expression_sequence:
+        return false;
+    default:
+        return true;
+    }
+}
+
 /* The step's binding of the value to the head's left side: a declaration's names, or targets
  * that exist (ta_tree_bind). An initializer (for (var x = 1 in o), Annex B.3.5) is refused. */
 static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t value)
@@ -1272,7 +1334,13 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
             return ta_tree_unsupported(lowering, head, "using and await using in a for-of head");
         while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
     tinyparse_tree_cursor_storage kind = *head, left = *head, init = *head;
-    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_init, &init) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
+    /* An initializer is Annex B.3.5's, for a var of a for-in in sloppy code only (14.7.5.1). */
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_init, &init))
+        return ta_tree_early_error(lowering, &init, "a for-in or for-of declaration with an initializer");
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind) && !ta_tree_assignable(lowering, &left))
+        return ta_tree_early_error(lowering, &left, "invalid assignment target in a for-in or for-of head");
+    kind = *head;
     uint8_t binds = TA_TREE_BIND_ASSIGN;
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind)) {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind);
@@ -1293,6 +1361,11 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     frame->visit = TA_TREE_NONE;
     tinyparse_tree_cursor_storage right = frame->node;
     uint32_t mark = lowering->value_count;
+    /* A for-of's right side is one AssignmentExpression; a for-in's, an Expression (14.7.5). */
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) && !ta_tree_for_in(lowering, &frame->node) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&right) == TA_GRAMMAR_expression_sequence)
+        return ta_tree_early_error(lowering, &right, "a comma expression after of");
+    right = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) || !ta_tree_lower(lowering, &right) ||
         lowering->value_count != mark + 1) return false;
     uint32_t value = lowering->values[--lowering->value_count];
@@ -1563,6 +1636,7 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_export_statement, TA_TREE_OPAQUE, ta_tree_nested_module_item, NULL},
     {TA_GRAMMAR_statement_block, TA_TREE_WALKED, ta_tree_scope_enter, ta_tree_scope},
     {TA_GRAMMAR_kw_using, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_expression_no_in, TA_TREE_WALKED, NULL, NULL}, /* A for-in head's initializer: an early error. */
     {TA_GRAMMAR_expression_statement, TA_TREE_WALKED, ta_tree_semicolon, ta_tree_expression_statement},
     {TA_GRAMMAR_empty_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
     {TA_GRAMMAR_debugger_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
