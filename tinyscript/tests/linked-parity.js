@@ -45,6 +45,16 @@ const named = function (p, q, r) { return 1; }; return named;
 ) {
 return class Box { constructor(v) { this.v = v; } get() { return this.v; } };
 }],
+    // JSON.parse and JSON.stringify are functions: read by name or by key and passed on, with a
+    // reviver, a replacer and a toJSON, which run as guest code.
+    ["", 'const p = JSON.parse, s = JSON["stringify"]; return [p(\'[1,{"a":2}]\', (k, v) => typeof v === "number" ? v * 2 : v), ["1", "2"].map(JSON.parse), s({a: 1, b: [2]}, (k, v) => k === "b" ? undefined : v), s({toJSON() { return "x"; }}), s([1], null, 2), [{a: 1}].map(JSON.stringify), JSON.parse.name + JSON.stringify.length];', function anonymous(
+) {
+const p = JSON.parse, s = JSON["stringify"]; return [p('[1,{"a":2}]', (k, v) => typeof v === "number" ? v * 2 : v), ["1", "2"].map(JSON.parse), s({a: 1, b: [2]}, (k, v) => k === "b" ? undefined : v), s({toJSON() { return "x"; }}), s([1], null, 2), [{a: 1}].map(JSON.stringify), JSON.parse.name + JSON.stringify.length];
+}],
+    ["", 'return [JSON["parse"]("[3]", (k, v) => k === "0" ? v + 1 : v), JSON["stringify"]([3], (k, v) => k === "0" ? v + 1 : v)];', function anonymous(
+) {
+return [JSON["parse"]("[3]", (k, v) => k === "0" ? v + 1 : v), JSON["stringify"]([3], (k, v) => k === "0" ? v + 1 : v)];
+}],
 ];
 
 let failures = 0;
