@@ -30,7 +30,9 @@ FLAGS="-O2 -g"
 "$CC" $FLAGS -std=c11 -Wall -Wextra -Werror -c bench/memory/count.c -o "$BUILD/memory-count.o"
 "$CC" $FLAGS $WARN -Iinclude -I"$BUILD" -I"$CORE/include" -I"$CORE/src" -I"$CORE/tests/support" \
     -isystem "$QUICKJS" -c bench/memory/sessions.c -o "$BUILD/memory-sessions.o"
-"$CC" $FLAGS "$BUILD/memory-sessions.o" "$BUILD/memory-probe.o" "$BUILD/memory-count.o" \
+"$CC" $FLAGS $WARN -Iinclude -I"$BUILD" -I"$CORE/include" -I"$CORE/src" \
+    -c tests/scxml-datamodel.c -o "$BUILD/memory-adapter.o"
+"$CC" $FLAGS "$BUILD/memory-sessions.o" "$BUILD/memory-adapter.o" "$BUILD/memory-probe.o" "$BUILD/memory-count.o" \
     "$CORE/src/basic_http/basic_http.c" -I"$CORE/include" "$BUILD/libtinyscript.a" \
     -L"$CORE_LIB" -ltinyactors_system -ltinyactors_datamodel_ecmascript -ltinyactors_quickjs \
     -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base \
