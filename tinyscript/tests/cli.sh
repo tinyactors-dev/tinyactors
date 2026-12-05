@@ -166,6 +166,8 @@ done
 test "$("$binary" run tests/uri.js)" = 0
 test "$("$binary" run tests/math-realm.js)" = 0
 test "$("$binary" run tests/math-functions.js)" = 0
+test "$("$binary" run tests/math-coercion.js)" = 0
+test "$("$binary" run tests/number-members.js)" = 0
 test "$("$binary" run tests/math-annotated.ts)" = 0
 test "$("$binary" run tests/numeric-globals.js)" = 0
 test "$("$binary" run tests/numeric-formatting.js)" = 0

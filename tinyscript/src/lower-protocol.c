@@ -935,11 +935,12 @@ static bool ta_member_prefix(const char *member, const char *name)
 }
 
 /* Whether the program names a member that reaches a lowered body of the wider visitor: one of the
- * visitor's names that starts with the body's member (replaceAll reaches @@replace), or the String global. */
+ * visitor's names that starts with the body's member (replaceAll reaches @@replace), or the String or Number global. */
 static bool ta_lowered_named(const ta_program *p, const char *member)
 {
     _Static_assert(TA_WIDE_VISITOR_NAMES <= 64, "one bit per name of the wider visitor");
     if (p->names_string && ta_member_prefix(member, "String")) return true;
+    if (p->names_number && ta_member_prefix(member, "Number")) return true;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
         if ((p->wide_named >> k & 1u) && ta_member_prefix(member, ta_wide_visitor_names[k])) return true;
     return false;

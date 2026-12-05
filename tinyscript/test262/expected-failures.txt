@@ -3873,10 +3873,7 @@ built-ins/Map/prototype/getOrInsertComputed/canonical-key-passed-to-callback.js
 built-ins/Map/prototype/getOrInsertComputed/different-types-function-callbackfn-does-not-throw.js
 built-ins/Map/valid-keys.js
 
-# built-ins/Math: 5 failing (unsupported 1, runtime-error 4); most often uncaught exception: Error: Expected SameValue(«0», «1») to be true
-built-ins/Math/hypot/Math.hypot_ToNumberErr.js
-built-ins/Math/max/Math.max_each-element-coerced.js
-built-ins/Math/min/Math.min_each-element-coerced.js
+# built-ins/Math: 2 failing (unsupported 1, runtime-error 1); most often prelude: parser workspace exhausted
 built-ins/Math/prop-desc.js
 built-ins/Math/sqrt/results.js
 
@@ -3899,19 +3896,9 @@ built-ins/NativeErrors/URIError/prop-desc.js
 built-ins/NativeErrors/URIError/proto-from-ctor-realm.js
 built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 
-# built-ins/Number: 16 failing (runtime-error 16); most often execution trapped or output failed
-built-ins/Number/S8.12.8_A3.js
-built-ins/Number/S8.12.8_A4.js
-built-ins/Number/S9.1_A1_T1.js
-built-ins/Number/S9.3_A5_T1.js
+# built-ins/Number: 6 failing (runtime-error 6); most often unsupported runtime operation: Date
 built-ins/Number/prop-desc.js
 built-ins/Number/proto-from-ctor-realm.js
-built-ins/Number/prototype/S15.7.4_A3.3.js
-built-ins/Number/prototype/toExponential/return-abrupt-tointeger-fractiondigits.js
-built-ins/Number/prototype/toFixed/toFixed-tonumber-throws-typeerror-toprimitive.js
-built-ins/Number/prototype/toLocaleString/prop-desc.js
-built-ins/Number/prototype/toPrecision/nan.js
-built-ins/Number/prototype/toPrecision/return-abrupt-tointeger-precision.js
 built-ins/Number/prototype/toString/S15.7.4.2_A4_T03.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/prototype/valueOf/S15.7.4.4_A2_T03.js

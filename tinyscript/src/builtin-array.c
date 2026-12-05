@@ -1224,6 +1224,25 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->route = call->count && ta_object_type(ta_tag_kind(first.bits));
             call->list = first;
             return true;
+        case TA_NATIVE_GLOBAL_NUMBER: /* Number(value): ToPrimitive of an object can call a guest method. */
+            call->route = call->count && ta_object_type(ta_tag_kind(first.bits));
+            call->list = first;
+            return true;
+        case TA_NATIVE_STATIC_MATH_MAX: case TA_NATIVE_STATIC_MATH_MIN: case TA_NATIVE_STATIC_MATH_HYPOT:
+            /* Every argument is converted, in order, before any is used: with an object among them the
+             * guest body converts them all, on guest frames; primitives stay with the native. */
+            call->route = false;
+            for (uint32_t i = 0; i < call->count && !call->route; ++i)
+                call->route = ta_object_type(ta_tag_kind(call->frame[2 + i].bits));
+            if (!call->route) return true;
+            if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count}, false)) return false;
+            call->list = ta_pop_slot(state);
+            return true;
+        case TA_NATIVE_PROTO_NUMBER_TOFIXED: case TA_NATIVE_PROTO_NUMBER_TOPRECISION:
+        case TA_NATIVE_PROTO_NUMBER_TOEXPONENTIAL:
+            /* thisNumberValue comes first; then the guest body converts an object argument. */
+            call->route = ta_object_type(ta_tag_kind(first.bits));
+            return !call->route || ta_primitive_receiver(state, receiver, TA_NUMBER, &call->list);
         case TA_NATIVE_PROTO_STRING_CONCAT: case TA_NATIVE_STATIC_STRING_FROMCHARCODE:
         case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: case TA_NATIVE_STATIC_STRING_RAW: {
             /* Each argument is converted in order (ToString, or ToNumber for the code points); the guest

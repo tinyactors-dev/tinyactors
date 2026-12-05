@@ -45,9 +45,9 @@ bool ta_number_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 re
     if (!ta_primitive_receiver(state, receiver, TA_NUMBER, &receiver)) return false;
     double number = receiver.number;
     if (id == TA_NATIVE_PROTO_NUMBER_VALUEOF) return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
-    if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING) {
-        unsigned radix;
-        if (!ta_radix_argument(state, arg, &radix)) return false;
+    if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING) {
+        unsigned radix = 10; /* No locale data: toLocaleString reads as toString(). */
+        if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING && !ta_radix_argument(state, arg, &radix)) return false;
         uint8_t output[TA_RADIX_BYTES];
         size_t length = ta_number_radix(number, radix, output);
         return ta_ascii_value(state, (ta_bytes){output, length});
