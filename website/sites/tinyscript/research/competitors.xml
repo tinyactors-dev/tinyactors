@@ -632,6 +632,7 @@
   </competitor>
   <competitor id="scriptc" href="https://github.com/vercel-labs/scriptc" kind="aot-compiler">
     <name>scriptc</name>
+    <logo file="logos/scriptc.svg" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/src/app/og/labs-logo.svg" alt="Vercel Labs (scriptc) logo">Official Vercel Labs logo used in the scriptc.dev header and social cards (docs/src/app/og/labs-logo.svg).</logo>
     <maker>Vercel Labs</maker>
     <licence>Apache-2.0</licence>
     <maturity>Experimental; latest release v0.5.0 on 2026-12-03.</maturity>
