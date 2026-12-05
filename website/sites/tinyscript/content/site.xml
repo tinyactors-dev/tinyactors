@@ -222,6 +222,7 @@
       <file name="apple-touch-icon.png" src="brand/apple-touch-icon.png" from="site"/>
       <file name="logo-mark.svg" src="brand/logo-mark.svg" from="site"/>
       <file name="logo-mark-dark.svg" src="brand/logo-mark.svg" from="site"/>
+      <file name="vs.svg" src="brand/vs.svg" from="site"/>
     </brand>
     <vendor>
       <!-- The playground's engines, compiled to WebAssembly or written in

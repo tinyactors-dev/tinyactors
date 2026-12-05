@@ -55,6 +55,98 @@
 #builtins .items__text code,
 #exclusions .items__text code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
+/* Comparison hero matchup sticker (/compare/<engine>/):
+   sits on top of the hero box's extra space on the right like a sticker.
+   Layers top to bottom: Smash-style "vs" SVG (z-index 3 inside .hero-vs),
+   both logos tilted in opposite directions and hovering gently (z-index 2),
+   and the hero box + content underneath (z-index 1). */
+.hero--versus { padding-top: var(--space-10); }
+.hero--versus .ta-sheet__frame { overflow: visible; }
+.hero__body--versus { position: relative; z-index: 1; padding-right: 376px; }
+.hero--versus .hero__headline { max-width: none; }
+.hero-vs {
+  position: absolute;
+  top: 44%;
+  right: 22px;
+  transform: translateY(-50%);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  isolation: isolate;
+}
+.hero-vs__logos {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  column-gap: 88px;
+}
+.hero-vs__logo {
+  height: 108px;
+  width: auto;
+  max-width: 144px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 14px 22px rgba(42, 38, 34, 0.22));
+  will-change: transform;
+}
+.hero-vs__logo--left {
+  justify-self: end;
+  width: 108px;
+  height: 108px;
+  transform: rotate(-9deg);
+  animation: vs-float-left 4.8s ease-in-out infinite;
+}
+.hero-vs__logo--right {
+  justify-self: start;
+  transform: rotate(9deg);
+  animation: vs-float-right 5.3s ease-in-out infinite;
+}
+.hero-vs__emblem {
+  position: absolute;
+  z-index: 3;
+  width: 102px;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 16px rgba(26, 21, 18, 0.30));
+  transform: rotate(-5deg);
+  animation: vs-emblem-hover 4.2s ease-in-out infinite;
+}
+
+@keyframes vs-float-left {
+  0%, 100% { transform: translateY(0) rotate(-9deg); }
+  50% { transform: translateY(-7px) rotate(-11deg); }
+}
+@keyframes vs-float-right {
+  0%, 100% { transform: translateY(-6px) rotate(9deg); }
+  50% { transform: translateY(2px) rotate(11deg); }
+}
+@keyframes vs-emblem-hover {
+  0%, 100% { transform: translateY(0) rotate(-5deg) scale(1); }
+  50% { transform: translateY(-4px) rotate(-3deg) scale(1.04); }
+}
+
+@media (max-width: 960px) {
+  .hero--versus { padding-top: var(--space-16); }
+  .hero__body--versus { padding-top: 96px; padding-right: var(--space-12); }
+  .hero-vs { top: -24px; right: 24px; transform: none; }
+  .hero-vs__logos { column-gap: 64px; }
+  .hero-vs__logo { height: 74px; max-width: 106px; }
+  .hero-vs__logo--left { width: 74px; height: 74px; }
+  .hero-vs__emblem { width: 76px; }
+}
+@media (max-width: 640px) {
+  .hero__body--versus { padding-top: 88px; padding-right: var(--space-6); }
+  .hero-vs { top: -22px; right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-vs__logo--left { animation: none; transform: rotate(-9deg); }
+  .hero-vs__logo--right { animation: none; transform: rotate(9deg); }
+  .hero-vs__emblem { animation: none; transform: rotate(-5deg); }
+}
+
 /* The host protocol specification tables carry prose rules, value descriptions and buffer
    lifetimes alongside compact identifiers: wrap prose columns while keeping the first column tidy. */
 #frames .table td,

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 180" width="264" height="180" role="img" aria-label="versus">
+  <title>vs</title>
+  <defs>
+    <linearGradient id="vs-fire" x1="0" y1="0" x2="0.14" y2="1">
+      <stop offset="0%" stop-color="#FFF7C2"/>
+      <stop offset="28%" stop-color="#F0DB4F"/>
+      <stop offset="64%" stop-color="#E56B24"/>
+      <stop offset="100%" stop-color="#A32620"/>
+    </linearGradient>
+    <linearGradient id="vs-slash" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#A32620"/>
+      <stop offset="50%" stop-color="#E56B24"/>
+      <stop offset="100%" stop-color="#FFF3AD"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Bold diagonal Smash-style slash cutting cleanly behind V and S -->
+  <polygon points="4,162 232,12 260,20 32,170" fill="#1E1916"/>
+  <polygon points="16,156 230,19 246,23 32,161" fill="url(#vs-slash)"/>
+
+  <!-- Hard arcade offset shadow -->
+  <g transform="translate(6 8)">
+    <path d="M28 34 L66 34 L75 102 L114 34 L150 34 L85 146 L49 146 Z" fill="#161210" stroke="#161210" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M226 42 C214 33 197 30 180 33 C160 37 148 50 146 67 C144 83 154 94 174 99 L188 103 C196 105 199 109 198 115 C197 121 189 126 176 126 C164 126 154 121 145 113 L133 136 C146 146 163 150 182 149 C207 147 226 133 229 112 C232 94 221 82 199 76 L186 72 C178 70 175 66 176 61 C177 56 184 52 194 52 C203 52 211 56 217 62 Z" fill="#161210" stroke="#161210" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Thick dark ink outer stroke -->
+  <path d="M28 34 L66 34 L75 102 L114 34 L150 34 L85 146 L49 146 Z" fill="#1E1916" stroke="#1E1916" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M226 42 C214 33 197 30 180 33 C160 37 148 50 146 67 C144 83 154 94 174 99 L188 103 C196 105 199 109 198 115 C197 121 189 126 176 126 C164 126 154 121 145 113 L133 136 C146 146 163 150 182 149 C207 147 226 133 229 112 C232 94 221 82 199 76 L186 72 C178 70 175 66 176 61 C177 56 184 52 194 52 C203 52 211 56 217 62 Z" fill="#1E1916" stroke="#1E1916" stroke-width="16" stroke-linejoin="round"/>
+
+  <!-- Warm vellum inner highlight rim -->
+  <path d="M28 34 L66 34 L75 102 L114 34 L150 34 L85 146 L49 146 Z" fill="none" stroke="#FAF6EE" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M226 42 C214 33 197 30 180 33 C160 37 148 50 146 67 C144 83 154 94 174 99 L188 103 C196 105 199 109 198 115 C197 121 189 126 176 126 C164 126 154 121 145 113 L133 136 C146 146 163 150 182 149 C207 147 226 133 229 112 C232 94 221 82 199 76 L186 72 C178 70 175 66 176 61 C177 56 184 52 194 52 C203 52 211 56 217 62 Z" fill="none" stroke="#FAF6EE" stroke-width="5" stroke-linejoin="round"/>
+
+  <!-- Main fiery metallic fill -->
+  <path d="M28 34 L66 34 L75 102 L114 34 L150 34 L85 146 L49 146 Z" fill="url(#vs-fire)"/>
+  <path d="M226 42 C214 33 197 30 180 33 C160 37 148 50 146 67 C144 83 154 94 174 99 L188 103 C196 105 199 109 198 115 C197 121 189 126 176 126 C164 126 154 121 145 113 L133 136 C146 146 163 150 182 149 C207 147 226 133 229 112 C232 94 221 82 199 76 L186 72 C178 70 175 66 176 61 C177 56 184 52 194 52 C203 52 211 56 217 62 Z" fill="url(#vs-fire)"/>
+
+  <!-- Upper bevel glints -->
+  <polygon points="35,38 61,38 64,60 39,63" fill="#FFFFFF" opacity="0.55"/>
+  <polygon points="118,38 141,38 129,58 108,60" fill="#FFFFFF" opacity="0.55"/>
+  <path d="M159 53 C169 40 195 35 219 44 L215 53 C197 46 177 48 167 59 Z" fill="#FFFFFF" opacity="0.5"/>
+</svg>

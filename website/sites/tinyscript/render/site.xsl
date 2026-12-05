@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -7,17 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
--->
-<xsl:stylesheet version="4.0"
-                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                xmlns:xs="http://www.w3.org/2001/XMLSchema"
-                xmlns:s="https://www.tinyactors.dev/ns/site"
-                xmlns:f="https://www.tinyactors.dev/ns/site/functions"
-                xmlns:r="https://www.tinyactors.dev/ns/research"
-                xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support"
-                xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
-                exclude-result-prefixes="xs s f r ps p"
-                expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="4.0" exclude-result-prefixes="xs s f r ps p" expand-text="yes">
 
   <xsl:import href="../../../kit/render/site.xsl"/>
 
@@ -54,15 +43,7 @@
   <!-- The feature areas, in the order the reference lists them, each with
        the name its page has. An area the specification has and this list
        does not stops the build. -->
-  <xsl:variable name="areas" as="map(xs:string, xs:string)" select="map:merge((
-      map:entry('language', 'Language'),
-      map:entry('statements', 'Statements and declarations'),
-      map:entry('expressions', 'Expressions'),
-      map:entry('operators', 'Operators'),
-      map:entry('built-in', 'Built-in objects'),
-      map:entry('web-platform', 'Web platform APIs'),
-      map:entry('TypeScript', 'TypeScript')), map{'duplicates': 'reject'})"
-      xmlns:map="http://www.w3.org/2005/xpath-functions/map"/>
+  <xsl:variable xmlns:map="http://www.w3.org/2005/xpath-functions/map" name="areas" as="map(xs:string, xs:string)" select="map:merge((       map:entry('language', 'Language'),       map:entry('statements', 'Statements and declarations'),       map:entry('expressions', 'Expressions'),       map:entry('operators', 'Operators'),       map:entry('built-in', 'Built-in objects'),       map:entry('web-platform', 'Web platform APIs'),       map:entry('TypeScript', 'TypeScript')), map{'duplicates': 'reject'})"/>
   <xsl:variable name="area-order" as="xs:string*" select="('language', 'statements', 'expressions', 'operators', 'built-in', 'web-platform', 'TypeScript')"/>
   <xsl:variable name="statuses" as="xs:string*" select="('implemented', 'partial', 'planned', 'excluded')"/>
 
@@ -514,14 +495,43 @@ node protocol/harness.mjs --side=engine \
   <!-- What each status means (the specification's design, "Target"). -->
   <xsl:function name="f:status-meaning" as="xs:string">
     <xsl:param name="status" as="xs:string"/>
-    <xsl:sequence select="map{
-      'implemented': 'compiles and runs.',
-      'partial': 'works as far as its notes say; the rest is open.',
-      'planned': 'in scope, not done yet.',
-      'excluded': 'outside the profile tinyscript compiles.'}($status)"/>
+    <xsl:sequence select="map{       'implemented': 'compiles and runs.',       'partial': 'works as far as its notes say; the rest is open.',       'planned': 'in scope, not done yet.',       'excluded': 'outside the profile tinyscript compiles.'}($status)"/>
   </xsl:function>
 
   <!-- Menus include Home and every page's document table of contents. -->
+  <xsl:template match="s:hero[parent::s:page[starts-with(@id, 'compare-') and exists($compared[@id = substring-after(current()/../@id, 'compare-')]/r:logo)]]">
+    <xsl:variable name="comp-id" select="substring-after(../@id, 'compare-')"/>
+    <xsl:variable name="logo" select="$compared[@id = $comp-id]/r:logo"/>
+    <section class="hero hero--versus" aria-labelledby="title">
+      <div class="wrap">
+        <div class="ta-sheet ta-sheet--grid hero__sheet">
+          <div class="ta-sheet__frame">
+            <xsl:for-each select="'tl', 'tr', 'bl', 'br'">
+              <span class="ta-sheet__reg ta-sheet__reg--{.}" aria-hidden="true"><i/></span>
+            </xsl:for-each>
+            <div class="ta-sheet__body hero__body hero__body--versus">
+              <h1 id="title" class="hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
+              <p class="hero__lede"><xsl:apply-templates select="s:lede/node()"/></p>
+              <xsl:variable name="exhibit" select="f:hero-exhibit(.)"/>
+              <xsl:apply-templates select="s:stats, s:progress, s:author, s:install, s:actions, s:playground">
+                <xsl:with-param name="exclude" select="$exhibit"/>
+              </xsl:apply-templates>
+              <xsl:apply-templates select="$exhibit" mode="hero-exhibit"/>
+            </div>
+            <div class="hero-vs" aria-hidden="true">
+              <div class="hero-vs__logos">
+                <img class="hero-vs__logo hero-vs__logo--left" src="/assets/brand/logo-mark.svg" alt="" width="96" height="96" decoding="async"/>
+                <img class="hero-vs__logo hero-vs__logo--right" src="/assets/{$logo/@file}" alt="" width="96" height="96" decoding="async"/>
+              </div>
+              <img class="hero-vs__emblem" src="/assets/brand/vs.svg" alt="" width="104" height="72" decoding="async"/>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <xsl:apply-templates select="s:latest-post"/>
+  </xsl:template>
+
   <xsl:function name="f:menu-toc" as="xs:boolean">
     <xsl:sequence select="true()"/>
   </xsl:function>
@@ -544,9 +554,9 @@ node protocol/harness.mjs --side=engine \
         </nav>
       </div>
     </div>
-    <script type="module" src="/assets/components/float-nav.mjs?v={$version}"></script>
+    <script type="module" src="/assets/components/float-nav.mjs?v={$version}"/>
     <xsl:for-each select="$site/s:analytics">
-      <script defer="" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{{&quot;token&quot;: &quot;{@token}&quot;}}"></script>
+      <script defer="" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{{&quot;token&quot;: &quot;{@token}&quot;}}"/>
     </xsl:for-each>
   </xsl:template>
 
