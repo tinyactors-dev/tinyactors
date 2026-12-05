@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
-#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/{ant,rig}.mjs", "schema/**/*", "render/**/*", "style/**/*", "demos/homepage-motion/**/*.{mjs,css,json,scxml,jpg,webp,woff2}", "icons/**/*", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "test/**/*", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/{ant,rig}.mjs", "kit/**/*", "schema/**/*", "render/**/*", "style/**/*", "demos/homepage-motion/**/*.{mjs,css,json,scxml,jpg,webp,woff2}", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "test/**/*", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -41,10 +41,13 @@ failures = []
 expected = ->(file) { file.read[/expect: (.+?)\s*-->/m, 1] or Website.fail!("#{file}: no `expect:` in its comment") }
 
 # 1. What the schema refuses.
-invalid = Website::ROOT.glob('test/invalid/*.xml').sort
-invalid.each do |file|
+# The kit's (kit/test/invalid/) against the kit's schema, the site's own
+# (test/invalid/: what only this site's elements must not say) against its.
+invalid = [*Kit::ROOT.glob('test/invalid/*.xml').sort.map { |file| [file, Kit::ROOT.join('schema/site.xsd')] },
+           *Website::ROOT.glob('test/invalid/*.xml').sort.map { |file| [file, Website::SCHEMA] }]
+invalid.each do |file, schema|
   rule = expected.call(file)
-  out, ok = Website.capture('sxml', 'validate', "--schema=#{Website::SCHEMA}", file)
+  out, ok = Website.capture('sxml', 'validate', "--schema=#{schema}", file)
   if ok
     failures << "#{file.basename}: valid, but must be refused (#{rule})"
   elsif !out.include?(" #{rule}")
@@ -54,7 +57,7 @@ end
 puts "website: the schema refuses #{invalid.size - failures.size} of #{invalid.size} invalid documents, each by its rule"
 
 # 2. What the build refuses.
-broken = Website::ROOT.glob('test/broken-*/site.xml').sort
+broken = Kit::ROOT.glob('test/broken-*/site.xml').sort
 broken.each do |site|
   name = site.dirname.basename
   message = expected.call(site)
@@ -62,7 +65,7 @@ broken.each do |site|
     # a site with a capture of the command beside it (cli.xml) is built with it
     capture = site.dirname.join('cli.xml')
     cli = capture.file? ? ["--param=cli=#{capture}"] : []
-    out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", *cli, Website::STYLESHEET, site)
+    out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", *cli, Kit::ROOT.join('render/site.xsl'), site)
     failures << "#{name}: built, but must stop at #{message.inspect}" if ok
     failures << "#{name}: stopped, but without #{message.inspect}:\n#{out}" if !ok && !out.include?(message)
   end
@@ -74,7 +77,7 @@ puts "website: the build refuses #{broken.size} sites, each with its message (#{
 #     so two drawings with the same ids keep their own; their animations
 #     kept, their preview <style> dropped.
 Dir.mktmpdir('website-drawing') do |dir|
-  out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", Website::STYLESHEET, Website::ROOT.join('test/drawing/site.xml'))
+  out, ok = Website.capture('sxml', 'transform', "--result-directory=#{dir}", Kit::ROOT.join('render/site.xsl'), Kit::ROOT.join('test/drawing/site.xml'))
   html = Pathname.new(dir).join('news/sketch/index.html')
   if !ok || !html.file? then failures << "test/drawing: the build failed:\n#{out}"
   else
@@ -280,15 +283,23 @@ puts "website: #{published.size} published URLs resolve; the sitemap's #{sitemap
 namespace_origins = [origin, Website::ALIAS]
 namespace = %r{(?:#{namespace_origins.map { |o| Regexp.escape(o) }.join('|')})/ns(?:/[a-z0-9-]+)+}
 namespace_path = ->(uri) { namespace_origins.reduce(uri) { |rest, o| rest.delete_prefix(o) }.delete_prefix('/') }
-sources = [*Website::ROOT.glob('{schema,render}/*.{xsd,xsl,xq}'), *Website.documents,
+sources = [*Website::ROOT.glob('{schema,render,kit/schema,kit/render}/*.{xsd,xsl,xq}'), *Website.documents,
            *Website::SITE.glob('**/*.{xml,xsd,html}').reject { |file| file.to_s.include?('/vendor/') || file.to_s.include?('/copywriter/') }]
 names = sources.flat_map { |file| file.read.scan(namespace) }.uniq.sort
 names.each do |uri|
   failures << "#{uri}: a namespace with no page (site.xml, <namespaces>)" unless Website::SITE.join("#{namespace_path.(uri)}.html").file?
 end
-Website::ROOT.glob('schema/*.xsd').each do |schema|
+# The kit's schemas, and the site's, which extends the kit's and is
+# served as /schemas/site.xsd with the kit's beside it as kit.xsd.
+published_schemas = Kit::ROOT.glob('schema/{audience,voice}.xsd').to_h { |schema| [schema, schema.read] }
+published_schemas[Website::SCHEMA] = Website::SCHEMA.read.sub(%(schemaLocation="../kit/schema/site.xsd"), 'schemaLocation="kit.xsd"')
+published_schemas[Kit::ROOT.join('schema/site.xsd')] = nil
+published_schemas.each do |schema, text|
+  failures << "schemas/kit.xsd: not the kit's site.xsd" if text.nil? && Website::SITE.join('schemas/kit.xsd').read != schema.read
+  next if text.nil?
+
   target = schema.read[/targetNamespace="([^"]+)"/, 1]
-  copy = Website::SITE.glob("**/#{schema.basename}").find { |file| file.read == schema.read }
+  copy = Website::SITE.glob("**/#{schema.basename}").find { |file| file.read == text }
   next failures << "#{schema.basename}: not published" unless copy
   page = Website::SITE.join("#{namespace_path.(target)}.html")
   href = "#{origin}/#{copy.relative_path_from(Website::SITE)}"
@@ -376,7 +387,7 @@ end
 # path and images follow its file's name; every file it names exists
 # beside it; and the site builds with it as one of its posts, which the
 # news lists with its share card.
-example_posts = Website::ROOT.glob('test/news/*.xml').sort
+example_posts = Kit::ROOT.glob('test/news/*.xml').sort
 failures << 'test/news/: no example post' if example_posts.empty?
 example_posts.each do |file|
   name = file.basename('.xml').to_s
@@ -392,7 +403,7 @@ example_posts.each do |file|
 end
 unless example_posts.empty?
   Dir.mktmpdir('website-news') do |dir|
-    Website.transform!(Pathname.new(dir), posts: Website::ROOT.join('test/news'))
+    Website.transform!(Pathname.new(dir), posts: Kit::ROOT.join('test/news'))
     example_posts.each do |file|
       name = file.basename('.xml').to_s
       html = Pathname.new(dir).join('news', name, 'index.html')
@@ -732,7 +743,7 @@ api.packages.each do |package|
 end
 
 # 6. The components' pure parts (their rendering runs in a browser).
-out, ok = Website.capture('node', Website::ROOT.join('test/components.mjs'))
+out, ok = Website.capture('node', Kit::ROOT.join('test/components.mjs'))
 failures << "test/components.mjs failed:\n#{out}" unless ok
 puts "website: #{out.strip}" if ok
 

@@ -1,7 +1,7 @@
 // A news post's Markdown as the website's XML: one total, deterministic
 // conversion over the subset the schema can say, exactly as
 // website/docs/news-markdown.md describes the post (its example converts
-// to website/test/news/hibernating-carts.xml byte for byte, a test).
+// to website/kit/test/news/hibernating-carts.xml byte for byte, a test).
 // It never throws: every problem comes back at once, each with its line,
 // and the XML only when there are none. Pure: no I/O, no clock, no
 // imports but its siblings, so the post chart runs it on QuickJS (it is a

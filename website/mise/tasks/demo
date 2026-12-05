@@ -47,7 +47,7 @@ Dir.mktmpdir('demo') do |dir|
   served.join('run.json').write(JSON.generate({ logs: logs, bytes: snapshot.size, layout: layout }))
 
   port = TCPServer.open('localhost', 0) { |server| server.addr[1] }
-  server = spawn('node', Website::ROOT.join('tools/serve.mjs').to_s, Website::SITE.to_s, port.to_s, out: File::NULL)
+  server = spawn('node', Kit::ROOT.join('tools/serve.mjs').to_s, Website::SITE.to_s, port.to_s, out: File::NULL)
   begin
     50.times do
       break if (TCPSocket.new('localhost', port).close || true rescue false) # rubocop:disable Style/RescueModifier

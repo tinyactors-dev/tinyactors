@@ -1,5 +1,5 @@
 // A post's drawing: an SVG file the site writes into the post's page
-// (website/render/site.xsl, mode post-svg), so it may hold only the drawing
+// (website/kit/render/site.xsl, mode post-svg), so it may hold only the drawing
 // vocabulary: shapes, text, patterns and markers, coloured by the page's
 // figure__* classes, and moved by SVG's own animation of opacity, stroke
 // and position (animate, animateMotion; never of a link or a class). One

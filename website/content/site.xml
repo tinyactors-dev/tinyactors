@@ -321,6 +321,76 @@
     </links>
   </footer>
 
+  <!-- How the kit builds the site (kit/schema/site.xsd, <build>). -->
+  <build>
+    <!-- The design system's brand files; ant.svg is the anthill's sprite,
+         rigged so its legs pivot. -->
+    <brand>
+      <file name="favicon.svg" src="assets/brand/favicon/favicon.svg"/>
+      <file name="favicon.ico" src="assets/brand/favicon/favicon.ico"/>
+      <file name="apple-touch-icon.png" src="assets/brand/favicon/apple-touch-icon.png"/>
+      <file name="logo-mark.svg" src="assets/logo-mark.svg"/>
+      <file name="ant.svg" src="assets/ant-resting.svg"/>
+      <file name="logo-mark-dark.svg" src="assets/brand/svg/tinyactors-symbol-parchment.svg"/>
+    </brand>
+    <vendor>
+      <!-- tinyactors in the browser, at the version the live examples pin. -->
+      <package id="tinyactors-wasm" name="@tinyactors/wasm" from="live" files="index.mjs init.mjs lib/**/* tinyactors.wasm LICENSE">
+        <import name="@tinyactors/wasm" path="index.mjs"/>
+      </package>
+      <!-- <scxml-view> for chart diagrams, with its QuickJS. -->
+      <package id="scxmljs" name="@tinyactors/scxmljs" files="LICENSE THIRD_PARTY_NOTICES dist/**/*.js dist/themes/*.css">
+        <import name="@tinyactors/scxmljs" path="dist/index.js"/>
+        <import name="@tinyactors/scxmljs/view" path="dist/view.js"/>
+        <import name="@tinyactors/scxmljs/trusted" path="dist/trusted.js"/>
+      </package>
+      <package id="quickjs-emscripten-core" name="quickjs-emscripten-core" files="LICENSE dist/*.mjs">
+        <import name="quickjs-emscripten-core" path="dist/index.mjs"/>
+      </package>
+      <package id="quickjs-singlefile-browser-release-sync" name="@jitl/quickjs-singlefile-browser-release-sync" files="LICENSE dist/*.mjs">
+        <import name="@jitl/quickjs-singlefile-browser-release-sync" path="dist/index.mjs"/>
+      </package>
+      <package id="quickjs-ffi-types" name="@jitl/quickjs-ffi-types" files="LICENSE dist/*.mjs">
+        <import name="@jitl/quickjs-ffi-types" path="dist/index.mjs"/>
+      </package>
+      <package id="highlight.js" name="@highlightjs/cdn-assets" files="LICENSE es/core.min.js es/languages/{xml,javascript,typescript,python,c,bash,yaml,ini,json,markdown}.min.js"/>
+      <!-- The presence ants' flags, one fetched per country seen (presence/layer.mjs). -->
+      <package id="flag-icons" name="flag-icons" files="LICENSE flags/4x3/*.svg"/>
+      <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
+      <package id="lucide" name="lucide-static" files="LICENSE"/>
+      <!-- The live chat's typeface (examples/chat-live), Latin at 400, 700 and 900. -->
+      <package id="lato" name="@fontsource/lato" files="LICENSE files/lato-latin-{400,700,900}-normal.woff2"/>
+    </vendor>
+    <redirects>
+      <!-- the previews, gone -->
+      <moved from="/preview/landing" to="/"/>
+      <moved from="/preview/landing/" to="/"/>
+      <moved from="/preview/designs" to="/"/>
+      <moved from="/preview/designs/" to="/"/>
+      <moved from="/preview/designs/*" to="/"/>
+      <moved from="/preview/undo-send" to="/"/>
+      <moved from="/preview/undo-send/" to="/"/>
+      <moved from="/assets/previews/motion/websocket-capacity.json" to="/assets/homepage/websocket-capacity.json"/>
+      <!-- the voices replaced on 2026-11-28 by one voice per kind of page:
+           an old voice file lands on its successor or, for the voice that
+           covered three kinds, on the index -->
+      <moved from="/voices/literal.xml" to="/voices/index.xml"/>
+      <moved from="/voices/deep-dive.xml" to="/voices/explanation.xml"/>
+      <!-- the CLI section by kind of page (2026-11-26) -->
+      <moved from="/cli/ci/" to="/cli/guides/ci/"/>
+      <moved from="/cli/protocol/" to="/cli/guides/scripting/"/>
+      <moved from="/cli/snapshots/" to="/cli/guides/snapshots/"/>
+      <moved from="/cli/run.schema.json" to="/cli/commands/run.schema.json"/>
+      <!-- the blog's first post, removed: the guide it summarized -->
+      <moved from="/blog/workers/" to="/guides/workers/"/>
+      <!-- the blog became the news (docs/adr/0023), with its feed -->
+      <moved from="/blog/" to="/news/"/>
+      <moved from="/blog" to="/news/"/>
+      <moved from="/blog/feed.xml" to="/news/feed.xml"/>
+    </redirects>
+    <copywriter/>
+  </build>
+
   <!-- The presence server: the exe VM ta-presence (docs/presence.md, "Infrastructure"). -->
   <presence server="wss://ants.www.tinyactors.dev">
     <label>Menu and ants</label>

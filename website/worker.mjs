@@ -3,11 +3,11 @@
 // the visitor's country to the presence server (presence/ticket.mjs,
 // docs/presence.md). Cloudflare's request.cf.country is the country;
 // TICKET_KEY is a Worker secret that the server shares (mise run
-// presence:key). GET /assets/videos/* answers a Range (range.mjs), which
+// presence:key). GET /assets/videos/* answers a Range (kit/tools/range.mjs), which
 // the assets alone do not, so a demo's video can be sought. Every other
 // path is served by the assets alone.
 import { issue } from './presence/ticket.mjs';
-import { ranged } from './range.mjs';
+import { ranged } from './kit/tools/range.mjs';
 
 export default {
   async fetch(request, env) {

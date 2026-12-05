@@ -70,7 +70,7 @@ test('everything else is refused, naming what', () => {
 });
 
 test('the lists are the site\'s: what render/site.xsl writes into a post\'s page', () => {
-  const xsl = new URL('../../website/render/site.xsl', import.meta.url);
+  const xsl = new URL('../../website/kit/render/site.xsl', import.meta.url);
   let source;
   try { source = readFileSync(xsl, 'utf8'); } catch { return; } // a checkout without the website
   const list = (name) => JSON.parse(`[${source.match(new RegExp(`name="f:${name}" select="\\(([^)]*)\\)"`))[1].replaceAll("'", '"')}]`);

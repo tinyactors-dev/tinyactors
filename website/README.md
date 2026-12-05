@@ -2,8 +2,8 @@
 
 https://tinyactors.dev, written content first. What a page says, and in
 what order, is XML (`content/`), checked against a schema
-(`schema/site.xsd`). How it looks is an XSLT stylesheet (`render/site.xsl`)
-and a layout (`style/site.css`) over the design system. Changing the copy
+(`schema/site.xsd`, over the site kit's `kit/schema/site.xsd`). How it looks is an XSLT stylesheet (`render/site.xsl`, over the kit's)
+and a layout (`style/site.css`) over the design system. The site kit (`kit/`, [kit/README.md](kit/README.md)) is the machinery every site under tinyactors.dev is built with; this directory is its first site. Changing the copy
 never means touching either of those.
 
 ```sh
@@ -27,18 +27,21 @@ content and runs the stylesheet. Node.js runs the examples and wrangler.
 | `content/news/*.xml` | the posts of `/news/`, one page each, served at `/news/<name>/`; site.xml lists the directory (`<posts src="news/"/>`), not each post. What a post is, element by element, as the Markdown converter of tinyactors-support writes it: [`docs/news-markdown.md`](docs/news-markdown.md) |
 | `content/images/` | the content's images, served at `/assets/images/`: drawings (`figure`), authors' portraits, and each post's images in `news/<name>/` |
 | `content/guides/*.xml` | the guides, one page each, served at `/guides/<name>/`; their examples run in `examples/guides` against the published packages |
-| `schema/site.xsd` | what content may say, as XSD 1.1: every element is documented there |
-| `schema/audience.xsd` | the published format of an audience file, `/audiences/audience.xsd` ("Audiences and page kinds") |
-| `schema/voice.xsd` | the published format of a voice file, `/voices/voice.xsd` ("Audiences and page kinds") |
-| `render/needs.xq` | the needs report: `build/needs.json`, which pages and sections answer each audience's needs, and which needs none does |
-| `render/site.xsl` | content to HTML, `sitemap.xml` (each page's `<lastmod>` from `build/dates.xml`), the changelog's Atom feed (`/changelog/feed.xml`) and a page at each namespace of `site.xml`'s `<namespaces>` (`/ns/site`, `/ns/audience`, ...); it stops at a link to a page or section that does not exist |
+| `content/site.xml`'s `<build>` | how the kit builds this site: its brand files, the packages it vendors and the import map naming them, the addresses that moved, the copywriter |
+| `kit/` | the site kit: the schemas, the stylesheets, the components, the build (`kit/lib/kit.rb`) and its tests ([kit/README.md](kit/README.md)) |
+| `schema/site.xsd` | what this site's content may say: the kit's schema (`kit/schema/site.xsd`, where every element is documented) and the presence ants |
+| `kit/schema/audience.xsd` | the published format of an audience file, `/audiences/audience.xsd` ("Audiences and page kinds") |
+| `kit/schema/voice.xsd` | the published format of a voice file, `/voices/voice.xsd` ("Audiences and page kinds") |
+| `kit/render/needs.xq` | the needs report: `build/needs.json`, which pages and sections answer each audience's needs, and which needs none does |
+| `kit/render/site.xsl` | content to HTML, `sitemap.xml` (each page's `<lastmod>` from `build/dates.xml`), the changelog's Atom feed (`/changelog/feed.xml`) and a page at each namespace of `site.xml`'s `<namespaces>` (`/ns/site`, `/ns/audience`, ...); it stops at a link to a page or section that does not exist |
 | `published-urls.txt` | every URL path the sitemap has ever held, and the old paths of what moved, append only ("Published URLs") |
-| `render/markdown.xsl` | the site for agents ([llmstxt.org](https://llmstxt.org)): each page as Markdown beside its HTML (`/x/index.md`), `llms.txt`, which lists them in the navigation's groups, and `llms-full.txt`, every page but the changelog in one file |
+| `render/site.xsl` | this site's templates over the kit's: the home page's motion and exhibit, the presence ants |
+| `kit/render/markdown.xsl` | the site for agents ([llmstxt.org](https://llmstxt.org)): each page as Markdown beside its HTML (`/x/index.md`), `llms.txt`, which lists them in the navigation's groups, and `llms-full.txt`, every page but the changelog in one file |
 | `style/site.css` | the layout, on the design system's tokens |
 | `examples/` | the programs pages show, each run by `mise run test` against its `output.txt`; `examples/property/` also runs in the page (`<live>`), `examples/anthill/` and `examples/lab/` are playgrounds |
-| `components/` | the custom elements and scripts the pages use: `<ta-tabs>` (alternatives, one at a time), `<ta-copy>` (a copy button on every code block), `chart.mjs` (a chart's diagram), `highlight.mjs` (syntax highlighting), `<ta-live>` (an example's export run in the browser), `<ta-playground>` (an example's program with controls of its own: the anthill, the lab), `costs.mjs` (the anthill's live charts), `timeline.mjs` (the lab's charts of a whole run) and `<ta-trace-view>` (a run's spans as a tree on a timeline) |
+| `kit/components/`, `components/` | the kit's and this site's custom elements and scripts the pages use: `<ta-tabs>` (alternatives, one at a time), `<ta-copy>` (a copy button on every code block), `chart.mjs` (a chart's diagram), `highlight.mjs` (syntax highlighting), `<ta-live>` (an example's export run in the browser), `<ta-playground>` (an example's program with controls of its own: the anthill, the lab), `costs.mjs` (the anthill's live charts), `timeline.mjs` (the lab's charts of a whole run) and `<ta-trace-view>` (a run's spans as a tree on a timeline) |
 | `package.json` | what the pages load in the browser, vendored by the build into `vendor/`: `@tinyactors/scxmljs` (`<scxml-view>`, with its QuickJS), highlight.js's browser modules, and `lucide-static`, whose icons the stylesheet inlines (the copy button's); one import map on every page names them |
-| `test/` | documents the schema must refuse (`invalid/`), and sites the build must refuse (`broken-*/`: a link to a missing page, an unknown audience, an unknown need) |
+| `kit/test/`, `test/` | documents the kit's schema, and this site's, must refuse (`invalid/`), and sites the build must refuse (`broken-*/`: a link to a missing page, an unknown audience, an unknown need) |
 | `tools/serve.mjs` | the local server |
 | `../copywriter/` | not the site's: the copywriter's build (`dist/site`) is copied to `/copywriter/` (the extension's ZIP, a switch that loads its widget on every page of a device; not indexed) |
 | `wrangler.jsonc` | the Cloudflare Worker: `build/site` as static assets on tinyactors.dev and www.tinyactors.dev, whose requests the zone redirects to tinyactors.dev before the Worker runs (`mise run cloudflare`: the redirect, Always Use HTTPS and HSTS) |
@@ -57,7 +60,7 @@ path the sitemap has held, and the old paths of what moved; nothing is
 ever removed from it. `mise run test` fails when a line is neither a file
 of the build nor a redirect of `_redirects`, naming the line, and when the
 sitemap lists a path the file lacks, so a new page's path is added in the
-commit that adds the page. A page that moves gets an entry in `MOVED`
+commit that adds the page. A page that moves gets a `<moved>` in site.xml's `<redirects>`
 (`mise/website.rb`), which `_redirects` serves as a 301.
 
 `_redirects` also sends each page's path without its trailing slash
@@ -147,8 +150,8 @@ A page is a hero and sections. Each section has a heading and blocks:
   does not have. A link elsewhere is `href`, https only.
 - **No styling in content.** There is no class, colour or layout element.
   If a page needs a new kind of block, add it to the schema with its
-  meaning, then render it in `render/site.xsl`, and as Markdown in
-  `render/markdown.xsl` (the build stops at a block with no Markdown).
+  meaning, then render it in `kit/render/site.xsl`, and as Markdown in
+  `kit/render/markdown.xsl` (the build stops at a block with no Markdown).
 
 A new page goes in `content/pages/` and in `site.xml`'s `<pages>`.
 
@@ -183,7 +186,7 @@ example captions once the help carries them. A new command or option
 appears when the site builds against a new release, after the pin moves.
 `<artifact>` serves a file the binary writes (`run --schema` as
 `/cli/commands/run.schema.json`). An address that moved redirects
-(`_redirects`, `MOVED` in `mise/website.rb`).
+(`_redirects`, site.xml's `<redirects>`).
 
 The hand-written pages show sessions that ran. A how-to page's output
 is a file of `examples/cli/` with its command line in `TRANSCRIPTS`; a

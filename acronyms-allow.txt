@@ -32,10 +32,10 @@ CpuType        mise/lib/c_release/build.rb                               # llvm-
 
 # The DOM's names (Document.getElementById).
 getElementById tinyactors-core/web/**/*                                # DOM API
-getElementById website/components/*.mjs                                  # DOM API
+getElementById website/kit/components/*.mjs                                  # DOM API
 
 # scxmljs's compiled chart names its state lookup `byId` (Model.byId).
-byId           website/components/live-chart.mjs                         # scxmljs Model field
+byId           website/kit/components/live-chart.mjs                         # scxmljs Model field
 
 # The Temporal API's names (PlainDate's calendarId, Temporal.Now.timeZoneId),
 # which staticjs implements.
@@ -69,7 +69,7 @@ calendarId     staticjs-js/index.mjs                                     # Tempo
 
 # scxmljs's IOSession names a session's id `sessionId`; the website's stand-in
 # I/O processors for its diagrams read it.
-sessionId      website/components/chart.mjs                              # @tinyactors/scxmljs IOSession field
+sessionId      website/kit/components/chart.mjs                              # @tinyactors/scxmljs IOSession field
 
 # The DOM's PointerEvent names a pointer's id `pointerId`; the anthill's
 # zoom and pan track pointers by it.
@@ -120,7 +120,7 @@ Mcp                 tinyactors-support/**/*                             # MCP 20
 resourceUri            tinyactors-support/**/*                          # MCP Apps tool metadata field
 AjvJsonSchemaValidator tinyactors-support/test/**/*                     # @modelcontextprotocol/server validator class
 # The Gemini API's generationConfig field, asked for JSON by the copy read.
-responseMimeType       website/tools/copy-read.mjs                      # the Gemini API's field
+responseMimeType       website/kit/tools/copy-read.mjs                      # the Gemini API's field
 
 # experiments/corpo-oauth, kept as it ran (the maintainer, 2026-12-01): its names, many
 # mirroring OAuth/OIDC fields (client_id, redirect_uri, id_token) and its message contracts

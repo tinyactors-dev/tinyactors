@@ -3,14 +3,14 @@
 What a post of `/news/` is on disk, element by element, so that a
 program can write one: tinyactors-support's Markdown converter
 (`lib/news/`, ADR 0023, decision 3) writes exactly this. The schema
-(`schema/site.xsd`) is the authority; this document says which of its
+(`kit/schema/site.xsd`) is the authority; this document says which of its
 elements a post uses, in which order, with which limits, and how each
 comes from Markdown. A post that follows it validates and builds.
 
-The example, `test/news/hibernating-carts.xml`, is a whole post that
+The example, `kit/test/news/hibernating-carts.xml`, is a whole post that
 validates, and `mise run test` builds the site with it (never
-publishes it): its images are in `test/images/news/hibernating-carts/`
-and its author's portrait in `test/images/`. Its Markdown is at the end
+publishes it): its images are in `kit/test/images/news/hibernating-carts/`
+and its author's portrait in `kit/test/images/`. Its Markdown is at the end
 of this document.
 
 ## Where the files go
@@ -330,7 +330,7 @@ link the source of a number in the sentence that gives it.
 
 ## The example's Markdown
 
-`test/news/hibernating-carts.xml` is this note, written by
+`kit/test/news/hibernating-carts.xml` is this note, written by
 `dhamidi`, first published on 2026-12-04. Its last section's first
 paragraph is one sentence of 68 words, which no other kind of page
 allows:

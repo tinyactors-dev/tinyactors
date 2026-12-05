@@ -6,4 +6,5 @@
 
 require_relative '../website'
 
-Website.run('node', Website::ROOT.join('tools/serve.mjs'), Website::SITE, ENV.fetch('usage_port', '4321'))
+# A request the Worker answers in front of the assets (presence/routes.mjs) is answered here too.
+Website.run('node', Kit::ROOT.join('tools/serve.mjs'), Website::SITE, ENV.fetch('usage_port', '4321'), Website::PRESENCE.join('routes.mjs'))

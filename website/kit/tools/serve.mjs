@@ -2,17 +2,21 @@
 // _redirects' static rules first, a directory as its index.html, "/x" as
 // x.html when that exists, "/x" redirected to "/x/" when x/index.html
 // exists, and 404.html with a 404 for what is missing. No dependencies.
-// With TICKET_KEY set it also answers /presence/ticket as the Worker does
-// (worker.mjs), for a presence server run here (COUNTRY, default EE).
+// A site whose Worker runs code in front of its assets names a module of
+// routes, its local stand-in: `answer(path, request, response)` answers a
+// request and returns true, or returns false and leaves it to the assets
+// (tinyactors.dev's presence/routes.mjs).
 //
-//   node tools/serve.mjs build/site 4321
+//   node kit/tools/serve.mjs build/site 4321 [routes.mjs]
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { ranged } from '../range.mjs';
-import { extname, join, normalize } from 'node:path';
+import { ranged } from './range.mjs';
+import { pathToFileURL } from 'node:url';
+import { extname, join, normalize, resolve } from 'node:path';
 
-const [root = 'build/site', port = '4321'] = process.argv.slice(2);
+const [root = 'build/site', port = '4321', routes] = process.argv.slice(2);
+const local = routes ? await import(pathToFileURL(resolve(routes)).href) : null;
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -46,12 +50,7 @@ const isFile = async (path) => (await stat(path).catch(() => null))?.isFile() ??
 
 createServer(async (request, response) => {
   const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-  if (path === '/presence/ticket') {
-    if (!process.env.TICKET_KEY) return response.writeHead(503).end();
-    const { issue } = await import('../presence/ticket.mjs');
-    response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    return response.end(JSON.stringify({ ticket: await issue(process.env.TICKET_KEY, process.env.COUNTRY ?? 'EE') }));
-  }
+  if (local && (await local.answer(path, request, response))) return;
   if (path.includes('..')) {
     response.writeHead(400).end();
     return;
@@ -74,4 +73,4 @@ createServer(async (request, response) => {
   const part = ranged(await readFile(file), request.headers.range);
   response.writeHead(part.status, { 'content-type': type, ...part.headers });
   response.end(part.body ?? undefined);
-}).listen(Number(port), () => console.log(`website: http://localhost:${port}/ serves ${root}`));
+}).listen(Number(port), () => console.log(`site: http://localhost:${port}/ serves ${root}`));

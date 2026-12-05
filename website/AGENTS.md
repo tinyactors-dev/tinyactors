@@ -12,9 +12,10 @@ rules.
   of a claim, "output", "Skip to content").
 - **The schema is the vocabulary.** An element says what something *is*
   (a claim, an example, an install command), never how it looks. A new kind
-  of block goes into `schema/site.xsd` with its documentation first, then
-  into `render/site.xsl`, then into `style/site.css`, and as Markdown into
-  `render/markdown.xsl`: what an agent reads (`llms.txt`, each page's
+  of block goes into the kit's `kit/schema/site.xsd` with its documentation first, then
+  into `kit/render/site.xsl`, then into the kit's styles, and as Markdown into
+  `kit/render/markdown.xsl` (kit/README.md); what only this site has goes
+  into `schema/site.xsd`, `render/site.xsl` and `style/site.css`: what an agent reads (`llms.txt`, each page's
   `index.md`) says what the page says.
 - **Every claim has its source**, a URL a reader can open: a file in a
   public repository, a decision record, a measurement. Before writing a
@@ -101,7 +102,7 @@ rules.
   reader in a browser, and it loads `developer-voice` for how the page
   sounds.
 - **No eyebrows.** Nothing sits above a heading: the schema has no
-  element for it, and `test/invalid/eyebrow.xml` keeps it that way.
+  element for it, and `kit/test/invalid/eyebrow.xml` keeps it that way.
 - **Same thing, different words: tabs.** Content that says one thing for
   several platforms (an install command per package manager or language)
   is one element whose alternatives the page shows behind tabs, never a
@@ -110,7 +111,7 @@ rules.
   Highlighting and diagrams are the stylesheet's and the components' work,
   never the content's: a `<code>` block names its language, and an SCXML
   block read from a file gets its diagram. Browser dependencies are
-  vendored (`package.json`, `mise/website.rb` VENDOR), never loaded from a
+  vendored (`package.json`, site.xml's `<vendor>`), never loaded from a
   CDN.
 - Name SCXML and actor terms exactly (state, event, transition, actor,
   host); the root `GLOSSARY.md` defines them. The product name is
@@ -138,7 +139,7 @@ rules.
   turn into reference. Link the other need to the page that answers it,
   or write that page; never squeeze it in.
 - The published convention (the `page-kind` meta, the `rel="audience"`
-  links, the audience files and `schema/audience.xsd`) is README.md's
+  links, the audience files and `kit/schema/audience.xsd`) is README.md's
   "Audiences and page kinds": tools on other sites rely on it, so change
   it there first. Which needs a section answers is the content's
   bookkeeping (`answers`): it stays in `content/` and is never published
@@ -255,18 +256,18 @@ The home page follows the old order until it is rewritten.
 
 - `mise run test` before every commit that changes this directory. It
   validates the content, checks that the schema refuses every document in
-  `test/invalid/` by the rule its comment names, checks that the build
-  refuses each site in `test/broken-*/` with its message, builds the site, resolves every internal
+  `kit/test/invalid/` and `test/invalid/` by the rule its comment names, checks that the build
+  refuses each site in `kit/test/broken-*/` with its message, builds the site, resolves every internal
   link and anchor, and runs the examples.
-- A new refusal the schema makes gets a document in `test/invalid/` with
+- A new refusal the schema makes gets a document in `kit/test/invalid/` (the site's own elements: `test/invalid/`) with
   `expect: <rule>` in its first comment.
 - **Published URLs keep working.** `published-urls.txt` holds every path
   the sitemap has ever held, and the old paths of what moved; append
   only. `mise run test` fails on a line that is neither a file of the
-  build nor a redirect of `_redirects` (a `MOVED` entry in
-  `mise/website.rb`), naming the line, and on a path of the sitemap the
+  build nor a redirect of `_redirects` (a `<moved>` in
+  site.xml's `<redirects>`), naming the line, and on a path of the sitemap the
   file lacks: add a new page's path to it in the same commit, and give a
-  page you move a `MOVED` entry.
+  page you move a `<moved>`.
 - **What else the test checks of the build's plumbing:** each page "/x/"
   has a 301 from "/x" in `_redirects`; every namespace of the site's
   origin or its alias (www, whose names the namespaces keep) that a document names has its page (`content/site.xml`,

@@ -26,8 +26,8 @@ test('the example of news-markdown.md is the website\'s example post, byte for b
   assert.deepEqual(first.problems, []);
   assert.equal(first.xml, fixture('hibernating-carts.xml'));
   assert.equal(convert(fixture('hibernating-carts.md'), EXAMPLE).xml, first.xml);
-  // the fixture is the website's (test/news/), when the checkout has it
-  const site = new URL('../../website/test/news/hibernating-carts.xml', import.meta.url);
+  // the fixture is the website's (kit/test/news/), when the checkout has it
+  const site = new URL('../../website/kit/test/news/hibernating-carts.xml', import.meta.url);
   if (existsSync(site)) assert.equal(readFileSync(site, 'utf8'), first.xml);
   assert.deepEqual(first.images, ['cart-states.png', 'memory-by-population.png', 'carts-at-rest.jpg'], 'the mood image goes to the site too');
 });

@@ -9,7 +9,7 @@
 # reader never met ("A chat session is one chart": which chat session?)
 # reads fine to them. A reader with none of their context catches it. This
 # task builds the site, sends each page's Markdown and the descriptions of
-# the audiences it is written for to Gemini (tools/copy-read.mjs), prints
+# the audiences it is written for to Gemini (kit/tools/copy-read.mjs), prints
 # what Gemini found, and records the read in copy-reads.txt when it found
 # nothing, or with --accept and a reason. mise run test fails on a page
 # whose words changed since its last recorded read.
@@ -44,7 +44,7 @@ pages.each do |file|
   read = Dir.mktmpdir do |dir|
     path = File.join(dir, 'audiences.txt')
     File.write(path, Website.audiences_of(file))
-    out, status = Open3.capture2('mise', 'exec', '--', 'fnox', 'exec', '--', 'node', Website::ROOT.join('tools/copy-read.mjs').to_s,
+    out, status = Open3.capture2('mise', 'exec', '--', 'fnox', 'exec', '--', 'node', Kit::ROOT.join('tools/copy-read.mjs').to_s,
                                  '--page', markdown.to_s, '--audiences', path, '--model', model, chdir: Website::REPO.to_s)
     Website.fail!("copy:read: Gemini's read of #{file.basename} failed") unless status.success?
     JSON.parse(out.lines.last)
