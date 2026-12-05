@@ -6,14 +6,7 @@
 
 bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_bytes name)
 {
-    ta_bytes text = ta_tree_text(lowering, node);
-    size_t position = 0, index = 0;
-    while (position < text.length) {
-        uint32_t point;
-        if (!ta_identifier_point(text, &position, &point) || index == name.length || point != name.data[index]) return false;
-        ++index;
-    }
-    return index == name.length;
+    return ta_resolve_same_name(ta_tree_text(lowering, node), name);
 }
 
 uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
