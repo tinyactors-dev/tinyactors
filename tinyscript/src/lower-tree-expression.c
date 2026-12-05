@@ -2616,6 +2616,21 @@ static bool ta_tree_anonymous(const ta_tree_lowering *lowering, const tinyparse_
     tinyparse_tree_cursor_storage value = *pair, name;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&value);
+    /* Through parentheses around one expression (IsFunctionDefinition, 13.2.1.2): ((function () {})). */
+    while (symbol == TA_GRAMMAR_parenthesized_expression) {
+        tinyparse_tree_cursor_storage child = value;
+        uint32_t count = 0;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return false;
+        do {
+            ta_grammar_symbol inner = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child);
+            if (inner == TA_GRAMMAR_TOKEN_COMMA) return false;
+            if (inner == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || inner == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS || ta_trivia_symbol(inner))
+                continue;
+            if (count++ == 0) value = child;
+        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+        if (count != 1) return false;
+        symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&value);
+    }
     if (symbol == TA_GRAMMAR_arrow_function) return true;
     if (symbol != TA_GRAMMAR_function_expression && symbol != TA_GRAMMAR_class_expression && symbol != TA_GRAMMAR_class) return false;
     name = value;
