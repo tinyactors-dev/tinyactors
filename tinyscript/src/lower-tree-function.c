@@ -437,24 +437,116 @@ static uint32_t ta_tree_rest_array(ta_tree_lowering *lowering, uint32_t index, u
     return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY});
 }
 
-/* Whether the body's first statement is a "use strict" directive: an early error beside non-simple
- * parameters (ECMA-262 15.2.1), which the token compiler reports. */
+/* The directive an expression statement's text is, (ECMA-262 11.2.1): one string literal and an
+ * optional semicolon; an empty view when it is not one. The raw text between the quotes. */
+static ta_bytes ta_tree_directive(ta_bytes text)
+{
+    if (text.length < 2 || (text.data[0] != '"' && text.data[0] != '\'')) return (ta_bytes){0};
+    uint8_t quote = text.data[0];
+    uint32_t at = 1;
+    while (at < text.length && text.data[at] != quote) at += text.data[at] == '\\' ? 2 : 1;
+    if (at >= text.length) return (ta_bytes){0};
+    for (uint32_t rest = at + 1; rest < text.length; ++rest) {
+        uint8_t c = text.data[rest];
+        if (c != ';' && c != ' ' && c != '\t' && c != '\n' && c != '\r') return (ta_bytes){0};
+    }
+    return (ta_bytes){text.data + 1, at - 1};
+}
+
+/* Whether the body's directive prologue holds "use strict": an early error beside non-simple
+ * parameters (ECMA-262 15.2.1). */
 static bool ta_tree_strict_body(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body)
 {
     tinyparse_tree_cursor_storage child = *body;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_statement_block || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
-        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_expression_statement) return false;
-        ta_bytes text = ta_tree_text(lowering, &child);
-        return text.length >= 12 && (ta_equal((ta_bytes){text.data + 1, 10}, ta_text("use strict")));
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (ta_trivia_symbol(symbol)) continue;
+        if (symbol != TA_GRAMMAR_expression_statement) return false;
+        ta_bytes directive = ta_tree_directive(ta_tree_text(lowering, &child));
+        if (directive.data == NULL) return false;
+        if (ta_equal(directive, ta_text("use strict"))) return true;
     }
     return false;
 }
 
+/* Whether no default in the formal parameter (under the cursor) reads a name its own element
+ * declares, (a = a), ({a = a}), ([[a] = a]): that name is in its dead zone while the default runs. */
+static bool ta_tree_own_default(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *parameter)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    tinyparse_tree_cursor_storage at = *parameter;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at;
+    uint32_t depth = 0;
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_formal_parameter || symbol == TA_GRAMMAR_pattern_element || symbol == TA_GRAMMAR_pattern_property) {
+            tinyparse_tree_cursor_storage value = at;
+            if (ta_goto_field(lowering->syntax, (tinyparse_tree_cursor *)&value, TA_GRAMMAR_FIELD_value) &&
+                ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&value) != TA_GRAMMAR_pattern_element) {
+                uint32_t target = tinyparse_tree_cursor_start_byte(cursor);
+                uint32_t start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&value);
+                uint32_t end = tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&value);
+                for (uint32_t i = ta_tree_first_reference(resolved, start); i < resolved->reference_count && resolved->references[i].start < end; ++i) {
+                    uint32_t binding = resolved->references[i].binding;
+                    if (binding != TA_RESOLVE_NONE && resolved->bindings[binding].start >= target &&
+                        resolved->bindings[binding].start < start) return false;
+                }
+            }
+        }
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
+        for (;;) {
+            if (depth == 0) return true;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            tinyparse_tree_cursor_goto_parent(cursor);
+            --depth;
+        }
+    }
+}
+
+/* Whether the formal parameters (under the cursor) read the names they would read in the scope
+ * ECMA-262 10.2.11 gives them. The parameters and the body's top level are one scope here, while
+ * with expressions in the parameters the body's var and function declarations are in an
+ * environment of their own (step 28), which the parameter list does not see: a name the body
+ * declares, read from the list (a default or a closure in one), would find the outer binding, and
+ * a body's var of a parameter's name is a second binding, starting with the parameter's value. A
+ * parameter read in its own or a later parameter (from a closure called early, or directly) is
+ * in its dead zone. Each is refused, by name, until the parameters get a scope of their own. */
+static bool ta_tree_parameter_scope(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *list)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t scope = resolved->functions[lowering->function].scope;
+    for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+        if (resolved->bindings[binding].kind == TA_BIND_PARAMETER) continue;
+        for (uint32_t other = resolved->scopes[scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
+            if (resolved->bindings[other].kind == TA_BIND_PARAMETER &&
+                ta_equal(resolved->bindings[other].name, resolved->bindings[binding].name))
+                return ta_tree_unsupported(lowering, list,
+                    "a body's var of a parameter's name beside parameter expressions is not lowered yet");
+    }
+    tinyparse_tree_cursor_storage parameter = *list;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameter;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
+        for (uint32_t i = ta_tree_first_reference(resolved, start); i < resolved->reference_count && resolved->references[i].start < end; ++i) {
+            uint32_t binding = resolved->references[i].binding;
+            if (binding == TA_RESOLVE_NONE || resolved->bindings[binding].scope != scope) continue;
+            if (resolved->bindings[binding].kind != TA_BIND_PARAMETER)
+                return ta_tree_unsupported(lowering, list, "a parameter expression naming a body's declaration is not lowered yet");
+            if (resolved->bindings[binding].start > resolved->references[i].start)
+                return ta_tree_unsupported(lowering, list, "a parameter read in its dead zone is not lowered yet");
+        }
+        if (!ta_tree_own_default(lowering, &parameter))
+            return ta_tree_unsupported(lowering, list, "a parameter read in its dead zone is not lowered yet");
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
+}
+
 /* The parameters with a default, a pattern or a rest (ECMA-262 10.2.11, step 26: IteratorBindingInitialization
- * of the formals), each bound from its slot in order. A closure in the parameter list (its own
- * environment, step 28) is the token compiler's still. */
+ * of the formals), each bound from its slot in order; a closure among them is made there, and
+ * captures the parameters' cells, which the prologue made before. */
 static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
 {
     const ta_body *body_of = lowering->body;
@@ -463,7 +555,8 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
     bool forms = false;
     for (uint32_t i = 0; i < source->parameter_count; ++i) forms = forms || ta_tree_parameter_form(source, i);
     if (!forms) return true;
-    if (ta_tree_strict_body(lowering, body)) return false;
+    if (ta_tree_strict_body(lowering, body))
+        return ta_tree_early_error(lowering, body, "\"use strict\" in a function with non-simple parameters");
     tinyparse_tree_cursor_storage parameters = *body;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameters;
     while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration &&
@@ -473,10 +566,7 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
         if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters) ||
         ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameters) return false;
-    const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
-    for (uint32_t other = lowering->function + 1; other < resolved->function_count && resolved->functions[other].start < end; ++other)
-        if (resolved->functions[other].start >= start) return false;
+    if (!ta_tree_parameter_scope(lowering, &parameters)) return false;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     uint32_t index = 0;
     do {

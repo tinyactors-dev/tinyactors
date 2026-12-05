@@ -1043,3 +1043,15 @@ test "$("$binary" run --script "$scratch/logical-kinds.js")" = '42 undefined 3 5
 echo 'console.log(0 && 0 ?? true);' > "$scratch/mixed-nullish.js"
 if "$binary" run --script "$scratch/mixed-nullish.js" 2> "$scratch/mixed-nullish.err"; then exit 1; fi
 grep -q 'needs parentheses' "$scratch/mixed-nullish.err"
+# Closures in parameter defaults; a default that names another parameter.
+test "$("$binary" run tests/parameter-closures.js)" = 0
+# "use strict" beside non-simple parameters is a syntax error; the parameter scope's gaps are refused.
+printf '%s\n' 'function f(a = 1) { "use strict"; return a; }' > "$scratch/strict-defaults.js"
+if "$binary" run --script "$scratch/strict-defaults.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'strict-defaults.js:1:[0-9]*: syntax error: "use strict" in a function with non-simple parameters' "$scratch/error"
+for source in 'function f(x, g = () => x) { var x = 2; return g(); }' 'function f(g = () => y) { var y = 1; return g(); }' \
+    'function f(a = b, b) { return a; }' 'function f({ p = p }) { return p; }'; do
+    printf '%s\n' "$source" > "$scratch/parameter-scope.js"
+    if "$binary" run --script "$scratch/parameter-scope.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q 'outside the supported profile: a ' "$scratch/error"
+done

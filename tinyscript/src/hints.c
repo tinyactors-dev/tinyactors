@@ -230,16 +230,17 @@ static void ta_read_formal(const ta_source_tree *tree, const ta_syntax_node *par
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         ta_grammar_field field = ta_field(child.syntax, (const tinyparse_tree_cursor *)&child.storage);
-        if (symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_object_pattern ||
+        /* The initializer first: it may be a name itself, (a = b). */
+        if (field == TA_GRAMMAR_FIELD_value) {
+            formal->initializer = child;
+            formal->has_initializer = true;
+        } else if (symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_object_pattern ||
             symbol == TA_GRAMMAR_array_pattern) {
             if (formal->target.syntax == NULL) formal->target = child;
         } else if (symbol == TA_GRAMMAR_TOKEN_QUESTION) formal->optional = true;
         else if (symbol == TA_GRAMMAR_type_annotation) {
             formal->annotation = child;
             formal->has_annotation = true;
-        } else if (field == TA_GRAMMAR_FIELD_value) {
-            formal->initializer = child;
-            formal->has_initializer = true;
         }
     }
     (void)tree;
