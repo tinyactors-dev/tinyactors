@@ -122,6 +122,10 @@ grep -qx 'tinyscript: unsupported runtime operation: converting an object whose 
 # With the wide visitor linked (a flatMap names it), the same call converts through valueOf.
 echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }" > "$scratch/linked.js"
 test "$("$binary" run "$scratch/linked.js")" = '0'
+# JSON.stringify's library body throws a TypeError, a construction the program itself need not
+# make: its image prepares, and the call answers.
+echo 'export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }' > "$scratch/stringify.js"
+test "$("$binary" run "$scratch/stringify.js")" = '0'
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
 test "$("$binary" run tests/date.js)" = 0
 echo 'export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }' > "$scratch/date.js"
