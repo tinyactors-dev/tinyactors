@@ -205,10 +205,10 @@ typedef struct {
     tinyparse_parser *parser;
 } ta_scan_operation;
 
+/* The engine that parses. The grammars are the generated parsers' static tables, read in place:
+ * javascript_load and typescript_load hand them out and take nothing from the grant. */
 struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
-    tinyparse_grammar *javascript;
-    tinyparse_grammar *typescript;
 };
 
 static bool ta_parent_is(tinyparse_tree_cursor *cursor, const ta_syntax *syntax, ta_grammar_symbol symbol)
@@ -695,12 +695,11 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
                                              bool expression, tinyparse_parser **out, ta_tinyscript_diagnostic *diagnostic)
 {
     bool typescript = ta_typescript_source(source);
-    tinyparse_grammar **grammar = typescript ? &scanner->typescript : &scanner->javascript;
+    tinyparse_grammar *grammar = NULL;
     const ta_grammar_table *tables = typescript ? &ta_typescript_grammar : &ta_javascript_grammar;
     tinyparse_parser *parser = NULL;
-    tinyparse_result status = TINYPARSE_OK;
-    if (*grammar == NULL) status = typescript ? typescript_load(scanner->engine, grammar) : javascript_load(scanner->engine, grammar);
-    if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, *grammar, (tinyparse_string){0}, &parser);
+    tinyparse_result status = typescript ? typescript_load(scanner->engine, &grammar) : javascript_load(scanner->engine, &grammar);
+    if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
     if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"(", 1});
     ta_lexical_view view = {.invalid = SIZE_MAX};
     if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
@@ -728,11 +727,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     uint32_t offset = d && d->label_count ? d->labels[0].start_byte : 0;
     if (expression && offset) --offset;
     if (offset > source->text.length) offset = (uint32_t)source->text.length;
-    tinyparse_string fault = tinyparse_fault(scanner->engine);
-    /* tinyparse's fault for a grammar it has no room to load is "out of memory loading grammar". */
-    ta_bytes memory = ta_text("out of memory");
-    bool limit = status == TINYPARSE_OUT_OF_MEMORY || (status == TINYPARSE_INVALID && fault.length >= memory.length &&
-        ta_equal((ta_bytes){fault.pointer, memory.length}, memory));
+    bool limit = status == TINYPARSE_OUT_OF_MEMORY;
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" :
         syntax ? "unsupported token or invalid source" : "generated parser failed", 0, offset};
