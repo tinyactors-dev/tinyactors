@@ -1711,6 +1711,18 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
             ta_operator *marker = &expression.operators[expression.count - 1];
+            if (marker->kind == TA_GROUP) {
+                /* The comma operator in parentheses: the left operand's value is discarded (13.16). */
+                if (expression.wants_operand || expression.depth != marker->base + 1) {
+                    ta_error(reader, "expected an expression before the comma");
+                    return 0;
+                }
+                if (expression.types[--expression.depth] != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+                ++marker->commas; /* A group with a comma holds a value, never a Reference. */
+                ++reader->position;
+                expression.wants_operand = true;
+                continue;
+            }
             if (marker->kind == TA_FUNCTION_CALL) ta_call_argument(body, &expression, marker);
             if (marker->kind == TA_OBJECT_CALL || marker->kind == TA_METHOD_CALL || marker->kind == TA_BUILTIN_CALL || marker->kind == TA_CONSTRUCT_CALL || marker->kind == TA_VISITOR_CALL || marker->kind == TA_CONCAT_CALL || marker->kind == TA_APPLY_CALL) {
                 if (!ta_object_argument(reader, body, &expression)) return 0;

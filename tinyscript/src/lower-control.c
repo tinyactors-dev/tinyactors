@@ -633,7 +633,7 @@ static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_open_label(body, TA_OP_BLOCK);
     ta_open_label(body, TA_OP_LOOP);
     if (!ta_take(reader, ";")) {
-        if (!ta_truth(reader, body, ta_compile_expression(reader, body)) || !ta_expect(reader, ";")) return false;
+        if (!ta_truth(reader, body, ta_compile_sequence(reader, body)) || !ta_expect(reader, ";")) return false;
         ta_write_byte(&body->writer, TA_OP_I32_EQZ);
         ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
     }
@@ -724,7 +724,7 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     if (!ta_expect(reader, "(")) return false;
     ta_buffer *code = body->writer.output;
     size_t start = code->length;
-    uint8_t discriminant = ta_compile_expression(reader, body);
+    uint8_t discriminant = ta_compile_sequence(reader, body);
     if (!discriminant || !ta_expect(reader, ")") || !ta_expect(reader, "{")) return false;
     bool number = discriminant == TA_NUMBER;
     ta_reader at = *reader;
@@ -784,7 +784,7 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
             ++selector.position;
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
             if (number) ta_box_value(body, TA_NUMBER);
-            uint8_t type = ta_compile_expression(&selector, body);
+            uint8_t type = ta_compile_sequence(&selector, body);
             if (!type || selector.position != colon) return ta_error(&selector, "unsupported case selector");
             ta_box_value(body, type);
             ta_call_intrinsic(body, TA_INTRINSIC_VALUE_EQUAL);

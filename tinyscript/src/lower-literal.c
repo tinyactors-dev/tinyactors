@@ -575,7 +575,7 @@ bool ta_member_update(ta_reader *reader, ta_body *body, ta_member_update_operati
 static ta_operator *ta_update_subject(const ta_reader *reader, ta_expression *expr)
 {
     uint32_t count = expr->count, after = reader->position + 1;
-    while (count && expr->operators[count - 1].kind == TA_GROUP) {
+    while (count && expr->operators[count - 1].kind == TA_GROUP && !expr->operators[count - 1].commas) {
         if (after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) return NULL;
         --count;
         ++after;
