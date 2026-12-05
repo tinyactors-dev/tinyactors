@@ -476,7 +476,8 @@ typedef struct {
     double result_number;
     uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
-    uint32_t nonextensible_natives, pending_intrinsic, iterator_result_layout, overrides, host_buffers;
+    /* No intrinsic pends at rest (its readers need EFFECT or SUSPENDED): host_buffers takes its place. */
+    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides;
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */

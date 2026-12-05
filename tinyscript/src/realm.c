@@ -204,7 +204,7 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .collect_below = executor->collect_below > UINT32_MAX ? UINT32_MAX : (uint32_t)executor->collect_below, .object_count = hot->object_count, .free_head = hot->free_head,
         .slot_count = executor->slot_count, .pages = executor->pages, .kept_head = executor->kept_head,
         .initializing = executor->initializing, .nonextensible_natives = executor->nonextensible_natives,
-        .pending_intrinsic = executor->pending_intrinsic, .iterator_result_layout = executor->iterator_result_layout,
+        .iterator_result_layout = executor->iterator_result_layout,
         .overrides = executor->overrides, .host_buffers = executor->host_buffers, .status = (uint8_t)hot->status, .result_type = executor->result_type,
         .flags = (uint8_t)((hot->has_read_only_fields ? TA_KEPT_READ_ONLY_FIELDS : 0) |
             (hot->has_guest_accessors ? TA_KEPT_GUEST_ACCESSORS : 0) | (executor->host_globals ? TA_KEPT_HOST_GLOBALS : 0) |
@@ -258,7 +258,6 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     executor->initializing = kept->initializing;
     executor->symbols = kept->symbols;
     executor->nonextensible_natives = kept->nonextensible_natives;
-    executor->pending_intrinsic = kept->pending_intrinsic;
     executor->resume_kind = TA_TINYSCRIPT_NEXT;
     executor->iterator_result_layout = kept->iterator_result_layout;
     executor->overrides = kept->overrides;
