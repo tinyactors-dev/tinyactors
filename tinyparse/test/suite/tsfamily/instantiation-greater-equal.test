@@ -1,0 +1,14 @@
+# A `>` right before `=` is the `>=` operator, not the end of an
+# instantiation: `[a < b, a >= b]` holds two comparisons, as tsc reads it;
+# `f<string>` before `;` is still an instantiation.
+<<<grammar
+std.typescript
+<<<input
+function compare(a: bigint, b: bigint) { return [a < b, a >= b]; }
+const parse = convert<string>;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 2 relational_expression
+out-count 1 instantiation_end
+out-absent assignment_expression

@@ -176,9 +176,11 @@
   ; identifier part, a literal or a prefix operator opens a value; `in`,
   ; `instanceof`, `as` and `satisfies` continue the expression instead. The
   ; spaces are std.javascript's but the line terminators, spelt out again
-  ; since a token cannot reference another.
+  ; since a token cannot reference another. A `>` right before `=` is the `>=`
+  ; operator, as tsc scans it: `[a < b, a >= b]` holds two comparisons.
   (token instantiation_end
-    (not (seq ">"
+    (not (choice (seq ">" "=")
+                 (seq ">"
               (repeat (choice (regex "[ \\x09\\x0B\\x0C]")
                               (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]")
                               (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")
@@ -190,7 +192,7 @@
                        (not (seq "as" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "as")
                        (not (seq "satisfies" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "satisfies"))
                      (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]")))
-                "'" "\"" "{" "[" "~" "+" "-" "<" ">" (not "!=" "!") (regex "[.][0-9]")))
+                "'" "\"" "{" "[" "~" "+" "-" "<" ">" (not "!=" "!") (regex "[.][0-9]"))))
          ">"))
   (rule type_arguments_instantiation
     (seq "<" type (repeat (seq "," type)) (optional ",") instantiation_end))

@@ -130,6 +130,9 @@ JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
+# In TypeScript, `a >= b` after `a < b` is a comparison, not an instantiation a<b, a> assigned `= b`.
+printf '%s\n' 'function compare(a: bigint, b: bigint) { return [a < b, a >= b]; }' 'console.log(compare(1n, 2n).join(), compare(3n, 3n).join());' > "$scratch/compare.ts"
+test "$("$binary" run "$scratch/compare.ts")" = 'true,false false,true'
 # A syntax error with no reason of its own names what the parser expected there, keywords as written.
 printf '%s\n' 'class Order { total( }' > "$scratch/expected.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/expected.js" 2> "$scratch/expected.err"; then exit 1; fi
