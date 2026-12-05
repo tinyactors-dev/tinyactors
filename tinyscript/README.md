@@ -545,6 +545,7 @@ the plan, so update both in one commit):
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
 | p2-async-memory | todo | Native promises: a pending promise and an async generator at QuickJS's size and speed |
 | p2-library-ahead | todo | The guest library lowered when Tinyscript is built |
+| p2-native-builtins | todo | Built-ins in C: native drivers for the ones that call guest code |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | done (1affed2c) | Classes and errors complete |
