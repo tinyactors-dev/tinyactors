@@ -42,6 +42,12 @@ for test in "$@"; do
             CanBlockIsTrue) skip=CanBlockIsTrue ;;
         esac
     done
+    for feature in $features; do
+        case $feature in
+            # A host hook (document.all) Tinyscript does not provide (d-intrinsic-families).
+            IsHTMLDDA) skip=IsHTMLDDA ;;
+        esac
+    done
     if test -n "$skip"; then
         printf '%s\tskip\t%s\t%s\t\n' "$test" "$skip" "$featurelist"
         continue

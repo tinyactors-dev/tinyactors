@@ -2,8 +2,7 @@
 # run.sh fails when a test not listed here fails or a listed test passes;
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 163 failing (runtime-error 163); most often uncaught exception: TypeError: Expected a property receiver
-annexB/built-ins/Array/from/iterator-method-emulates-undefined.js
+# annexB/built-ins: 154 failing ( run now: none; 154 not run)
 annexB/built-ins/Date/prototype/setYear/date-value-read-before-tonumber-when-date-is-invalid.js
 annexB/built-ins/Date/prototype/setYear/date-value-read-before-tonumber-when-date-is-valid.js
 annexB/built-ins/Date/prototype/setYear/year-to-number-err.js
@@ -13,7 +12,6 @@ annexB/built-ins/Function/createdynfn-html-open-comment-body.js
 annexB/built-ins/Function/createdynfn-html-open-comment-params.js
 annexB/built-ins/Function/createdynfn-no-line-terminator-html-close-comment-body.js
 annexB/built-ins/Function/createdynfn-no-line-terminator-html-close-comment-params.js
-annexB/built-ins/Object/is/emulates-undefined.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 annexB/built-ins/RegExp/legacy-accessors/index/prop-desc.js
@@ -104,18 +102,12 @@ annexB/built-ins/String/prototype/link/name.js
 annexB/built-ins/String/prototype/link/not-a-constructor.js
 annexB/built-ins/String/prototype/link/prop-desc.js
 annexB/built-ins/String/prototype/link/this-val-tostring-err.js
-annexB/built-ins/String/prototype/match/custom-matcher-emulates-undefined.js
-annexB/built-ins/String/prototype/matchAll/custom-matcher-emulates-undefined.js
-annexB/built-ins/String/prototype/replace/custom-replacer-emulates-undefined.js
-annexB/built-ins/String/prototype/replaceAll/custom-replacer-emulates-undefined.js
-annexB/built-ins/String/prototype/search/custom-searcher-emulates-undefined.js
 annexB/built-ins/String/prototype/small/B.2.3.11.js
 annexB/built-ins/String/prototype/small/length.js
 annexB/built-ins/String/prototype/small/name.js
 annexB/built-ins/String/prototype/small/not-a-constructor.js
 annexB/built-ins/String/prototype/small/prop-desc.js
 annexB/built-ins/String/prototype/small/this-val-tostring-err.js
-annexB/built-ins/String/prototype/split/custom-splitter-emulates-undefined.js
 annexB/built-ins/String/prototype/strike/B.2.3.12.js
 annexB/built-ins/String/prototype/strike/length.js
 annexB/built-ins/String/prototype/strike/name.js
@@ -157,7 +149,6 @@ annexB/built-ins/String/prototype/trimRight/length.js
 annexB/built-ins/String/prototype/trimRight/name.js
 annexB/built-ins/String/prototype/trimRight/prop-desc.js
 annexB/built-ins/String/prototype/trimRight/reference-trimEnd.js
-annexB/built-ins/TypedArrayConstructors/from/iterator-method-emulates-undefined.js
 annexB/built-ins/escape/to-primitive-err.js
 annexB/built-ins/escape/to-primitive-observe.js
 annexB/built-ins/escape/to-string-err.js
@@ -167,43 +158,17 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 36 failing (4 run now: runtime-error 4; 32 not run); most often uncaught exception: ReferenceError: Identifier is not defined
+# annexB/language: 10 failing (0 run now: none; 10 not run)
 annexB/language/comments/multi-line-html-close.js
 annexB/language/comments/single-line-html-close-asi.js
 annexB/language/comments/single-line-html-close-unicode-separators.js
 annexB/language/eval-code/direct/script-decl-lex-no-collision.js
-annexB/language/expressions/assignment/dstr/array-pattern-emulates-undefined.js
-annexB/language/expressions/assignment/dstr/object-pattern-emulates-undefined.js
-annexB/language/expressions/coalesce/emulates-undefined.js
-annexB/language/expressions/conditional/emulates-undefined.js
-annexB/language/expressions/does-not-equals/emulates-undefined.js
-annexB/language/expressions/equals/emulates-undefined.js
-annexB/language/expressions/logical-and/emulates-undefined.js
-annexB/language/expressions/logical-assignment/emulates-undefined-and.js
-annexB/language/expressions/logical-assignment/emulates-undefined-coalesce.js
-annexB/language/expressions/logical-assignment/emulates-undefined-or.js
-annexB/language/expressions/logical-not/emulates-undefined.js
-annexB/language/expressions/logical-or/emulates-undefined.js
-annexB/language/expressions/strict-does-not-equals/emulates-undefined.js
-annexB/language/expressions/strict-equals/emulates-undefined.js
 annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js
-annexB/language/expressions/typeof/emulates-undefined.js
-annexB/language/expressions/yield/star-iterable-return-emulates-undefined-throws-when-called.js
-annexB/language/expressions/yield/star-iterable-throw-emulates-undefined-throws-when-called.js
-annexB/language/statements/class/subclass/superclass-emulates-undefined.js
-annexB/language/statements/class/subclass/superclass-prototype-emulates-undefined.js
-annexB/language/statements/const/dstr/array-pattern-emulates-undefined.js
-annexB/language/statements/const/dstr/object-pattern-emulates-undefined.js
-annexB/language/statements/for-await-of/iterator-close-return-emulates-undefined-throws-when-called.js
 annexB/language/statements/for-in/const-initializer.js
 annexB/language/statements/for-in/let-initializer.js
 annexB/language/statements/for-in/strict-initializer.js
 annexB/language/statements/for-in/var-arraybindingpattern-initializer.js
 annexB/language/statements/for-in/var-objectbindingpattern-initializer.js
-annexB/language/statements/for-of/iterator-close-return-emulates-undefined-throws-when-called.js
-annexB/language/statements/function/default-parameters-emulates-undefined.js
-annexB/language/statements/if/emulated-undefined.js
-annexB/language/statements/switch/emulates-undefined.js
 
 # built-ins/AbstractModuleSource: 8 failing (runtime-error 8); most often uncaught exception: ReferenceError: $262 is not defined
 built-ins/AbstractModuleSource/length.js
