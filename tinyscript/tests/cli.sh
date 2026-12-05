@@ -1270,6 +1270,25 @@ const account = new Account();
 console.log(account.settle().join(), account.freeze());
 SOURCE
 test "$("$binary" run --script "$scratch/super-writes.js")" = '11,10 TypeError'
+# super.p ||= v, &&= v, ??= v read the base once and evaluate v only when they assign; super[k]
+# evaluates k before it reads the base (p1-lower-expressions).
+cat > "$scratch/super-logical.js" <<'SOURCE'
+class Ledger {}
+Object.assign(Ledger.prototype, { discount: 0, total: 1, note: null });
+let fees = 0;
+const fee = () => (++fees, 7);
+const replacement = { mark() { return "replaced"; } };
+class Invoice extends Ledger {
+    settle() { return [super.discount ||= fee(), super.total ||= fee(), super.total &&= fee(), super.note ??= fee(), fees]; }
+    read(key) { return super[key()](); }
+}
+const invoice = new Invoice();
+console.log(invoice.settle().join(), invoice.read(() => { Object.setPrototypeOf(Invoice.prototype, replacement); return "mark"; }));
+const prices = new Map([["sku", 3]]);
+console.log(prices.get?.("sku"), prices.missing?.("sku"));
+SOURCE
+test "$("$binary" run --script "$scratch/super-logical.js")" = '7,1,7,7,3 replaced
+3 undefined'
 # `accessor x` is an auto-accessor field, refused until it is lowered; `accessor` alone is a field's
 # name, and a block comment ends at a `*/` after other stars (p1-grammar-census).
 printf 'class Order { accessor total = 1; }\n' > "$scratch/auto-accessor.js"

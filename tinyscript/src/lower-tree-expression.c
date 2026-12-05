@@ -1277,6 +1277,40 @@ static bool ta_tree_super_assignment(ta_tree_lowering *lowering, const ta_tree_o
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC})}, 3}}));
 }
 
+/* super.p ||= v, &&= v and ??= v (13.15.2): the place set up and read once; v is evaluated and
+ * written only in the arm that assigns, whose value is v; the other arm's is the value read. */
+static bool ta_tree_super_logical(ta_tree_lowering *lowering, const ta_tree_logical_input *input,
+                                  const tinyparse_tree_cursor_storage *left)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_super_place place = {.read = true};
+    uint32_t setup = ta_tree_super_place_setup(lowering, left, &place), site = input->site;
+    uint32_t read = setup != 0 ? ta_tree_super_get(lowering, &place) : 0;
+    uint32_t assigned = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (read == 0 || assigned == UINT32_MAX || !ta_tree_operand(ir->nodes[input->right].type)) return false;
+    uint32_t value = ta_ir_box(ir, input->right, site);
+    uint32_t written = value != 0 ? ta_tree_super_set(lowering, &place, ta_ir_local_tee(ir, (ta_ir_local_tee_fields){
+        .local = assigned, .variable = TA_DYNAMIC, .value = value})) : 0;
+    if (written == 0) return false;
+    uint32_t write = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){written,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = assigned, .type = TA_DYNAMIC})}, 2}});
+    ta_tree_kept kept;
+    uint32_t first = ta_tree_keep(lowering, read, &kept), choice;
+    if (first == 0) return false;
+    if (input->symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION_EQUALS)
+        choice = ta_tree_choose(ir, &(ta_tree_choice){ta_tree_nullish(ir, first, &kept), write, ta_tree_kept_value(ir, &kept), site});
+    else {
+        uint32_t test = ta_tree_truth(lowering, first, site);
+        choice = input->symbol == TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND_EQUALS ?
+            ta_tree_choose(ir, &(ta_tree_choice){test, write, ta_tree_kept_value(ir, &kept), site}) :
+            ta_tree_choose(ir, &(ta_tree_choice){test, ta_tree_kept_value(ir, &kept), write, site});
+    }
+    if (choice == 0) return false;
+    uint32_t result = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){setup, choice}, 2}});
+    if (ta_tree_discarded(lowering)) result = ta_ir_drop(ir, (ta_ir_drop_fields){.value = result});
+    return ta_tree_push(lowering, result);
+}
+
 /* o.p = v and o.p op= v (13.15.2): the object and the key are evaluated before the value, and
  * PROPERTY_WRITE gives the value written. A compound one keeps both in temporaries for its read.
  * A property the receiver's shape lists is read with shape_read and written with shape_write at its
@@ -1289,7 +1323,9 @@ static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_
     if (values.count != 1 || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node), value = values.nodes[0];
     if (ta_tree_super_target(lowering, left))
-        return !ta_logical_opcode(opcode) && ta_tree_super_assignment(lowering, &(ta_tree_operation_input){opcode, 0, value, site}, left);
+        return ta_logical_opcode(opcode) ?
+            ta_tree_super_logical(lowering, &(ta_tree_logical_input){ta_assignment_operators[frame->state[0]].symbol, 0, value, site}, left) :
+            ta_tree_super_assignment(lowering, &(ta_tree_operation_input){opcode, 0, value, site}, left);
     ta_tree_reference member;
     if (!ta_tree_member_reference(lowering, left, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
         !ta_tree_operand(ir->nodes[member.key].type)) return false;
@@ -2096,6 +2132,13 @@ static uint32_t ta_tree_collection_method(const ta_tree_lowering *lowering, cons
     uint8_t receiver)
 {
     if (receiver != TA_MAP && receiver != TA_SET) return 0;
+    /* m.get?.(k) tests the method first: the generic call does (ta_tree_optional). */
+    tinyparse_tree_cursor_storage next = *tail;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&next)) return 0;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&next) != TA_GRAMMAR_call_tail);
+    if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&next) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&next) != TA_GRAMMAR_arguments) return 0;
     tinyparse_tree_cursor_storage property = *tail;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return 0;
     int32_t count = ta_tree_call_arguments(lowering, tail);

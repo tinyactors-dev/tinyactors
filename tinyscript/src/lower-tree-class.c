@@ -503,52 +503,23 @@ uint32_t ta_tree_home_cell(ta_tree_lowering *lowering)
         .type = TA_BOOLEAN, .arguments = {cell, 2}});
 }
 
+static uint32_t ta_class_super_setup(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail, ta_tree_super_place *place);
+
 static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_class_super_member *member)
 {
     ta_ir *ir = &lowering->ir;
-    uint32_t arity = lowering->program->arity, site = member->site;
-    if (lowering->body->generic_source == NULL || arity < 3 || arity + 3 > TA_MAX_LOCALS) return 0;
-    uint32_t this_value = ta_tree_class_this(lowering);
-    if (this_value == 0) return 0;
-    uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = member->this_local, .variable = TA_DYNAMIC, .value = this_value});
     tinyparse_tree_cursor_storage key = *member->tail;
-    uint32_t name = 0;
-    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &key)) {
-        if (ta_class_symbol_is(lowering->syntax, &key, TA_GRAMMAR_private_property_identifier))
-            return (void)ta_tree_early_error(lowering, &key, "super has no private names, super.#x"), 0;
-        if (!ta_class_symbol_is(lowering->syntax, &key, TA_GRAMMAR_identifier_name)) return 0;
-        name = ta_tree_name_string(lowering, &key);
-    } else if ((key = *member->tail, ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &key))) {
-        uint32_t height = lowering->value_count;
-        if (!ta_tree_lower(lowering, &key) || lowering->value_count != height + 1) return 0;
-        name = lowering->values[--lowering->value_count];
-    }
-    if (name == 0) return 0;
-    if (ir->nodes[name].type != TA_DYNAMIC) name = ta_ir_box(ir, name, site);
-    /* The key is evaluated before the home's prototype is read (13.3.7.1: GetSuperBase follows the
-     * expression), so super[f()] sees a prototype f changes. */
-    uint32_t key_local = ta_class_temporary(lowering, TA_DYNAMIC);
-    if (key_local == UINT32_MAX) return 0;
-    uint32_t key_kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = key_local, .variable = TA_DYNAMIC, .value = name});
-    name = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = key_local, .type = TA_DYNAMIC});
-    uint32_t handle = ta_tree_home_cell(lowering);
-    if (handle == 0) return 0;
-    uint32_t home = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
-        .arguments = {&handle, 1}});
-    uint32_t arguments[TA_MAX_LOCALS + 3];
-    arguments[0] = ta_class_undefined(ir);
-    arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_STATIC_REFLECT_GET,
-        .type = TA_DYNAMIC});
-    arguments[2] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_PROTOTYPE,
-        .type = TA_DYNAMIC, .site = site, .arguments = {&home, 1}});
-    arguments[3] = name;
-    arguments[4] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = member->this_local, .type = TA_DYNAMIC});
-    for (uint32_t index = 3; index < arity; ++index) arguments[2 + index] = ta_class_undefined(ir);
-    arguments[2 + arity] = ta_class_word(ir, 3);
-    uint32_t read = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = site, .arguments = {arguments, arity + 3}});
-    uint32_t statements[3] = {kept, key_kept, read};
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 3}});
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &key) &&
+        ta_class_symbol_is(lowering->syntax, &key, TA_GRAMMAR_private_property_identifier))
+        return (void)ta_tree_early_error(lowering, &key, "super has no private names, super.#x"), 0;
+    /* this, the key, the base, then the key converted (ta_class_super_setup); this kept for a call. */
+    ta_tree_super_place place = {.site = member->site, .read = true};
+    uint32_t setup = ta_class_super_setup(lowering, member->tail, &place);
+    uint32_t read = setup != 0 ? ta_tree_super_get(lowering, &place) : 0;
+    if (read == 0) return 0;
+    uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = member->this_local, .variable = TA_DYNAMIC,
+        .value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = place.this_local, .type = TA_DYNAMIC})});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){setup, kept, read}, 3}});
 }
 
 /* A Reflect method called through the dispatch driver with count arguments; 0 when the image's
@@ -579,22 +550,29 @@ static uint32_t ta_class_dynamic_local(ta_ir *ir, uint32_t local)
 
 uint32_t ta_tree_super_place_setup(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, ta_tree_super_place *place)
 {
-    ta_ir *ir = &lowering->ir;
-    tinyparse_tree_cursor_storage tail = *chain, only = {0}, key;
+    tinyparse_tree_cursor_storage tail = *chain, only = {0};
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
-    uint32_t tails = 0, site = ta_tree_site(lowering, chain);
-    if (lowering->body->generic_source == NULL || !tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    uint32_t tails = 0;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
     do {
         if (!ta_class_symbol_is(lowering->syntax, &tail, TA_GRAMMAR_call_tail)) continue;
         only = tail;
         ++tails;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     if (tails != 1) return 0;
-    if (lowering->body->lexical == NULL) return 0;
+    place->site = ta_tree_site(lowering, chain);
+    return ta_class_super_setup(lowering, &only, place);
+}
+
+static uint32_t ta_class_super_setup(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail, ta_tree_super_place *place)
+{
+    ta_ir *ir = &lowering->ir;
+    tinyparse_tree_cursor_storage only = *tail, key;
+    uint32_t site = place->site;
+    if (lowering->body->generic_source == NULL) return 0;
     place->this_local = ta_class_temporary(lowering, TA_DYNAMIC);
     place->base_local = ta_class_temporary(lowering, TA_DYNAMIC);
     place->key_local = ta_class_temporary(lowering, TA_DYNAMIC);
-    place->site = site;
     if (place->this_local == UINT32_MAX || place->base_local == UINT32_MAX || place->key_local == UINT32_MAX) return 0;
     /* this first (a ReferenceError before super() in a derived constructor), then the key. */
     uint32_t this_value = ta_tree_class_this(lowering), name = 0;
