@@ -149,6 +149,8 @@ bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
  * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */
 bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue);
+/* Whether the parameter at index has a default or a pattern, or is the rest: the prologue binds it. */
+bool ta_tree_parameter_form(const ta_function *source, uint32_t index);
 
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */
