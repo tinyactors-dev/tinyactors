@@ -452,6 +452,7 @@ test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
+test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
 test "$("$binary" run tests/iterator-close.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts

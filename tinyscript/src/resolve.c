@@ -794,6 +794,9 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
         if (ta_goto_field(walk->request->syntax, (tinyparse_tree_cursor *)&storage, TA_GRAMMAR_FIELD_kind))
             frame->declaration = walk->text.data[kind] == 'v' ? 1 + TA_BIND_VAR :
                 walk->text.data[kind] == 'l' ? 1 + TA_BIND_LET : 1 + TA_BIND_CONST;
+        else if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&storage) &&
+                 ta_symbol(walk->request->syntax, (tinyparse_tree_cursor *)&storage) == TA_GRAMMAR_kw_await)
+            frame->declaration = 1 + TA_BIND_CONST; /* await using, which the tree gives no kind field. */
     } else if (parent) frame->declaration = parent->declaration;
     if (view->parent == TA_GRAMMAR_variable_declarator) {
         frame->context = view->field == TA_GRAMMAR_FIELD_name ? parent->declaration : TA_CONTEXT_NONE;
