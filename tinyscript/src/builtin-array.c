@@ -1481,7 +1481,8 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_STATIC_ARRAY_FROM:
             call->route = ta_from_makes_array(receiver) &&
                 (ta_tag_kind(second.bits) != TA_VOID || ta_tag_kind(first.bits) == TA_RECORD ||
-                 (ta_tag_kind(first.bits) == TA_ARRAY && ta_has_guest_accessors(state))); /* an element may be a getter */
+                 ((ta_tag_kind(first.bits) == TA_ARRAY || ta_tag_kind(first.bits) == TA_ITERATOR) &&
+                  ta_has_guest_accessors(state))); /* an element may be a getter */
             call->list = first;
             call->callback = second;
             call->option = third;

@@ -293,8 +293,15 @@ static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap,
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
     if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
-    if (mode == TA_RETURN_ITERATION) /* An index getter that an array iterator's next() called. */
+    if (mode >= TA_RETURN_ITERATION && mode <= TA_RETURN_ENTRY_ITERATION) { /* An index getter an array iterator's step called. */
+        if (mode != TA_RETURN_ITERATION) {
+            ta_binary64 index = ta_pop_slot(state); /* Saved below the frame. */
+            if (!ta_iterator_pair(state, index.bits, value.bits)) return false;
+            value = ta_pack_value(TA_ARRAY, ta_pop(state));
+            if (mode == TA_RETURN_ENTRY) return ta_push_slot(state, value);
+        }
         return ta_iteration_result(state, value, false) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+    }
     if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */
         return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode == TA_TRAP_CONSTRUCT)

@@ -86,12 +86,12 @@ bool ta_iterator_getter(const ta_iterator *it)
     return !it->done && it->mode != TA_ITER_KEYS && ta_tag_kind(it->current) == TA_ACCESSOR;
 }
 
-bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *accessor)
+bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver, ta_index_getter *getter)
 {
-    *accessor = 0;
+    *getter = (ta_index_getter){.result = true};
     const ta_object *object = ta_tag_kind(receiver.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(receiver)) : NULL;
     ta_iterator *it = object ? object->value.iterator : NULL;
-    if (!it || it->done || it->mode != TA_ITER_VALUES || it->source == TA_REGEXPSTRING || (!it->array_like && it->source != TA_ARRAY))
+    if (!it || it->done || it->mode == TA_ITER_KEYS || it->source == TA_REGEXPSTRING || (!it->array_like && it->source != TA_ARRAY))
         return true;
     ta_binary64 source = ta_pack_value(it->source, it->receiver);
     uint64_t length, value;
@@ -99,8 +99,8 @@ bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver
     if (it->index >= length) return true;
     if (!ta_array_like_index(state, (ta_index_read){.receiver = source, .index = it->index, .getter = true}, &value)) return false;
     if (ta_tag_kind(value) != TA_ACCESSOR) return true;
-    ++it->index;
-    *accessor = value;
+    getter->accessor = value;
+    getter->index = (double)it->index++;
     return true;
 }
 
@@ -211,15 +211,12 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     ta_iterator *it = object->value.iterator;
     if (!ta_iterator_advance(state, it)) {
         if (!ta_iterator_getter(it)) return false;
+        /* An index getter (CreateArrayIterator's Get): the step takes it, and its result is the value.
+         * ta_call_native answers a guest next() before it comes here. */
         if (intrinsic != TA_INTRINSIC_ITER_STEP) return ta_unsupported(state, "an iterator's next() over an index getter");
-        if (it->mode == TA_ITER_ENTRIES) return ta_unsupported(state, "an entries iterator over an index getter");
-        /* An index getter (CreateArrayIterator's Get): the step takes it, and its result is the value. */
-        ta_binary64 accessor = {.bits = it->current};
-        ++it->index;
+        ta_index_getter getter = {.accessor = it->current, .index = (double)it->index++};
         it->current = ta_tag_prefix(TA_VOID);
-        ta_accessor_call call = {0};
-        return ta_push_slot(state, accessor) && ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) &&
-            ta_complete_access(state, &call);
+        return ta_iterator_call_getter(state, it, getter);
     }
     if (intrinsic == TA_INTRINSIC_ITER_STEP) return ta_push_slot(state, (ta_binary64){.bits = it->done ? ta_tag_prefix(0) : it->current});
     return ta_iteration_record(state, it);

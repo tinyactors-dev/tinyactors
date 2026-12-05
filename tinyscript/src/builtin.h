@@ -491,10 +491,12 @@ typedef struct {
  * when falsy, else a raw true (strict code); a construct's to a TypeError when not an object. */
 enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_TRAP_CONSTRUCT };
 /* A frame's return_mode for a setter: the value of TA_TRAP_GET, whose trap needs no conversion. */
-/* TA_RETURN_ITERATION: an index getter's frame that an array iterator's next() started; its
- * return makes the iteration result { value, done: false }. */
+/* An index getter's frame that an array iterator started: TA_RETURN_ITERATION's return (next())
+ * makes the iteration result { value, done: false }; TA_RETURN_ENTRY's (an entries step) the pair
+ * [index, value], with the index saved below the frame, and TA_RETURN_ENTRY_ITERATION's (an entries
+ * next()) the iteration result of that pair. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
-       TA_RETURN_ITERATION };
+       TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
@@ -867,9 +869,15 @@ unsigned ta_iterator_next_id(const ta_iterator *it);
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it);
 /* Whether a step that answered false stopped before an index getter, not on an error. */
 bool ta_iterator_getter(const ta_iterator *it);
-/* The next() of an array iterator whose next element is an index getter: takes the step and sets
- * *accessor to the getter's accessor, else leaves it 0 and the iterator as it was. */
-bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *accessor);
+/* An index getter an array iterator's step takes: its accessor and index, and whether the step is
+ * a next(), which answers an iteration result. */
+typedef struct { uint64_t accessor; double index; bool result; } ta_index_getter;
+/* The next() of an array iterator whose next element is an index getter: takes the step and fills
+ * *getter, else leaves its accessor 0 and the iterator as it was. */
+bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver, ta_index_getter *getter);
+/* Calls the getter a step took on a guest frame (d-native-reentry), whose return makes the step's
+ * value, the entry's pair or the iteration result (TA_RETURN_ITERATION and the entry modes). */
+bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *it, ta_index_getter getter);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);

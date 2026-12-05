@@ -553,6 +553,24 @@ static bool ta_proxy_listing_call(ta_tinyscript_executor *state, const ta_listin
     return true;
 }
 
+bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *it, ta_index_getter getter)
+{
+    bool entry = it->mode == TA_ITER_ENTRIES;
+    uint8_t mode = entry ? (getter.result ? TA_RETURN_ENTRY_ITERATION : TA_RETURN_ENTRY) :
+        getter.result ? TA_RETURN_ITERATION : TA_RETURN_PLAIN;
+    if (entry && !ta_push_slot(state, (ta_binary64){.number = getter.index})) return false;
+    uint32_t frames = state->frame_count;
+    ta_accessor_call call = {0};
+    if (!ta_push_slot(state, (ta_binary64){.bits = getter.accessor}) ||
+        !ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) || !ta_complete_access(state, &call)) return false;
+    if (state->frame_count > frames) {
+        ta_frame_top(state)->return_mode = mode;
+        return true;
+    }
+    /* An accessor without a getter reads undefined, as its frame would have returned. */
+    return mode == TA_RETURN_PLAIN || ta_trap_return(state, mode, ta_pop_slot(state));
+}
+
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t width = shape.width;
@@ -744,23 +762,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         /* An array iterator's next() meeting an index getter calls it on a guest frame, whose return
          * makes the iteration result (d-native-reentry). */
         ta_binary64 iterator = frame[0];
-        uint64_t accessor = 0;
+        ta_index_getter getter = {0};
         const ta_object *object = ta_tag_kind(iterator.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(iterator)) : NULL;
         bool own = object && ta_iterator_next_id(object->value.iterator) == id;
-        if (own && !ta_iterator_next_getter(state, iterator, &accessor)) return false;
-        if (accessor) {
-            const ta_iterator *it = object->value.iterator;
+        if (own && !ta_iterator_next_getter(state, iterator, &getter)) return false;
+        if (getter.accessor) {
             state->hot.value_count = base;
-            uint32_t frames = state->frame_count;
-            ta_accessor_call call = {0};
-            if (!ta_push_slot(state, (ta_binary64){.bits = accessor}) ||
-                !ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) || !ta_complete_access(state, &call)) return false;
-            if (state->frame_count > frames) {
-                ta_frame_top(state)->return_mode = TA_RETURN_ITERATION;
-                return true;
-            }
-            /* An accessor without a getter reads undefined. */
-            return ta_iteration_result(state, ta_pop_slot(state), false) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+            return ta_iterator_call_getter(state, object->value.iterator, getter);
         }
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR &&
