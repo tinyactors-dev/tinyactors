@@ -4435,11 +4435,11 @@ return -1;</body></method>
       <block table="native-abi" first="513" last="544" packet="p2-globals" note="d-native-block-globals"/>
       <block table="native-abi" first="545" last="552" packet="p2-bindings" note="d-native-block-bindings"/>
       <block table="native-abi" first="553" last="576" packet="p2-generators" note="taken in a147af00; recorded by d-id-blocks"/>
-      <block table="native-abi" first="577" last="608" packet="p2-async" note="taken in 84c4d5b8; recorded by d-id-blocks"/>
+      <block table="native-abi" first="577" last="608" packet="p2-async" note="taken in 84c4d5b8; recorded by d-id-blocks"/><block table="native-abi" first="609" last="672" packet="p2-async-memory" note="native promises: resolving functions, async drivers (coordinator, 2026-12-05)"/>
       <block table="native-abi" first="673" last="768" packet="p2-library" note="taken in f552cef5; recorded by d-id-blocks"/>
       <block table="native-abi" first="769" last="800" packet="p2-classes"/>
       <block table="native-abi" first="801" last="960" packet="p2-web-platform"/>
-      <block table="native-abi" first="961" last="992" packet="p2-linked-parity"/><block table="native-abi" first="993" last="1248" packet="p2-complete" note="typed arrays, ArrayBuffer, DataView (coordinator, 2026-12-05)"/>
+      <block table="native-abi" first="961" last="992" packet="p2-linked-parity"/><block table="native-abi" first="993" last="1248" packet="p2-complete" note="typed arrays, ArrayBuffer, DataView (coordinator, 2026-12-05)"/><block table="native-abi" first="1249" last="1376" packet="p2-native-builtins" note="native drivers for the callback built-ins (coordinator, 2026-12-05)"/>
       <block table="intrinsic" first="0" last="255" packet="shared" note="dense, in landing order (d-wide-ids); the first packet past 255 widens the id"/>
       <block table="opcode" first="0" last="255" packet="shared" note="in landing order; an opcode is one byte"/>
     </id-blocks>
