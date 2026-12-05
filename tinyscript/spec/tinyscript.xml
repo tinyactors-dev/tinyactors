@@ -645,8 +645,8 @@
     <member path="Array.at" status="partial" evidence="tests/array-copy.js">Relative indexing reads inherited entries and returns undefined outside the range. Accepts array-like records and UTF-16 strings. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.with" status="partial" evidence="tests/array-copy.js">Copy with a replacement at a checked relative index. Reads each other value in order and materializes holes as own undefined entries. Works on ordinary array-like receivers. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.toReversed" status="partial" evidence="tests/array-copy.js">Copy indices in reverse order into a fresh dense array. Treats holes as undefined and reads inherited entries. Proxy and accessor descriptors depend on their respective object protocols.</member>
-    <member path="Array.indexOf" status="partial" evidence="tests/array-search.js">Generic forward strict-equality search on dense or sparse arrays, ordinary array-like records and strings. Inherited indices participate, holes are skipped. Proxy and accessor descriptors depend on their respective object protocols.</member>
-    <member path="Array.lastIndexOf" status="partial" evidence="tests/array-search.js">Generic reverse strict-equality search. An absent fromIndex starts at the end and explicit undefined starts at zero. Proxy and accessor descriptors depend on their respective object protocols.</member>
+    <member path="Array.indexOf" status="partial" evidence="tests/array-search.js">Generic forward strict-equality search on dense or sparse arrays, ordinary array-like records and strings. Inherited indices participate, holes are skipped. Proxy and accessor descriptors depend on their respective object protocols. An array-like receiver, or an object fromIndex, is searched on a guest frame, so a length or fromIndex with its own valueOf converts in order.</member>
+    <member path="Array.lastIndexOf" status="partial" evidence="tests/array-search.js">Generic reverse strict-equality search. An absent fromIndex starts at the end and explicit undefined starts at zero. Proxy and accessor descriptors depend on their respective object protocols. An array-like receiver, or an object fromIndex, is searched on a guest frame, so a length or fromIndex with its own valueOf converts in order.</member>
     <member path="Array.includes" status="partial" evidence="tests/array-search.js">Generic SameValueZero search. Missing entries compare as undefined, NaN matches NaN, and signed zeros compare equal. Proxy and accessor descriptors depend on their respective object protocols.</member>
     <member path="Array.@@species" getter-name="get [Symbol.species]" status="implemented" evidence="tests/array-species.js">A configurable own accessor on the intrinsic Array constructor returns its receiver, including an inheriting subclass.</member>
     <member path="Array.forEach" prototype-length="1" status="partial" evidence="tests/array-visitors.ts">Invokes the callback on each present index in ascending order.</member>
@@ -1973,6 +1973,24 @@ const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefin
 append(state, [option, callback, p]);
 resume();
 return p;</body></method>
+    <method name="arrayIndexOf" path="Array.indexOf" native="ARRAY_INDEX_OF" result="dynamic" direct="false"><body>const n = +list.length;
+const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
+if (length === 0) return -1;
+let k = option.length &gt; 0 ? +option[0] : 0;
+k = k !== k ? 0 : (k === Infinity || k === -Infinity ? k : k - k % 1);
+if (k &gt;= length) return -1;
+if (k &lt; 0) { k = length + k; if (k &lt; 0) k = 0; }
+for (; k &lt; length; k++) if (k in list &amp;&amp; list[k] === callback) return k;
+return -1;</body></method>
+    <method name="arrayLastIndexOf" path="Array.lastIndexOf" native="ARRAY_LAST_INDEX_OF" result="dynamic" direct="false"><body>const n = +list.length;
+const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
+if (length === 0) return -1;
+let k = option.length &gt; 0 ? +option[0] : length - 1;
+k = k !== k ? 0 : (k === Infinity || k === -Infinity ? k : k - k % 1);
+if (k === -Infinity) return -1;
+if (k &gt;= 0) { if (k &gt; length - 1) k = length - 1; } else k = length + k;
+for (; k &gt;= 0; k--) if (k in list &amp;&amp; list[k] === callback) return k;
+return -1;</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>

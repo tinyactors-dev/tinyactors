@@ -1238,6 +1238,15 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count}, false)) return false;
             call->list = ta_pop_slot(state);
             return true;
+        case TA_NATIVE_ARRAY_INDEX_OF: case TA_NATIVE_ARRAY_LAST_INDEX_OF:
+            /* An array-like receiver's length, or an object fromIndex, converts with ToNumber, which can
+             * call a guest valueOf: the guest body searches; an array with a primitive fromIndex stays native. */
+            call->route = ta_tag_kind(receiver.bits) == TA_RECORD || (call->count > 1 && ta_object_type(ta_tag_kind(second.bits)));
+            if (!call->route) return true;
+            if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 3, call->count ? call->count - 1 : 0}, false))
+                return false;
+            call->option = ta_pop_slot(state);
+            return true;
         case TA_NATIVE_PROTO_NUMBER_TOFIXED: case TA_NATIVE_PROTO_NUMBER_TOPRECISION:
         case TA_NATIVE_PROTO_NUMBER_TOEXPONENTIAL:
             /* thisNumberValue comes first; then the guest body converts an object argument. */
