@@ -1,0 +1,3 @@
+# The suites wpt/run.sh runs: a name, the pinned data file (a JSON array) under build/wpt, and the
+# driver under wpt/ whose check(data, index) answers "ok" or what went wrong for one entry.
+base64 fetch/data-urls/resources/base64.json base64.js

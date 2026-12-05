@@ -294,6 +294,19 @@
   <key name="enum_declaration"><feature ref="TypeScript:Enums"/></key>
   <key name="internal_module"><feature ref="TypeScript:Runtime namespaces"/></key>
   <key name="module"><feature ref="TypeScript:Runtime namespaces"/></key>
+  <key name="@AbortController"><feature ref="web-platform:AbortController"/></key>
+  <key name="@AbortSignal"><feature ref="web-platform:AbortSignal"/></key>
+  <key name="@DOMException"><feature ref="web-platform:DOMException"/></key>
+  <key name="@Headers"><feature ref="web-platform:Headers"/></key>
+  <key name="@Request"><feature ref="web-platform:Request"/></key>
+  <key name="@Response"><feature ref="web-platform:Response"/></key>
+  <key name="@TextDecoder"><feature ref="web-platform:TextDecoder"/></key>
+  <key name="@TextEncoder"><feature ref="web-platform:TextEncoder"/></key>
+  <key name="@URL"><feature ref="web-platform:URL"/></key>
+  <key name="@URLSearchParams"><feature ref="web-platform:URLSearchParams"/></key>
+  <key name="@atob"><feature ref="web-platform:atob"/></key>
+  <key name="@btoa"><feature ref="web-platform:btoa"/></key>
+  <key name="@structuredClone"><feature ref="web-platform:structuredClone"/></key>
   <ignore name="predefined_type">part of a type annotation</ignore>
   <ignore name="type_identifier">part of a type annotation</ignore>
   <ignore name="nested_type_identifier">part of a type annotation</ignore>

@@ -74,12 +74,14 @@ typedef struct ta_join_frame {
     size_t start, after_name;
 } ta_join_frame;
 
+/* An error's name or message for Error.prototype.toString; a DOMException's come from its record. */
 static ta_binary64 ta_error_field(const ta_tinyscript_executor *state, const ta_record *record, int32_t name, int32_t fallback)
 {
     ta_key key = ta_fixed_key(name);
     ta_binary64 field;
-    if (ta_record_lookup(state, record, &key, &field.bits) && ta_tag_kind(field.bits) != TA_VOID) return field;
-    return ta_pack_value(TA_STRING, fallback);
+    if (!ta_record_lookup(state, record, &key, &field.bits) || ta_tag_kind(field.bits) == TA_VOID) return ta_pack_value(TA_STRING, fallback);
+    if (__builtin_expect(ta_tag_kind(field.bits) == TA_ACCESSOR, 0)) ta_exception_field(state, ta_pack_value(TA_RECORD, record->identity), &field);
+    return field;
 }
 
 const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_binary64 receiver)

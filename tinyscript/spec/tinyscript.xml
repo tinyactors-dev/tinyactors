@@ -351,6 +351,19 @@
     <feature name="Parameter properties and decorators" area="TypeScript" status="excluded">Implicit class initialization and decoration are outside the erasable scalar profile.</feature>
     <feature name="TSX" area="TypeScript" status="excluded">UI-specific source syntax belongs in a separate build step.</feature>
     <feature name="tsconfig and project type checking" area="TypeScript" status="excluded">The standalone compiler consumes an explicit source graph and checks the facts it needs to emit executable code. Project-wide diagnostics belong to a separate TypeScript tool.</feature>
+    <feature name="atob" area="web-platform" catalog="web/atob" global-type="function" native-length="1" status="implemented" evidence="tests/web.js">The HTML standard's atob, by Infra's forgiving-base64 decode: ASCII whitespace is ignored, padding is optional, and text that is not base64 throws a DOMException named InvalidCharacterError. The result is a string of code units 0 to 255. Tested with the Web Platform Tests' fetch/data-urls/resources/base64.json (wpt/run.sh).</feature>
+    <feature name="btoa" area="web-platform" catalog="web/btoa" global-type="function" native-length="1" status="implemented" evidence="tests/web.js">The HTML standard's btoa: a string of code units 0 to 255 as base64 with padding; a code unit above 255 throws a DOMException named InvalidCharacterError.</feature>
+    <feature name="DOMException" area="web-platform" catalog="web/DOMException" global-type="function" native-length="0" prototype-kind="record" constructible="true" status="implemented" evidence="tests/web.js">WebIDL's DOMException: a global constructor of (message, name) whose prototype inherits Error.prototype, with the getters name, message and code (the legacy code table), @@toStringTag "DOMException", and the legacy code constants on the constructor and the prototype. An instance is a branded record (Error.isError gives true): a 128-byte record holding its name and message, and a 24-byte handle slot. The web-platform built-ins throw it: atob's and btoa's InvalidCharacterError. A DOMException is not serializable yet (structuredClone does not exist).</feature>
+    <feature name="AbortController" area="web-platform" catalog="web/AbortController" global-type="function" status="planned">From the DOM standard, "Interface AbortController"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="AbortSignal" area="web-platform" catalog="web/AbortSignal" global-type="function" status="planned">From the DOM standard, "Interface AbortSignal"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="Headers" area="web-platform" catalog="web/Headers" global-type="function" status="planned">From the Fetch standard, "Headers class"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="Request" area="web-platform" catalog="web/Request" global-type="function" status="planned">From the Fetch standard, "Request class"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="Response" area="web-platform" catalog="web/Response" global-type="function" status="planned">From the Fetch standard, "Response class"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="TextDecoder" area="web-platform" catalog="web/TextDecoder" global-type="function" status="planned">From the Encoding standard, "Interface TextDecoder"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="TextEncoder" area="web-platform" catalog="web/TextEncoder" global-type="function" status="planned">From the Encoding standard, "Interface TextEncoder"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="URL" area="web-platform" catalog="web/URL" global-type="function" status="planned">From the URL standard, "URL class"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="URLSearchParams" area="web-platform" catalog="web/URLSearchParams" global-type="function" status="planned">From the URL standard, "Interface URLSearchParams"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="structuredClone" area="web-platform" catalog="web/structuredClone" global-type="function" status="planned">From the HTML standard, "structuredClone"; a built-in of d-web-platform, not built yet.</feature>
   </features>
   <member-coverage catalog="spec/mdn-surface.xml">
     <review owner="BigInt"/>
@@ -801,6 +814,10 @@
     <member path="TypedArray.byteLength" getter-name="get byteLength" status="implemented" evidence="tests/uint8array.js">The view's length in bytes.</member>
     <member path="TypedArray.byteOffset" getter-name="get byteOffset" status="implemented" evidence="tests/uint8array.js">Where a subarray's view starts in the bytes it shares; 0 otherwise.</member>
     <member path="TypedArray.length" getter-name="get length" status="implemented" evidence="tests/uint8array.js">The number of elements, the bytes' count.</member>
+    <member area="web" path="DOMException.DOMException" status="implemented" evidence="tests/web.js">new DOMException(message, name): message "" and name "Error" by default, each converted to a string; calling it without new is a TypeError.</member>
+    <member area="web" path="DOMException.name" getter-name="get name" status="implemented" evidence="tests/web.js">The name it was made with.</member>
+    <member area="web" path="DOMException.message" getter-name="get message" status="implemented" evidence="tests/web.js">The message it was made with.</member>
+    <member area="web" path="DOMException.code" getter-name="get code" status="implemented" evidence="tests/web.js">The legacy code of its name in WebIDL's names table, 0 for a name the table does not hold.</member>
   </member-coverage>
   <array-visitors>
     <species>function makeResult(list:any, length:number):any {
@@ -2169,6 +2186,7 @@ return -1;</body></method>
     <module path="src/builtin-regexp.c" layer="runtime" needs="src/builtin.h src/object.c src/prepare.c src/regexp.h src/regexp-vm.c">Built-in RegExp: the prototype, objects over their image descriptors, exec, the flag getters and toString on the backtracking engine.</module>
     <module path="src/builtin-date.c" layer="runtime" needs="src/builtin.h">Built-in Date: time values and their fields, local time through the realm's time-zone table, the constructor and the clock effect's reply, the prototype's methods, parsing and the string forms.</module>
     <module path="src/builtin-typedarray.c" layer="runtime" needs="src/builtin.h">Built-in Uint8Array over %TypedArray%: byte stores the views share, the constructor, the prototype's methods and getters, and from and of.</module>
+    <module path="src/builtin-web.c" layer="runtime" needs="src/builtin.h">Web-platform built-ins: DOMException (WebIDL) and atob and btoa (HTML, Infra's forgiving-base64).</module>
     <module path="src/builtin-symbol.c" layer="runtime" needs="src/builtin.h src/collection.c src/common.c src/object.c src/value.c">Built-in Symbol: well-known and registered symbols and symbol operations.</module>
     <module path="src/builtin-global.c" layer="runtime" needs="src/builtin.h src/builtin-number.c src/common.c src/object.c src/own-property.c src/property.c src/string.c src/value.c">The global object and bindings: globalThis, the script environment, intrinsic and original bindings, URI escapes.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the host UTF-8 boundary. URI functions reject malformed scalar escapes. Annex B escape and unescape operate on individual code units.</module>
@@ -2682,6 +2700,12 @@ return -1;</body></method>
     <entry id="825" name="GET_TYPEDARRAY_BYTELENGTH"/>
     <entry id="826" name="GET_TYPEDARRAY_BYTEOFFSET"/>
     <entry id="827" name="GET_TYPEDARRAY_LENGTH"/>
+    <entry id="828" name="GLOBAL_ATOB"/>
+    <entry id="829" name="GLOBAL_BTOA"/>
+    <entry id="830" name="GLOBAL_DOMEXCEPTION"/>
+    <entry id="831" name="GET_DOMEXCEPTION_NAME"/>
+    <entry id="832" name="GET_DOMEXCEPTION_MESSAGE"/>
+    <entry id="833" name="GET_DOMEXCEPTION_CODE"/>
     <entry id="961" name="STATIC_JSON_PARSE"/>
     <entry id="962" name="STATIC_JSON_STRINGIFY"/>
   </native-abi>

@@ -17,10 +17,10 @@
   <feature key="built-in:Array" status="partial" frequency="0.1145" projects="10" everyday-projects="10" tier="everyday" keys="@Array"/>
   <feature key="built-in:ArrayBuffer" status="planned" frequency="0.0121" projects="8" everyday-projects="2" tier="complete" keys="@ArrayBuffer"/>
   <feature key="built-in:AsyncDisposableStack" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncDisposableStack"/>
-  <feature key="built-in:AsyncFunction" status="planned" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
-  <feature key="built-in:AsyncGenerator" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGenerator"/>
-  <feature key="built-in:AsyncGeneratorFunction" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
-  <feature key="built-in:AsyncIterator" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncIterator"/>
+  <feature key="built-in:AsyncFunction" status="partial" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
+  <feature key="built-in:AsyncGenerator" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGenerator"/>
+  <feature key="built-in:AsyncGeneratorFunction" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
+  <feature key="built-in:AsyncIterator" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncIterator"/>
   <feature key="built-in:Atomics" status="planned" frequency="0.0004" projects="3" everyday-projects="0" tier="complete" keys="@Atomics"/>
   <feature key="built-in:BigInt" status="partial" frequency="0.0018" projects="6" everyday-projects="0" tier="complete" keys="@BigInt"/>
   <feature key="built-in:BigInt64Array" status="planned" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@BigInt64Array"/>
@@ -51,7 +51,7 @@
   <feature key="built-in:NaN" status="partial" frequency="0.0017" projects="6" everyday-projects="0" tier="complete" keys="@NaN"/>
   <feature key="built-in:Number" status="partial" frequency="0.0901" projects="8" everyday-projects="8" tier="everyday" keys="@Number"/>
   <feature key="built-in:Object" status="partial" frequency="0.1773" projects="10" everyday-projects="10" tier="everyday" keys="@Object"/>
-  <feature key="built-in:Promise" status="planned" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
+  <feature key="built-in:Promise" status="partial" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
   <feature key="built-in:Proxy" status="planned" frequency="0.0121" projects="9" everyday-projects="1" tier="complete" keys="@Proxy"/>
   <feature key="built-in:RangeError" status="partial" frequency="0.0037" projects="8" everyday-projects="0" tier="complete" keys="@RangeError"/>
   <feature key="built-in:ReferenceError" status="partial" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@ReferenceError"/>
@@ -65,11 +65,11 @@
   <feature key="built-in:SyntaxError" status="partial" frequency="0.0005" projects="4" everyday-projects="0" tier="complete" keys="@SyntaxError"/>
   <feature key="built-in:Temporal" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Temporal"/>
   <feature key="built-in:TypeError" status="partial" frequency="0.0171" projects="8" everyday-projects="2" tier="complete" keys="@TypeError"/>
-  <feature key="built-in:TypedArray" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray"/>
+  <feature key="built-in:TypedArray" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray"/>
   <feature key="built-in:URIError" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@URIError"/>
   <feature key="built-in:Uint16Array" status="planned" frequency="0.0003" projects="2" everyday-projects="0" tier="complete" keys="@Uint16Array"/>
   <feature key="built-in:Uint32Array" status="planned" frequency="0.0006" projects="4" everyday-projects="0" tier="complete" keys="@Uint32Array"/>
-  <feature key="built-in:Uint8Array" status="planned" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
+  <feature key="built-in:Uint8Array" status="partial" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
   <feature key="built-in:Uint8ClampedArray" status="planned" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Uint8ClampedArray"/>
   <feature key="built-in:WeakMap" status="partial" frequency="0.0196" projects="8" everyday-projects="5" tier="everyday" keys="@WeakMap"/>
   <feature key="built-in:WeakRef" status="partial" frequency="0.0015" projects="5" everyday-projects="0" tier="complete" keys="@WeakRef"/>
@@ -95,7 +95,7 @@
   <feature key="language:SCXML datamodel" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <feature key="language:Unicode identifiers" status="implemented" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <feature key="language:assignments" status="partial" frequency="0.4403" projects="10" everyday-projects="10" tier="everyday" keys="assignment_expression augmented_assignment_expression"/>
-  <feature key="language:async" status="planned" frequency="0.4791" projects="10" everyday-projects="10" tier="everyday" keys="arrow_function/async await_expression for_in_statement/await function/async function_declaration/async function_expression/async generator_function/async generator_function_declaration/async method_definition/async"/>
+  <feature key="language:async" status="partial" frequency="0.4791" projects="10" everyday-projects="10" tier="everyday" keys="arrow_function/async await_expression for_in_statement/await function/async function_declaration/async function_expression/async generator_function/async generator_function_declaration/async method_definition/async"/>
   <feature key="language:classes" status="partial" frequency="0.2103" projects="10" everyday-projects="10" tier="everyday" keys="abstract_class_declaration class class_declaration"/>
   <feature key="language:control flow" status="partial" frequency="0.8225" projects="10" everyday-projects="10" tier="everyday" keys="break_statement continue_statement do_statement for_statement if_statement return_statement while_statement"/>
   <feature key="language:dynamic import" status="planned" frequency="0.0375" projects="8" everyday-projects="3" tier="complete" keys="import"/>
@@ -166,9 +166,9 @@
   <feature key="operators:Unary_plus" status="partial" frequency="0.0021" projects="3" everyday-projects="0" tier="complete" keys="opunary+"/>
   <feature key="operators:Unsigned_right_shift" status="partial" frequency="0.0049" projects="7" everyday-projects="0" tier="complete" keys="op>>>"/>
   <feature key="operators:Unsigned_right_shift_assignment" status="partial" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="op>>>="/>
-  <feature key="operators:async_function" status="planned" frequency="0.0013" projects="5" everyday-projects="0" tier="complete" keys="function/async function_expression/async"/>
-  <feature key="operators:async_function*" status="planned" frequency="0.0015" projects="5" everyday-projects="0" tier="complete" keys="generator_function/async"/>
-  <feature key="operators:await" status="planned" frequency="0.4260" projects="10" everyday-projects="10" tier="everyday" keys="await_expression"/>
+  <feature key="operators:async_function" status="implemented" frequency="0.0013" projects="5" everyday-projects="0" tier="complete" keys="function/async function_expression/async"/>
+  <feature key="operators:async_function*" status="partial" frequency="0.0015" projects="5" everyday-projects="0" tier="complete" keys="generator_function/async"/>
+  <feature key="operators:await" status="partial" frequency="0.4260" projects="10" everyday-projects="10" tier="everyday" keys="await_expression"/>
   <feature key="operators:class" status="planned" frequency="0.0004" projects="4" everyday-projects="0" tier="complete" keys="class"/>
   <feature key="operators:delete" status="partial" frequency="0.0182" projects="8" everyday-projects="4" tier="everyday" keys="opdelete"/>
   <feature key="operators:function" status="partial" frequency="0.0197" projects="10" everyday-projects="4" tier="everyday" keys="function function_expression"/>
@@ -188,8 +188,8 @@
   <feature key="operators:yield*" status="planned" frequency="0.0086" projects="7" everyday-projects="1" tier="complete" keys="yield_expression/delegate"/>
   <feature key="statements:Empty" status="implemented" frequency="0.0374" projects="9" everyday-projects="6" tier="everyday" keys="empty_statement"/>
   <feature key="statements:Expression_statement" status="partial" frequency="0.6945" projects="10" everyday-projects="10" tier="everyday" keys="expression_statement"/>
-  <feature key="statements:async_function" status="planned" frequency="0.2014" projects="10" everyday-projects="10" tier="everyday" keys="function_declaration/async"/>
-  <feature key="statements:async_function*" status="planned" frequency="0.0040" projects="7" everyday-projects="0" tier="complete" keys="generator_function_declaration/async"/>
+  <feature key="statements:async_function" status="implemented" frequency="0.2014" projects="10" everyday-projects="10" tier="everyday" keys="function_declaration/async"/>
+  <feature key="statements:async_function*" status="partial" frequency="0.0040" projects="7" everyday-projects="0" tier="complete" keys="generator_function_declaration/async"/>
   <feature key="statements:await_using" status="planned" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <feature key="statements:block" status="partial" frequency="0.8690" projects="10" everyday-projects="10" tier="everyday" keys="statement_block"/>
   <feature key="statements:break" status="partial" frequency="0.0846" projects="10" everyday-projects="10" tier="everyday" keys="break_statement"/>
@@ -200,7 +200,7 @@
   <feature key="statements:do...while" status="partial" frequency="0.0050" projects="8" everyday-projects="0" tier="complete" keys="do_statement"/>
   <feature key="statements:export" status="partial" frequency="0.8901" projects="10" everyday-projects="10" tier="everyday" keys="export_statement"/>
   <feature key="statements:for" status="partial" frequency="0.1138" projects="9" everyday-projects="9" tier="everyday" keys="for_statement"/>
-  <feature key="statements:for-await...of" status="planned" frequency="0.0347" projects="8" everyday-projects="6" tier="everyday" keys="for_in_statement/await"/>
+  <feature key="statements:for-await...of" status="partial" frequency="0.0347" projects="8" everyday-projects="6" tier="everyday" keys="for_in_statement/await"/>
   <feature key="statements:for...in" status="planned" frequency="0.0073" projects="6" everyday-projects="1" tier="complete" keys="for_in_statement/in"/>
   <feature key="statements:for...of" status="partial" frequency="0.2884" projects="10" everyday-projects="10" tier="everyday" keys="for_in_statement/of"/>
   <feature key="statements:function" status="partial" frequency="0.6277" projects="10" everyday-projects="10" tier="everyday" keys="function_declaration"/>
@@ -217,6 +217,19 @@
   <feature key="statements:var" status="partial" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="variable_declaration"/>
   <feature key="statements:while" status="partial" frequency="0.0873" projects="9" everyday-projects="9" tier="everyday" keys="while_statement"/>
   <feature key="statements:with" status="excluded" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="with_statement"/>
+  <feature key="web-platform:AbortController" status="planned" frequency="0.0209" projects="8" everyday-projects="4" tier="everyday" keys="@AbortController"/>
+  <feature key="web-platform:AbortSignal" status="planned" frequency="0.0139" projects="8" everyday-projects="2" tier="complete" keys="@AbortSignal"/>
+  <feature key="web-platform:DOMException" status="implemented" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@DOMException"/>
+  <feature key="web-platform:Headers" status="planned" frequency="0.0078" projects="7" everyday-projects="1" tier="complete" keys="@Headers"/>
+  <feature key="web-platform:Request" status="planned" frequency="0.0063" projects="7" everyday-projects="1" tier="complete" keys="@Request"/>
+  <feature key="web-platform:Response" status="planned" frequency="0.1056" projects="10" everyday-projects="6" tier="everyday" keys="@Response"/>
+  <feature key="web-platform:TextDecoder" status="planned" frequency="0.0144" projects="7" everyday-projects="2" tier="complete" keys="@TextDecoder"/>
+  <feature key="web-platform:TextEncoder" status="planned" frequency="0.0236" projects="6" everyday-projects="3" tier="complete" keys="@TextEncoder"/>
+  <feature key="web-platform:URL" status="planned" frequency="0.1060" projects="10" everyday-projects="9" tier="everyday" keys="@URL"/>
+  <feature key="web-platform:URLSearchParams" status="planned" frequency="0.0082" projects="6" everyday-projects="1" tier="complete" keys="@URLSearchParams"/>
+  <feature key="web-platform:atob" status="implemented" frequency="0.0076" projects="8" everyday-projects="2" tier="complete" keys="@atob"/>
+  <feature key="web-platform:btoa" status="implemented" frequency="0.0045" projects="7" everyday-projects="0" tier="complete" keys="@btoa"/>
+  <feature key="web-platform:structuredClone" status="planned" frequency="0.0112" projects="7" everyday-projects="2" tier="complete" keys="@structuredClone"/>
   <member area="builtins" path="AggregateError" status="partial" claimed="false" frequency="0.0016" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>
   <member area="builtins" path="AggregateError.AggregateError" status="partial" claimed="true" frequency="0.0016" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>
   <member area="builtins" path="AggregateError.errors" status="implemented" claimed="true" frequency="0.0103" projects="8" everyday-projects="2" tier="complete" keys=".errors"/>
@@ -228,24 +241,24 @@
   <member area="builtins" path="Array.Array" status="partial" claimed="true" frequency="0.1145" projects="10" everyday-projects="10" tier="everyday" keys="@Array"/>
   <member area="builtins" path="Array.at" status="partial" claimed="true" frequency="0.0521" projects="8" everyday-projects="7" tier="everyday" keys=".at"/>
   <member area="builtins" path="Array.concat" status="partial" claimed="true" frequency="0.0099" projects="8" everyday-projects="1" tier="complete" keys=".concat"/>
-  <member area="builtins" path="Array.copyWithin" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".copyWithin"/>
+  <member area="builtins" path="Array.copyWithin" status="partial" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".copyWithin"/>
   <member area="builtins" path="Array.entries" status="partial" claimed="true" frequency="0.1025" projects="9" everyday-projects="9" tier="everyday" keys=".entries"/>
   <member area="builtins" path="Array.every" status="partial" claimed="true" frequency="0.0395" projects="9" everyday-projects="8" tier="everyday" keys=".every"/>
-  <member area="builtins" path="Array.fill" status="planned" claimed="false" frequency="0.0030" projects="7" everyday-projects="0" tier="complete" keys=".fill"/>
+  <member area="builtins" path="Array.fill" status="partial" claimed="true" frequency="0.0030" projects="7" everyday-projects="0" tier="complete" keys=".fill"/>
   <member area="builtins" path="Array.filter" status="partial" claimed="true" frequency="0.1737" projects="9" everyday-projects="9" tier="everyday" keys=".filter"/>
   <member area="builtins" path="Array.find" status="partial" claimed="true" frequency="0.0904" projects="10" everyday-projects="10" tier="everyday" keys=".find"/>
   <member area="builtins" path="Array.findIndex" status="partial" claimed="true" frequency="0.0187" projects="8" everyday-projects="3" tier="complete" keys=".findIndex"/>
   <member area="builtins" path="Array.findLast" status="partial" claimed="true" frequency="0.0034" projects="3" everyday-projects="1" tier="complete" keys=".findLast"/>
   <member area="builtins" path="Array.findLastIndex" status="partial" claimed="true" frequency="0.0020" projects="4" everyday-projects="0" tier="complete" keys=".findLastIndex"/>
-  <member area="builtins" path="Array.flat" status="planned" claimed="false" frequency="0.0051" projects="8" everyday-projects="1" tier="complete" keys=".flat"/>
-  <member area="builtins" path="Array.flatMap" status="planned" claimed="false" frequency="0.0472" projects="8" everyday-projects="8" tier="everyday" keys=".flatMap"/>
+  <member area="builtins" path="Array.flat" status="partial" claimed="true" frequency="0.0051" projects="8" everyday-projects="1" tier="complete" keys=".flat"/>
+  <member area="builtins" path="Array.flatMap" status="partial" claimed="true" frequency="0.0472" projects="8" everyday-projects="8" tier="everyday" keys=".flatMap"/>
   <member area="builtins" path="Array.forEach" status="partial" claimed="true" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
-  <member area="builtins" path="Array.from" status="planned" claimed="false" frequency="0.0270" projects="9" everyday-projects="7" tier="everyday" keys="@Array.from"/>
+  <member area="builtins" path="Array.from" status="partial" claimed="true" frequency="0.0270" projects="9" everyday-projects="7" tier="everyday" keys="@Array.from"/>
   <member area="builtins" path="Array.fromAsync" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Array.fromAsync"/>
   <member area="builtins" path="Array.includes" status="partial" claimed="true" frequency="0.1272" projects="10" everyday-projects="10" tier="everyday" keys=".includes"/>
   <member area="builtins" path="Array.indexOf" status="partial" claimed="true" frequency="0.0336" projects="8" everyday-projects="6" tier="everyday" keys=".indexOf"/>
   <member area="builtins" path="Array.isArray" status="partial" claimed="true" frequency="0.0914" projects="10" everyday-projects="10" tier="everyday" keys="@Array.isArray"/>
-  <member area="builtins" path="Array.join" status="planned" claimed="false" frequency="0.1730" projects="9" everyday-projects="9" tier="everyday" keys=".join"/>
+  <member area="builtins" path="Array.join" status="partial" claimed="true" frequency="0.1730" projects="9" everyday-projects="9" tier="everyday" keys=".join"/>
   <member area="builtins" path="Array.keys" status="partial" claimed="true" frequency="0.0891" projects="10" everyday-projects="10" tier="everyday" keys=".keys"/>
   <member area="builtins" path="Array.lastIndexOf" status="partial" claimed="true" frequency="0.0146" projects="8" everyday-projects="3" tier="complete" keys=".lastIndexOf"/>
   <member area="builtins" path="Array.length" status="partial" claimed="true" frequency="0.3497" projects="10" everyday-projects="10" tier="everyday" keys=".length"/>
@@ -255,18 +268,18 @@
   <member area="builtins" path="Array.push" status="partial" claimed="true" frequency="0.2097" projects="10" everyday-projects="10" tier="everyday" keys=".push"/>
   <member area="builtins" path="Array.reduce" status="partial" claimed="true" frequency="0.0389" projects="9" everyday-projects="7" tier="everyday" keys=".reduce"/>
   <member area="builtins" path="Array.reduceRight" status="partial" claimed="true" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".reduceRight"/>
-  <member area="builtins" path="Array.reverse" status="planned" claimed="false" frequency="0.0113" projects="8" everyday-projects="2" tier="complete" keys=".reverse"/>
-  <member area="builtins" path="Array.shift" status="planned" claimed="false" frequency="0.0190" projects="8" everyday-projects="2" tier="complete" keys=".shift"/>
-  <member area="builtins" path="Array.slice" status="planned" claimed="false" frequency="0.1711" projects="10" everyday-projects="10" tier="everyday" keys=".slice"/>
+  <member area="builtins" path="Array.reverse" status="partial" claimed="true" frequency="0.0113" projects="8" everyday-projects="2" tier="complete" keys=".reverse"/>
+  <member area="builtins" path="Array.shift" status="partial" claimed="true" frequency="0.0190" projects="8" everyday-projects="2" tier="complete" keys=".shift"/>
+  <member area="builtins" path="Array.slice" status="partial" claimed="true" frequency="0.1711" projects="10" everyday-projects="10" tier="everyday" keys=".slice"/>
   <member area="builtins" path="Array.some" status="partial" claimed="true" frequency="0.0832" projects="9" everyday-projects="9" tier="everyday" keys=".some"/>
-  <member area="builtins" path="Array.sort" status="planned" claimed="false" frequency="0.0644" projects="10" everyday-projects="9" tier="everyday" keys=".sort"/>
-  <member area="builtins" path="Array.splice" status="planned" claimed="false" frequency="0.0160" projects="8" everyday-projects="4" tier="everyday" keys=".splice"/>
-  <member area="builtins" path="Array.toLocaleString" status="planned" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
+  <member area="builtins" path="Array.sort" status="partial" claimed="true" frequency="0.0644" projects="10" everyday-projects="9" tier="everyday" keys=".sort"/>
+  <member area="builtins" path="Array.splice" status="partial" claimed="true" frequency="0.0160" projects="8" everyday-projects="4" tier="everyday" keys=".splice"/>
+  <member area="builtins" path="Array.toLocaleString" status="partial" claimed="true" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
   <member area="builtins" path="Array.toReversed" status="partial" claimed="true" frequency="0.0003" projects="1" everyday-projects="0" tier="complete" keys=".toReversed"/>
-  <member area="builtins" path="Array.toSorted" status="planned" claimed="false" frequency="0.0007" projects="1" everyday-projects="0" tier="complete" keys=".toSorted"/>
-  <member area="builtins" path="Array.toSpliced" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toSpliced"/>
-  <member area="builtins" path="Array.toString" status="planned" claimed="false" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
-  <member area="builtins" path="Array.unshift" status="planned" claimed="false" frequency="0.0067" projects="8" everyday-projects="1" tier="complete" keys=".unshift"/>
+  <member area="builtins" path="Array.toSorted" status="partial" claimed="true" frequency="0.0007" projects="1" everyday-projects="0" tier="complete" keys=".toSorted"/>
+  <member area="builtins" path="Array.toSpliced" status="partial" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toSpliced"/>
+  <member area="builtins" path="Array.toString" status="partial" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
+  <member area="builtins" path="Array.unshift" status="partial" claimed="true" frequency="0.0067" projects="8" everyday-projects="1" tier="complete" keys=".unshift"/>
   <member area="builtins" path="Array.values" status="partial" claimed="true" frequency="0.0710" projects="10" everyday-projects="9" tier="everyday" keys=".values"/>
   <member area="builtins" path="Array.with" status="partial" claimed="true" frequency="0.0015" projects="6" everyday-projects="0" tier="complete" keys=".with"/>
   <member area="builtins" path="ArrayBuffer" status="planned" claimed="false" frequency="0.0121" projects="8" everyday-projects="2" tier="complete" keys="@ArrayBuffer"/>
@@ -290,17 +303,17 @@
   <member area="builtins" path="AsyncDisposableStack.disposed" status="planned" claimed="false" frequency="0.0010" projects="4" everyday-projects="0" tier="complete" keys=".disposed"/>
   <member area="builtins" path="AsyncDisposableStack.move" status="planned" claimed="false" frequency="0.0012" projects="3" everyday-projects="0" tier="complete" keys=".move"/>
   <member area="builtins" path="AsyncDisposableStack.use" status="planned" claimed="false" frequency="0.0054" projects="7" everyday-projects="1" tier="complete" keys=".use"/>
-  <member area="builtins" path="AsyncFunction" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
-  <member area="builtins" path="AsyncFunction.AsyncFunction" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
-  <member area="builtins" path="AsyncGenerator" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGenerator"/>
-  <member area="builtins" path="AsyncGenerator.next" status="planned" claimed="false" frequency="0.0174" projects="8" everyday-projects="2" tier="complete" keys=".next"/>
-  <member area="builtins" path="AsyncGenerator.return" status="planned" claimed="false" frequency="0.0028" projects="7" everyday-projects="0" tier="complete" keys=".return"/>
-  <member area="builtins" path="AsyncGenerator.throw" status="planned" claimed="false" frequency="0.0011" projects="3" everyday-projects="0" tier="complete" keys=".throw"/>
-  <member area="builtins" path="AsyncGeneratorFunction" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
-  <member area="builtins" path="AsyncGeneratorFunction.AsyncGeneratorFunction" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
-  <member area="builtins" path="AsyncIterator" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncIterator"/>
-  <member area="builtins" path="AsyncIterator.@@asyncDispose" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@asyncDispose"/>
-  <member area="builtins" path="AsyncIterator.@@asyncIterator" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@asyncIterator"/>
+  <member area="builtins" path="AsyncFunction" status="partial" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
+  <member area="builtins" path="AsyncFunction.AsyncFunction" status="unassessed" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@AsyncFunction"/>
+  <member area="builtins" path="AsyncGenerator" status="partial" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGenerator"/>
+  <member area="builtins" path="AsyncGenerator.next" status="partial" claimed="true" frequency="0.0174" projects="8" everyday-projects="2" tier="complete" keys=".next"/>
+  <member area="builtins" path="AsyncGenerator.return" status="partial" claimed="true" frequency="0.0028" projects="7" everyday-projects="0" tier="complete" keys=".return"/>
+  <member area="builtins" path="AsyncGenerator.throw" status="partial" claimed="true" frequency="0.0011" projects="3" everyday-projects="0" tier="complete" keys=".throw"/>
+  <member area="builtins" path="AsyncGeneratorFunction" status="partial" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
+  <member area="builtins" path="AsyncGeneratorFunction.AsyncGeneratorFunction" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncGeneratorFunction"/>
+  <member area="builtins" path="AsyncIterator" status="partial" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@AsyncIterator"/>
+  <member area="builtins" path="AsyncIterator.@@asyncDispose" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@asyncDispose"/>
+  <member area="builtins" path="AsyncIterator.@@asyncIterator" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@asyncIterator"/>
   <member area="builtins" path="Atomics" status="planned" claimed="false" frequency="0.0004" projects="3" everyday-projects="0" tier="complete" keys="@Atomics"/>
   <member area="builtins" path="Atomics.Atomic_operations_on_non_shared_buffers" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".Atomic_operations_on_non_shared_buffers"/>
   <member area="builtins" path="Atomics.add" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Atomics.add"/>
@@ -367,58 +380,58 @@
   <member area="builtins" path="DataView.setUint32" status="planned" claimed="false" frequency="0.0014" projects="5" everyday-projects="0" tier="complete" keys=".setUint32"/>
   <member area="builtins" path="DataView.setUint8" status="planned" claimed="false" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".setUint8"/>
   <member area="builtins" path="Date" status="partial" claimed="false" frequency="0.1271" projects="10" everyday-projects="10" tier="everyday" keys="@Date"/>
-  <member area="builtins" path="Date.@@toPrimitive" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@toPrimitive"/>
+  <member area="builtins" path="Date.@@toPrimitive" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@toPrimitive"/>
   <member area="builtins" path="Date.Date" status="planned" claimed="false" frequency="0.1271" projects="10" everyday-projects="10" tier="everyday" keys="@Date"/>
-  <member area="builtins" path="Date.UTC" status="planned" claimed="false" frequency="0.0004" projects="4" everyday-projects="0" tier="complete" keys="@Date.UTC"/>
-  <member area="builtins" path="Date.getDate" status="planned" claimed="false" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys=".getDate"/>
-  <member area="builtins" path="Date.getDay" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getDay"/>
-  <member area="builtins" path="Date.getFullYear" status="planned" claimed="false" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys=".getFullYear"/>
-  <member area="builtins" path="Date.getHours" status="planned" claimed="false" frequency="0.0005" projects="3" everyday-projects="0" tier="complete" keys=".getHours"/>
-  <member area="builtins" path="Date.getMilliseconds" status="planned" claimed="false" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".getMilliseconds"/>
-  <member area="builtins" path="Date.getMinutes" status="planned" claimed="false" frequency="0.0005" projects="3" everyday-projects="0" tier="complete" keys=".getMinutes"/>
-  <member area="builtins" path="Date.getMonth" status="planned" claimed="false" frequency="0.0003" projects="2" everyday-projects="0" tier="complete" keys=".getMonth"/>
-  <member area="builtins" path="Date.getSeconds" status="planned" claimed="false" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys=".getSeconds"/>
-  <member area="builtins" path="Date.getTime" status="planned" claimed="false" frequency="0.0211" projects="9" everyday-projects="4" tier="everyday" keys=".getTime"/>
-  <member area="builtins" path="Date.getTimezoneOffset" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getTimezoneOffset"/>
-  <member area="builtins" path="Date.getUTCDate" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCDate"/>
-  <member area="builtins" path="Date.getUTCDay" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCDay"/>
-  <member area="builtins" path="Date.getUTCFullYear" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCFullYear"/>
-  <member area="builtins" path="Date.getUTCHours" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCHours"/>
-  <member area="builtins" path="Date.getUTCMilliseconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCMilliseconds"/>
-  <member area="builtins" path="Date.getUTCMinutes" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCMinutes"/>
-  <member area="builtins" path="Date.getUTCMonth" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCMonth"/>
-  <member area="builtins" path="Date.getUTCSeconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCSeconds"/>
-  <member area="builtins" path="Date.getYear" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getYear"/>
+  <member area="builtins" path="Date.UTC" status="implemented" claimed="true" frequency="0.0004" projects="4" everyday-projects="0" tier="complete" keys="@Date.UTC"/>
+  <member area="builtins" path="Date.getDate" status="implemented" claimed="true" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys=".getDate"/>
+  <member area="builtins" path="Date.getDay" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getDay"/>
+  <member area="builtins" path="Date.getFullYear" status="implemented" claimed="true" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys=".getFullYear"/>
+  <member area="builtins" path="Date.getHours" status="implemented" claimed="true" frequency="0.0005" projects="3" everyday-projects="0" tier="complete" keys=".getHours"/>
+  <member area="builtins" path="Date.getMilliseconds" status="implemented" claimed="true" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".getMilliseconds"/>
+  <member area="builtins" path="Date.getMinutes" status="implemented" claimed="true" frequency="0.0005" projects="3" everyday-projects="0" tier="complete" keys=".getMinutes"/>
+  <member area="builtins" path="Date.getMonth" status="implemented" claimed="true" frequency="0.0003" projects="2" everyday-projects="0" tier="complete" keys=".getMonth"/>
+  <member area="builtins" path="Date.getSeconds" status="implemented" claimed="true" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys=".getSeconds"/>
+  <member area="builtins" path="Date.getTime" status="implemented" claimed="true" frequency="0.0211" projects="9" everyday-projects="4" tier="everyday" keys=".getTime"/>
+  <member area="builtins" path="Date.getTimezoneOffset" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getTimezoneOffset"/>
+  <member area="builtins" path="Date.getUTCDate" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCDate"/>
+  <member area="builtins" path="Date.getUTCDay" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCDay"/>
+  <member area="builtins" path="Date.getUTCFullYear" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCFullYear"/>
+  <member area="builtins" path="Date.getUTCHours" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCHours"/>
+  <member area="builtins" path="Date.getUTCMilliseconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCMilliseconds"/>
+  <member area="builtins" path="Date.getUTCMinutes" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCMinutes"/>
+  <member area="builtins" path="Date.getUTCMonth" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".getUTCMonth"/>
+  <member area="builtins" path="Date.getUTCSeconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getUTCSeconds"/>
+  <member area="builtins" path="Date.getYear" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getYear"/>
   <member area="builtins" path="Date.now" status="partial" claimed="true" frequency="0.0899" projects="10" everyday-projects="9" tier="everyday" keys="@Date.now"/>
-  <member area="builtins" path="Date.parse" status="planned" claimed="false" frequency="0.0043" projects="7" everyday-projects="0" tier="complete" keys="@Date.parse"/>
-  <member area="builtins" path="Date.setDate" status="planned" claimed="false" frequency="0.0003" projects="4" everyday-projects="0" tier="complete" keys=".setDate"/>
-  <member area="builtins" path="Date.setFullYear" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setFullYear"/>
-  <member area="builtins" path="Date.setHours" status="planned" claimed="false" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".setHours"/>
-  <member area="builtins" path="Date.setMilliseconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setMilliseconds"/>
-  <member area="builtins" path="Date.setMinutes" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setMinutes"/>
-  <member area="builtins" path="Date.setMonth" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setMonth"/>
-  <member area="builtins" path="Date.setSeconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setSeconds"/>
-  <member area="builtins" path="Date.setTime" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".setTime"/>
-  <member area="builtins" path="Date.setUTCDate" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCDate"/>
-  <member area="builtins" path="Date.setUTCFullYear" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCFullYear"/>
-  <member area="builtins" path="Date.setUTCHours" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCHours"/>
-  <member area="builtins" path="Date.setUTCMilliseconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMilliseconds"/>
-  <member area="builtins" path="Date.setUTCMinutes" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMinutes"/>
-  <member area="builtins" path="Date.setUTCMonth" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMonth"/>
-  <member area="builtins" path="Date.setUTCSeconds" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCSeconds"/>
-  <member area="builtins" path="Date.setYear" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setYear"/>
-  <member area="builtins" path="Date.toDateString" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toDateString"/>
-  <member area="builtins" path="Date.toGMTString" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toGMTString"/>
-  <member area="builtins" path="Date.toISOString" status="planned" claimed="false" frequency="0.0323" projects="10" everyday-projects="7" tier="everyday" keys=".toISOString"/>
-  <member area="builtins" path="Date.toJSON" status="planned" claimed="false" frequency="0.0025" projects="6" everyday-projects="0" tier="complete" keys=".toJSON"/>
-  <member area="builtins" path="Date.toLocaleDateString" status="planned" claimed="false" frequency="0.0006" projects="3" everyday-projects="0" tier="complete" keys=".toLocaleDateString"/>
-  <member area="builtins" path="Date.toLocaleString" status="planned" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
-  <member area="builtins" path="Date.toLocaleTimeString" status="planned" claimed="false" frequency="0.0068" projects="7" everyday-projects="2" tier="complete" keys=".toLocaleTimeString"/>
-  <member area="builtins" path="Date.toString" status="planned" claimed="false" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
+  <member area="builtins" path="Date.parse" status="implemented" claimed="true" frequency="0.0043" projects="7" everyday-projects="0" tier="complete" keys="@Date.parse"/>
+  <member area="builtins" path="Date.setDate" status="implemented" claimed="true" frequency="0.0003" projects="4" everyday-projects="0" tier="complete" keys=".setDate"/>
+  <member area="builtins" path="Date.setFullYear" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setFullYear"/>
+  <member area="builtins" path="Date.setHours" status="implemented" claimed="true" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".setHours"/>
+  <member area="builtins" path="Date.setMilliseconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setMilliseconds"/>
+  <member area="builtins" path="Date.setMinutes" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setMinutes"/>
+  <member area="builtins" path="Date.setMonth" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setMonth"/>
+  <member area="builtins" path="Date.setSeconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setSeconds"/>
+  <member area="builtins" path="Date.setTime" status="implemented" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".setTime"/>
+  <member area="builtins" path="Date.setUTCDate" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCDate"/>
+  <member area="builtins" path="Date.setUTCFullYear" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCFullYear"/>
+  <member area="builtins" path="Date.setUTCHours" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCHours"/>
+  <member area="builtins" path="Date.setUTCMilliseconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMilliseconds"/>
+  <member area="builtins" path="Date.setUTCMinutes" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMinutes"/>
+  <member area="builtins" path="Date.setUTCMonth" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCMonth"/>
+  <member area="builtins" path="Date.setUTCSeconds" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setUTCSeconds"/>
+  <member area="builtins" path="Date.setYear" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".setYear"/>
+  <member area="builtins" path="Date.toDateString" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toDateString"/>
+  <member area="builtins" path="Date.toGMTString" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toGMTString"/>
+  <member area="builtins" path="Date.toISOString" status="implemented" claimed="true" frequency="0.0323" projects="10" everyday-projects="7" tier="everyday" keys=".toISOString"/>
+  <member area="builtins" path="Date.toJSON" status="implemented" claimed="true" frequency="0.0025" projects="6" everyday-projects="0" tier="complete" keys=".toJSON"/>
+  <member area="builtins" path="Date.toLocaleDateString" status="implemented" claimed="true" frequency="0.0006" projects="3" everyday-projects="0" tier="complete" keys=".toLocaleDateString"/>
+  <member area="builtins" path="Date.toLocaleString" status="implemented" claimed="true" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
+  <member area="builtins" path="Date.toLocaleTimeString" status="implemented" claimed="true" frequency="0.0068" projects="7" everyday-projects="2" tier="complete" keys=".toLocaleTimeString"/>
+  <member area="builtins" path="Date.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
   <member area="builtins" path="Date.toTemporalInstant" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toTemporalInstant"/>
-  <member area="builtins" path="Date.toTimeString" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toTimeString"/>
-  <member area="builtins" path="Date.toUTCString" status="planned" claimed="false" frequency="0.0003" projects="3" everyday-projects="0" tier="complete" keys=".toUTCString"/>
-  <member area="builtins" path="Date.valueOf" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".valueOf"/>
+  <member area="builtins" path="Date.toTimeString" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toTimeString"/>
+  <member area="builtins" path="Date.toUTCString" status="implemented" claimed="true" frequency="0.0003" projects="3" everyday-projects="0" tier="complete" keys=".toUTCString"/>
+  <member area="builtins" path="Date.valueOf" status="implemented" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".valueOf"/>
   <member area="builtins" path="DisposableStack" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@DisposableStack"/>
   <member area="builtins" path="DisposableStack.@@dispose" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@dispose"/>
   <member area="builtins" path="DisposableStack.DisposableStack" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@DisposableStack"/>
@@ -469,9 +482,9 @@
   <member area="builtins" path="Function.name" status="unassessed" claimed="false" frequency="0.1992" projects="10" everyday-projects="10" tier="everyday" keys=".name"/>
   <member area="builtins" path="Function.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
   <member area="builtins" path="Generator" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Generator"/>
-  <member area="builtins" path="Generator.next" status="planned" claimed="false" frequency="0.0174" projects="8" everyday-projects="2" tier="complete" keys=".next"/>
-  <member area="builtins" path="Generator.return" status="planned" claimed="false" frequency="0.0028" projects="7" everyday-projects="0" tier="complete" keys=".return"/>
-  <member area="builtins" path="Generator.throw" status="planned" claimed="false" frequency="0.0011" projects="3" everyday-projects="0" tier="complete" keys=".throw"/>
+  <member area="builtins" path="Generator.next" status="partial" claimed="true" frequency="0.0174" projects="8" everyday-projects="2" tier="complete" keys=".next"/>
+  <member area="builtins" path="Generator.return" status="partial" claimed="true" frequency="0.0028" projects="7" everyday-projects="0" tier="complete" keys=".return"/>
+  <member area="builtins" path="Generator.throw" status="partial" claimed="true" frequency="0.0011" projects="3" everyday-projects="0" tier="complete" keys=".throw"/>
   <member area="builtins" path="GeneratorFunction" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@GeneratorFunction"/>
   <member area="builtins" path="GeneratorFunction.GeneratorFunction" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@GeneratorFunction"/>
   <member area="builtins" path="Infinity" status="partial" claimed="false" frequency="0.0151" projects="8" everyday-projects="3" tier="complete" keys="@Infinity"/>
@@ -588,26 +601,26 @@
   <member area="builtins" path="Iterator.zip" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Iterator.zip"/>
   <member area="builtins" path="Iterator.zipKeyed" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Iterator.zipKeyed"/>
   <member area="builtins" path="JSON" status="partial" claimed="false" frequency="0.2469" projects="10" everyday-projects="10" tier="everyday" keys="@JSON"/>
-  <member area="builtins" path="JSON.isRawJSON" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@JSON.isRawJSON"/>
+  <member area="builtins" path="JSON.isRawJSON" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@JSON.isRawJSON"/>
   <member area="builtins" path="JSON.json_superset" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".json_superset"/>
   <member area="builtins" path="JSON.parse" status="partial" claimed="true" frequency="0.1043" projects="10" everyday-projects="9" tier="everyday" keys="@JSON.parse"/>
-  <member area="builtins" path="JSON.rawJSON" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@JSON.rawJSON"/>
+  <member area="builtins" path="JSON.rawJSON" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@JSON.rawJSON"/>
   <member area="builtins" path="JSON.stringify" status="partial" claimed="true" frequency="0.2208" projects="10" everyday-projects="10" tier="everyday" keys="@JSON.stringify"/>
   <member area="builtins" path="JSON.stringify.well_formed_stringify" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="builtins" path="Map" status="partial" claimed="false" frequency="0.1420" projects="10" everyday-projects="10" tier="everyday" keys="@Map"/>
   <member area="builtins" path="Map.@@iterator" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@iterator"/>
-  <member area="builtins" path="Map.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
+  <member area="builtins" path="Map.@@species" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
   <member area="builtins" path="Map.Map" status="partial" claimed="true" frequency="0.1420" projects="10" everyday-projects="10" tier="everyday" keys="@Map"/>
   <member area="builtins" path="Map.Map.iterable_allowed" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="builtins" path="Map.Map.null_allowed" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="builtins" path="Map.clear" status="partial" claimed="true" frequency="0.0269" projects="9" everyday-projects="5" tier="everyday" keys=".clear"/>
   <member area="builtins" path="Map.delete" status="partial" claimed="true" frequency="0.0858" projects="10" everyday-projects="9" tier="everyday" keys=".delete"/>
   <member area="builtins" path="Map.entries" status="implemented" claimed="true" frequency="0.1025" projects="9" everyday-projects="9" tier="everyday" keys=".entries"/>
-  <member area="builtins" path="Map.forEach" status="planned" claimed="false" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
+  <member area="builtins" path="Map.forEach" status="partial" claimed="true" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
   <member area="builtins" path="Map.get" status="partial" claimed="true" frequency="0.2088" projects="10" everyday-projects="10" tier="everyday" keys=".get"/>
-  <member area="builtins" path="Map.getOrInsert" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getOrInsert"/>
-  <member area="builtins" path="Map.getOrInsertComputed" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getOrInsertComputed"/>
-  <member area="builtins" path="Map.groupBy" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Map.groupBy"/>
+  <member area="builtins" path="Map.getOrInsert" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getOrInsert"/>
+  <member area="builtins" path="Map.getOrInsertComputed" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".getOrInsertComputed"/>
+  <member area="builtins" path="Map.groupBy" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Map.groupBy"/>
   <member area="builtins" path="Map.has" status="partial" claimed="true" frequency="0.1495" projects="10" everyday-projects="10" tier="everyday" keys=".has"/>
   <member area="builtins" path="Map.key_equality_for_zeros" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".key_equality_for_zeros"/>
   <member area="builtins" path="Map.keys" status="implemented" claimed="true" frequency="0.0891" projects="10" everyday-projects="10" tier="everyday" keys=".keys"/>
@@ -624,41 +637,41 @@
   <member area="builtins" path="Math.SQRT1_2" status="implemented" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.SQRT1_2"/>
   <member area="builtins" path="Math.SQRT2" status="implemented" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.SQRT2"/>
   <member area="builtins" path="Math.abs" status="partial" claimed="true" frequency="0.0070" projects="8" everyday-projects="0" tier="complete" keys="@Math.abs"/>
-  <member area="builtins" path="Math.acos" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.acos"/>
-  <member area="builtins" path="Math.acosh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.acosh"/>
-  <member area="builtins" path="Math.asin" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.asin"/>
-  <member area="builtins" path="Math.asinh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.asinh"/>
-  <member area="builtins" path="Math.atan" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.atan"/>
-  <member area="builtins" path="Math.atan2" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.atan2"/>
-  <member area="builtins" path="Math.atanh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.atanh"/>
-  <member area="builtins" path="Math.cbrt" status="planned" claimed="false" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.cbrt"/>
+  <member area="builtins" path="Math.acos" status="partial" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.acos"/>
+  <member area="builtins" path="Math.acosh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.acosh"/>
+  <member area="builtins" path="Math.asin" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.asin"/>
+  <member area="builtins" path="Math.asinh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.asinh"/>
+  <member area="builtins" path="Math.atan" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.atan"/>
+  <member area="builtins" path="Math.atan2" status="partial" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.atan2"/>
+  <member area="builtins" path="Math.atanh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.atanh"/>
+  <member area="builtins" path="Math.cbrt" status="partial" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.cbrt"/>
   <member area="builtins" path="Math.ceil" status="partial" claimed="true" frequency="0.0117" projects="8" everyday-projects="2" tier="complete" keys="@Math.ceil"/>
   <member area="builtins" path="Math.clz32" status="partial" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.clz32"/>
-  <member area="builtins" path="Math.cos" status="planned" claimed="false" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@Math.cos"/>
-  <member area="builtins" path="Math.cosh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.cosh"/>
-  <member area="builtins" path="Math.exp" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Math.exp"/>
-  <member area="builtins" path="Math.expm1" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.expm1"/>
+  <member area="builtins" path="Math.cos" status="partial" claimed="true" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@Math.cos"/>
+  <member area="builtins" path="Math.cosh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.cosh"/>
+  <member area="builtins" path="Math.exp" status="partial" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Math.exp"/>
+  <member area="builtins" path="Math.expm1" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.expm1"/>
   <member area="builtins" path="Math.f16round" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.f16round"/>
   <member area="builtins" path="Math.floor" status="partial" claimed="true" frequency="0.0430" projects="9" everyday-projects="8" tier="everyday" keys="@Math.floor"/>
   <member area="builtins" path="Math.fround" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.fround"/>
-  <member area="builtins" path="Math.hypot" status="planned" claimed="false" frequency="0.0004" projects="1" everyday-projects="0" tier="complete" keys="@Math.hypot"/>
+  <member area="builtins" path="Math.hypot" status="partial" claimed="true" frequency="0.0004" projects="1" everyday-projects="0" tier="complete" keys="@Math.hypot"/>
   <member area="builtins" path="Math.imul" status="partial" claimed="true" frequency="0.0020" projects="6" everyday-projects="0" tier="complete" keys="@Math.imul"/>
-  <member area="builtins" path="Math.log" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.log"/>
-  <member area="builtins" path="Math.log10" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Math.log10"/>
-  <member area="builtins" path="Math.log1p" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.log1p"/>
-  <member area="builtins" path="Math.log2" status="planned" claimed="false" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@Math.log2"/>
+  <member area="builtins" path="Math.log" status="partial" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys="@Math.log"/>
+  <member area="builtins" path="Math.log10" status="partial" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Math.log10"/>
+  <member area="builtins" path="Math.log1p" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.log1p"/>
+  <member area="builtins" path="Math.log2" status="partial" claimed="true" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@Math.log2"/>
   <member area="builtins" path="Math.max" status="partial" claimed="true" frequency="0.0586" projects="8" everyday-projects="7" tier="everyday" keys="@Math.max"/>
   <member area="builtins" path="Math.min" status="partial" claimed="true" frequency="0.0562" projects="10" everyday-projects="9" tier="everyday" keys="@Math.min"/>
   <member area="builtins" path="Math.pow" status="partial" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.pow"/>
   <member area="builtins" path="Math.random" status="implemented" claimed="true" frequency="0.0250" projects="9" everyday-projects="5" tier="everyday" keys="@Math.random"/>
   <member area="builtins" path="Math.round" status="partial" claimed="true" frequency="0.0242" projects="8" everyday-projects="4" tier="everyday" keys="@Math.round"/>
   <member area="builtins" path="Math.sign" status="partial" claimed="true" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@Math.sign"/>
-  <member area="builtins" path="Math.sin" status="planned" claimed="false" frequency="0.0004" projects="2" everyday-projects="0" tier="complete" keys="@Math.sin"/>
-  <member area="builtins" path="Math.sinh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.sinh"/>
+  <member area="builtins" path="Math.sin" status="partial" claimed="true" frequency="0.0004" projects="2" everyday-projects="0" tier="complete" keys="@Math.sin"/>
+  <member area="builtins" path="Math.sinh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.sinh"/>
   <member area="builtins" path="Math.sqrt" status="partial" claimed="true" frequency="0.0014" projects="4" everyday-projects="0" tier="complete" keys="@Math.sqrt"/>
-  <member area="builtins" path="Math.sumPrecise" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.sumPrecise"/>
-  <member area="builtins" path="Math.tan" status="planned" claimed="false" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.tan"/>
-  <member area="builtins" path="Math.tanh" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.tanh"/>
+  <member area="builtins" path="Math.sumPrecise" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.sumPrecise"/>
+  <member area="builtins" path="Math.tan" status="partial" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys="@Math.tan"/>
+  <member area="builtins" path="Math.tanh" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Math.tanh"/>
   <member area="builtins" path="Math.trunc" status="partial" claimed="true" frequency="0.0011" projects="5" everyday-projects="0" tier="complete" keys="@Math.trunc"/>
   <member area="builtins" path="NaN" status="partial" claimed="false" frequency="0.0017" projects="6" everyday-projects="0" tier="complete" keys="@NaN"/>
   <member area="builtins" path="Number" status="partial" claimed="false" frequency="0.0901" projects="8" everyday-projects="8" tier="everyday" keys="@Number"/>
@@ -679,7 +692,7 @@
   <member area="builtins" path="Number.parseInt" status="implemented" claimed="false" frequency="0.0058" projects="8" everyday-projects="1" tier="complete" keys="@Number.parseInt"/>
   <member area="builtins" path="Number.toExponential" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toExponential"/>
   <member area="builtins" path="Number.toFixed" status="implemented" claimed="true" frequency="0.0187" projects="8" everyday-projects="4" tier="everyday" keys=".toFixed"/>
-  <member area="builtins" path="Number.toLocaleString" status="planned" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
+  <member area="builtins" path="Number.toLocaleString" status="implemented" claimed="true" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
   <member area="builtins" path="Number.toPrecision" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toPrecision"/>
   <member area="builtins" path="Number.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
   <member area="builtins" path="Number.valueOf" status="implemented" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".valueOf"/>
@@ -694,13 +707,13 @@
   <member area="builtins" path="Object.defineSetter" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".defineSetter"/>
   <member area="builtins" path="Object.entries" status="partial" claimed="true" frequency="0.0776" projects="8" everyday-projects="8" tier="everyday" keys="@Object.entries"/>
   <member area="builtins" path="Object.freeze" status="partial" claimed="true" frequency="0.0089" projects="6" everyday-projects="1" tier="complete" keys="@Object.freeze"/>
-  <member area="builtins" path="Object.fromEntries" status="planned" claimed="false" frequency="0.0423" projects="9" everyday-projects="7" tier="everyday" keys="@Object.fromEntries"/>
+  <member area="builtins" path="Object.fromEntries" status="partial" claimed="true" frequency="0.0423" projects="9" everyday-projects="7" tier="everyday" keys="@Object.fromEntries"/>
   <member area="builtins" path="Object.getOwnPropertyDescriptor" status="implemented" claimed="true" frequency="0.0085" projects="7" everyday-projects="1" tier="complete" keys="@Object.getOwnPropertyDescriptor"/>
   <member area="builtins" path="Object.getOwnPropertyDescriptors" status="implemented" claimed="true" frequency="0.0009" projects="5" everyday-projects="0" tier="complete" keys="@Object.getOwnPropertyDescriptors"/>
   <member area="builtins" path="Object.getOwnPropertyNames" status="partial" claimed="true" frequency="0.0013" projects="3" everyday-projects="0" tier="complete" keys="@Object.getOwnPropertyNames"/>
   <member area="builtins" path="Object.getOwnPropertySymbols" status="partial" claimed="true" frequency="0.0012" projects="5" everyday-projects="0" tier="complete" keys="@Object.getOwnPropertySymbols"/>
   <member area="builtins" path="Object.getPrototypeOf" status="partial" claimed="true" frequency="0.0124" projects="8" everyday-projects="2" tier="complete" keys="@Object.getPrototypeOf"/>
-  <member area="builtins" path="Object.groupBy" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Object.groupBy"/>
+  <member area="builtins" path="Object.groupBy" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Object.groupBy"/>
   <member area="builtins" path="Object.hasOwn" status="partial" claimed="true" frequency="0.0140" projects="8" everyday-projects="3" tier="complete" keys="@Object.hasOwn"/>
   <member area="builtins" path="Object.hasOwnProperty" status="partial" claimed="true" frequency="0.0035" projects="6" everyday-projects="0" tier="complete" keys=".hasOwnProperty"/>
   <member area="builtins" path="Object.is" status="implemented" claimed="true" frequency="0.0042" projects="5" everyday-projects="1" tier="complete" keys="@Object.is"/>
@@ -716,27 +729,27 @@
   <member area="builtins" path="Object.proto" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".proto"/>
   <member area="builtins" path="Object.seal" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Object.seal"/>
   <member area="builtins" path="Object.setPrototypeOf" status="partial" claimed="true" frequency="0.0005" projects="3" everyday-projects="0" tier="complete" keys="@Object.setPrototypeOf"/>
-  <member area="builtins" path="Object.toLocaleString" status="planned" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
+  <member area="builtins" path="Object.toLocaleString" status="partial" claimed="true" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
   <member area="builtins" path="Object.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
   <member area="builtins" path="Object.valueOf" status="partial" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".valueOf"/>
   <member area="builtins" path="Object.values" status="partial" claimed="true" frequency="0.0375" projects="10" everyday-projects="6" tier="everyday" keys="@Object.values"/>
-  <member area="builtins" path="Promise" status="planned" claimed="false" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
-  <member area="builtins" path="Promise.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
-  <member area="builtins" path="Promise.Promise" status="planned" claimed="false" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
-  <member area="builtins" path="Promise.all" status="planned" claimed="false" frequency="0.0378" projects="8" everyday-projects="6" tier="everyday" keys="@Promise.all"/>
-  <member area="builtins" path="Promise.allKeyed" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.allKeyed"/>
-  <member area="builtins" path="Promise.allSettled" status="planned" claimed="false" frequency="0.0059" projects="8" everyday-projects="1" tier="complete" keys="@Promise.allSettled"/>
-  <member area="builtins" path="Promise.allSettledKeyed" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.allSettledKeyed"/>
-  <member area="builtins" path="Promise.any" status="planned" claimed="false" frequency="0.0004" projects="1" everyday-projects="0" tier="complete" keys="@Promise.any"/>
-  <member area="builtins" path="Promise.catch" status="planned" claimed="false" frequency="0.1118" projects="9" everyday-projects="9" tier="everyday" keys=".catch"/>
-  <member area="builtins" path="Promise.finally" status="planned" claimed="false" frequency="0.0159" projects="8" everyday-projects="4" tier="everyday" keys=".finally"/>
-  <member area="builtins" path="Promise.incumbent_settings_object_tracking" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".incumbent_settings_object_tracking"/>
-  <member area="builtins" path="Promise.race" status="planned" claimed="false" frequency="0.0134" projects="8" everyday-projects="3" tier="complete" keys="@Promise.race"/>
-  <member area="builtins" path="Promise.reject" status="planned" claimed="false" frequency="0.0091" projects="8" everyday-projects="1" tier="complete" keys="@Promise.reject"/>
-  <member area="builtins" path="Promise.resolve" status="planned" claimed="false" frequency="0.0482" projects="9" everyday-projects="7" tier="everyday" keys="@Promise.resolve"/>
-  <member area="builtins" path="Promise.then" status="planned" claimed="false" frequency="0.0708" projects="9" everyday-projects="8" tier="everyday" keys=".then"/>
-  <member area="builtins" path="Promise.try" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.try"/>
-  <member area="builtins" path="Promise.withResolvers" status="planned" claimed="false" frequency="0.0021" projects="1" everyday-projects="1" tier="complete" keys=".withResolvers @Promise.withResolvers"/>
+  <member area="builtins" path="Promise" status="partial" claimed="false" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
+  <member area="builtins" path="Promise.@@species" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
+  <member area="builtins" path="Promise.Promise" status="unassessed" claimed="false" frequency="0.1438" projects="9" everyday-projects="9" tier="everyday" keys="@Promise"/>
+  <member area="builtins" path="Promise.all" status="partial" claimed="true" frequency="0.0378" projects="8" everyday-projects="6" tier="everyday" keys="@Promise.all"/>
+  <member area="builtins" path="Promise.allKeyed" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.allKeyed"/>
+  <member area="builtins" path="Promise.allSettled" status="partial" claimed="true" frequency="0.0059" projects="8" everyday-projects="1" tier="complete" keys="@Promise.allSettled"/>
+  <member area="builtins" path="Promise.allSettledKeyed" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.allSettledKeyed"/>
+  <member area="builtins" path="Promise.any" status="partial" claimed="true" frequency="0.0004" projects="1" everyday-projects="0" tier="complete" keys="@Promise.any"/>
+  <member area="builtins" path="Promise.catch" status="partial" claimed="true" frequency="0.1118" projects="9" everyday-projects="9" tier="everyday" keys=".catch"/>
+  <member area="builtins" path="Promise.finally" status="partial" claimed="true" frequency="0.0159" projects="8" everyday-projects="4" tier="everyday" keys=".finally"/>
+  <member area="builtins" path="Promise.incumbent_settings_object_tracking" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".incumbent_settings_object_tracking"/>
+  <member area="builtins" path="Promise.race" status="partial" claimed="true" frequency="0.0134" projects="8" everyday-projects="3" tier="complete" keys="@Promise.race"/>
+  <member area="builtins" path="Promise.reject" status="partial" claimed="true" frequency="0.0091" projects="8" everyday-projects="1" tier="complete" keys="@Promise.reject"/>
+  <member area="builtins" path="Promise.resolve" status="partial" claimed="true" frequency="0.0482" projects="9" everyday-projects="7" tier="everyday" keys="@Promise.resolve"/>
+  <member area="builtins" path="Promise.then" status="partial" claimed="true" frequency="0.0708" projects="9" everyday-projects="8" tier="everyday" keys=".then"/>
+  <member area="builtins" path="Promise.try" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Promise.try"/>
+  <member area="builtins" path="Promise.withResolvers" status="partial" claimed="true" frequency="0.0021" projects="1" everyday-projects="1" tier="complete" keys=".withResolvers @Promise.withResolvers"/>
   <member area="builtins" path="Proxy" status="planned" claimed="false" frequency="0.0121" projects="9" everyday-projects="1" tier="complete" keys="@Proxy"/>
   <member area="builtins" path="Proxy.Proxy" status="planned" claimed="false" frequency="0.0121" projects="9" everyday-projects="1" tier="complete" keys="@Proxy"/>
   <member area="builtins" path="Proxy.revocable" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Proxy.revocable"/>
@@ -761,57 +774,57 @@
   <member area="builtins" path="Reflect.set" status="partial" claimed="true" frequency="0.0057" projects="3" everyday-projects="1" tier="complete" keys="@Reflect.set"/>
   <member area="builtins" path="Reflect.setPrototypeOf" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Reflect.setPrototypeOf"/>
   <member area="builtins" path="RegExp" status="partial" claimed="false" frequency="0.0177" projects="10" everyday-projects="3" tier="complete" keys="@RegExp"/>
-  <member area="builtins" path="RegExp.@@match" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@match"/>
-  <member area="builtins" path="RegExp.@@matchAll" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@matchAll"/>
-  <member area="builtins" path="RegExp.@@replace" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@replace"/>
+  <member area="builtins" path="RegExp.@@match" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@match"/>
+  <member area="builtins" path="RegExp.@@matchAll" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@matchAll"/>
+  <member area="builtins" path="RegExp.@@replace" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@replace"/>
   <member area="builtins" path="RegExp.@@search" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@search"/>
-  <member area="builtins" path="RegExp.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
-  <member area="builtins" path="RegExp.@@split" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@split"/>
-  <member area="builtins" path="RegExp.RegExp" status="planned" claimed="false" frequency="0.0177" projects="10" everyday-projects="3" tier="complete" keys="@RegExp"/>
-  <member area="builtins" path="RegExp.compile" status="planned" claimed="false" frequency="0.0022" projects="4" everyday-projects="0" tier="complete" keys=".compile"/>
-  <member area="builtins" path="RegExp.dotAll" status="planned" claimed="false" frequency="0.0015" projects="7" everyday-projects="0" tier="complete" keys=".dotAll regex/flag-s"/>
+  <member area="builtins" path="RegExp.@@species" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
+  <member area="builtins" path="RegExp.@@split" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@split"/>
+  <member area="builtins" path="RegExp.RegExp" status="partial" claimed="true" frequency="0.0177" projects="10" everyday-projects="3" tier="complete" keys="@RegExp"/>
+  <member area="builtins" path="RegExp.compile" status="implemented" claimed="true" frequency="0.0022" projects="4" everyday-projects="0" tier="complete" keys=".compile"/>
+  <member area="builtins" path="RegExp.dotAll" status="implemented" claimed="true" frequency="0.0015" projects="7" everyday-projects="0" tier="complete" keys=".dotAll regex/flag-s"/>
   <member area="builtins" path="RegExp.escape" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@RegExp.escape"/>
-  <member area="builtins" path="RegExp.exec" status="planned" claimed="false" frequency="0.0596" projects="10" everyday-projects="8" tier="everyday" keys=".exec"/>
+  <member area="builtins" path="RegExp.exec" status="partial" claimed="true" frequency="0.0596" projects="10" everyday-projects="8" tier="everyday" keys=".exec"/>
   <member area="builtins" path="RegExp.flags" status="partial" claimed="true" frequency="0.0081" projects="8" everyday-projects="1" tier="complete" keys=".flags"/>
-  <member area="builtins" path="RegExp.global" status="planned" claimed="false" frequency="0.0618" projects="9" everyday-projects="8" tier="everyday" keys=".global regex/flag-g"/>
-  <member area="builtins" path="RegExp.hasIndices" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".hasIndices regex/flag-d"/>
-  <member area="builtins" path="RegExp.ignoreCase" status="planned" claimed="false" frequency="0.0268" projects="9" everyday-projects="6" tier="everyday" keys=".ignoreCase regex/flag-i"/>
+  <member area="builtins" path="RegExp.global" status="implemented" claimed="true" frequency="0.0618" projects="9" everyday-projects="8" tier="everyday" keys=".global regex/flag-g"/>
+  <member area="builtins" path="RegExp.hasIndices" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".hasIndices regex/flag-d"/>
+  <member area="builtins" path="RegExp.ignoreCase" status="implemented" claimed="true" frequency="0.0268" projects="9" everyday-projects="6" tier="everyday" keys=".ignoreCase regex/flag-i"/>
   <member area="builtins" path="RegExp.input" status="planned" claimed="false" frequency="0.0614" projects="9" everyday-projects="8" tier="everyday" keys=".input"/>
   <member area="builtins" path="RegExp.lastIndex" status="planned" claimed="false" frequency="0.0013" projects="5" everyday-projects="0" tier="complete" keys=".lastIndex"/>
   <member area="builtins" path="RegExp.lastMatch" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".lastMatch"/>
   <member area="builtins" path="RegExp.lastParen" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".lastParen"/>
   <member area="builtins" path="RegExp.leftContext" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".leftContext"/>
-  <member area="builtins" path="RegExp.multiline" status="planned" claimed="false" frequency="0.0099" projects="9" everyday-projects="2" tier="complete" keys=".multiline regex/flag-m"/>
+  <member area="builtins" path="RegExp.multiline" status="implemented" claimed="true" frequency="0.0099" projects="9" everyday-projects="2" tier="complete" keys=".multiline regex/flag-m"/>
   <member area="builtins" path="RegExp.n" status="planned" claimed="false" frequency="0.0064" projects="6" everyday-projects="1" tier="complete" keys=".n"/>
   <member area="builtins" path="RegExp.rightContext" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".rightContext"/>
   <member area="builtins" path="RegExp.source" status="partial" claimed="true" frequency="0.0220" projects="9" everyday-projects="5" tier="everyday" keys=".source"/>
-  <member area="builtins" path="RegExp.sticky" status="planned" claimed="false" frequency="0.0006" projects="3" everyday-projects="0" tier="complete" keys=".sticky regex/flag-y"/>
+  <member area="builtins" path="RegExp.sticky" status="implemented" claimed="true" frequency="0.0006" projects="3" everyday-projects="0" tier="complete" keys=".sticky regex/flag-y"/>
   <member area="builtins" path="RegExp.test" status="partial" claimed="true" frequency="0.0715" projects="9" everyday-projects="9" tier="everyday" keys=".test"/>
-  <member area="builtins" path="RegExp.toString" status="planned" claimed="false" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
-  <member area="builtins" path="RegExp.unicode" status="planned" claimed="false" frequency="0.0035" projects="4" everyday-projects="0" tier="complete" keys=".unicode regex/flag-u"/>
-  <member area="builtins" path="RegExp.unicodeSets" status="planned" claimed="false" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys=".unicodeSets regex/flag-v"/>
+  <member area="builtins" path="RegExp.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
+  <member area="builtins" path="RegExp.unicode" status="implemented" claimed="true" frequency="0.0035" projects="4" everyday-projects="0" tier="complete" keys=".unicode regex/flag-u"/>
+  <member area="builtins" path="RegExp.unicodeSets" status="implemented" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys=".unicodeSets regex/flag-v"/>
   <member area="builtins" path="Set" status="partial" claimed="false" frequency="0.1521" projects="10" everyday-projects="10" tier="everyday" keys="@Set"/>
   <member area="builtins" path="Set.@@iterator" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@iterator"/>
-  <member area="builtins" path="Set.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
+  <member area="builtins" path="Set.@@species" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
   <member area="builtins" path="Set.Set" status="partial" claimed="true" frequency="0.1521" projects="10" everyday-projects="10" tier="everyday" keys="@Set"/>
   <member area="builtins" path="Set.Set.iterable_allowed" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="builtins" path="Set.Set.null_allowed" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="builtins" path="Set.add" status="partial" claimed="true" frequency="0.1191" projects="10" everyday-projects="10" tier="everyday" keys=".add"/>
   <member area="builtins" path="Set.clear" status="partial" claimed="true" frequency="0.0269" projects="9" everyday-projects="5" tier="everyday" keys=".clear"/>
   <member area="builtins" path="Set.delete" status="partial" claimed="true" frequency="0.0858" projects="10" everyday-projects="9" tier="everyday" keys=".delete"/>
-  <member area="builtins" path="Set.difference" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".difference"/>
+  <member area="builtins" path="Set.difference" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".difference"/>
   <member area="builtins" path="Set.entries" status="implemented" claimed="true" frequency="0.1025" projects="9" everyday-projects="9" tier="everyday" keys=".entries"/>
-  <member area="builtins" path="Set.forEach" status="planned" claimed="false" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
+  <member area="builtins" path="Set.forEach" status="partial" claimed="true" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
   <member area="builtins" path="Set.has" status="partial" claimed="true" frequency="0.1495" projects="10" everyday-projects="10" tier="everyday" keys=".has"/>
-  <member area="builtins" path="Set.intersection" status="planned" claimed="false" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys=".intersection"/>
-  <member area="builtins" path="Set.isDisjointFrom" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isDisjointFrom"/>
-  <member area="builtins" path="Set.isSubsetOf" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isSubsetOf"/>
-  <member area="builtins" path="Set.isSupersetOf" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isSupersetOf"/>
+  <member area="builtins" path="Set.intersection" status="partial" claimed="true" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys=".intersection"/>
+  <member area="builtins" path="Set.isDisjointFrom" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isDisjointFrom"/>
+  <member area="builtins" path="Set.isSubsetOf" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isSubsetOf"/>
+  <member area="builtins" path="Set.isSupersetOf" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".isSupersetOf"/>
   <member area="builtins" path="Set.key_equality_for_zeros" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".key_equality_for_zeros"/>
   <member area="builtins" path="Set.keys" status="implemented" claimed="true" frequency="0.0891" projects="10" everyday-projects="10" tier="everyday" keys=".keys"/>
   <member area="builtins" path="Set.size" status="partial" claimed="true" frequency="0.0577" projects="9" everyday-projects="8" tier="everyday" keys=".size"/>
-  <member area="builtins" path="Set.symmetricDifference" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".symmetricDifference"/>
-  <member area="builtins" path="Set.union" status="planned" claimed="false" frequency="0.0066" projects="6" everyday-projects="2" tier="complete" keys=".union"/>
+  <member area="builtins" path="Set.symmetricDifference" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".symmetricDifference"/>
+  <member area="builtins" path="Set.union" status="partial" claimed="true" frequency="0.0066" projects="6" everyday-projects="2" tier="complete" keys=".union"/>
   <member area="builtins" path="Set.values" status="implemented" claimed="true" frequency="0.0710" projects="10" everyday-projects="9" tier="everyday" keys=".values"/>
   <member area="builtins" path="SharedArrayBuffer" status="planned" claimed="false" frequency="0.0004" projects="3" everyday-projects="0" tier="complete" keys="@SharedArrayBuffer"/>
   <member area="builtins" path="SharedArrayBuffer.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
@@ -846,31 +859,31 @@
   <member area="builtins" path="String.lastIndexOf" status="partial" claimed="true" frequency="0.0146" projects="8" everyday-projects="3" tier="complete" keys=".lastIndexOf"/>
   <member area="builtins" path="String.length" status="partial" claimed="true" frequency="0.3497" projects="10" everyday-projects="10" tier="everyday" keys=".length"/>
   <member area="builtins" path="String.link" status="planned" claimed="false" frequency="0.0033" projects="7" everyday-projects="0" tier="complete" keys=".link"/>
-  <member area="builtins" path="String.localeCompare" status="planned" claimed="false" frequency="0.0100" projects="8" everyday-projects="1" tier="complete" keys=".localeCompare"/>
-  <member area="builtins" path="String.match" status="planned" claimed="false" frequency="0.0267" projects="9" everyday-projects="5" tier="everyday" keys=".match"/>
-  <member area="builtins" path="String.matchAll" status="planned" claimed="false" frequency="0.0080" projects="8" everyday-projects="1" tier="complete" keys=".matchAll"/>
-  <member area="builtins" path="String.normalize" status="planned" claimed="false" frequency="0.0028" projects="6" everyday-projects="0" tier="complete" keys=".normalize"/>
+  <member area="builtins" path="String.localeCompare" status="implemented" claimed="true" frequency="0.0100" projects="8" everyday-projects="1" tier="complete" keys=".localeCompare"/>
+  <member area="builtins" path="String.match" status="partial" claimed="true" frequency="0.0267" projects="9" everyday-projects="5" tier="everyday" keys=".match"/>
+  <member area="builtins" path="String.matchAll" status="partial" claimed="true" frequency="0.0080" projects="8" everyday-projects="1" tier="complete" keys=".matchAll"/>
+  <member area="builtins" path="String.normalize" status="implemented" claimed="true" frequency="0.0028" projects="6" everyday-projects="0" tier="complete" keys=".normalize"/>
   <member area="builtins" path="String.padEnd" status="implemented" claimed="true" frequency="0.0046" projects="8" everyday-projects="0" tier="complete" keys=".padEnd"/>
   <member area="builtins" path="String.padStart" status="implemented" claimed="true" frequency="0.0116" projects="8" everyday-projects="2" tier="complete" keys=".padStart"/>
-  <member area="builtins" path="String.raw" status="planned" claimed="false" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys="@String.raw"/>
+  <member area="builtins" path="String.raw" status="implemented" claimed="true" frequency="0.0007" projects="4" everyday-projects="0" tier="complete" keys="@String.raw"/>
   <member area="builtins" path="String.repeat" status="implemented" claimed="true" frequency="0.0096" projects="7" everyday-projects="1" tier="complete" keys=".repeat"/>
-  <member area="builtins" path="String.replace" status="planned" claimed="false" frequency="0.0894" projects="9" everyday-projects="9" tier="everyday" keys=".replace"/>
-  <member area="builtins" path="String.replaceAll" status="planned" claimed="false" frequency="0.0094" projects="8" everyday-projects="1" tier="complete" keys=".replaceAll"/>
+  <member area="builtins" path="String.replace" status="partial" claimed="true" frequency="0.0894" projects="9" everyday-projects="9" tier="everyday" keys=".replace"/>
+  <member area="builtins" path="String.replaceAll" status="partial" claimed="true" frequency="0.0094" projects="8" everyday-projects="1" tier="complete" keys=".replaceAll"/>
   <member area="builtins" path="String.search" status="partial" claimed="true" frequency="0.0061" projects="7" everyday-projects="0" tier="complete" keys=".search"/>
   <member area="builtins" path="String.slice" status="partial" claimed="true" frequency="0.1711" projects="10" everyday-projects="10" tier="everyday" keys=".slice"/>
   <member area="builtins" path="String.small" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".small"/>
-  <member area="builtins" path="String.split" status="planned" claimed="false" frequency="0.0877" projects="9" everyday-projects="9" tier="everyday" keys=".split"/>
+  <member area="builtins" path="String.split" status="partial" claimed="true" frequency="0.0877" projects="9" everyday-projects="9" tier="everyday" keys=".split"/>
   <member area="builtins" path="String.startsWith" status="partial" claimed="true" frequency="0.1125" projects="10" everyday-projects="10" tier="everyday" keys=".startsWith"/>
   <member area="builtins" path="String.strike" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".strike"/>
   <member area="builtins" path="String.sub" status="planned" claimed="false" frequency="0.0030" projects="4" everyday-projects="1" tier="complete" keys=".sub"/>
   <member area="builtins" path="String.substr" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".substr"/>
   <member area="builtins" path="String.substring" status="partial" claimed="true" frequency="0.0041" projects="7" everyday-projects="0" tier="complete" keys=".substring"/>
   <member area="builtins" path="String.sup" status="planned" claimed="false" frequency="0.0000" projects="1" everyday-projects="0" tier="complete" keys=".sup"/>
-  <member area="builtins" path="String.toLocaleLowerCase" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toLocaleLowerCase"/>
-  <member area="builtins" path="String.toLocaleUpperCase" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toLocaleUpperCase"/>
-  <member area="builtins" path="String.toLowerCase" status="planned" claimed="false" frequency="0.0424" projects="9" everyday-projects="7" tier="everyday" keys=".toLowerCase"/>
+  <member area="builtins" path="String.toLocaleLowerCase" status="implemented" claimed="true" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toLocaleLowerCase"/>
+  <member area="builtins" path="String.toLocaleUpperCase" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".toLocaleUpperCase"/>
+  <member area="builtins" path="String.toLowerCase" status="implemented" claimed="true" frequency="0.0424" projects="9" everyday-projects="7" tier="everyday" keys=".toLowerCase"/>
   <member area="builtins" path="String.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
-  <member area="builtins" path="String.toUpperCase" status="planned" claimed="false" frequency="0.0116" projects="8" everyday-projects="2" tier="complete" keys=".toUpperCase"/>
+  <member area="builtins" path="String.toUpperCase" status="implemented" claimed="true" frequency="0.0116" projects="8" everyday-projects="2" tier="complete" keys=".toUpperCase"/>
   <member area="builtins" path="String.toWellFormed" status="partial" claimed="true" frequency="0.0003" projects="1" everyday-projects="0" tier="complete" keys=".toWellFormed"/>
   <member area="builtins" path="String.trim" status="partial" claimed="true" frequency="0.1014" projects="9" everyday-projects="9" tier="everyday" keys=".trim"/>
   <member area="builtins" path="String.trimEnd" status="partial" claimed="true" frequency="0.0066" projects="8" everyday-projects="1" tier="complete" keys=".trimEnd"/>
@@ -1146,52 +1159,52 @@
   <member area="builtins" path="TypeError" status="partial" claimed="false" frequency="0.0171" projects="8" everyday-projects="2" tier="complete" keys="@TypeError"/>
   <member area="builtins" path="TypeError.TypeError" status="partial" claimed="true" frequency="0.0171" projects="8" everyday-projects="2" tier="complete" keys="@TypeError"/>
   <member area="builtins" path="TypeError.serializable_object" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".serializable_object"/>
-  <member area="builtins" path="TypedArray" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray"/>
-  <member area="builtins" path="TypedArray.@@iterator" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@iterator"/>
-  <member area="builtins" path="TypedArray.@@species" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
-  <member area="builtins" path="TypedArray.BYTES_PER_ELEMENT" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray.BYTES_PER_ELEMENT"/>
-  <member area="builtins" path="TypedArray.at" status="planned" claimed="false" frequency="0.0521" projects="8" everyday-projects="7" tier="everyday" keys=".at"/>
-  <member area="builtins" path="TypedArray.buffer" status="planned" claimed="false" frequency="0.0061" projects="7" everyday-projects="0" tier="complete" keys=".buffer"/>
-  <member area="builtins" path="TypedArray.byteLength" status="planned" claimed="false" frequency="0.0168" projects="7" everyday-projects="5" tier="everyday" keys=".byteLength"/>
-  <member area="builtins" path="TypedArray.byteOffset" status="planned" claimed="false" frequency="0.0035" projects="6" everyday-projects="0" tier="complete" keys=".byteOffset"/>
-  <member area="builtins" path="TypedArray.constructor_without_parameters" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".constructor_without_parameters"/>
-  <member area="builtins" path="TypedArray.copyWithin" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".copyWithin"/>
-  <member area="builtins" path="TypedArray.entries" status="planned" claimed="false" frequency="0.1025" projects="9" everyday-projects="9" tier="everyday" keys=".entries"/>
-  <member area="builtins" path="TypedArray.every" status="planned" claimed="false" frequency="0.0395" projects="9" everyday-projects="8" tier="everyday" keys=".every"/>
-  <member area="builtins" path="TypedArray.fill" status="planned" claimed="false" frequency="0.0030" projects="7" everyday-projects="0" tier="complete" keys=".fill"/>
-  <member area="builtins" path="TypedArray.filter" status="planned" claimed="false" frequency="0.1737" projects="9" everyday-projects="9" tier="everyday" keys=".filter"/>
-  <member area="builtins" path="TypedArray.find" status="planned" claimed="false" frequency="0.0904" projects="10" everyday-projects="10" tier="everyday" keys=".find"/>
-  <member area="builtins" path="TypedArray.findIndex" status="planned" claimed="false" frequency="0.0187" projects="8" everyday-projects="3" tier="complete" keys=".findIndex"/>
-  <member area="builtins" path="TypedArray.findLast" status="planned" claimed="false" frequency="0.0034" projects="3" everyday-projects="1" tier="complete" keys=".findLast"/>
-  <member area="builtins" path="TypedArray.findLastIndex" status="planned" claimed="false" frequency="0.0020" projects="4" everyday-projects="0" tier="complete" keys=".findLastIndex"/>
-  <member area="builtins" path="TypedArray.forEach" status="planned" claimed="false" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
-  <member area="builtins" path="TypedArray.from" status="planned" claimed="false" frequency="0.0568" projects="9" everyday-projects="9" tier="everyday" keys=".from"/>
-  <member area="builtins" path="TypedArray.includes" status="planned" claimed="false" frequency="0.1272" projects="10" everyday-projects="10" tier="everyday" keys=".includes"/>
-  <member area="builtins" path="TypedArray.indexOf" status="planned" claimed="false" frequency="0.0336" projects="8" everyday-projects="6" tier="everyday" keys=".indexOf"/>
-  <member area="builtins" path="TypedArray.index_properties_not_consulting_prototype" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".index_properties_not_consulting_prototype"/>
-  <member area="builtins" path="TypedArray.iterable_in_constructor" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".iterable_in_constructor"/>
-  <member area="builtins" path="TypedArray.join" status="planned" claimed="false" frequency="0.1730" projects="9" everyday-projects="9" tier="everyday" keys=".join"/>
-  <member area="builtins" path="TypedArray.keys" status="planned" claimed="false" frequency="0.0891" projects="10" everyday-projects="10" tier="everyday" keys=".keys"/>
-  <member area="builtins" path="TypedArray.lastIndexOf" status="planned" claimed="false" frequency="0.0146" projects="8" everyday-projects="3" tier="complete" keys=".lastIndexOf"/>
-  <member area="builtins" path="TypedArray.length" status="planned" claimed="false" frequency="0.3497" projects="10" everyday-projects="10" tier="everyday" keys=".length"/>
-  <member area="builtins" path="TypedArray.map" status="planned" claimed="false" frequency="0.2806" projects="10" everyday-projects="10" tier="everyday" keys=".map"/>
-  <member area="builtins" path="TypedArray.name" status="planned" claimed="false" frequency="0.1992" projects="10" everyday-projects="10" tier="everyday" keys=".name"/>
-  <member area="builtins" path="TypedArray.named_properties" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".named_properties"/>
-  <member area="builtins" path="TypedArray.of" status="planned" claimed="false" frequency="0.0055" projects="5" everyday-projects="1" tier="complete" keys=".of"/>
-  <member area="builtins" path="TypedArray.reduce" status="planned" claimed="false" frequency="0.0389" projects="9" everyday-projects="7" tier="everyday" keys=".reduce"/>
-  <member area="builtins" path="TypedArray.reduceRight" status="planned" claimed="false" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".reduceRight"/>
-  <member area="builtins" path="TypedArray.reverse" status="planned" claimed="false" frequency="0.0113" projects="8" everyday-projects="2" tier="complete" keys=".reverse"/>
-  <member area="builtins" path="TypedArray.set" status="planned" claimed="false" frequency="0.1503" projects="10" everyday-projects="10" tier="everyday" keys=".set"/>
-  <member area="builtins" path="TypedArray.slice" status="planned" claimed="false" frequency="0.1711" projects="10" everyday-projects="10" tier="everyday" keys=".slice"/>
-  <member area="builtins" path="TypedArray.some" status="planned" claimed="false" frequency="0.0832" projects="9" everyday-projects="9" tier="everyday" keys=".some"/>
-  <member area="builtins" path="TypedArray.sort" status="planned" claimed="false" frequency="0.0644" projects="10" everyday-projects="9" tier="everyday" keys=".sort"/>
-  <member area="builtins" path="TypedArray.subarray" status="planned" claimed="false" frequency="0.0094" projects="6" everyday-projects="2" tier="complete" keys=".subarray"/>
-  <member area="builtins" path="TypedArray.toLocaleString" status="planned" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
-  <member area="builtins" path="TypedArray.toReversed" status="planned" claimed="false" frequency="0.0003" projects="1" everyday-projects="0" tier="complete" keys=".toReversed"/>
-  <member area="builtins" path="TypedArray.toSorted" status="planned" claimed="false" frequency="0.0007" projects="1" everyday-projects="0" tier="complete" keys=".toSorted"/>
-  <member area="builtins" path="TypedArray.toString" status="planned" claimed="false" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
-  <member area="builtins" path="TypedArray.values" status="planned" claimed="false" frequency="0.0710" projects="10" everyday-projects="9" tier="everyday" keys=".values"/>
-  <member area="builtins" path="TypedArray.with" status="planned" claimed="false" frequency="0.0015" projects="6" everyday-projects="0" tier="complete" keys=".with"/>
+  <member area="builtins" path="TypedArray" status="partial" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray"/>
+  <member area="builtins" path="TypedArray.@@iterator" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@iterator"/>
+  <member area="builtins" path="TypedArray.@@species" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".@@species"/>
+  <member area="builtins" path="TypedArray.BYTES_PER_ELEMENT" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@TypedArray.BYTES_PER_ELEMENT"/>
+  <member area="builtins" path="TypedArray.at" status="implemented" claimed="true" frequency="0.0521" projects="8" everyday-projects="7" tier="everyday" keys=".at"/>
+  <member area="builtins" path="TypedArray.buffer" status="planned" claimed="true" frequency="0.0061" projects="7" everyday-projects="0" tier="complete" keys=".buffer"/>
+  <member area="builtins" path="TypedArray.byteLength" status="implemented" claimed="true" frequency="0.0168" projects="7" everyday-projects="5" tier="everyday" keys=".byteLength"/>
+  <member area="builtins" path="TypedArray.byteOffset" status="implemented" claimed="true" frequency="0.0035" projects="6" everyday-projects="0" tier="complete" keys=".byteOffset"/>
+  <member area="builtins" path="TypedArray.constructor_without_parameters" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".constructor_without_parameters"/>
+  <member area="builtins" path="TypedArray.copyWithin" status="implemented" claimed="true" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".copyWithin"/>
+  <member area="builtins" path="TypedArray.entries" status="implemented" claimed="true" frequency="0.1025" projects="9" everyday-projects="9" tier="everyday" keys=".entries"/>
+  <member area="builtins" path="TypedArray.every" status="unassessed" claimed="false" frequency="0.0395" projects="9" everyday-projects="8" tier="everyday" keys=".every"/>
+  <member area="builtins" path="TypedArray.fill" status="implemented" claimed="true" frequency="0.0030" projects="7" everyday-projects="0" tier="complete" keys=".fill"/>
+  <member area="builtins" path="TypedArray.filter" status="unassessed" claimed="false" frequency="0.1737" projects="9" everyday-projects="9" tier="everyday" keys=".filter"/>
+  <member area="builtins" path="TypedArray.find" status="unassessed" claimed="false" frequency="0.0904" projects="10" everyday-projects="10" tier="everyday" keys=".find"/>
+  <member area="builtins" path="TypedArray.findIndex" status="unassessed" claimed="false" frequency="0.0187" projects="8" everyday-projects="3" tier="complete" keys=".findIndex"/>
+  <member area="builtins" path="TypedArray.findLast" status="unassessed" claimed="false" frequency="0.0034" projects="3" everyday-projects="1" tier="complete" keys=".findLast"/>
+  <member area="builtins" path="TypedArray.findLastIndex" status="unassessed" claimed="false" frequency="0.0020" projects="4" everyday-projects="0" tier="complete" keys=".findLastIndex"/>
+  <member area="builtins" path="TypedArray.forEach" status="unassessed" claimed="false" frequency="0.0390" projects="10" everyday-projects="8" tier="everyday" keys=".forEach"/>
+  <member area="builtins" path="TypedArray.from" status="partial" claimed="true" frequency="0.0568" projects="9" everyday-projects="9" tier="everyday" keys=".from"/>
+  <member area="builtins" path="TypedArray.includes" status="implemented" claimed="true" frequency="0.1272" projects="10" everyday-projects="10" tier="everyday" keys=".includes"/>
+  <member area="builtins" path="TypedArray.indexOf" status="implemented" claimed="true" frequency="0.0336" projects="8" everyday-projects="6" tier="everyday" keys=".indexOf"/>
+  <member area="builtins" path="TypedArray.index_properties_not_consulting_prototype" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".index_properties_not_consulting_prototype"/>
+  <member area="builtins" path="TypedArray.iterable_in_constructor" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".iterable_in_constructor"/>
+  <member area="builtins" path="TypedArray.join" status="implemented" claimed="true" frequency="0.1730" projects="9" everyday-projects="9" tier="everyday" keys=".join"/>
+  <member area="builtins" path="TypedArray.keys" status="implemented" claimed="true" frequency="0.0891" projects="10" everyday-projects="10" tier="everyday" keys=".keys"/>
+  <member area="builtins" path="TypedArray.lastIndexOf" status="implemented" claimed="true" frequency="0.0146" projects="8" everyday-projects="3" tier="complete" keys=".lastIndexOf"/>
+  <member area="builtins" path="TypedArray.length" status="implemented" claimed="true" frequency="0.3497" projects="10" everyday-projects="10" tier="everyday" keys=".length"/>
+  <member area="builtins" path="TypedArray.map" status="unassessed" claimed="false" frequency="0.2806" projects="10" everyday-projects="10" tier="everyday" keys=".map"/>
+  <member area="builtins" path="TypedArray.name" status="unassessed" claimed="false" frequency="0.1992" projects="10" everyday-projects="10" tier="everyday" keys=".name"/>
+  <member area="builtins" path="TypedArray.named_properties" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".named_properties"/>
+  <member area="builtins" path="TypedArray.of" status="implemented" claimed="true" frequency="0.0055" projects="5" everyday-projects="1" tier="complete" keys=".of"/>
+  <member area="builtins" path="TypedArray.reduce" status="unassessed" claimed="false" frequency="0.0389" projects="9" everyday-projects="7" tier="everyday" keys=".reduce"/>
+  <member area="builtins" path="TypedArray.reduceRight" status="unassessed" claimed="false" frequency="0.0001" projects="2" everyday-projects="0" tier="complete" keys=".reduceRight"/>
+  <member area="builtins" path="TypedArray.reverse" status="implemented" claimed="true" frequency="0.0113" projects="8" everyday-projects="2" tier="complete" keys=".reverse"/>
+  <member area="builtins" path="TypedArray.set" status="implemented" claimed="true" frequency="0.1503" projects="10" everyday-projects="10" tier="everyday" keys=".set"/>
+  <member area="builtins" path="TypedArray.slice" status="implemented" claimed="true" frequency="0.1711" projects="10" everyday-projects="10" tier="everyday" keys=".slice"/>
+  <member area="builtins" path="TypedArray.some" status="unassessed" claimed="false" frequency="0.0832" projects="9" everyday-projects="9" tier="everyday" keys=".some"/>
+  <member area="builtins" path="TypedArray.sort" status="partial" claimed="true" frequency="0.0644" projects="10" everyday-projects="9" tier="everyday" keys=".sort"/>
+  <member area="builtins" path="TypedArray.subarray" status="implemented" claimed="true" frequency="0.0094" projects="6" everyday-projects="2" tier="complete" keys=".subarray"/>
+  <member area="builtins" path="TypedArray.toLocaleString" status="unassessed" claimed="false" frequency="0.0052" projects="7" everyday-projects="0" tier="complete" keys=".toLocaleString"/>
+  <member area="builtins" path="TypedArray.toReversed" status="implemented" claimed="true" frequency="0.0003" projects="1" everyday-projects="0" tier="complete" keys=".toReversed"/>
+  <member area="builtins" path="TypedArray.toSorted" status="partial" claimed="true" frequency="0.0007" projects="1" everyday-projects="0" tier="complete" keys=".toSorted"/>
+  <member area="builtins" path="TypedArray.toString" status="implemented" claimed="true" frequency="0.0662" projects="10" everyday-projects="10" tier="everyday" keys=".toString"/>
+  <member area="builtins" path="TypedArray.values" status="implemented" claimed="true" frequency="0.0710" projects="10" everyday-projects="9" tier="everyday" keys=".values"/>
+  <member area="builtins" path="TypedArray.with" status="implemented" claimed="true" frequency="0.0015" projects="6" everyday-projects="0" tier="complete" keys=".with"/>
   <member area="builtins" path="URIError" status="partial" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@URIError"/>
   <member area="builtins" path="URIError.URIError" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@URIError"/>
   <member area="builtins" path="URIError.serializable_object" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys=".serializable_object"/>
@@ -1199,14 +1212,14 @@
   <member area="builtins" path="Uint16Array.Uint16Array" status="planned" claimed="false" frequency="0.0003" projects="2" everyday-projects="0" tier="complete" keys="@Uint16Array"/>
   <member area="builtins" path="Uint32Array" status="planned" claimed="false" frequency="0.0006" projects="4" everyday-projects="0" tier="complete" keys="@Uint32Array"/>
   <member area="builtins" path="Uint32Array.Uint32Array" status="planned" claimed="false" frequency="0.0006" projects="4" everyday-projects="0" tier="complete" keys="@Uint32Array"/>
-  <member area="builtins" path="Uint8Array" status="planned" claimed="false" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
-  <member area="builtins" path="Uint8Array.Uint8Array" status="planned" claimed="false" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
-  <member area="builtins" path="Uint8Array.fromBase64" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Uint8Array.fromBase64"/>
-  <member area="builtins" path="Uint8Array.fromHex" status="planned" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Uint8Array.fromHex"/>
-  <member area="builtins" path="Uint8Array.setFromBase64" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setFromBase64"/>
-  <member area="builtins" path="Uint8Array.setFromHex" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setFromHex"/>
-  <member area="builtins" path="Uint8Array.toBase64" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".toBase64"/>
-  <member area="builtins" path="Uint8Array.toHex" status="planned" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toHex"/>
+  <member area="builtins" path="Uint8Array" status="partial" claimed="false" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
+  <member area="builtins" path="Uint8Array.Uint8Array" status="partial" claimed="true" frequency="0.0296" projects="7" everyday-projects="6" tier="everyday" keys="@Uint8Array"/>
+  <member area="builtins" path="Uint8Array.fromBase64" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Uint8Array.fromBase64"/>
+  <member area="builtins" path="Uint8Array.fromHex" status="unassessed" claimed="false" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@Uint8Array.fromHex"/>
+  <member area="builtins" path="Uint8Array.setFromBase64" status="unassessed" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setFromBase64"/>
+  <member area="builtins" path="Uint8Array.setFromHex" status="unassessed" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".setFromHex"/>
+  <member area="builtins" path="Uint8Array.toBase64" status="unassessed" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys=".toBase64"/>
+  <member area="builtins" path="Uint8Array.toHex" status="unassessed" claimed="false" frequency="0.0001" projects="1" everyday-projects="0" tier="complete" keys=".toHex"/>
   <member area="builtins" path="Uint8ClampedArray" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Uint8ClampedArray"/>
   <member area="builtins" path="Uint8ClampedArray.Uint8ClampedArray" status="planned" claimed="false" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@Uint8ClampedArray"/>
   <member area="builtins" path="WeakMap" status="partial" claimed="false" frequency="0.0196" projects="8" everyday-projects="5" tier="everyday" keys="@WeakMap"/>
@@ -1277,6 +1290,10 @@
   <member area="regular_expressions" path="named_capturing_group" status="unassessed" claimed="false" frequency="0.0006" projects="3" everyday-projects="0" tier="complete" keys="regex/named-group"/>
   <member area="regular_expressions" path="unicode_character_class_escape" status="unassessed" claimed="false" frequency="0.0018" projects="4" everyday-projects="0" tier="complete" keys="regex/unicode-property"/>
   <member area="statements" path="try_catch.optional_catch_binding" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="DOMException.DOMException" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="DOMException.code" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="DOMException.message" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="DOMException.name" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <unmapped members-not-shown="27925" member-listing="0.01">
     <key name=".stringify" share="0.2217" projects="10" everyday-projects="10"/>
     <key name=".id" share="0.1857" projects="10" everyday-projects="10"/>
@@ -1290,8 +1307,6 @@
     <key name=".text" share="0.1267" projects="10" everyday-projects="10"/>
     <key name=".env" share="0.1170" projects="9" everyday-projects="9"/>
     <key name=".parse" share="0.1137" projects="10" everyday-projects="9"/>
-    <key name="@URL" share="0.1060" projects="10" everyday-projects="9"/>
-    <key name="@Response" share="0.1056" projects="10" everyday-projects="6"/>
     <key name=".now" share="0.0955" projects="10" everyday-projects="9"/>
     <key name="@process.env" share="0.0954" projects="9" everyday-projects="8"/>
     <key name=".isArray" share="0.0915" projects="10" everyday-projects="10"/>
@@ -1392,7 +1407,6 @@
     <key name=".sessionId" share="0.0239" projects="8" everyday-projects="4"/>
     <key name=".stream" share="0.0238" projects="8" everyday-projects="3"/>
     <key name=".toolName" share="0.0238" projects="7" everyday-projects="4"/>
-    <key name="@TextEncoder" share="0.0236" projects="6" everyday-projects="3"/>
     <key name=".parent" share="0.0233" projects="10" everyday-projects="4"/>
     <key name=".matches" share="0.0232" projects="9" everyday-projects="4"/>
     <key name=".ctx" share="0.0230" projects="7" everyday-projects="3"/>
@@ -1406,7 +1420,6 @@
     <key name="@Buffer" share="0.0216" projects="7" everyday-projects="4"/>
     <key name=".schemas" share="0.0211" projects="3" everyday-projects="2"/>
     <key name="@Response.json" share="0.0211" projects="9" everyday-projects="3"/>
-    <key name="@AbortController" share="0.0209" projects="8" everyday-projects="4"/>
     <key name="@window" share="0.0209" projects="9" everyday-projects="5"/>
     <key name=".Trigger" share="0.0203" projects="7" everyday-projects="2"/>
     <key name=".boolean" share="0.0201" projects="6" everyday-projects="2"/>
@@ -1462,7 +1475,6 @@
     <key name="@document.getElementById" share="0.0148" projects="7" everyday-projects="2"/>
     <key name=".files" share="0.0146" projects="7" everyday-projects="1"/>
     <key name=".style" share="0.0145" projects="8" everyday-projects="3"/>
-    <key name="@TextDecoder" share="0.0144" projects="7" everyday-projects="2"/>
     <key name="@setInterval" share="0.0144" projects="8" everyday-projects="2"/>
     <key name=".decisionModel" share="0.0143" projects="2" everyday-projects="1"/>
     <key name=".toolCallId" share="0.0143" projects="6" everyday-projects="3"/>
@@ -1473,7 +1485,6 @@
     <key name=".update" share="0.0141" projects="7" everyday-projects="3"/>
     <key name=".hasOwn" share="0.0140" projects="8" everyday-projects="3"/>
     <key name=".origin" share="0.0139" projects="9" everyday-projects="4"/>
-    <key name="@AbortSignal" share="0.0139" projects="8" everyday-projects="2"/>
     <key name=".isInteger" share="0.0138" projects="8" everyday-projects="2"/>
     <key name=".default" share="0.0137" projects="8" everyday-projects="1"/>
     <key name="@clearInterval" share="0.0137" projects="8" everyday-projects="2"/>
@@ -1532,7 +1543,6 @@
     <key name=".migrations" share="0.0113" projects="2" everyday-projects="1"/>
     <key name=".rowsRead" share="0.0113" projects="2" everyday-projects="1"/>
     <key name=".acceptWebSocket" share="0.0112" projects="2" everyday-projects="1"/>
-    <key name="@structuredClone" share="0.0112" projects="7" everyday-projects="2"/>
     <key name=".__studio" share="0.0111" projects="1" everyday-projects="1"/>
     <key name=".actorName" share="0.0111" projects="1" everyday-projects="1"/>
     <key name=".nameFromRequest" share="0.0111" projects="1" everyday-projects="1"/>
@@ -1558,15 +1568,10 @@
     <key name=".refresh" share="0.0100" projects="5" everyday-projects="1"/>
     <key name=".timestamp" share="0.0100" projects="6" everyday-projects="2"/>
     <key name="@Event" share="0.0093" projects="4" everyday-projects="1"/>
-    <key name="@URLSearchParams" share="0.0082" projects="6" everyday-projects="1"/>
-    <key name="@Headers" share="0.0078" projects="7" everyday-projects="1"/>
-    <key name="@atob" share="0.0076" projects="8" everyday-projects="2"/>
     <key name="@navigator" share="0.0075" projects="9" everyday-projects="1"/>
     <key name="@WebSocket" share="0.0069" projects="7" everyday-projects="1"/>
-    <key name="@Request" share="0.0063" projects="7" everyday-projects="1"/>
     <key name="@performance" share="0.0061" projects="8" everyday-projects="0"/>
     <key name="@require" share="0.0056" projects="7" everyday-projects="1"/>
-    <key name="@btoa" share="0.0045" projects="7" everyday-projects="0"/>
     <key name="@Blob" share="0.0041" projects="6" everyday-projects="0"/>
     <key name="@queueMicrotask" share="0.0036" projects="7" everyday-projects="0"/>
     <key name="@TransformStream" share="0.0033" projects="5" everyday-projects="0"/>

@@ -168,9 +168,10 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * boxed record whose primitive is its time value, a Number, and for TA_BRAND_COLLECTION: an instance
  * of a subclass of Map, Set, WeakMap, WeakSet or WeakRef is a boxed record whose primitive is the
  * collection, which the collection's methods take in its place (ta_collection_value). A
- * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store. */
+ * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store. A TA_BRAND_DOMEXCEPTION
+ * record is a ta_exception_box. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
-       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY };
+       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -196,6 +197,13 @@ typedef struct {
     ta_bytes bytes;
     uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
 } ta_byte_box;
+
+/* A DOMException (WebIDL 3.14.1): an error record and its name and message, both strings; its code
+ * is read from the name. */
+typedef struct {
+    ta_record ordinary;
+    ta_binary64 name, message;
+} ta_exception_box;
 
 /* A private name (ECMA-262 6.2.12) is a symbol no guest code can name: a class evaluation makes
  * one per private identifier its body declares and keeps it in a cell of the class scope. Its
@@ -261,6 +269,7 @@ static inline size_t ta_record_size(const ta_object *object)
     if (record->indices) return record->indices == TA_INDICES_STRING ? sizeof(ta_string_box) : sizeof(ta_byte_box);
     if (object->value.ordinary.boxed) return sizeof(ta_boxed_record);
     if (object->value.ordinary.brand == TA_BRAND_GENERATOR) return sizeof(ta_generator_record);
+    if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) return sizeof(ta_exception_box);
     return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
 }
 
@@ -724,6 +733,18 @@ bool ta_date_primitive(ta_tinyscript_executor *state, const ta_primitive_call *c
 bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form);
 ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state);
 
+/* builtin-web.c */
+/* DOMException.prototype, pushed; the legacy code constants on a record (the interface object's). */
+bool ta_exception_prototype(ta_tinyscript_executor *state);
+bool ta_exception_constants_on(ta_tinyscript_executor *state, ta_record *record);
+bool ta_exception_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
+/* When *field is DOMException.prototype's name or message getter and receiver a DOMException, *field
+ * becomes what the getter gives, read without a call (Error.prototype.toString, an uncaught error). */
+void ta_exception_field(const ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *field);
+/* atob, btoa, a call of DOMException without new, and DOMException.prototype's getters. */
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_web_call;
+bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call);
+
 /* builtin-typedarray.c */
 /* %TypedArray%.prototype and Uint8Array.prototype over it; Uint8Array.prototype's handle pushed. */
 bool ta_typedarray_prototype(ta_tinyscript_executor *state);
@@ -770,6 +791,9 @@ enum { TA_PENDING_REGEXP = 1 };
 /* hot.pending_error while a native is paused: the run that paused ends, and the next run of the
  * session finishes the native before it goes on (ta_executor_run). */
 enum { TA_ERROR_PAUSED = 0x7FFFFFFF };
+/* hot.pending_error while a native throws a value it made (ta_throw_pending): the value is on top of
+ * the value stack, and the run throws it as it is. */
+enum { TA_ERROR_THROW_VALUE = 0x7FFFFFFE };
 /* A paused call: the native, its receiver and arguments, and whether its caller wanted the result
  * as a truth (a bound @@hasInstance). */
 typedef struct { ta_regexp_call call; bool truth_result; } ta_pending_call;
@@ -897,6 +921,15 @@ static inline bool ta_language_error(ta_tinyscript_executor *state, unsigned kin
     ta_hot_state *hot = ta_hot(state);
     hot->pending_error = kind;
     hot->error_message = message;
+    return false;
+}
+
+/* Throws value, which the native made (a DOMException): it waits on top of the value stack until the
+ * run unwinds with it. */
+static inline bool ta_throw_pending(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (!ta_push_slot(state, value)) return false;
+    ta_hot(state)->pending_error = TA_ERROR_THROW_VALUE;
     return false;
 }
 
@@ -1137,9 +1170,9 @@ static inline void ta_set_well_known(ta_tinyscript_executor *state, uint32_t id,
 
 /* The run loop's property caches. */
 
-/* A filter over a set of keys (an image's read-only ones): two bits of 256 per key, the same for
+/* A filter over a set of keys (an image's read-only ones): two bits of 512 per key, the same for
  * equal keys. Its misses are sure; its hits are checked. */
-enum { TA_KEY_FILTER_WORDS = 4 };
+enum { TA_KEY_FILTER_WORDS = 8 };
 typedef struct { uint64_t words[TA_KEY_FILTER_WORDS]; } ta_key_filter;
 
 static inline uint64_t ta_key_mix(const ta_key *key)
@@ -1154,14 +1187,14 @@ static inline uint64_t ta_key_mix(const ta_key *key)
 static inline void ta_key_filter_add(ta_key_filter *filter, const ta_key *key)
 {
     uint64_t mix = ta_key_mix(key);
-    filter->words[mix >> 62] |= (uint64_t)1 << (mix >> 56 & 63);
-    filter->words[mix >> 54 & 3] |= (uint64_t)1 << (mix >> 48 & 63);
+    filter->words[mix >> 61] |= (uint64_t)1 << (mix >> 55 & 63);
+    filter->words[mix >> 52 & 7] |= (uint64_t)1 << (mix >> 46 & 63);
 }
 
 static inline bool ta_key_filter_may_hold(const ta_key_filter *filter, const ta_key *key)
 {
     uint64_t mix = ta_key_mix(key);
-    return (filter->words[mix >> 62] >> (mix >> 56 & 63) & 1) && (filter->words[mix >> 54 & 3] >> (mix >> 48 & 63) & 1);
+    return (filter->words[mix >> 61] >> (mix >> 55 & 63) & 1) && (filter->words[mix >> 52 & 7] >> (mix >> 46 & 63) & 1);
 }
 
 /* Whether the session made a read-only field. The image's are on its records (the global object,

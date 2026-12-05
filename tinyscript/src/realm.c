@@ -1554,8 +1554,9 @@ static ta_bytes ta_exception_text(const ta_tinyscript_executor *state, ta_binary
     ta_key key = ta_fixed_key(field);
     ta_binary64 value;
     ta_string_view view;
-    if (ta_tag_kind(thrown.bits) != TA_RECORD || !ta_chain_lookup(state, thrown, &key, &value.bits, NULL) ||
-        ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &view))
+    if (ta_tag_kind(thrown.bits) != TA_RECORD || !ta_chain_lookup(state, thrown, &key, &value.bits, NULL)) return (ta_bytes){0};
+    if (ta_tag_kind(value.bits) == TA_ACCESSOR) ta_exception_field(state, thrown, &value); /* A DOMException's. */
+    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &view))
         return (ta_bytes){0};
     return view.units;
 }

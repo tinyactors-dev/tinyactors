@@ -848,7 +848,8 @@ static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
     return ta_unwind(state, tag, lane, carries, value);
 }
 
-/* A paused native (TA_ERROR_PAUSED) ends the run, its fuel spent; the next run finishes it. */
+/* A paused native (TA_ERROR_PAUSED) ends the run, its fuel spent; the next run finishes it. A value a
+ * native threw (TA_ERROR_THROW_VALUE) is thrown as it is; any other kind is a new error of the kind. */
 static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscript_executor *state, uint64_t *spent, uint64_t fuel)
 {
     unsigned kind = state->hot.pending_error;
@@ -857,6 +858,11 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
         return false;
     }
     state->hot.pending_error = 0;
+    if (__builtin_expect(kind == TA_ERROR_THROW_VALUE, 0)) {
+        ta_binary64 thrown = state->hot.values[--state->hot.value_count];
+        state->hot.status = TA_TINYSCRIPT_YIELD;
+        return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, thrown);
+    }
     if (!ta_ascii_value(state, ta_text(state->hot.error_message))) return false;
     ta_binary64 message = state->hot.values[--state->hot.value_count];
     if (!ta_push(state, kind) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||

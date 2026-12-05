@@ -92,8 +92,8 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
     }
 }
 
-/* What a branded record holds beyond its properties: a generator's suspended frame, or the
- * cache entry of a RegExp made at run time. Out of line, so the common record pays one test. */
+/* What a branded record holds beyond its properties: a generator's suspended frame, the cache
+ * entry of a RegExp made at run time, a Uint8Array's store, a DOMException's name and message. Out of line, so the common record pays one test. */
 static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const ta_object *object)
 {
     /* A Date's time value is a Number; a collection's box traces its primitive as any box does. */
@@ -101,6 +101,12 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
     if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
         uint32_t store = ((const ta_byte_box *)object->value.ordinary.record)->store;
         if (store) ta_mark_id(trace, store);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) {
+        const ta_exception_box *exception = (const ta_exception_box *)object->value.ordinary.record;
+        ta_heap_root(trace, exception->name);
+        ta_heap_root(trace, exception->message);
         return;
     }
     if (object->value.ordinary.brand == TA_BRAND_REGEXP) {

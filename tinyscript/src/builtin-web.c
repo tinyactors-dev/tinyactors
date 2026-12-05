@@ -1,0 +1,297 @@
+/* Web-platform built-ins over the ECMAScript ones: DOMException (WebIDL 3.14.1), atob and btoa
+ * (HTML, "Base64 utility methods"; Infra's forgiving-base64). */
+#include "builtin.h"
+
+/* WebIDL's DOMException names table: the names that have a legacy code, with it. Any other name's
+ * code is 0. */
+static const struct { const char *name; uint8_t code; } ta_exception_codes[] = {
+    {"IndexSizeError", 1}, {"HierarchyRequestError", 3}, {"WrongDocumentError", 4}, {"InvalidCharacterError", 5},
+    {"NoModificationAllowedError", 7}, {"NotFoundError", 8}, {"NotSupportedError", 9}, {"InUseAttributeError", 10},
+    {"InvalidStateError", 11}, {"SyntaxError", 12}, {"InvalidModificationError", 13}, {"NamespaceError", 14},
+    {"InvalidAccessError", 15}, {"TypeMismatchError", 17}, {"SecurityError", 18}, {"NetworkError", 19},
+    {"AbortError", 20}, {"URLMismatchError", 21}, {"QuotaExceededError", 22}, {"TimeoutError", 23},
+    {"InvalidNodeTypeError", 24}, {"DataCloneError", 25},
+};
+
+/* The legacy code constants, on the interface object and its prototype; each one's value is its
+ * index plus one. */
+static const char *const ta_exception_constants[] = {
+    "INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR",
+    "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR",
+    "INVALID_STATE_ERR", "SYNTAX_ERR", "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR",
+    "VALIDATION_ERR", "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR",
+    "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR",
+};
+
+/* The legacy code constant of the index, read-only and permanent, on the record (WebIDL 3.14.1). */
+static bool ta_put_exception_constant(ta_tinyscript_executor *state, ta_record *record, size_t index)
+{
+    ta_key key;
+    if (!ta_ascii_value(state, ta_text(ta_exception_constants[index])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    key.read_only = key.permanent = true;
+    ta_note_read_only_field(state);
+    ta_map_pair pair = {.key = key, .value = ta_pack_value(TA_NUMBER, (double)(index + 1)).bits};
+    return ta_record_put(record, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+bool ta_exception_constants_on(ta_tinyscript_executor *state, ta_record *record)
+{
+    for (size_t index = 0; index < sizeof ta_exception_constants / sizeof ta_exception_constants[0]; ++index)
+        if (!ta_put_exception_constant(state, record, index)) return false;
+    return true;
+}
+
+/* DOMException.prototype: over Error.prototype, its constructor, the name, message and code getters
+ * (enumerable and configurable, as WebIDL's attributes are), @@toStringTag and the constants. */
+bool ta_exception_prototype(ta_tinyscript_executor *state)
+{
+    if (!ta_ensure_error_prototype(state, TA_ERROR_ERROR)) return false;
+    const ta_record *error = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR));
+    if (!ta_new_record(state, error, NULL)) return false;
+    double handle = ta_pop(state);
+    ta_record *prototype = ta_new_record_at(state, handle);
+    if (!ta_hidden_field(state, prototype, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION)))
+        return false;
+    static const struct { const char *name; uint32_t getter; } getters[] = {
+        {"name", TA_NATIVE_GET_DOMEXCEPTION_NAME}, {"message", TA_NATIVE_GET_DOMEXCEPTION_MESSAGE},
+        {"code", TA_NATIVE_GET_DOMEXCEPTION_CODE},
+    };
+    for (size_t index = 0; index < sizeof getters / sizeof getters[0]; ++index) {
+        ta_key key;
+        ta_accessor_descriptor accessor = {ta_pack_value(TA_NATIVE, getters[index].getter), ta_pack_value(TA_VOID, 0)};
+        if (!ta_ascii_value(state, ta_text(getters[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = accessor})) return false;
+        ta_map_pair pair = {.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state)).bits};
+        if (!ta_record_put(ta_new_record_at(state, handle), &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_ascii_value(state, ta_text("DOMException")) ||
+        !ta_hidden_field(state, ta_new_record_at(state, handle), tag, ta_pop_slot(state)) ||
+        !ta_exception_constants_on(state, ta_new_record_at(state, handle))) return false;
+    return ta_push(state, handle);
+}
+
+static ta_exception_box *ta_exception_at(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    return object && object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION ?
+        (ta_exception_box *)object->value.ordinary.record : NULL;
+}
+
+void ta_exception_field(const ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *field)
+{
+    const ta_object *accessor = ta_object_at(state, ta_unpack_scalar(*field), TA_OBJECT_ACCESSOR);
+    const ta_exception_box *box = ta_exception_at(state, receiver);
+    if (!accessor || !box) return;
+    if (accessor->value.accessor.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_DOMEXCEPTION_NAME).bits) *field = box->name;
+    if (accessor->value.accessor.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_DOMEXCEPTION_MESSAGE).bits) *field = box->message;
+}
+
+/* A DOMException's name and message, both strings. */
+typedef struct { ta_binary64 name, message; } ta_exception_fields;
+
+/* A new DOMException of the fields, with the prototype (its own when the prototype is not an object),
+ * pushed. */
+static bool ta_new_exception(ta_tinyscript_executor *state, ta_binary64 prototype, ta_exception_fields fields)
+{
+    if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION), &prototype)) return false;
+    ta_exception_box *box = ta_allocate(ta_heap_arena(state), sizeof *box, _Alignof(ta_exception_box));
+    if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *box = (ta_exception_box){.ordinary = {.prototype = prototype, .indices = TA_INDICES_NONE}, .name = fields.name, .message = fields.message};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
+            .value.ordinary = {.record = &box->ordinary, .error = true, .brand = TA_BRAND_DOMEXCEPTION}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+/* An argument converted to a string (DOMString), or the default when it is undefined. */
+static bool ta_domstring_or(ta_tinyscript_executor *state, ta_binary64 *value, ta_binary64 otherwise)
+{
+    if (ta_tag_kind(value->bits) == TA_VOID) {
+        *value = otherwise;
+        return true;
+    }
+    if (ta_tag_kind(value->bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
+    if (!ta_value_string(state, *value)) return false;
+    *value = ta_pack_value(TA_STRING, ta_pop(state));
+    return true;
+}
+
+/* new DOMException(message = "", name = "Error"). */
+bool ta_exception_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args)
+{
+    ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
+    if (new_target.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION).bits &&
+        !ta_constructor_prototype(state, new_target, &prototype)) return false;
+    ta_binary64 message = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    ta_binary64 name = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
+    if (!ta_domstring_or(state, &message, ta_pack_value(TA_STRING, INT32_MIN))) return false;
+    if (!ta_domstring_or(state, &name, ta_pack_value(TA_STRING, TA_ERROR_NAME_REFERENCE + TA_ERROR_ERROR))) return false;
+    return ta_new_exception(state, prototype, (ta_exception_fields){name, message});
+}
+
+/* The legacy code of a name, 0 for a name the table does not hold. */
+static unsigned ta_exception_code(const ta_tinyscript_executor *state, ta_binary64 name)
+{
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(name), &view)) return 0;
+    for (size_t index = 0; index < sizeof ta_exception_codes / sizeof ta_exception_codes[0]; ++index)
+        if (ta_equals_ascii(view.units, ta_text(ta_exception_codes[index].name))) return ta_exception_codes[index].code;
+    return 0;
+}
+
+static bool ta_exception_getter(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
+{
+    const ta_exception_box *box = ta_exception_at(state, receiver);
+    if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a DOMException");
+    if (id == TA_NATIVE_GET_DOMEXCEPTION_NAME) return ta_push_slot(state, box->name);
+    if (id == TA_NATIVE_GET_DOMEXCEPTION_MESSAGE) return ta_push_slot(state, box->message);
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_exception_code(state, box->name)));
+}
+
+/* Throws a new DOMException of the name, with the message (both ASCII). */
+static bool ta_throw_exception(ta_tinyscript_executor *state, const char *name, const char *message)
+{
+    if (!ta_ascii_value(state, ta_text(message))) return false;
+    ta_binary64 text = ta_pop_slot(state);
+    if (!ta_ascii_value(state, ta_text(name))) return false;
+    ta_binary64 kind = ta_pop_slot(state);
+    if (!ta_new_exception(state, ta_pack_value(TA_VOID, 0), (ta_exception_fields){kind, text})) return false;
+    return ta_throw_pending(state, ta_pop_slot(state));
+}
+
+static const char ta_base64_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/* The storage of a string of length units, which the caller writes into its data, pushed as the
+ * native's result once ta_finish_units has the units; NULL when it failed. Strings of one unit or
+ * none are the canonical references. */
+static ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = storage ? ta_allocate(arena, length * 2 ? length * 2 : 1, 1) : NULL;
+    if (!units) {
+        ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return NULL;
+    }
+    *storage = (ta_buffer){units, length * 2, length * 2};
+    return storage;
+}
+
+static bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage)
+{
+    if (storage->length == 0) return ta_push_slot(state, ta_pack_value(TA_STRING, INT32_MIN));
+    if (storage->length == 2)
+        return ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + storage->data[0] + (uint32_t)storage->data[1] * 256));
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* The argument's text as UTF-16 units (DOMString: ToString, a guest conversion refused). */
+static bool ta_argument_units(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units)
+{
+    if (ta_tag_kind(argument.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
+    if (!ta_value_string(state, argument)) return false;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_pop(state), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *units = view.units;
+    return true;
+}
+
+static uint16_t ta_unit_at(ta_bytes units, size_t index)
+{
+    return (uint16_t)(units.data[2 * index] | units.data[2 * index + 1] << 8);
+}
+
+static int ta_base64_digit(uint16_t unit)
+{
+    if (unit >= 'A' && unit <= 'Z') return unit - 'A';
+    if (unit >= 'a' && unit <= 'z') return unit - 'a' + 26;
+    if (unit >= '0' && unit <= '9') return unit - '0' + 52;
+    return unit == '+' ? 62 : unit == '/' ? 63 : -1;
+}
+
+static bool ta_ascii_whitespace(uint16_t unit)
+{
+    return unit == '\t' || unit == '\n' || unit == '\f' || unit == '\r' || unit == ' ';
+}
+
+static bool ta_invalid_character(ta_tinyscript_executor *state, const char *message)
+{
+    return ta_throw_exception(state, "InvalidCharacterError", message);
+}
+
+/* atob (forgiving-base64 decode): the bytes as a string of units 0 to 255. */
+static bool ta_atob(ta_tinyscript_executor *state, ta_binary64 argument)
+{
+    ta_bytes units;
+    if (!ta_argument_units(state, argument, &units)) return false;
+    size_t count = units.length / 2, digits = 0, padding = 0;
+    for (size_t index = 0; index < count; ++index) {
+        uint16_t unit = ta_unit_at(units, index);
+        if (ta_ascii_whitespace(unit)) continue;
+        if (unit == '=') ++padding;
+        else if (padding || ta_base64_digit(unit) < 0) return ta_invalid_character(state, "The string to be decoded is not correctly encoded.");
+        else ++digits;
+    }
+    /* At most two '=' at the end, and only when they make the length a multiple of four. */
+    if (padding > 2 || (padding && (digits + padding) % 4) || digits % 4 == 1)
+        return ta_invalid_character(state, "The string to be decoded is not correctly encoded.");
+    size_t length = digits / 4 * 3 + (digits % 4 ? digits % 4 - 1 : 0);
+    ta_buffer *storage = ta_new_units(state, length);
+    if (!storage) return false;
+    uint8_t *out = storage->data;
+    uint32_t buffer = 0, bits = 0;
+    size_t written = 0;
+    for (size_t index = 0; index < count && written < length; ++index) {
+        int digit = ta_base64_digit(ta_unit_at(units, index));
+        if (digit < 0) continue;
+        buffer = buffer << 6 | (uint32_t)digit;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out[2 * written] = (uint8_t)(buffer >> bits);
+            out[2 * written + 1] = 0;
+            ++written;
+        }
+    }
+    return ta_finish_units(state, storage);
+}
+
+/* btoa: a string of units 0 to 255 encoded as base64 with padding. */
+static bool ta_btoa(ta_tinyscript_executor *state, ta_binary64 argument)
+{
+    ta_bytes units;
+    if (!ta_argument_units(state, argument, &units)) return false;
+    size_t count = units.length / 2;
+    for (size_t index = 0; index < count; ++index)
+        if (ta_unit_at(units, index) > 255)
+            return ta_invalid_character(state, "The string to be encoded contains characters outside of the Latin1 range.");
+    size_t length = (count + 2) / 3 * 4;
+    ta_buffer *storage = ta_new_units(state, length);
+    if (!storage) return false;
+    uint8_t *out = storage->data;
+    for (size_t index = 0, at = 0; index < count; index += 3, at += 4) {
+        uint32_t group = (uint32_t)ta_unit_at(units, index) << 16;
+        if (index + 1 < count) group |= (uint32_t)ta_unit_at(units, index + 1) << 8;
+        if (index + 2 < count) group |= ta_unit_at(units, index + 2);
+        for (size_t digit = 0; digit < 4; ++digit) {
+            bool pad = index + digit > count; /* Two digits for one byte, three for two. */
+            out[2 * (at + digit)] = (uint8_t)(pad ? '=' : ta_base64_alphabet[(group >> (18 - 6 * digit)) & 63]);
+            out[2 * (at + digit) + 1] = 0;
+        }
+    }
+    return ta_finish_units(state, storage);
+}
+
+bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    uint32_t id = call->id;
+    ta_native_arguments args = call->args;
+    if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DOMException requires 'new'");
+    if (id != TA_NATIVE_GLOBAL_ATOB && id != TA_NATIVE_GLOBAL_BTOA) return ta_exception_getter(state, id, call->receiver);
+    if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "1 argument required, but only 0 present.");
+    return id == TA_NATIVE_GLOBAL_ATOB ? ta_atob(state, args.values[0]) : ta_btoa(state, args.values[0]);
+}
