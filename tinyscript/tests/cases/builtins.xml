@@ -264,6 +264,10 @@ setter entered
   <description>tests/encoding.js runs and prints what it should.</description>
   <command args="run tests/encoding.js"><stdout>0</stdout></command>
   </case>
+  <case id="url">
+  <description>tests/url.js runs and prints what it should: URL's parser, hosts, getters and setters, and URLSearchParams on its own and as a URL's searchParams.</description>
+  <command args="run tests/url.js"><stdout>0</stdout></command>
+  </case>
   <case id="console">
   <description>console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).</description>
   <command args="run --raw tests/console.js"><stdout>

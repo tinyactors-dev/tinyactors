@@ -61,7 +61,7 @@ for suite in "$@"; do
     ln -s ../data.js "$shared/count/data.js"
     ln -s ../driver.js "$shared/count/driver.js"
     printf 'import data from "./data.js";\nimport * as driver from "./driver.js";\nexport function main() { return driver.count ? driver.count(data) : data.length; }\n' > "$shared/count/index.js"
-    count=$("$TINYSCRIPT" run "$shared/count")
+    count=$("$TINYSCRIPT" run --raw "$shared/count")
     index=0
     while test "$index" -lt "$count"; do
         mkdir -p "$shared/$index"
@@ -77,7 +77,7 @@ done > "$output/entries.txt"
 # Each entry: its result is "ok", or its answer or the run's first line of error.
 export TINYSCRIPT output
 xargs -P "$jobs" -L 1 sh -c '
-    answer=$("$TINYSCRIPT" run "$output/$0/$1" 2>&1 | head -1)
+    answer=$("$TINYSCRIPT" run --raw "$output/$0/$1" 2>&1 | head -1)
     case $answer in ok) state=pass ;; *) state=fail ;; esac
     printf "%s/%s\t%s\t%s\n" "$0" "$1" "$state" "$answer"' < "$output/entries.txt" | sort -t/ -k1,1 -k2,2n > "$output/results.tsv"
 

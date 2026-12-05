@@ -55,6 +55,8 @@ enum {
     TA_GENERATORFUNCTION = 263, /* %AsyncGeneratorFunction% themselves (builtin-function.c): */
     TA_ASYNCGENERATORFUNCTION = 264, /* each is its prototype's constructor, never a global. */
     TA_FINALIZATIONREGISTRY = 265, /* Method owner of FinalizationRegistry.prototype's methods (builtin-collection.c). */
+    TA_URL = 266, /* Method owners of URL.prototype's and URLSearchParams.prototype's methods */
+    TA_URLSEARCHPARAMS = 267, /* (builtin-url.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */

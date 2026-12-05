@@ -1,0 +1,59 @@
+// URL and URLSearchParams (the URL standard). Returns 0, or the number of the first check that
+// failed.
+function throws(kind, run) {
+  try { run(); } catch (error) { return error instanceof kind; }
+  return false;
+}
+
+export function main() {
+  const api = new URL("https://shop.example:8443/orders/../carts/./42?coupon=SPRING#items", undefined);
+  if (api.href !== "https://shop.example:8443/carts/42?coupon=SPRING#items") return 1;
+  if (api.origin !== "https://shop.example:8443" || api.protocol !== "https:" || api.host !== "shop.example:8443") return 2;
+  if (api.hostname !== "shop.example" || api.port !== "8443" || api.pathname !== "/carts/42") return 3;
+  if (api.search !== "?coupon=SPRING" || api.hash !== "#items" || String(api) !== api.href || api.toJSON() !== api.href) return 4;
+  const relative = new URL("../invoices?page=2", "https://billing.example/accounts/7/orders");
+  if (relative.href !== "https://billing.example/accounts/invoices?page=2") return 5;
+  if (new URL("HTTP://Billing.EXAMPLE:80/").href !== "http://billing.example/") return 6;
+  if (new URL("http://192.168.257/").href !== "http://192.168.1.1/" || new URL("http://0x7f.1/").host !== "127.0.0.1") return 7;
+  if (new URL("http://[2001:db8:0:0:0:0:0:1]:8080/").host !== "[2001:db8::1]:8080") return 8;
+  if (new URL("file:///C|/orders.csv").pathname !== "/C:/orders.csv") return 9;
+  if (new URL("mailto:support@shop.example").pathname !== "support@shop.example") return 10;
+  if (!throws(TypeError, () => new URL("/orders")) || !throws(TypeError, () => new URL("http://exa mple.com/"))) return 11;
+  const edit = new URL("https://user:pass@shop.example/cart");
+  edit.protocol = "wss";
+  edit.username = "a b";
+  edit.port = "443";
+  edit.pathname = "/checkout session";
+  edit.hash = "#paid";
+  if (edit.href !== "wss://a%20b:pass@shop.example/checkout%20session#paid") return 14;
+  edit.protocol = "mailto";
+  edit.host = "billing.example:9";
+  if (edit.href !== "wss://a%20b:pass@billing.example:9/checkout%20session#paid") return 15;
+  if (!throws(TypeError, () => { edit.href = "relative"; }) || edit.hostname !== "billing.example") return 16;
+  const params = new URLSearchParams("?status=open&tag=a+b&tag=%E2%9C%93&empty");
+  if (params.get("status") !== "open" || params.getAll("tag").join("|") !== "a b|\u2713" || params.get("empty") !== "") return 17;
+  if (params.size !== 4 || !params.has("tag", "a b") || params.has("tag", "c") || params.get("missing") !== null) return 18;
+  params.append("note", "50% off & more");
+  params.delete("tag", "a b");
+  params.set("status", "paid");
+  params.sort();
+  if (params.toString() !== "empty=&note=50%25+off+%26+more&status=paid&tag=%E2%9C%93") return 19;
+  const search = new URL("https://shop.example/orders?b=2&a=1");
+  const linked = search.searchParams;
+  if (linked !== search.searchParams || linked.get("b") !== "2") return 20;
+  linked.sort();
+  linked.append("c", "x y");
+  if (search.search !== "?a=1&b=2&c=x+y") return 21;
+  search.search = "?d=4";
+  if (linked.get("d") !== "4" || linked.size !== 1) return 22;
+  linked.delete("d");
+  if (search.href !== "https://shop.example/orders") return 23;
+  const pairs = new URLSearchParams([["a", "1"], ["b", 2]]);
+  const record = new URLSearchParams({ first: "1", second: "2" });
+  if (pairs.toString() !== "a=1&b=2" || record.toString() !== "first=1&second=2" || new URLSearchParams(pairs).toString() !== "a=1&b=2") return 24;
+  if (!throws(TypeError, () => new URLSearchParams([["only"]])) || !throws(TypeError, () => URL("https://x.example/"))) return 25;
+  if (Object.prototype.toString.call(api) !== "[object URL]" || Object.prototype.toString.call(params) !== "[object URLSearchParams]") return 26;
+  class Endpoint extends URL {}
+  if (!(new Endpoint("https://api.example/v1") instanceof Endpoint) || new Endpoint("https://api.example/v1").pathname !== "/v1") return 27;
+  return 0;
+}

@@ -4,3 +4,5 @@
 # driver with a count(data) says how many entries the data holds; else each element is one.
 base64 fetch/data-urls/resources/base64.json base64.js
 labels encoding/resources/encodings.js labels.js encodings_table
+url url/resources/urltestdata.json url.js
+url-setters url/resources/setters_tests.json url-setters.js

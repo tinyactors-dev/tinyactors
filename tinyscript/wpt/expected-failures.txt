@@ -2,6 +2,8 @@
 # shrinks: an entry leaves it with the change that makes it pass.
 # labels/1 to 35 and 39: the encodings TextDecoder refuses as unsupported (it decodes UTF-8, UTF-16LE
 # and UTF-16BE only).
+# url/* and url-setters/*: the hosts that need IDNA (UTS 46), a character past ASCII or a label that
+# starts with xn--: URL refuses them as unsupported, by name, until the tables are built.
 labels/1
 labels/2
 labels/3
@@ -38,3 +40,54 @@ labels/33
 labels/34
 labels/35
 labels/39
+url/47
+url/292
+url/294
+url/310
+url/312
+url/314
+url/316
+url/317
+url/320
+url/321
+url/323
+url/324
+url/325
+url/326
+url/328
+url/330
+url/331
+url/333
+url/334
+url/336
+url/337
+url/339
+url/340
+url/357
+url/560
+url/561
+url/562
+url/563
+url/564
+url/565
+url/848
+url/849
+url/851
+url/853
+url/854
+url/855
+url/914
+url/920
+url/934
+url/935
+url/936
+url/937
+url-setters/70
+url-setters/119
+url-setters/120
+url-setters/121
+url-setters/122
+url-setters/169
+url-setters/170
+url-setters/171
+url-setters/172

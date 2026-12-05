@@ -264,6 +264,14 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_TEXTENCODER: case TA_NATIVE_GLOBAL_TEXTDECODER: case TA_NATIVE_GET_TEXTENCODER_ENCODING:
         case TA_NATIVE_GET_TEXTDECODER_ENCODING: case TA_NATIVE_GET_TEXTDECODER_FATAL: case TA_NATIVE_GET_TEXTDECODER_IGNOREBOM:
             return ta_encoding_method(state, &(ta_web_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_URL: case TA_NATIVE_GLOBAL_URLSEARCHPARAMS:
+        case TA_NATIVE_GET_URL_HREF: case TA_NATIVE_SET_URL_HREF: case TA_NATIVE_GET_URL_ORIGIN: case TA_NATIVE_GET_URL_PROTOCOL:
+        case TA_NATIVE_SET_URL_PROTOCOL: case TA_NATIVE_GET_URL_USERNAME: case TA_NATIVE_SET_URL_USERNAME: case TA_NATIVE_GET_URL_PASSWORD:
+        case TA_NATIVE_SET_URL_PASSWORD: case TA_NATIVE_GET_URL_HOST: case TA_NATIVE_SET_URL_HOST: case TA_NATIVE_GET_URL_HOSTNAME:
+        case TA_NATIVE_SET_URL_HOSTNAME: case TA_NATIVE_GET_URL_PORT: case TA_NATIVE_SET_URL_PORT: case TA_NATIVE_GET_URL_PATHNAME:
+        case TA_NATIVE_SET_URL_PATHNAME: case TA_NATIVE_GET_URL_SEARCH: case TA_NATIVE_SET_URL_SEARCH: case TA_NATIVE_GET_URL_SEARCHPARAMS:
+        case TA_NATIVE_GET_URL_HASH: case TA_NATIVE_SET_URL_HASH: case TA_NATIVE_GET_URLSEARCHPARAMS_SIZE:
+            return ta_url_method(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_THROW_TYPE_ERROR: /* %ThrowTypeError%: the callee of a strict function's arguments object. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "'callee' may not be accessed on the arguments object of a strict function");
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY: case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
@@ -356,6 +364,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY) return ta_finalization_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_DATAVIEW) return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_URL || ta_native_methods[id].owner == TA_URLSEARCHPARAMS)
+        return ta_url_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TEXTENCODER || ta_native_methods[id].owner == TA_TEXTDECODER)
         return ta_encoding_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {

@@ -178,10 +178,11 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * ta_data_view_box, which holds its ArrayBuffer. A TA_BRAND_DOMEXCEPTION
  * record is a ta_exception_box. A TA_BRAND_TEXTENCODER record is a plain ta_record, a
  * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. A TA_BRAND_FINALIZATION
- * record is a boxed record whose primitive is the WeakMap of its unregister tokens. */
+ * record is a boxed record whose primitive is the WeakMap of its unregister tokens. A TA_BRAND_URL
+ * record is a ta_url_box, a TA_BRAND_URLSEARCHPARAMS record a ta_params_box; each holds two values. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
-       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION };
+       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -290,6 +291,20 @@ typedef struct {
     ta_binary64 name, message;
 } ta_exception_box;
 
+/* A URL (builtin-url.c): a record, its serialization, and its URLSearchParams once read
+ * (undefined before). */
+typedef struct {
+    ta_record ordinary;
+    ta_binary64 href, params;
+} ta_url_box;
+
+/* A URLSearchParams (builtin-url.c): a record, the URL it belongs to (undefined for none), and
+ * else its own list, as one string. */
+typedef struct {
+    ta_record ordinary;
+    ta_binary64 url, list;
+} ta_params_box;
+
 /* A decoder's state between the calls of a stream (Encoding 9.1.1, 14.2.1): UTF-8's code point so far,
  * the bytes it needs and has seen and the next byte's bounds; UTF-16's lead surrogate in code_point
  * (0 for none) and its lead byte (-1 for none). */
@@ -377,6 +392,8 @@ static inline size_t ta_record_size(const ta_object *object)
     if (object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return sizeof(ta_decoder_box);
     if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) return sizeof(ta_buffer_box);
     if (object->value.ordinary.brand == TA_BRAND_DATAVIEW) return sizeof(ta_data_view_box);
+    if (object->value.ordinary.brand == TA_BRAND_URL) return sizeof(ta_url_box);
+    if (object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS) return sizeof(ta_params_box);
     return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
 }
 
@@ -990,6 +1007,14 @@ bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native);
 bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* TextEncoder's and TextDecoder's methods and getters, and a call of either without new. */
 bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
+
+/* builtin-url.c */
+/* URL.prototype or URLSearchParams.prototype (native is the constructor), pushed. */
+bool ta_url_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* new URL(url, base) and new URLSearchParams(init); the call's receiver is the new target. */
+bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* URL's and URLSearchParams's methods, getters, setters and statics, and a call of either without new. */
+bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-typedarray.c */
 /* A typed array constructor's prototype over %TypedArray%.prototype (native is the constructor), its
