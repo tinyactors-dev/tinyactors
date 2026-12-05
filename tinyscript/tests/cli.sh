@@ -51,6 +51,7 @@ test "$("$binary" run "$scratch/words.ts")" = 4
 test "$("$binary" run tests/conversions.js)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
+test "$("$binary" run tests/language-core.js)" = 0
 test "$("$binary" run tests/generators.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.

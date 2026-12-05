@@ -1,0 +1,30 @@
+// The language core as real code writes it (p2-control). Prints 0.
+let failures = 0;
+// Recursive returns: a body whose result is built from its own call.
+function tree(n) { const r = {}; if (n > 0) r.k = tree(n - 1); return r; }
+if (JSON.stringify(tree(2)) !== '{"k":{"k":{}}}') failures += 1;
+function nested(n) { if (n > 0) { const x = nested(n - 1); return [x, n]; } return "z"; }
+if (JSON.stringify(nested(2)) !== '[["z",1],2]') failures += 2;
+function even(n) { if (n > 0) { const r = {}; r.odd = odd(n - 1); return r; } return 1; }
+function odd(n) { const r = {}; r.even = even(n); return r; }
+if (JSON.stringify(even(2)) !== '{"odd":{"even":{"odd":{"even":1}}}}') failures += 4;
+function count(n) { if (n === 0) return "s"; return count(n - 1) + n; }
+if (count(3) !== "s123") failures += 8;
+// Member update: postfix and prefix on a property, an element and a private field.
+const o = { x: 1, s: "5", b: 1n, inner: { y: 1 } };
+const old = o.x++;
+if (old !== 1 || o.x !== 2 || ++o.x !== 3) failures += 16;
+if (o.s++ !== 5 || o.s !== 6 || --o.b !== 0n || o.b !== 0n) failures += 32;
+o.inner.y++; ++o["inner"].y;
+if (o.inner.y !== 3 || -o.inner.y-- !== -3 || o.inner.y !== 2) failures += 64;
+const a = [5, 6];
+let i = 1;
+a[i]--;
+if (a[1] !== 5 || a[i - 1]++ !== 5 || ++a[0] !== 7 || a[i++]-- !== 5 || i !== 2 || a[1] !== 4) failures += 128;
+class Counter { #n = 0; static #all = 0; bump() { this.#n++; Counter.#all++; return ++this.#n + Counter.#all; } }
+if (new Counter().bump() !== 3) failures += 256;
+let log = "";
+const accessed = { get v() { log += "g"; return 1; }, set v(value) { log += "s" + value; } };
+if (accessed.v++ !== 1 || log !== "gs2") failures += 512;
+try { Object.freeze(o).x++; failures += 1024; } catch (error) { if (!(error instanceof TypeError)) failures += 1024; }
+console.log(failures);
