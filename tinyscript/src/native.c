@@ -360,15 +360,18 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     if (ta_tag_kind(frame[1].bits) == TA_FUNCTION) {
         ta_binary64 target = frame[1];
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(target));
+        if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (!slot) return ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count,
             construct, truth_result});
         const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
-        if (fn->type->count != width + 4u) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        /* The program's width, or a linked image's wider window: a program function takes no more
+         * arguments than its width, as the program's own apply with more is refused. */
+        uint32_t wanted = fn->type->count - 4u;
+        if (count > wanted || base + wanted + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
-        if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         state->hot.values[base] = construct ? receiver : frame[0];
-        for (uint32_t i = 0; i < width; ++i) state->hot.values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
-        state->hot.value_count = base + width + 1;
+        for (uint32_t i = 0; i < wanted; ++i) state->hot.values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
+        state->hot.value_count = base + wanted + 1;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count) || !ta_start_frame(state, fn))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         state->frames[state->frame_count - 1].truth_result = truth_result;

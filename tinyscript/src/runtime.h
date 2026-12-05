@@ -190,7 +190,7 @@ struct ta_tinyscript_module {
     bool memory_exported;
     bool memory_declared;
     ta_image_heap image;
-    /* What a function table slot names: functions, but a linked instance's program's (ta_module_function). */
+    /* What a function table slot names: functions, but a linked instance's program's (ta_function_info). */
     const ta_prepared_function *slot_functions;
     bool linked; /* The first member of a ta_linked_instance (d-linked-images). */
 };
@@ -446,6 +446,9 @@ bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_linked_resume(ta_tinyscript_executor *state);
 /* An unreachable instruction: the bridge's markers, else a trap. */
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);
+/* Where a function of code compiled at run time threw (ta_tinyscript_read_exception): position's
+ * instruction is set; false when no live entry holds the function or its image has no position. */
+bool ta_linked_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position);
 /* function_slot and dispatch_slot of a value no program slot names. */
 bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary64 value);
 /* After a collection of the running session: its links to code it can no longer reach go. */

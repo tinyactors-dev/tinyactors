@@ -650,6 +650,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     if (program->dynamic_visitors && program->arity < 4) program->arity = 4;
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
+    if (program->arity < compile->arity) program->arity = compile->arity;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;

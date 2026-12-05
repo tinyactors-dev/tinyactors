@@ -309,6 +309,16 @@ test "$("$binary" run tests/array-species.js)" = 0
 test "$("$binary" run tests/function-source.js)" = 10
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js
 test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
+# A function compiled at run time reads, calls, constructs, compares and prints as the same function
+# compiled ahead of time; its source text is kept beside a debug image, as the program's is.
+test "$("$binary" run tests/linked-parity.js)" = 0
+"$binary" compile -g --out "$scratch/build/" tests/linked-parity.js
+test "$("$binary" run "$scratch/build/linked-parity.wasm")" = 0
+# What it throws is at the same line and column, in the file "anonymous".
+if "$binary" run tests/linked-parity-aot.js 2> "$scratch/aot.err"; then exit 1; fi
+if "$binary" run tests/linked-parity-throw.js 2> "$scratch/linked.err"; then exit 1; fi
+grep -q "at linked-parity-aot.js:3:13$" "$scratch/aot.err"
+grep -q "at anonymous:3:13$" "$scratch/linked.err"
 cat > "$scratch/source-spelling.ts" <<'EOF'
 function typed<T>(x: T): T { return x; }
 export function main() { return typed.toString() === "function typed<T>(x: T): T { return x; }" ? 0 : 1; }

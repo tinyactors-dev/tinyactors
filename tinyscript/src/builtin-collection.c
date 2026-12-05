@@ -193,7 +193,7 @@ bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double
     switch (kind) {
         case TA_SYMBOL: return ta_read_symbol(state, scalar, &(ta_symbol){0});
         case TA_ITERATOR: return ta_iterator_object(state, scalar) != NULL;
-        case TA_FUNCTION: return ta_function_target(state, scalar) != 0;
+        case TA_FUNCTION: return ta_guest_function_value(state, scalar);
         case TA_NATIVE: return scalar >= 1 && scalar < (double)TA_NATIVE_COUNT;
         case TA_RECORD: return ta_record_at(state, scalar) != NULL;
         case TA_WEAK_REF: return ta_object_at(state, scalar, TA_OBJECT_WEAK_REF) != NULL;

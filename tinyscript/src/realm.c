@@ -1580,13 +1580,14 @@ static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invoc
         exception->message = (ta_bytes){storage->data + name.length, message.length};
     }
     const ta_tinyscript_module *module = state->module;
-    if (state->thrown.owner != invocation || state->thrown.bits != state->result_bits ||
-        state->thrown.function == NULL || module->position_records.length == 0 ||
-        state->thrown.function < module->functions || state->thrown.function >= module->functions + module->function_count)
+    if (state->thrown.owner != invocation || state->thrown.bits != state->result_bits || state->thrown.function == NULL)
         return TA_TINYSCRIPT_OK;
-    ta_throw_position position = {.function = (uint32_t)(state->thrown.function - module->functions),
-                                  .instruction = state->thrown.instruction};
-    if (!ta_find_position(module->position_records, &position) || position.line == 0) return TA_TINYSCRIPT_OK;
+    ta_throw_position position = {.instruction = state->thrown.instruction};
+    if (state->thrown.function >= module->functions && state->thrown.function < module->functions + module->function_count) {
+        position.function = (uint32_t)(state->thrown.function - module->functions);
+        if (!module->position_records.length || !ta_find_position(module->position_records, &position)) return TA_TINYSCRIPT_OK;
+    } else if (!ta_linked_position(state, state->thrown.function, &position)) return TA_TINYSCRIPT_OK;
+    if (position.line == 0) return TA_TINYSCRIPT_OK;
     exception->file = position.file;
     exception->line = position.line;
     exception->column = position.column;

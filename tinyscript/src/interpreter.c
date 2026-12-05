@@ -171,8 +171,7 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
-    if (slot && ta_module_function(state, slot).callable_kind == TA_JS_ASYNC_GENERATOR) {
+    if (ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR) {
         /* An async generator's request queue (27.6.3.1): its driver fills it at the first request. */
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         ta_generator_at(state, handle)->requests = (uint32_t)(int32_t)ta_pop(state);
