@@ -153,6 +153,13 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare a property on a non-extensible global");
         if (mode == TA_ENV_CHECK_FUNCTION && ta_readonly_property(state, ta_record_ref(global), &entry.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
+        /* CanDeclareGlobalFunction (9.1.1.4.16): a non-configurable own property takes a function only
+         * when it is a writable, enumerable data property. */
+        uint64_t existing;
+        const ta_key *own = mode == TA_ENV_CHECK_FUNCTION ? ta_own_key(global, &entry.key) : NULL;
+        if (own && own->permanent && ta_record_own(global, &entry.key, &existing) &&
+            (own->read_only || own->hidden || ta_tag_kind(existing) == TA_ACCESSOR))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
     } else if (!declared || (mode == TA_ENV_CREATE_FUNCTION && entry.value == ta_var_marker())) {
         entry.value = mode >= TA_ENV_CREATE_LET ? ta_tag_prefix(0) :
             mode == TA_ENV_CREATE_FUNCTION ? ta_function_marker() : ta_var_marker();

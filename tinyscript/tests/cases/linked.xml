@@ -121,4 +121,19 @@ true expected `=`, `,` or `)` here
 true expected `import`, `new`, identifier or end of input here
 0</stdout></command>
   </case>
+  <case id="script-function-over-protected-global">
+  <description>A Script's function declaration over a non-configurable global property that is not a writable, enumerable data property throws a TypeError before any of the Script runs (CanDeclareGlobalFunction); a writable, enumerable one takes it.</description>
+  <file name="declare.js">import { evaluateScript } from "tinyscript:compiler";
+export function main() {
+  Object.defineProperty(globalThis, "hidden", { configurable: false, writable: true, enumerable: false, value: 0 });
+  Object.defineProperty(globalThis, "shown", { configurable: false, writable: true, enumerable: true, value: 0 });
+  try { evaluateScript("var before = 1; function hidden() {}"); } catch (e) { console.log(e.name, typeof before); }
+  evaluateScript("function shown() { return 2; }");
+  console.log(shown());
+  return 0;
+}</file>
+  <command args="run declare.js"><stdout>TypeError undefined
+2
+0</stdout></command>
+  </case>
 </cases>

@@ -91,9 +91,6 @@ for test in "$@"; do
     # INTERPRETING.md: the host defines print.
     printf 'function print(message) { console.log(message); }\n' > "$work/print.js"
     append "$work/print.js" host:print
-    # INTERPRETING.md: the host's $262. detachArrayBuffer detaches through
-    # ArrayBuffer.prototype.transfer, read now, before a test can replace it.
-    append "$here/host-262.js" host:262
     append "$harness/assert.js" assert.js
     append "$harness/sta.js" sta.js
     test "$async" = yes && append "$harness/doneprintHandle.js" doneprintHandle.js
@@ -102,10 +99,16 @@ for test in "$@"; do
     done
     append "$source" test
 
-    mode=--script
-    test "$module" = yes && mode=
-    (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $mode "$name" \
-        > "$work/stdout" 2> "$work/stderr")
+    # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
+    # test runs (tinyscript run --global).
+    if test "$module" = yes; then
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run "$name" \
+            > "$work/stdout" 2> "$work/stderr")
+    else
+        cp "$here/host-262.js" "$work/case/host-262.js"
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run --script --global '$host262=host-262.js#host262' "$name" \
+            > "$work/stdout" 2> "$work/stderr")
+    fi
     status=$?
 
     # Classify. The CLI reports a compile error as "name:line:column: kind: message": an
