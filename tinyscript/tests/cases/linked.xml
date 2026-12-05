@@ -136,4 +136,18 @@ export function main() {
 2
 0</stdout></command>
   </case>
+  <case id="direct-eval-arguments">
+  <description>A direct eval's code reads its caller's arguments object: from the function itself, through an arrow around the eval, and from a closure made in eval code after the caller returned; a function made in eval code has its own.</description>
+  <file name="eval-arguments.js">function count(a) { return eval("arguments.length + a"); }
+function keep() { return eval("() =&gt; arguments[1]"); }
+function viaArrow(x) { return (() =&gt; eval("arguments[0] * 2"))(); }
+function inner() { return eval("(function () { return arguments.length; })(1, 2)"); }
+export function main() {
+  const kept = keep("order", "payment");
+  console.log(count(1, 2, 3), kept(), viaArrow(21), inner(9));
+  return 0;
+}</file>
+  <command args="run eval-arguments.js"><stdout>4 payment 42 2
+0</stdout></command>
+  </case>
 </cases>

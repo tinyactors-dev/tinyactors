@@ -187,12 +187,12 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
             bool first = at == 1 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
             if (!first) continue;
             if (line == wanted) { kind = unit; break; }
-            if (unit == 'l' || unit == 'c') ++cell_index;
+            if (unit == 'l' || unit == 'c' || unit == 'f') ++cell_index;
             ++line;
         }
         if (kind == 'u')
             return ta_unsupported(state, "a direct eval reading a binding of a module, which its code cannot reach yet");
-        if ((kind != 'l' && kind != 'c') || cell_index + 2 >= cells->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if ((kind != 'l' && kind != 'c' && kind != 'f') || cell_index + 2 >= cells->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         closure->cells[k] = cells->cells[cell_index + 2];
     }
     state->hot.value_count = base;
@@ -556,7 +556,7 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         uint16_t kind = (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
         size_t end = at + 1;
         while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
-        if (kind == 'm' || kind == 'n') { /* A module binding: no declaration (ta_direct_modules). */
+        if (kind == 'm' || kind == 'n' || kind == 'f') { /* A module binding or a frame name: no declaration. */
             ++index;
             at = end + 1;
             continue;
@@ -592,6 +592,7 @@ typedef struct {
     uint8_t **at, *end;
     ta_eval_module_binding *bindings;
     uint32_t count;
+    uint32_t arguments; /* One past the line of an 'f' arguments record, 0 for none. */
 } ta_direct_modules;
 
 static uint16_t ta_record_unit(ta_bytes records, size_t at)
@@ -611,9 +612,11 @@ static bool ta_direct_module_bindings(ta_bytes records, ta_direct_modules *modul
     if (needed > (size_t)(modules->end - *modules->at)) return false;
     modules->bindings = (ta_eval_module_binding *)(void *)ta_carve(modules->at, lines * sizeof *modules->bindings).data;
     modules->count = 0;
-    for (size_t at = 1, end; at < count; at = end + 1) {
+    uint32_t line = 0;
+    for (size_t at = 1, end; at < count; at = end + 1, ++line) {
         for (end = at + 1; end < count && ta_record_unit(records, end) != '\n'; ++end) {}
         uint16_t kind = ta_record_unit(records, at);
+        if (kind == 'f') modules->arguments = line + 1; /* Its one frame name yet: arguments. */
         if (kind != 'm' && kind != 'n') continue;
         uint32_t operand = 0;
         size_t unit = at + 1;
@@ -684,7 +687,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3,
                 (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false,
-                source->parameters.length >= 2 && source->parameters.data[0] == '1', NULL, 0};
+                source->parameters.length >= 2 && source->parameters.data[0] == '1', NULL, 0, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -699,7 +702,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true, false, false, false, NULL, 0};
+                (uint32_t)text.length - 1, 0, true, false, false, false, NULL, 0, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -739,10 +742,11 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             variables[i] = (ta_tinyscript_session_variable){{name.data, name.length}, slot, ta_byte(&records)};
         }
         if (direct) {
-            ta_direct_modules modules = {&at, scratch + bytes, NULL, 0};
+            ta_direct_modules modules = {&at, scratch + bytes, NULL, 0, 0};
             encoded = encoded && ta_direct_module_bindings(source->parameters, &modules);
             wrapped.module_bindings = modules.bindings;
             wrapped.module_binding_count = modules.count;
+            wrapped.arguments_record = modules.arguments;
         }
         ta_bytes workspace = {at, bytes - (size_t)(at - scratch)};
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};

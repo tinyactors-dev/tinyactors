@@ -2862,7 +2862,9 @@ static bool ta_tree_first_call(const ta_tree_lowering *lowering, const ta_tree_f
 
 /* A direct eval's environment (ta_tree_direct_eval_call): the bindings in scope at the call, each a
  * name, its kind ('l' mutable, 'c' read-only, both a cell; 'm' a writable module binding, 'n' a
- * read-only one, both read through SESSION_READ (d-eval-module-bindings, ta_tree_eval_module); 'u' a
+ * read-only one, both read through SESSION_READ (d-eval-module-bindings, ta_tree_eval_module); 'f' a
+ * frame name, its function's arguments object, in a cell as an arrow takes it (the eval code's
+ * function is an arrow of its caller for it); 'u' a
  * binding the call cannot reach: an enclosing function's the function does not capture, or a module's
  * the code cannot read) and its slot: a cell's local, or a module binding's operand. */
 enum { TA_TREE_EVAL_NAMES = 512 };
@@ -2877,7 +2879,7 @@ typedef struct {
  * outer scope's name never shadows (outer). */
 typedef struct { ta_bytes name; uint8_t kind; uint32_t slot; bool outer; } ta_tree_eval_entry;
 
-static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c'; }
+static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c' || kind == 'f'; }
 
 static bool ta_tree_eval_name(ta_tree_eval_scope *scope, const ta_tree_eval_entry *entry)
 {
@@ -2946,6 +2948,9 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
                 entry = (ta_tree_eval_entry){entry.name, module.writable ? 'm' : 'n', module.operand, true};
             if (!ta_tree_eval_name(scope, &entry)) return 0;
         }
+    /* The function's arguments object, which a function that makes a direct eval keeps. */
+    if ((lowering->arguments || lowering->arguments_cell) &&
+        !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text("arguments"), 'f', 0, true})) return 0;
     /* The records: whether the call is in a method, whose super the code may name ('1', else '0'), then
      * one line per name: its kind, for a module binding its operand in decimal and a comma, then the
      * name. */
@@ -3001,8 +3006,18 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     }
     for (uint32_t i = 0; i < scope->count; ++i) {
         if (!ta_tree_eval_cell(scope->kinds[i])) continue;
+        /* The arguments object: an arrow's own cell of it, or a new one, which nothing rebinds. */
+        uint32_t cell;
+        if (scope->kinds[i] != 'f') cell = ta_tree_local_cell(lowering, scope->slots[i]);
+        else if (lowering->arguments_cell) cell = ta_tree_local_cell(lowering, lowering->arguments_cell - 1);
+        else {
+            uint32_t object = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC});
+            cell = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW, .type = TA_BOOLEAN,
+                .arguments = {&object, 1}});
+        }
+        if (cell == 0) return 0;
         environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
-            .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, ta_tree_local_cell(lowering, scope->slots[i])}, 2}});
+            .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
     }
     uint32_t this_value = ta_tree_this_value(lowering, site);
     if (this_value == 0) return 0;

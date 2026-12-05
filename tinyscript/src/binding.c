@@ -623,8 +623,11 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     ta_lexical *added = ta_allocate(program->scratch, sizeof *added, _Alignof(ta_lexical));
     if (!added) return ta_error(&place, "functions exceed compilation workspace");
     *added = *fn;
+    /* A direct eval's code may take its caller's arguments (eval_frame): one capture more. */
+    const ta_wrapped_function *wrapped = &walk->scan->compilation->wrapped;
+    bool eval_code = wrapped->direct && walk->tree->source == 0 && fn->source.text_start == wrapped->function_start;
     uint32_t capacity = ta_references_within(walk->resolved, fn->source.text_start, fn->source.text_end) +
-        (fn->arrow ? 7u : fn->fields ? 1u : 0u);
+        (fn->arrow ? 7u : fn->fields ? 1u : eval_code ? 1u : 0u);
     /* A function around a direct eval captures every name in scope (ta_tree_capture). */
     const ta_resolved_source *resolved = walk->resolved;
     uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
@@ -1047,9 +1050,14 @@ static void ta_names_arguments(ta_closure_walk *walk, uint32_t offset)
     const ta_wrapped_function *wrapped = &walk->scan->compilation->wrapped;
     for (uint32_t at = ta_innermost(walk, offset); at > 0; --at) {
         ta_scope_entry *entry = &walk->scopes[at - 1];
-        /* Eval code is global code: arguments there, or in its arrows, is a global name (19.2.1.1). */
+        /* Eval code is global code: arguments there, or in its arrows, is a global name (19.2.1.1);
+         * a direct eval's is its caller's arguments object, reached as an arrow reaches its
+         * function's (eval_frame). */
         if (wrapped->eval && walk->tree->source == 0 && entry->closure && !entry->arrow &&
-            entry->closure->source.text_start == wrapped->function_start) return;
+            entry->closure->source.text_start == wrapped->function_start) {
+            if (wrapped->direct && wrapped->arguments_record) entry->closure->eval_frame = entry->closure->arrow_arguments = true;
+            return;
+        }
         if (entry->arrow) {
             entry->closure->arrow_arguments = true;
             continue;
@@ -1059,6 +1067,18 @@ static void ta_names_arguments(ta_closure_walk *walk, uint32_t offset)
             entry->closure->source.names_arguments = true;
         return;
     }
+}
+
+/* Whether a function that makes an arguments object (not an arrow, a field's initializer or a static
+ * block) is around offset: a direct eval there reaches it. */
+static bool ta_in_function(const ta_closure_walk *walk, uint32_t offset)
+{
+    for (uint32_t at = ta_innermost(walk, offset); at > 0; --at) {
+        const ta_scope_entry *entry = &walk->scopes[at - 1];
+        if (entry->arrow) continue;
+        return entry->definition || (entry->closure && !entry->closure->initializer && !entry->closure->static_block);
+    }
+    return false;
 }
 
 /* The arguments a call supplies: a spread supplies any number, the frame is the widest. */
@@ -1181,8 +1201,10 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         ta_frame_use(walk, start, use);
     } else if (symbol == TA_GRAMMAR_kw_this ||
                (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "eval"))) {
-        /* A direct eval's code may read this: an arrow around eval keeps its this as an arrow naming it does. */
+        /* A direct eval's code may read this, and its function's arguments: an arrow around eval keeps
+         * them as an arrow naming them does. */
         ta_names_this(walk, start);
+        if (symbol == TA_GRAMMAR_identifier && ta_in_function(walk, start)) ta_names_arguments(walk, start);
     } else if (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "arguments") &&
                ta_field(node->syntax, (const tinyparse_tree_cursor *)&node->storage) != TA_GRAMMAR_FIELD_label) {
         ta_names_arguments(walk, start);
@@ -1665,6 +1687,7 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
         for (const ta_class_field *f = fn->fields; f; f = f->next) if (f->kind == TA_FIELD_INSTANCE) return true;
         return false;
     }
+    if (fn->eval_frame && !fn->arrow) return ta_text_is(name, "arguments");
     if (!fn->arrow) return false;
     if (ta_text_is(name, "new.target")) return (uses & (TA_FRAME_TARGET | TA_FRAME_SUPER_CALL)) != 0;
     if (ta_text_is(name, "super.callee")) return (uses & TA_FRAME_SUPER_CALL) != 0;
