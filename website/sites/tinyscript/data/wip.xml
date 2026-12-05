@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 5fdd1666 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 492a6232 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -969,7 +969,7 @@
       <field label="Decisions">d-typescript-parameter-properties, d-corpus-erasable</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/40142b58">40142b58</link>
     </card>
-    <card id="p2-cli-results" status="doing">
+    <card id="p2-cli-results" status="done">
       <title>The command-line tool prints any result as JSON, raw text or flat lines</title>
       <field label="Now">tinyscript run prints a result only when it is a string, a number, a bigint, null or undefined (tools/main.c, print_result over ta_tinyscript_read_result's primitive kinds); an object or array result is refused with a message (a0af59d1).</field>
       <field label="Then">Any result in the value table prints: as one JSON document by default, with --raw for unescaped strings, with --flat as path = value lines.</field>
@@ -986,6 +986,7 @@
       <ref label="After" card="p1-drivers"/>
       <field label="Gates">g-real-code</field>
       <field label="Decisions">d-cli-results</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/6c9dca27">6c9dca27</link>
     </card>
     <card id="p2-cli-cases" status="doing">
       <title>The command-line tests are XML cases, run by one data-driven runner</title>
@@ -996,6 +997,7 @@
         <item>A runner (a mise task and the Makefile's check target in place of sh tests/cli.sh) that reads the cases with sxml, runs each with the built binary in its own scratch directory, compares, reports failures by id with expected and actual, and runs one case (--case ID) or one file; generated programs (the 128 fillers, repeated spreads) are a generator element of the case, not shell.</item>
         <item>Convert every check, grouped into files by area (run, compile, disassemble, linked parity, errors and positions, typescript, results, host.wasm); the count of cases equals the count of checks converted, and a check that already fails on main stays as a case marked with the failure it shows, never dropped.</item>
         <item>Delete tests/cli.sh, and change the brief and docs that say to add tests there (tinyscript/AGENTS.md, docs) to say tests/cases/.</item>
+        <item>A result case for a byte string (Uint8Array [1,2,250] prints "AQL6"), the one p2-cli-results check written in no test; found by the packet audit of 2026-12-05.</item>
       </list>
       <list label="Done when">
         <item>command: tests/cli.sh is gone; the runner runs every case and reports per case; cases that failed before the conversion are the only failures, each named; spec/cases.xsd validates every file.</item>
