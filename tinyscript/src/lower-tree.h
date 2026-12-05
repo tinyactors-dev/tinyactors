@@ -152,6 +152,7 @@ struct ta_tree_lowering {
      * directly, (a = b, b): each throws a ReferenceError when its default runs (ta_tree_parameters). */
     uint32_t dead_reads[TA_TREE_DEAD_READS];
     uint32_t dead_read_count;
+    uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by

@@ -1253,8 +1253,7 @@ test "$("$binary" run tests/parameter-closures.js)" = 0
 printf '%s\n' 'function f(a = 1) { "use strict"; return a; }' > "$scratch/strict-defaults.js"
 if "$binary" run --script "$scratch/strict-defaults.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'strict-defaults.js:1:[0-9]*: syntax error: "use strict" in a function with non-simple parameters' "$scratch/error"
-for source in 'function f(x, g = () => x) { var x = 2; return g(); }' 'function f(g = () => y) { var y = 1; return g(); }' \
-    'function f(a = b, b) { return a; }' 'function f({ p = p }) { return p; }'; do
+for source in 'function f(x, g = () => x) { var x = 2; return g(); }' 'function f(g = () => y) { var y = 1; return g(); }'; do
     printf '%s\n' "$source" > "$scratch/parameter-scope.js"
     if "$binary" run --script "$scratch/parameter-scope.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q 'outside the supported profile: a ' "$scratch/error"
@@ -1437,3 +1436,13 @@ const made = Reflect.construct(Order, [4], Rush);
 console.log(handlers.refund.name, handlers.charge.name, JSON.stringify(handlers.void.name), made.id, made.kind, made instanceof Rush);
 SOURCE
 test "$("$binary" run --script "$scratch/named-keys.js")" = 'refund charge "" 4 Rush true'
+# A closure in a default reads a later parameter through its cell: uninitialized until the list reaches it.
+cat > "$scratch/later-parameters.js" <<'SOURCE'
+function quote(price = () => tax, tax = 2) { return price(); }
+function early(total = (() => fee)(), fee) { return total; }
+function rest(first = () => items.length, ...items) { return first(); }
+let caught = "none";
+try { early(undefined, 1); } catch (error) { caught = error.constructor.name; }
+console.log(quote(), quote(undefined, 5), caught, rest(undefined, "a", "b"));
+SOURCE
+test "$("$binary" run --script "$scratch/later-parameters.js")" = '2 5 ReferenceError 2'
