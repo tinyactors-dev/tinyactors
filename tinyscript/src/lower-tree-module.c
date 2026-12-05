@@ -846,5 +846,25 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
 static const ta_tree_case ta_tree_module_rows[] = {
     {TA_GRAMMAR_import_expression, TA_TREE_WALKED, ta_tree_import_enter, ta_tree_import_call},
     {TA_GRAMMAR_kw_import, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_meta, TA_TREE_OPAQUE, NULL, NULL}, /* import.meta: read by its meta_property (ta_tree_import_meta). */
 };
 const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};
+
+uint32_t ta_tree_import_meta(ta_tree_lowering *lowering, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    const ta_module_binding *binding = ta_own_binding(lowering->program, lowering->place->source_index, ta_import_meta_name);
+    if (binding == NULL) return 0;
+    uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    uint32_t made = ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_CREATE, 1, site, (uint32_t[]){
+        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})}});
+    if (made == 0) return 0;
+    uint32_t kept = ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = binding->index, .variable = TA_DYNAMIC, .site = site,
+        .value = made});
+    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}), .right = undefined});
+    uint32_t first = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&kept, 1}})});
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {(uint32_t[]){first,
+        ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC})}, 2}});
+}

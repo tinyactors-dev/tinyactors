@@ -406,6 +406,7 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);
 extern const ta_bytes ta_template_site_name;
+extern const ta_bytes ta_import_meta_name;
 bool ta_add_module_step(const ta_module_reader *reader, ta_module_step step);
 void ta_append_binding(ta_program *program, ta_module_binding *binding);
 /* A module declaration's kind: const or not, exported, and var (hoisted). */

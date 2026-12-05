@@ -2201,3 +2201,26 @@ const b = new B(), o = { f() { return this.n; }, n: 7, a: { b: 2 } };
 console.log(JSON.stringify(b.m()), b.made, evaluated, o ?. f(), o ?. ["n"], o ?. a ?. b);
 JS
 test "$("$binary" run --script "$scratch/super-chains.js")" = '[null,3,null,"a",4,{"c":3},null] string 0 7 7 2'
+# import.meta: one ordinary object per module, with a null prototype, made at its first read and the
+# same in every function of the module; another module's is another. Not a target; not in a Script.
+mkdir -p "$scratch/meta"
+printf 'export const meta = import.meta;\n' > "$scratch/meta/other.js"
+cat > "$scratch/meta/index.js" <<'JS'
+import { meta } from "./other.js";
+const first = import.meta;
+function read() { return import.meta; }
+export function main() {
+    import.meta.order = 7;
+    return [first === read(), first === (() => import.meta)(), first !== meta, Object.getPrototypeOf(first) === null,
+        Object.isExtensible(first), read().order, Object.keys(meta).length].join(" ");
+}
+JS
+test "$("$binary" run --raw "$scratch/meta/index.js")" = 'true true true true true 7 0'
+for source in 'import.meta = 1;' 'import.meta++;' 'for (import.meta of []) ;'; do
+    printf 'export function main() { %s }\n' "$source" > "$scratch/meta-target.js"
+    if "$binary" run "$scratch/meta-target.js" 2> "$scratch/meta-target.err"; then exit 1; fi
+    grep -q 'syntax error: invalid assignment target' "$scratch/meta-target.err"
+done
+printf 'import.meta;\n' > "$scratch/meta-script.js"
+if "$binary" run --script "$scratch/meta-script.js" 2> "$scratch/meta-script.err"; then exit 1; fi
+grep -q 'syntax error: import.meta outside a module' "$scratch/meta-script.err"

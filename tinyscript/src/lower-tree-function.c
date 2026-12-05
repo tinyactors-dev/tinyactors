@@ -1265,12 +1265,17 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&returned, 1}});
 }
 
-/* new.target as an expression; import.meta is the modules family's. */
+/* new.target as an expression, and import.meta (ta_tree_import_meta). */
 static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
-    if (!tinyparse_tree_cursor_goto_first_child(cursor) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_kw_new) return false;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_kw_import) {
+        frame->visit = TA_TREE_NONE;
+        return ta_tree_push(lowering, ta_tree_import_meta(lowering, ta_tree_site(lowering, &frame->node)));
+    }
+    if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_kw_new) return false;
     /* Eval code is global code: new.target there, or in an arrow of it, is an early error (19.2.1.1). */
     if (ta_tree_eval_code(lowering, true))
         return lowering->compilation->wrapped.direct ? /* The caller's new.target: not passed yet. */

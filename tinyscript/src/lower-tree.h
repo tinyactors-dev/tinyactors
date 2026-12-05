@@ -340,6 +340,15 @@ uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering);
  * *end is where the tails after them start, which the chain then takes as any value's (0: none).
  * 0 refuses. */
 uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *end);
+/* A native function called through the dispatch driver with undefined as its receiver and count
+ * tagged arguments: its result, tagged; 0 when the image's frame is narrower. */
+typedef struct {
+    uint32_t native, count, site;
+    const uint32_t *values;
+} ta_tree_native_call;
+uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *call);
+/* import.meta in a module: its object, made at the first read (ta_import_meta, binding.c); 0 refuses. */
+uint32_t ta_tree_import_meta(ta_tree_lowering *lowering, uint32_t site);
 /* this in a function (9.4.4, ResolveThisBinding): a generic entry's receiver, a derived
  * constructor's this cell checked, undefined in a direct definition; 0 in an arrow (refused). */
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering);

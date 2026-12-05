@@ -1394,6 +1394,7 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
         } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
         return true;
     case TA_GRAMMAR_kw_this: case TA_GRAMMAR_number: case TA_GRAMMAR_string: case TA_GRAMMAR_expression_sequence:
+    case TA_GRAMMAR_meta_property: case TA_GRAMMAR_template_string:
         return false;
     default:
         return true;

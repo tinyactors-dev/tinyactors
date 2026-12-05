@@ -3517,14 +3517,7 @@ static uint32_t ta_tree_template_append(ta_tree_lowering *lowering, ta_tree_temp
         .site = site, .arguments = {(uint32_t[]){prefix, part}, 2}});
 }
 
-/* A native function called through the dispatch driver with undefined as its receiver and count
- * tagged arguments, its result dropped; 0 when the image's frame is narrower. */
-typedef struct {
-    uint32_t native, count, site;
-    const uint32_t *values;
-} ta_tree_native_call;
-
-static uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *call)
+uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *call)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->program->arity, arguments[TA_MAX_LOCALS + 3];
@@ -3534,8 +3527,15 @@ static uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_
     for (uint32_t index = 0; index < arity; ++index)
         arguments[2 + index] = index < call->count ? call->values[index] : ta_tree_undefined(ir);
     arguments[2 + arity] = ta_tree_word(ir, (int32_t)call->count);
-    return ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-        .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = call->site, .arguments = {arguments, arity + 3}})});
+    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .site = call->site, .arguments = {arguments, arity + 3}});
+}
+
+/* A native's call made for its effect: its result dropped; 0 as ta_tree_native. */
+static uint32_t ta_tree_native_dropped(ta_tree_lowering *lowering, const ta_tree_native_call *call)
+{
+    uint32_t value = ta_tree_native(lowering, call);
+    return value == 0 ? 0 : ta_ir_drop(&lowering->ir, (ta_ir_drop_fields){.value = value});
 }
 
 /* An interned string of the text, as a tagged value; 0 when the image cannot hold it. */
@@ -3603,12 +3603,12 @@ static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tre
     uint32_t steps[] = {
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cooked, .variable = TA_ARRAY, .value = arrays[0]}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = raw, .variable = TA_ARRAY, .value = arrays[1]}),
-        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+        ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
             ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = raw, .type = TA_ARRAY}), site)}}),
-        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, 3, site, (uint32_t[]){
+        ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, 3, site, (uint32_t[]){
             ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site), name,
             ta_ir_box(ir, descriptor, site)}}),
-        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+        ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
             ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}}),
         ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = binding->index, .variable = TA_DYNAMIC, .site = site,
             .value = ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}),

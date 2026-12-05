@@ -1022,12 +1022,31 @@ static void ta_supplied(ta_compilation *compilation, const ta_syntax_node *argum
 }
 
 
-/* The name of a tagged template's site binding (ta_template_site): no identifier spells it. */
+/* The names of hidden module bindings, which no identifier spells: a tagged template's site's
+ * (ta_template_site) and a module's import.meta object's (ta_import_meta). */
 const ta_bytes ta_template_site_name = {(const uint8_t *)"#template", 9};
+const ta_bytes ta_import_meta_name = {(const uint8_t *)"#import.meta", 12};
+
+/* A hidden module binding of the source, named name, for the node: it starts undefined, and the
+ * lowering finds it by its source, its name and the node's start. */
+static bool ta_hidden_binding(ta_closure_walk *walk, ta_bytes name, const ta_syntax_node *node)
+{
+    ta_program *program = walk->scan->program;
+    ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+    if (!binding) {
+        ta_place place = ta_walk_place(walk, ta_node_start(node));
+        return ta_error(&place, "hidden module bindings exceed workspace");
+    }
+    *binding = (ta_module_binding){.name = name, .writable = true, .hoisted = true, .source = walk->tree->source,
+        .index = program->binding_count++, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID), .begin = ta_node_start(node),
+        .end = ta_node_end(node)};
+    ta_append_binding(program, binding);
+    return true;
+}
 
 /* A tagged template (13.2.8.3, GetTemplateObject): its site's template object is made once and kept
- * in a module binding of its own, which starts undefined; the call supplies the object and each
- * substitution, and making the object calls Object.defineProperty with three. */
+ * in a hidden binding of its own; the call supplies the object and each substitution, and making the
+ * object calls Object.defineProperty with three. */
 static bool ta_template_site(ta_closure_walk *walk, const ta_syntax_node *node)
 {
     ta_program *program = walk->scan->program;
@@ -1039,16 +1058,17 @@ static bool ta_template_site(ta_closure_walk *walk, const ta_syntax_node *node)
     if (count > TA_SOURCE_PARAMETERS) count = TA_SOURCE_PARAMETERS;
     if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
     if (program->scan_arity < 3) program->scan_arity = 3;
-    ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-    if (!binding) {
-        ta_place place = ta_walk_place(walk, ta_node_start(node));
-        return ta_error(&place, "template sites exceed workspace");
-    }
-    *binding = (ta_module_binding){.name = ta_template_site_name, .writable = true, .hoisted = true, .source = walk->tree->source,
-        .index = program->binding_count++, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID), .begin = ta_node_start(node),
-        .end = ta_node_end(node)};
-    ta_append_binding(program, binding);
-    return true;
+    return ta_hidden_binding(walk, ta_template_site_name, node);
+}
+
+/* A module's import.meta (13.3.12.1): one object per module, made at its first evaluation and kept
+ * in a hidden binding, the source's first import.meta its node; Object.create(null) makes it. */
+static bool ta_import_meta(ta_closure_walk *walk, const ta_syntax_node *node)
+{
+    ta_program *program = walk->scan->program;
+    if (walk->owner != TA_OWNER_MODULE || ta_own_binding(program, walk->tree->source, ta_import_meta_name)) return true;
+    if (program->scan_arity < 2) program->scan_arity = 2;
+    return ta_hidden_binding(walk, ta_import_meta_name, node);
 }
 static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
 {
@@ -1098,6 +1118,7 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
     if (symbol == TA_GRAMMAR_meta_property) {
         ta_syntax_node first = *node;
         if (ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_new) ta_frame_use(walk, start, TA_FRAME_TARGET);
+        else if (walk->first && ta_node_symbol(&first) == TA_GRAMMAR_kw_import && !ta_import_meta(walk, node)) return false;
     } else if (symbol == TA_GRAMMAR_kw_super) {
         ta_syntax_node tail = *node, first;
         unsigned use = TA_FRAME_SUPER_PROPERTY;
