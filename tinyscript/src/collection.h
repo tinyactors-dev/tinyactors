@@ -15,6 +15,7 @@ typedef struct {
     bool permanent; /* Non-configurable own property. */
     bool host_owned; /* Installed and updated only by the embedding application. */
     bool hidden; /* Non-enumerable own property. Not part of key identity. */
+    bool private_name; /* A private name's element (ta_symbol): no reflection sees it. Not part of key identity. */
 } ta_key;
 
 typedef struct {

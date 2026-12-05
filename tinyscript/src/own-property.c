@@ -146,7 +146,7 @@ bool ta_object_spread(ta_tinyscript_executor *state)
 }
 unsigned ta_own_group(const ta_key *key, uint32_t op)
 {
-    if (!key->type || (key->hidden && op <= TA_INTRINSIC_OBJECT_ENTRIES)) return TA_SKIP_KEY;
+    if (!key->type || key->private_name || (key->hidden && op <= TA_INTRINSIC_OBJECT_ENTRIES)) return TA_SKIP_KEY;
     if (key->type == TA_SYMBOL) return op == TA_INTRINSIC_OBJECT_SYMBOLS || op == TA_INTRINSIC_REFLECT_KEYS ? TA_SYMBOL_KEY : TA_SKIP_KEY;
     if (op == TA_INTRINSIC_OBJECT_SYMBOLS) return TA_SKIP_KEY;
     double n = key->value;

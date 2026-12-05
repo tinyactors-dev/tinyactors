@@ -145,7 +145,7 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
     }
     for (uint32_t i = 0; i < source.slots + source.named; ++i) {
         ta_map_pair pair = ta_own_slot(&source, i);
-        if (!pair.key.type) continue;
+        if (!pair.key.type || pair.key.private_name) continue; /* A private element stays writable. */
         if (!ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_property_flags flags = {0};
         ta_own_attributes own = ta_own_attributes_of(state, target, &pair.key, &flags);

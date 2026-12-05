@@ -180,7 +180,15 @@ typedef struct {
     uint8_t immediate[4];
 } ta_string_box;
 
-typedef struct { uint64_t description; bool registered; } ta_symbol;
+/* A private name (ECMA-262 6.2.12) is a symbol no guest code can name: a class evaluation makes
+ * one per private identifier its body declares and keeps it in a cell of the class scope. Its
+ * private_kind says how a reference resolves. A field's name keys an own property of each object
+ * that has the field. A method's or accessor's name keys the function or accessor pair on the
+ * class's home object (its prototype, or the class for a static one), and an object has it when
+ * it has the brand, whose own key the object carries and whose description names that home
+ * object once the class defines its first such element. Private keys are hidden and private_name
+ * in a ta_key, so no reflection lists them. The kind and brand fill the symbol's padding. */
+typedef struct { uint64_t description; bool registered; uint8_t private_kind; uint32_t brand; } ta_symbol;
 
 typedef struct {
     uint32_t function, capacity, count, properties;
@@ -226,6 +234,8 @@ typedef struct {
 
 /* The arguments mark fits the ordinary struct's padding: no object grows for it. */
 _Static_assert(sizeof ((ta_object *)0)->value.ordinary <= sizeof(ta_accessor_descriptor), "ordinary objects outgrow the union");
+/* A private name's kind and brand fill a symbol's padding: no object grows for them. */
+_Static_assert(sizeof(ta_symbol) <= sizeof(ta_accessor_descriptor), "symbols outgrow the union");
 
 /* The intrinsics a built-in creates once and finds again by id. */
 enum {
@@ -726,6 +736,23 @@ bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t
 /* builtin-symbol.c */
 bool ta_read_symbol(const ta_tinyscript_executor *state, double ref, ta_symbol *out);
 bool ta_symbol_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
+bool ta_private_name(ta_tinyscript_executor *state);
+/* The private name a value holds, or NULL: a pointer valid until the next allocation. */
+const ta_symbol *ta_private_symbol(const ta_tinyscript_executor *state, ta_binary64 value);
+/* property.c: private elements. A private name's element as a property key: hidden and
+ * private_name, so no reflection lists it. */
+bool ta_private_key(ta_tinyscript_executor *state, ta_binary64 name, ta_key *key);
+/* PrivateFieldAdd, and PrivateMethodOrAccessorAdd of a brand (ECMA-262 7.3.31, 7.3.32): the
+ * element defined on the receiver; a TypeError when it has it already or is not extensible. */
+bool ta_private_define(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_map_pair *element);
+/* A private method or accessor of a class (ClassElementEvaluation): installed on its home object
+ * (the prototype, or the class for a static one) under its name, which its brand then names. */
+typedef struct { ta_binary64 home, name, method; uint32_t accessor; } ta_private_definition;
+bool ta_private_method(ta_tinyscript_executor *state, const ta_private_definition *definition);
+/* PrivateGet, PrivateSet and `#x in o` (ECMA-262 7.3.33, 7.3.34, 13.10.1) for the property
+ * intrinsics: a getter or setter to call is planned in call. */
+typedef struct { uint32_t intrinsic; ta_binary64 receiver, name, value; } ta_private_request;
+bool ta_private_access(ta_tinyscript_executor *state, const ta_private_request *request, ta_accessor_call *call);
 
 /* builtin-global.c */
 bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operation, ta_binary64 argument);

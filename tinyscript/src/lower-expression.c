@@ -365,6 +365,17 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .base = expression->depth, .opcode = 1};
         return true;
     }
+    if (ta_private_identifier(token)) { /* #x in o: the name's private symbol, which `in` asks of o. */
+        const ta_binding *name = ta_local(body, token.text);
+        if (reader->position + 1 >= reader->source->count || !ta_is(reader->source->tokens[reader->position + 1], "in"))
+            return ta_early_error(reader, "a private name stands only before in");
+        if (!name) return ta_early_error(reader, "undeclared private name");
+        ta_get_binding(body, name);
+        expression->types[expression->depth++] = TA_DYNAMIC;
+        expression->wants_operand = false;
+        ++reader->position;
+        return true;
+    }
     bool identifier = token.identifier || ta_is(token, "undefined") || ta_is(token, "NaN") || ta_is(token, "Infinity");
     /* Some builtin members have direct value lowerings. Deletion requires
      * the property reference on the live global object instead. */
@@ -1439,6 +1450,20 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
                         body->program->wide_named |= UINT64_C(1) << k;
                     }
             ta_operator *deletion = ta_delete_subject(reader, &expression, expression.count, reader->position + 1);
+            if (ta_private_identifier(named)) { /* o.#x: o[the name's private symbol] (lower-literal.c). */
+                const ta_binding *name = ta_local(body, named.text);
+                if (deletion) { ta_early_error(reader, "a private member cannot be deleted"); return 0; }
+                if (!name) { ta_early_error(reader, "undeclared private name"); return 0; }
+                if (expression.depth == 0) return 0;
+                ta_operator marker = {.kind = TA_ARRAY_INDEX, .opcode = 1, .value_type = expression.types[--expression.depth],
+                    .code_start = body->writer.output->length, .base = expression.depth};
+                expression.operators[expression.count++] = marker;
+                ta_get_binding(body, name);
+                expression.types[expression.depth++] = TA_DYNAMIC;
+                expression.wants_operand = false;
+                if (!ta_array_delimiter(reader, body, &expression)) return 0;
+                continue;
+            }
             if (deletion) {
                 ta_box_value(body, receiver);
                 if (!ta_emit_string(reader, body, ta_peek(reader))) return 0;

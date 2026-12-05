@@ -147,7 +147,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             ta_mark_word(trace, it->current);
             break;
         }
-        case TA_OBJECT_SYMBOL: ta_mark_word(trace, object->value.symbol.description); break;
+        case TA_OBJECT_SYMBOL:
+            ta_mark_word(trace, object->value.symbol.description);
+            ta_mark_id(trace, object->value.symbol.brand);
+            break;
         case TA_OBJECT_LAYOUT:
             if (object->value.shape->parent <= INT32_MAX) ta_mark_id(trace, object->value.shape->parent);
             break;
