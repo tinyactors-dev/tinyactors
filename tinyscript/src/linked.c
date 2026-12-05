@@ -629,6 +629,24 @@ static bool ta_direct_module_bindings(ta_bytes records, ta_direct_modules *modul
     return true;
 }
 
+/* Source compiled at run time that does not parse throws the SyntaxError a program's own code gets
+ * (d-transparent-compiler): the compiler's message, made a string before the scratch that holds it is
+ * given back. Without a message, or with one beyond ASCII, the message is a general one. */
+static bool ta_linked_syntax_error(ta_tinyscript_executor *state, const char *message)
+{
+    size_t length = 0;
+    bool ascii = message != NULL;
+    while (ascii && message[length] != '\0') ascii = (uint8_t)message[length++] < 0x80;
+    if (!ascii || length == 0) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "invalid source compiled at run time");
+    if (!ta_ascii_value(state, (ta_bytes){(const uint8_t *)message, length})) return false;
+    /* The message stays on the value stack, where the collector sees it, while the error is made. */
+    ta_native_arguments args = {&state->hot.values[state->hot.value_count - 1], 1};
+    if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_SYNTAXERROR, args, ta_pack_value(TA_VOID, 0)})) return false;
+    ta_binary64 error = ta_pop_slot(state);
+    --state->hot.value_count;
+    return ta_throw_pending(state, error);
+}
+
 static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_linked_source *source)
 {
     ta_linked_cache *cache = state->linked;
@@ -735,9 +753,10 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             continue;
         }
         if (status != TA_TINYSCRIPT_OK) {
+            /* The SyntaxError is made while the scratch still holds the compiler's message. */
+            if (status != TA_TINYSCRIPT_UNSUPPORTED) ta_linked_syntax_error(state, compiled.diagnostic.message);
             ta_linked_release(state, scratch, bytes);
             if (status == TA_TINYSCRIPT_UNSUPPORTED) ta_unsupported(state, "the source uses what compiling at run time does not support");
-            else ta_language_error(state, TA_ERROR_SYNTAXERROR, "invalid source compiled at run time");
             return NULL;
         }
         /* Prepared once in the scratch's rest to learn its size, then again in the entry's block. */

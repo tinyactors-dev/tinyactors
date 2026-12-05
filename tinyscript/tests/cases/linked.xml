@@ -102,4 +102,23 @@ try { $262.evalScript("var lexical;"); } catch (e) { console.log(e.name); }</fil
 SyntaxError</stdout></command>
   <command args="run --global $262=host.js#make test.js"><exit>failure</exit></command>
   </case>
+  <case id="run-time-syntax-error-message">
+  <description>Source compiled at run time that does not parse throws a SyntaxError with the message the compiler gives the same text ahead of time: through indirect eval, direct eval, Function's body and parameters, and evaluateScript.</description>
+  <file name="syntax.js">import { evaluateScript } from "tinyscript:compiler";
+function direct(code) { return eval(code); }
+export function main() {
+  const tries = [() =&gt; (0, eval)("let ("), () =&gt; direct("1 +"), () =&gt; Function("a", "return ("),
+    () =&gt; Function("a b", "return a"), () =&gt; evaluateScript("var 1;")];
+  for (const attempt of tries) {
+    try { attempt(); console.log("none"); } catch (e) { console.log(e instanceof SyntaxError, e.message); }
+  }
+  return 0;
+}</file>
+  <command args="run syntax.js"><stdout>true expected `super`, `import`, `new` or `)` here
+true expected `this`, `super`, `import` or `new` here
+true expected `this`, `super`, `import` or `new` here
+true expected `=`, `,` or `)` here
+true expected `import`, `new`, identifier or end of input here
+0</stdout></command>
+  </case>
 </cases>
