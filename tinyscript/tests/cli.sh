@@ -1066,3 +1066,26 @@ for source in 'function f(x, g = () => x) { var x = 2; return g(); }' 'function 
     if "$binary" run --script "$scratch/parameter-scope.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q 'outside the supported profile: a ' "$scratch/error"
 done
+# ++ and -- through parentheses and assertions; a computed key converted once for a read and a
+# write of one reference (o[k]++, o[k] += v, o[k] ||= v), after a null base throws; an update of
+# this, a call or eval is a SyntaxError (p1-lower-expressions).
+cat > "$scratch/update-targets.js" <<'SOURCE'
+let quantity = 1;
+(quantity)++;
+((quantity))--;
+++(quantity);
+const cart = { total: 1 }, line = { toString() { conversions++; return "sku"; } };
+let conversions = 0;
+(cart.total)++;
+cart[line]++;
+cart[line] += 1;
+cart[line] ||= 9;
+let declined = "no";
+try { const missing = null; missing[line]++; } catch (error) { declined = error.constructor.name; }
+console.log(quantity, cart.total, conversions, cart.sku, declined);
+SOURCE
+test "$("$binary" run --script "$scratch/update-targets.js")" = '2 2 3 9 TypeError'
+for target in 'this' 'eval' 'arguments' 'total()' 'cart?.total' '(new.target)'; do
+    echo "function f() { $target++; }" > "$scratch/update-invalid.js"
+    if "$binary" run --script "$scratch/update-invalid.js" 2> /dev/null; then exit 1; fi
+done
