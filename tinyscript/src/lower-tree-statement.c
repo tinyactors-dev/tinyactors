@@ -563,6 +563,29 @@ static bool ta_tree_do(ta_tree_lowering *lowering, ta_tree_frame *frame)
         .test = values.nodes[values.count - 1], .body = {values.nodes, values.count - 1}, .after = true}));
 }
 
+/* The let bindings of a classical for's head that a closure captures get a new cell per iteration,
+ * holding the last one's value (ECMA-262 14.7.4.4, CreatePerIterationEnvironment): once after the
+ * initialization and before each update, so each iteration's closures keep their own. Attached
+ * to sequence; the locals are those the head declared, from first to end. */
+typedef struct {
+    uint32_t first, end;
+} ta_tree_head_locals;
+
+static void ta_tree_iteration_cells(ta_tree_lowering *lowering, ta_tree_head_locals locals, uint32_t sequence)
+{
+    ta_ir *ir = &lowering->ir;
+    for (uint32_t at = locals.first; at < locals.end; ++at) {
+        if (!lowering->locals[at].cell) continue;
+        uint32_t slot = lowering->locals[at].slot;
+        uint32_t handle = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_BOOLEAN});
+        uint32_t value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ,
+            .type = TA_DYNAMIC, .arguments = {&handle, 1}});
+        uint32_t cell = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
+            .type = TA_BOOLEAN, .arguments = {&value, 1}});
+        ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN, .value = cell}));
+    }
+}
+
 /* The classical for's head, lowered part by part: it leaves three values, the initialization, the
  * test (an i32 1 for none) and the update. */
 static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -572,12 +595,15 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     uint32_t part = 0, starts[3] = {lowering->value_count, 0, 0};
+    ta_tree_head_locals locals = {lowering->local_count, lowering->local_count};
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_TOKEN_SEMICOLON || symbol == TA_GRAMMAR_lexical_declaration_noterm ||
             symbol == TA_GRAMMAR_variable_declaration_noterm) {
             if (symbol != TA_GRAMMAR_TOKEN_SEMICOLON && !ta_tree_lower(lowering, &child)) return false;
+            if (symbol == TA_GRAMMAR_lexical_declaration_noterm && ta_tree_text(lowering, &child).data[0] == 'l')
+                locals.end = lowering->local_count; /* let, not const */
             if (part == 2) return false;
             starts[++part] = lowering->value_count;
             continue;
@@ -595,11 +621,13 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
         uint32_t last = to;
         if (i == 1 && to > from) last = to - 1;
+        if (i == 2) ta_tree_iteration_cells(lowering, locals, sequence);
         for (uint32_t at = from; at < last; ++at) {
             uint32_t value = lowering->values[at];
             uint8_t type = ir->nodes[value].type;
             ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_tree_discard(ir, value));
         }
+        if (i == 0) ta_tree_iteration_cells(lowering, locals, sequence);
         parts[i] = sequence;
         if (i == 1) {
             uint32_t test = last < to ? lowering->values[last] : ta_tree_integer(ir, 1);

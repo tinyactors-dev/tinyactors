@@ -77,6 +77,7 @@ test "$("$binary" run tests/tree-exits.js)" = 0
 test "$("$binary" run tests/tree-exits-of.js)" = 0
 test "$("$binary" run tests/tree-return-widen.ts)" = 0
 test "$("$binary" run tests/tree-types.ts)" = 0
+test "$("$binary" run tests/tree-for-iteration.js)" = 0
 # Early errors of statements: each a syntax error with its message.
 early_error() {
     printf '%s\n' "$1" > "$scratch/early.js"
