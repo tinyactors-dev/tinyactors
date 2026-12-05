@@ -224,7 +224,7 @@ built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 423 failing (2 run now: runtime-error 2; 421 not run); most often uncaught exception: TypeError: Value is not callable
+# built-ins/Array: 421 failing (1 run now: runtime-error 1; 420 not run); most often unsupported runtime operation: a Proxy trap over a target property that is not configurable, or a target that is not extensible (its invariants are not checked yet)
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -443,8 +443,6 @@ built-ins/Array/prototype/flat/symbol-object-create-null-depth-throws.js
 built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
-built-ins/Array/prototype/flatMap/array-like-objects-nested.js
-built-ins/Array/prototype/flatMap/array-like-objects-typedarrays.js
 built-ins/Array/prototype/flatMap/proxy-access-count.js
 built-ins/Array/prototype/forEach/15.4.4.18-5-7.js
 built-ins/Array/prototype/forEach/callbackfn-resize-arraybuffer.js
@@ -2649,7 +2647,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 44 failing (unsupported 8, runtime-error 36); most often unsupported runtime operation: Proxy
+# built-ins/JSON: 34 failing (runtime-error 34); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/JSON/parse/revived-proxy-revoked.js
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
@@ -3280,7 +3278,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 732 failing (unsupported 590, runtime-error 142); most often regExpUtils.js: outside the supported profile: expected a semicolon or line break
+# built-ins/RegExp: 732 failing (8 run now: runtime-error 8; 724 not run); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-negative-cases.js
@@ -4218,7 +4216,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 62 failing (unsupported 5, runtime-error 57); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/String: 62 failing (13 run now: runtime-error 13; 49 not run); most often execution resource limit exceeded
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.2.1_A1_T10.js
