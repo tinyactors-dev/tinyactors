@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The benchmark's programs, in the order of the Makefile's BENCHMARKS
+     (bench/report.xsd; mise run bench:report checks the two agree). -->
+<workloads xmlns="https://www.tinyactors.dev/ns/tinyscript/bench">
+  <workload id="scalar" file="bench/scalar.js">Numeric loop</workload>
+  <workload id="checksum" file="bench/checksum.js">Rolling 32-bit checksum with Math.imul</workload>
+  <workload id="calls" file="bench/calls.js">Numeric loop with a helper</workload>
+  <workload id="reconnect" file="bench/reconnect.js">Branching reconnect policy</workload>
+  <workload id="deadline" file="bench/deadline.js">Clamp a retry deadline with Math.min/max</workload>
+  <workload id="collector" file="bench/collector.js" driven="true">Resume a generator 10,000 times and cancel through a yielding finalizer</workload>
+  <workload id="fragments" file="bench/fragments.js">Append status lines and branch from a saved header</workload>
+  <workload id="deduplicate" file="bench/deduplicate.js">Deduplicate message IDs within each batch</workload>
+  <workload id="offsets" file="bench/offsets.js">Track the last offset for each of 64 partitions</workload>
+  <workload id="recent" file="bench/recent.js">Maintain a rolling total in a 16-sample latency buffer</workload>
+  <workload id="backlog" file="bench/backlog.js">Sum pending counts across live partition records</workload>
+  <workload id="policy" file="bench/policy.js">Read inherited and overridden session retry delays</workload>
+  <workload id="callbacks" file="bench/callbacks.js">Select a delivery policy for each event</workload>
+  <workload id="closures" file="bench/closures.js">Advance a captured high-water mark per delivered offset</workload>
+  <workload id="reduction" file="bench/reduction.js">Fold delivered byte counts across telemetry batches</workload>
+  <workload id="requests" file="bench/requests.js">Keep the latest cyclic request receipt per partition</workload>
+  <workload id="telemetry" file="bench/telemetry.js">Decode telemetry frames and recover from invalid JSON</workload>
+  <workload id="dispatch" file="bench/dispatch.js">Dispatch decoded telemetry event tags</workload>
+</workloads>

@@ -174,17 +174,23 @@ int main(int count, char **arguments)
         .sources = &input, .source_count = 1, .workspace = {scratch, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {image, RUN_BYTES, 0}};
+    /* A workload Tinyscript refuses is still timed on the peer, and the
+     * refusal printed, so a report shows both (mise run bench:report). */
     double begin = seconds();
-    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) return 1;
+    ta_tinyscript_status status = ta_tinyscript_compile(&request, &compiled);
     double tinyscript_compile = (seconds() - begin) * 1000;
-    ta_tinyscript_prepare_request prepare = {
-        {image, compiled.image.length}, {module_memory, RUN_BYTES, 0},
-    };
-    ta_tinyscript_prepare_result prepared;
-    begin = seconds();
-    if (ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK) return 1;
-    double tinyscript_prepare = (seconds() - begin) * 1000;
-    tinyscript engine = {prepared.module, {invocation_memory, RUN_BYTES, 0}};
+    double tinyscript_prepare = 0;
+    tinyscript engine = {NULL, {invocation_memory, RUN_BYTES, 0}};
+    if (status == TA_TINYSCRIPT_OK) {
+        ta_tinyscript_prepare_request prepare = {
+            {image, compiled.image.length}, {module_memory, RUN_BYTES, 0},
+        };
+        ta_tinyscript_prepare_result prepared;
+        begin = seconds();
+        status = ta_tinyscript_prepare(&prepare, &prepared);
+        tinyscript_prepare = (seconds() - begin) * 1000;
+        engine.module = prepared.module;
+    }
 
     JSRuntime *runtime = JS_NewRuntime();
     JSContext *context = runtime == NULL ? NULL : JS_NewContext(runtime);
@@ -201,6 +207,7 @@ int main(int count, char **arguments)
     JSValue main_function = JS_GetPropertyStr(context, namespace, "main");
     double quickjs_prepare = (seconds() - begin) * 1000;
     quickjs reference = {context, main_function};
+    if (profile != NULL && strcmp(profile, "tinyscript") == 0 && status != TA_TINYSCRIPT_OK) return 1;
     if (profile != NULL) {
         double result = strcmp(profile, "tinyscript") == 0 ? run_tinyscript(&engine) : run_quickjs(&reference);
         printf("%.17g\n", result);
@@ -218,6 +225,16 @@ int main(int count, char **arguments)
         return 0;
     }
     double expected = run_quickjs(&reference);
+    if (status != TA_TINYSCRIPT_OK) {
+        double quickjs_times[MEASUREMENTS];
+        for (size_t sample = 0; sample < MEASUREMENTS; ++sample) quickjs_times[sample] = measure(NULL, &reference, expected);
+        qsort(quickjs_times, MEASUREMENTS, sizeof(double), sort_double);
+        printf("%s (result %.17g)\n", arguments[1], expected);
+        printf("Tinyscript refused the workload (status %d)\n", (int)status);
+        printf(TA_BENCH_PEER " compile %.3f ms, prepare %.3f ms, run %.3f ms\n",
+               quickjs_compile, quickjs_prepare, quickjs_times[MEASUREMENTS / 2]);
+        return 1;
+    }
     double tinyscript_times[MEASUREMENTS];
     double quickjs_times[MEASUREMENTS];
     for (size_t sample = 0; sample < MEASUREMENTS; ++sample) {

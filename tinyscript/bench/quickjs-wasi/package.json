@@ -1,0 +1,9 @@
+{
+  "name": "tinyscript-bench-quickjs-wasi",
+  "private": true,
+  "type": "module",
+  "description": "quickjs-wasi, a benchmark peer of tinyscript: run.mjs times one workload's main() in it, in Node.js (mise run bench:report)",
+  "dependencies": {
+    "quickjs-wasi": "3.7.1"
+  }
+}

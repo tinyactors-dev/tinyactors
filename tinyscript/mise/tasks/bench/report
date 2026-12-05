@@ -1,0 +1,135 @@
+#!/usr/bin/env ruby
+#MISE description="Measure every workload on tinyscript, QuickJS-ng and quickjs-wasi and write bench/report.xml, checked against bench/report.xsd"
+#USAGE long_about """
+#USAGE Runs each program of bench/workloads.xml (the Makefile's BENCHMARKS, in order) on three
+#USAGE engines on this machine, one after another, and writes the report tinyscript.tinyactors.dev
+#USAGE draws its speed bars from:
+#USAGE
+#USAGE   - tinyscript and QuickJS-ng natively, with bench/engines.c (make bench's harness): each
+#USAGE     compiled once, then the median of 11 warm calls of main(), alternating the engines;
+#USAGE   - quickjs-wasi (quickjs-ng compiled to WebAssembly) in Node.js, with bench/quickjs-wasi/run.mjs:
+#USAGE     the same protocol. A generator the C harness drives (driven="true") is skipped there.
+#USAGE
+#USAGE Every engine that runs a workload must return the same result. A workload tinyscript fails
+#USAGE is recorded as failed, not dropped. The machine, the compilers and the engines' versions are
+#USAGE recorded with the numbers. bench/report.xq builds the report from what was measured, and
+#USAGE sxml validates it against bench/report.xsd before it replaces bench/report.xml.
+#USAGE
+#USAGE Timings: run it with nothing else busy on the machine.
+#USAGE """
+# vim:ft=ruby
+
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'date'
+require_relative '../../lib/tinyscript'
+require_relative '../../lib/tinyscript/workspace'
+
+MEASUREMENTS = 11
+root = Tinyscript::ROOT
+build = Tinyscript.build_directory
+workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
+sxml = Tinyscript.sxml(workspace)
+
+def capture(*command, chdir: Tinyscript::ROOT)
+  output, status = Open3.capture2e(*command, chdir: chdir.to_s)
+  [output, status.success?]
+end
+
+def fail!(message) = abort("bench:report: #{message}")
+
+# The workloads, from bench/workloads.xml (id, file, driven), in the Makefile's order.
+listed, ok = capture(sxml, 'xquery', '--method=text', '--context-item=bench/workloads.xml', '--expression=' \
+                     'declare default element namespace "https://www.tinyactors.dev/ns/tinyscript/bench"; ' \
+                     'string-join(/workloads/workload ! string-join((@id, @file, string(boolean(@driven = "true"))), "&#9;"), "&#10;")')
+fail!("bench/workloads.xml:\n#{listed}") unless ok
+workloads = listed.lines(chomp: true).map { |line| line.split("\t").then { |id, file, driven| { id: id, file: file, driven: driven == 'true' } } }
+benchmarks = root.join('Makefile').read[/^BENCHMARKS := (.+)$/, 1].split
+unless workloads.map { |w| w[:file] } == benchmarks
+  fail!("bench/workloads.xml lists #{workloads.map { |w| w[:file] }.join(' ')}, the Makefile's BENCHMARKS #{benchmarks.join(' ')}")
+end
+
+Tinyscript.make("#{build}/benchmark/engines", build: build)
+harness = root.join(build, 'benchmark/engines').to_s
+peer = root.join('bench/quickjs-wasi')
+unless peer.join('node_modules/.package-lock.json').file?
+  _, ok = capture('npm', 'ci', '--no-audit', '--no-fund', chdir: peer)
+  fail!('npm ci in bench/quickjs-wasi failed') unless ok
+end
+
+ms = ->(text, engine) { text[/^#{engine} compile [\d.]+ ms, prepare [\d.]+ ms, run ([\d.]+) ms$/, 1]&.to_f }
+outcomes = {}
+workloads.each do |workload|
+  engines = {}
+  out, ok = capture(harness, workload[:file])
+  result = out[/\(result (\S+)\)/, 1]
+  if ok && result && (tinyscript = ms.(out, 'Tinyscript')) && (quickjs = ms.(out, 'QuickJS-ng'))
+    engines['tinyscript'] = { kind: 'time', value: tinyscript }
+    engines['quickjs-ng'] = { kind: 'time', value: quickjs }
+  elsif (status = out[/^Tinyscript refused the workload \(status (\d+)\)$/, 1]) && result && (quickjs = ms.(out, 'QuickJS-ng'))
+    # The status's name, from the public header's enum, in order.
+    names = root.join('include/tinyscript.h').read[/typedef enum \{\s*(TA_TINYSCRIPT_OK,.*?)\} ta_tinyscript_status;/m, 1].scan(/TA_TINYSCRIPT_\w+/)
+    engines['tinyscript'] = { kind: 'failed', value: "The compiler refused the workload: #{names.fetch(Integer(status))}." }
+    engines['quickjs-ng'] = { kind: 'time', value: quickjs }
+  else
+    # The harness stopped: QuickJS-ng alone tells whether the workload is wrong.
+    alone, alone_ok = capture(harness, workload[:file], 'quickjs')
+    fail!("#{workload[:file]}: QuickJS-ng failed, so the workload is wrong:\n#{alone}") unless alone_ok
+    result = format('%.17g', Float(alone.lines.first))
+    engines['tinyscript'] = { kind: 'failed', value: "The harness stopped while running it#{out.strip.empty? ? '' : ": #{out.strip.lines.last.strip}"}." }
+    engines['quickjs-ng'] = { kind: 'skipped', value: 'The harness times QuickJS-ng beside tinyscript, which failed.' }
+  end
+  if workload[:driven]
+    engines['quickjs-wasi'] = { kind: 'skipped', value: 'A generator the C harness drives from outside; run.mjs calls main() only.' }
+  else
+    out, = capture('node', 'run.mjs', root.join(workload[:file]).to_s, MEASUREMENTS.to_s, chdir: peer)
+    answer = JSON.parse(out.lines.last || '{}') rescue { 'error' => out.strip }
+    if answer['error']
+      engines['quickjs-wasi'] = { kind: 'failed', value: answer['error'] }
+    elsif Float(answer['result'].to_s, exception: false) != Float(result)
+      fail!("#{workload[:file]}: quickjs-wasi returned #{answer['result']}, the native engines #{result}")
+    else
+      engines['quickjs-wasi'] = { kind: 'time', value: answer['milliseconds'] }
+    end
+  end
+  outcomes[workload[:id]] = { result: result, engines: engines }
+  puts "#{workload[:id]}: #{engines.map { |engine, o| "#{engine} #{o[:kind] == 'time' ? format('%.3f ms', o[:value]) : o[:kind]}" }.join(', ')}"
+end
+
+commit, = capture('git', 'rev-parse', 'HEAD')
+commit = commit.strip
+commit = workspace.base if workspace && !commit.match?(/\A\h{40}\z/)
+status, = capture('git', 'status', '--porcelain', '--', '.')
+hardware = Toolchain::Host.current.hardware
+compiler = "clang #{Toolchain::Tool[:clang].identity[/\d+\.\d+\.\d+/]}, -O2"
+ng = root.join('../tinyactors-core/third_party/quickjs-ng/quickjs.h').read
+ng_version = %w[MAJOR MINOR PATCH].map { |part| ng[/QJS_VERSION_#{part} (\d+)/, 1] }.join('.')
+wasi_version = JSON.parse(peer.join('node_modules/quickjs-wasi/package.json').read)['version']
+node_version, = capture('node', '--version')
+data = {
+  date: Date.today.iso8601, commit: commit, dirty: !status.strip.empty?,
+  machine: { cpu: hardware['cpu'], cores: hardware['cores'], system: "#{hardware['os']}, #{hardware['arch']}" },
+  measurements: MEASUREMENTS,
+  method: "Each engine compiles the workload once, then main() is called once for its result and #{MEASUREMENTS} more times, " \
+          'each timed; the report holds the median. The native engines alternate within one process; quickjs-wasi runs in a ' \
+          'Node.js process of its own per workload.',
+  engines: [
+    { id: 'tinyscript', name: 'tinyscript', version: commit[0, 8], runs: 'native', host: compiler },
+    { id: 'quickjs-ng', name: 'QuickJS-ng', version: ng_version, runs: 'native', host: compiler },
+    { id: 'quickjs-wasi', name: 'quickjs-wasi', version: wasi_version, runs: 'webassembly', host: "Node.js #{node_version.strip}" }
+  ],
+  outcomes: outcomes
+}
+
+work = root.join(build, 'benchmark')
+FileUtils.mkdir_p(work)
+work.join('report.json').write(JSON.pretty_generate(data))
+report = work.join('report.xml')
+out, ok = capture(sxml, 'xquery', '--allow-file-access', "--param=data=#{work.join('report.json')}", '--context-item=bench/workloads.xml',
+                  "--output=#{report}", '--force', 'bench/report.xq')
+fail!("bench/report.xq:\n#{out}") unless ok
+out, ok = capture(sxml, 'validate', '--schema=bench/report.xsd', report.to_s)
+fail!("the report is not valid against bench/report.xsd:\n#{out}") unless ok
+FileUtils.cp(report, root.join('bench/report.xml'))
+puts "bench:report: #{workloads.size} workloads on #{data[:engines].size} engines, in bench/report.xml"

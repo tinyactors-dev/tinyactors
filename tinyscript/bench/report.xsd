@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The benchmark's workloads and its report (mise run bench:report), in one
+  namespace:
+
+  - <workloads> (bench/workloads.xml): each program the benchmark runs, its
+    file and what it does, in the order of the Makefile's BENCHMARKS;
+  - <report> (bench/report.xml): one run of every workload on every engine
+    on one machine, written by the task and checked against this schema
+    before it is kept. tinyscript.tinyactors.dev draws its speed bars from it.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/tinyscript/bench"
+           targetNamespace="https://www.tinyactors.dev/ns/tinyscript/bench"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="workloads">
+    <xs:annotation><xs:documentation>
+      The benchmark's programs. Each is a module whose main() the harness
+      calls; `driven` marks a generator the C harness drives from outside,
+      which an engine without that harness does not run.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="workload" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="id" type="xs:ID" use="required"/>
+                <xs:attribute name="file" type="file" use="required"/>
+                <xs:attribute name="driven" type="xs:boolean" default="false"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: files are unique :) count(workload) = count(distinct-values(workload/@file))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="report">
+    <xs:annotation><xs:documentation>
+      One run of the benchmark: when, at which tinyscript commit (`dirty`
+      when the tree had changes), on which `machine`, how it measured
+      (`method`), the `engine`s, and per workload each engine's median warm
+      time or why it has none. Every engine that ran a workload returned the
+      same result, which the workload records.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="machine">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="cpu" type="text"/>
+              <xs:element name="cores" type="xs:positiveInteger"/>
+              <xs:element name="system" type="text"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="method">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="measurements" type="xs:positiveInteger" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="engine" minOccurs="2" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>
+            An engine: its name, its version, and how it ran (`host`: the
+            compiler and flags of a native build, the runtime of a
+            WebAssembly one). The first engine is tinyscript.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="id" type="xs:ID" use="required"/>
+            <xs:attribute name="name" type="text" use="required"/>
+            <xs:attribute name="version" type="text" use="required"/>
+            <xs:attribute name="runs" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="native"/>
+                  <xs:enumeration value="webassembly"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="host" type="text" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="workload" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="label" type="text"/>
+              <xs:choice maxOccurs="unbounded">
+                <xs:element name="time">
+                  <xs:annotation><xs:documentation>
+                    The median of the measurements of one warm call of
+                    main(), in milliseconds.
+                  </xs:documentation></xs:annotation>
+                  <xs:complexType>
+                    <xs:attribute name="engine" type="xs:IDREF" use="required"/>
+                    <xs:attribute name="milliseconds" use="required">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:double"><xs:minExclusive value="0"/></xs:restriction>
+                      </xs:simpleType>
+                    </xs:attribute>
+                  </xs:complexType>
+                </xs:element>
+                <xs:element name="failed">
+                  <xs:annotation><xs:documentation>
+                    The engine ran the workload and failed: what it printed or
+                    returned instead.
+                  </xs:documentation></xs:annotation>
+                  <xs:complexType>
+                    <xs:simpleContent>
+                      <xs:extension base="text">
+                        <xs:attribute name="engine" type="xs:IDREF" use="required"/>
+                      </xs:extension>
+                    </xs:simpleContent>
+                  </xs:complexType>
+                </xs:element>
+                <xs:element name="skipped">
+                  <xs:annotation><xs:documentation>
+                    The engine was not given the workload, and why.
+                  </xs:documentation></xs:annotation>
+                  <xs:complexType>
+                    <xs:simpleContent>
+                      <xs:extension base="text">
+                        <xs:attribute name="engine" type="xs:IDREF" use="required"/>
+                      </xs:extension>
+                    </xs:simpleContent>
+                  </xs:complexType>
+                </xs:element>
+              </xs:choice>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
+            <xs:attribute name="file" type="file" use="required"/>
+            <xs:attribute name="result" type="text"/>
+            <xs:assert test="(: a time has a result :) empty(time) or exists(@result)"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+      <xs:attribute name="commit" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token"><xs:pattern value="[0-9a-f]{40}"/></xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="dirty" type="xs:boolean" default="false"/>
+      <xs:assert test="(: tinyscript first :) engine[1]/@id = 'tinyscript'"/>
+      <xs:assert test="(: one outcome per engine :) every $w in workload satisfies
+                       count($w/*[@engine]) = count(engine) and count(distinct-values($w/*/@engine)) = count(engine)"/>
+      <xs:assert test="(: workloads are unique :) count(workload) = count(distinct-values(workload/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="file">
+    <xs:restriction base="xs:token"><xs:pattern value="bench/[a-z0-9-]+\.js"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>
