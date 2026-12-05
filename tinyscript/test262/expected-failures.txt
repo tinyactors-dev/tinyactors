@@ -1822,54 +1822,10 @@ built-ins/Error/prototype/toString/invalid-receiver.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 
-# built-ins/FinalizationRegistry: 47 failing (2 run now: runtime-error 2; 45 not run); most often unsupported runtime operation: FinalizationRegistry
-built-ins/FinalizationRegistry/constructor.js
-built-ins/FinalizationRegistry/instance-extensible.js
-built-ins/FinalizationRegistry/is-a-constructor.js
-built-ins/FinalizationRegistry/length.js
-built-ins/FinalizationRegistry/name.js
-built-ins/FinalizationRegistry/newtarget-prototype-is-not-object.js
-built-ins/FinalizationRegistry/prop-desc.js
+# built-ins/FinalizationRegistry: 3 failing (runtime-error 3); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/FinalizationRegistry/proto-from-ctor-realm.js
-built-ins/FinalizationRegistry/proto.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js
-built-ins/FinalizationRegistry/prototype-from-newtarget.js
-built-ins/FinalizationRegistry/prototype/Symbol.toStringTag.js
-built-ins/FinalizationRegistry/prototype/constructor.js
-built-ins/FinalizationRegistry/prototype/prop-desc.js
-built-ins/FinalizationRegistry/prototype/proto.js
-built-ins/FinalizationRegistry/prototype/register/custom-this.js
-built-ins/FinalizationRegistry/prototype/register/heldValue-same-as-target.js
-built-ins/FinalizationRegistry/prototype/register/holdings-any-value-type.js
-built-ins/FinalizationRegistry/prototype/register/length.js
-built-ins/FinalizationRegistry/prototype/register/name.js
-built-ins/FinalizationRegistry/prototype/register/not-a-constructor.js
-built-ins/FinalizationRegistry/prototype/register/prop-desc.js
-built-ins/FinalizationRegistry/prototype/register/return-undefined-register-itself.js
-built-ins/FinalizationRegistry/prototype/register/return-undefined-register-object.js
-built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js
-built-ins/FinalizationRegistry/prototype/register/this-does-not-have-internal-target-throws.js
-built-ins/FinalizationRegistry/prototype/register/this-not-object-throws.js
-built-ins/FinalizationRegistry/prototype/register/throws-when-target-cannot-be-held-weakly.js
-built-ins/FinalizationRegistry/prototype/register/throws-when-unregisterToken-not-undefined-and-cannot-be-held-weakly.js
-built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings-and-target.js
-built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings.js
-built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-target.js
-built-ins/FinalizationRegistry/prototype/unregister/custom-this.js
-built-ins/FinalizationRegistry/prototype/unregister/length.js
-built-ins/FinalizationRegistry/prototype/unregister/name.js
-built-ins/FinalizationRegistry/prototype/unregister/not-a-constructor.js
-built-ins/FinalizationRegistry/prototype/unregister/prop-desc.js
-built-ins/FinalizationRegistry/prototype/unregister/this-does-not-have-internal-cells-throws.js
-built-ins/FinalizationRegistry/prototype/unregister/this-not-object-throws.js
-built-ins/FinalizationRegistry/prototype/unregister/throws-when-unregisterToken-cannot-be-held-weakly.js
-built-ins/FinalizationRegistry/prototype/unregister/unregister-object-token.js
-built-ins/FinalizationRegistry/prototype/unregister/unregister-symbol-token.js
-built-ins/FinalizationRegistry/returns-new-object-from-constructor.js
-built-ins/FinalizationRegistry/target-not-callable-throws.js
-built-ins/FinalizationRegistry/undefined-newtarget-throws.js
-built-ins/FinalizationRegistry/unnaffected-by-poisoned-cleanupCallback.js
 
 # built-ins/Function: 191 failing (81 run now: runtime-error 81; 110 not run); most often unsupported runtime operation
 built-ins/Function/15.3.2.1-11-1.js

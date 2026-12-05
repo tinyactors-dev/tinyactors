@@ -99,7 +99,8 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
     /* A Date's time value is a Number; a collection's box traces its primitive as any box does; a
      * TextEncoder and a TextDecoder hold no reference. */
     if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION ||
-        object->value.ordinary.brand == TA_BRAND_TEXTENCODER || object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return;
+        object->value.ordinary.brand == TA_BRAND_TEXTENCODER || object->value.ordinary.brand == TA_BRAND_TEXTDECODER ||
+        object->value.ordinary.brand == TA_BRAND_FINALIZATION) return;
     if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
         const ta_byte_box *box = (const ta_byte_box *)object->value.ordinary.record;
         if (box->store) ta_mark_id(trace, box->store);

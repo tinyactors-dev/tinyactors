@@ -466,6 +466,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
             if (!ta_encoding_prototype(state, native)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) {
+            if (!ta_finalization_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_DATAVIEW) {
             if (!ta_dataview_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -767,6 +770,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_PROXY) return ta_proxy_construct(state, args);
+    if (id == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) return ta_finalization_construct(state, &(ta_registry_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
         return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});

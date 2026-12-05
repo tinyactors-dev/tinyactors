@@ -175,10 +175,11 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_ARRAYBUFFER record a ta_buffer_box, which holds the store; a TA_BRAND_DATAVIEW record a
  * ta_data_view_box, which holds its ArrayBuffer. A TA_BRAND_DOMEXCEPTION
  * record is a ta_exception_box. A TA_BRAND_TEXTENCODER record is a plain ta_record, a
- * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. */
+ * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. A TA_BRAND_FINALIZATION
+ * record is a boxed record whose primitive is the WeakMap of its unregister tokens. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
-       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW };
+       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -933,6 +934,11 @@ bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
 bool ta_typedarray_prototype(ta_tinyscript_executor *state, uint32_t native);
 /* The methods and getters of %TypedArray%.prototype, and %TypedArray%.from and of. */
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_typedarray_call;
+/* builtin-collection.c: FinalizationRegistry, constructed (receiver: new.target) or its methods. */
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_registry_call;
+bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_finalization_prototype(ta_tinyscript_executor *state);
 /* new Int8Array(...) and the others: the call's id is the constructor, its receiver the new target. */
 bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* The element type of a typed array constructor, or -1 for another native. */

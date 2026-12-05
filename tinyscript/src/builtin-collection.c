@@ -389,3 +389,86 @@ bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 
     if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, table->size));
 }
+
+/* FinalizationRegistry (ECMA-262 26.2): a boxed record of brand TA_BRAND_FINALIZATION whose primitive
+ * is a WeakMap from each unregister token to how many registrations name it. Its cleanup callback
+ * never runs, which the specification allows (a host need not schedule cleanup jobs), so neither
+ * the callback, the targets nor the held values are kept: unregister's answer is all that is
+ * observable, and a token's entry goes when the token does. */
+static ta_ordered_table *ta_registry_tokens(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    if (ta_tag_kind(receiver.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
+    if (!object || object->value.ordinary.brand != TA_BRAND_FINALIZATION) return NULL;
+    ta_binary64 tokens = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+    return ta_table_at(state, ta_unpack_scalar(tokens), TA_WEAK_MAP);
+}
+
+/* A value as a key the registry may hold weakly: an object or a symbol not in the registry. */
+static bool ta_weak_key(ta_tinyscript_executor *state, ta_binary64 value, ta_key *key)
+{
+    *key = (ta_key){.type = ta_tag_kind(value.bits), .value = ta_unpack_scalar(value)};
+    if (key->type != TA_SYMBOL && !ta_object_type(key->type)) return false;
+    return ta_can_be_held_weakly(state, key) && ta_make_key(state, key);
+}
+
+bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
+{
+    if (!call->args.count || !ta_callable(call->args.values[0]))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry: the cleanup callback must be callable");
+    ta_binary64 prototype;
+    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    if (ta_tag_kind(prototype.bits) != TA_RECORD) { /* Another realm's prototype is never asked for here. */
+        ta_binary64 own = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY);
+        if (!ta_constructor_prototype(state, own, &prototype)) return false;
+    }
+    if (!ta_construct_table(state, TA_INTRINSIC_WEAK_MAP_NEW)) return false;
+    ta_binary64 tokens = ta_pack_value(TA_WEAK_MAP, ta_pop(state));
+    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), tokens)) return false;
+    double handle = ta_pop(state);
+    ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = TA_BRAND_FINALIZATION;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call)
+{
+    ta_ordered_table *tokens = ta_registry_tokens(state, call->receiver);
+    if (!tokens) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry method requires a FinalizationRegistry receiver");
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 first = call->args.count ? call->args.values[0] : undefined;
+    ta_binary64 second = call->args.count > 1 ? call->args.values[1] : undefined;
+    ta_binary64 third = call->args.count > 2 ? call->args.values[2] : undefined;
+    ta_key key;
+    if (call->id == TA_NATIVE_PROTO_FINALIZATIONREGISTRY_UNREGISTER) {
+        if (!ta_weak_key(state, first, &key)) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry.unregister: invalid token");
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_set_delete(tokens, &key)));
+    }
+    ta_key target;
+    if (!ta_weak_key(state, first, &target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry.register: invalid target");
+    if (first.bits != second.bits) { /* SameValue of an object or a symbol is identity. */
+        if (ta_tag_kind(third.bits) == TA_VOID) return ta_push_slot(state, undefined);
+        if (!ta_weak_key(state, third, &key)) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry.register: invalid unregister token");
+        uint64_t count = ta_pack_value(TA_NUMBER, 0).bits;
+        ta_map_get(tokens, &key, &count);
+        ta_map_pair pair = {.key = key, .value = ta_pack_value(TA_NUMBER, (ta_binary64){.bits = count}.number + 1).bits};
+        return ta_map_put(tokens, &pair, ta_heap_arena(state)) ? ta_push_slot(state, undefined) : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry.register: the target and the held value are the same");
+}
+
+bool ta_finalization_prototype(ta_tinyscript_executor *state)
+{
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double handle = ta_pop(state);
+    if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
+            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY)})) return false;
+    for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
+        if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY &&
+            !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
+            return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_ascii_value(state, ta_text("FinalizationRegistry")) ||
+        !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    return ta_push(state, handle);
+}

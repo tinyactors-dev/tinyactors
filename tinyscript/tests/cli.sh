@@ -378,6 +378,7 @@ test "$("$binary" run tests/typedarrays.js)" = 0
 test "$("$binary" run tests/dataview.js)" = 0
 test "$("$binary" run tests/proxy.js)" = 0
 test "$("$binary" run tests/json-guest.js)" = 0
+test "$("$binary" run tests/finalization-registry.js)" = 0
 # Intrinsic families (d-intrinsic-families): a program that names no typed array and no Proxy says so
 # in its image, and one that can reach a global by a name made at run time builds every family.
 echo 'export function main() { return [1, 2].join(); }' > "$scratch/families-none.js"
