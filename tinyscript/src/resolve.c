@@ -567,7 +567,6 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     *out = (ta_resolved_source){.source = request->source};
     ta_resolve_walk walk = {.request = request, .out = out, .text = compilation->sources[request->source].text,
         .frame_capacity = counts.depth + 1};
-    walk.frames = ta_table(compilation, walk.frame_capacity, sizeof *walk.frames);
     out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
     out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
     out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);
@@ -575,15 +574,20 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->bindings = ta_table(compilation, counts.names, sizeof *out->bindings);
     out->references = ta_table(compilation, counts.names, sizeof *out->references);
     out->calls = ta_table(compilation, counts.names, sizeof *out->calls);
+    /* The frames last, above the tables, so they are given back when the walks end. */
+    size_t frame_bytes = (size_t)walk.frame_capacity * sizeof *walk.frames + 1;
+    walk.frames = ta_table(compilation, walk.frame_capacity, sizeof *walk.frames);
     if (!walk.frames || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
         !out->references || !out->calls) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
         return false;
     }
     walk.phase = TA_WALK_DECLARE;
-    if (!ta_walk(&walk)) return false;
+    bool good = ta_walk(&walk);
     walk.phase = TA_WALK_RESOLVE;
-    return ta_walk(&walk);
+    good = good && ta_walk(&walk);
+    ta_arena_trim(&compilation->arena, (const uint8_t *)walk.frames + frame_bytes, frame_bytes);
+    return good;
 }
 
 uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
