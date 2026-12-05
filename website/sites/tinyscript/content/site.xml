@@ -130,7 +130,7 @@
   <footer>
     <note>tinyscript is part of <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed and maintained by <link href="https://x.com/_dhamidi">_dhamidi</link> at <link href="https://ampcode.com">Amp</link>.</note>
     <links>
-      <link href="https://github.com/tinyactors-dev/tinyactors/tree/tinyscript/tinyscript">Source</link>
+      <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript">Source</link>
       <link href="https://tinyactors.dev">tinyactors</link>
     </links>
   </footer>
@@ -165,9 +165,9 @@
     <copywriter/>
   </build>
 
-  <!-- The specification the reference is made from, on the branch
-       tinyscript is developed on. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="tinyscript"
-        commit="0c5984ec45040151fa4d9133cc0011950fbb90a0"
+  <!-- The specification the reference is made from, at a commit of main,
+       where tinyscript is developed. -->
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main"
+        commit="bcc4303164d08db5d03b1226313a1c675c2666a8"
         src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>
