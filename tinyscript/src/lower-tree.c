@@ -433,6 +433,10 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
     ta_tree_release(held);
     ta_tree_parsed parsed = {0};
     tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
+    /* The pool reuses its freed chunks without merging them: lowering parses sources again and again,
+     * so a parse that once fit can run out. No parser is alive here: the engine starts over. */
+    if (parser == NULL && parsed.status == TA_TINYSCRIPT_LIMIT && ta_scanner_reset(unit->scanner))
+        parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
     if (parser == NULL) {
         /* It parsed once, in the scan: what fails now is a limit, which the diagnostic names. */
         parsed.diagnostic.source = source;

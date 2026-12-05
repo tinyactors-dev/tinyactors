@@ -172,6 +172,7 @@ static uint32_t ta_invalid_name(const ta_syntax *syntax, ta_bytes source, bool e
  * javascript_load and typescript_load hand them out and take nothing from the grant. */
 struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
+    tinyparse_configuration configuration; /* Its grant, which ta_scanner_reset opens the engine over again. */
 };
 
 
@@ -376,13 +377,23 @@ ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
     if (grant_size > available) grant_size = available >= 16 ? available - 16 : 0;
     void *grant = ta_allocate(arena, grant_size, 16);
     if (grant == NULL) return NULL;
-    *scanner = (ta_tinyscript_compiler){ .engine = tinyparse_open((tinyparse_configuration){
+    tinyparse_configuration configuration = {
         .memory = { .base = grant, .size = grant_size },
-    }) };
+    };
+    *scanner = (ta_tinyscript_compiler){tinyparse_open(configuration), configuration};
     if (scanner->engine == NULL) return NULL;
     return scanner;
 }
 
+
+bool ta_scanner_reset(ta_tinyscript_compiler *scanner)
+{
+    tinyparse_engine *engine = tinyparse_open(scanner->configuration);
+    if (engine == NULL) return false;
+    tinyparse_close(scanner->engine);
+    scanner->engine = engine;
+    return true;
+}
 
 ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
                                                 ta_tinyscript_compiler **compiler)

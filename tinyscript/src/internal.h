@@ -387,6 +387,8 @@ typedef struct {
 } ta_scan_request;
 
 ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size);
+/* Opens the engine again over its grant, every chunk free: only while no parser of it is alive. */
+bool ta_scanner_reset(ta_tinyscript_compiler *scanner);
 bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
