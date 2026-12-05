@@ -609,10 +609,46 @@ const square = new Square("3");
 console.log(square.describe(), square.scale(2).area(), Object.getOwnPropertyNames(Square.prototype).join());
 SOURCE
 test "$("$binary" run "$scratch/method-signatures.ts")" = 'area 9 36 constructor,area,scale'
-# A parameter property is refused by name (outside erasable TypeScript); a parameter named readonly is a name.
-echo 'class Order { constructor(private readonly total: number) {} }' > "$scratch/parameter-property.ts"
-if "$binary" run "$scratch/parameter-property.ts" 2> "$scratch/parameter-property.err"; then exit 1; fi
-grep -q 'parameter properties are not supported: assign the field in the constructor' "$scratch/parameter-property.err"
+# TypeScript parameter properties (p2-parameter-properties): each program prints what tsc's ES2022 emit
+# (useDefineForClassFields) prints under Node; the expected text was recorded from Node.
+cat > "$scratch/expected-parameter-property-order" <<'OUTPUT'
+before super 7 0
+base field early undefined
+base field late undefined
+base default
+base body 3 total|label|early|late
+refund field undefined
+refund field2 undefined
+after super late 6 total|label|early|late|reason|amount|first|second
+total,label,early,late,reason,amount,first,second
+OUTPUT
+"$binary" run tests/parameter-property-order.ts > "$scratch/actual-parameter-property-order"
+cmp "$scratch/expected-parameter-property-order" "$scratch/actual-parameter-property-order"
+cat > "$scratch/expected-parameter-properties" <<'OUTPUT'
+body o1 10 eu undefined 99
+id,total,region,tags {"id":"o1","total":10,"region":"eu"}
+1 3
+b false
+5 price
+anon x
+{"base":4,"doubled":null}
+1 2 4 7
+{"a":1,"b":2}
+OUTPUT
+"$binary" run tests/parameter-properties.ts > "$scratch/actual-parameter-properties"
+cmp "$scratch/expected-parameter-properties" "$scratch/actual-parameter-properties"
+# The forms tsc refuses are early errors with its reasons; super() off the body's statements is refused.
+for form in 'constructor(public { total }: { total: number }) {}|using a binding pattern' \
+            'constructor(public ...totals: number[]) {}|using a rest parameter' \
+            'refund(private total: number) {}|only allowed in a constructor implementation'; do
+    echo "class Order { ${form%%|*} }" > "$scratch/parameter-property-error.ts"
+    if "$binary" run "$scratch/parameter-property-error.ts" 2> "$scratch/parameter-property-error.err"; then exit 1; fi
+    grep -q "syntax error: A parameter property .*${form##*|}" "$scratch/parameter-property-error.err"
+done
+echo 'class Payment {} class Refund extends Payment { constructor(readonly full: boolean) { if (full) super(); else super(); } } new Refund(true);' > "$scratch/parameter-property-super.ts"
+if "$binary" run "$scratch/parameter-property-super.ts" 2> "$scratch/parameter-property-super.err"; then exit 1; fi
+grep -q "super() must be a statement of the constructor's body" "$scratch/parameter-property-super.err"
+# A parameter named readonly is a name.
 echo 'function total(readonly: number) { return readonly + 1; } console.log(total(2));' > "$scratch/readonly-name.ts"
 test "$("$binary" run "$scratch/readonly-name.ts")" = 3
 # An anonymous function or class exported by default is named "default", inside parentheses too;

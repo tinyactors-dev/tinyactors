@@ -261,6 +261,44 @@ typedef struct {
     bool plain_arguments; /* main(args) with no annotation. */
 } ta_parameter_reading;
 
+/* Whether a formal parameter carries a TypeScript parameter property's modifier: public, private,
+ * protected, readonly or override. */
+static bool ta_parameter_property(const ta_syntax_node *parameter)
+{
+    if (ta_node_symbol(parameter) != TA_GRAMMAR_formal_parameter) return false;
+    ta_syntax_node child = *parameter;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (symbol == TA_GRAMMAR_accessibility_modifier || symbol == TA_GRAMMAR_kw_readonly || symbol == TA_GRAMMAR_kw_override)
+            return true;
+    }
+    return false;
+}
+
+/* Whether a formal parameter is one of a class's constructor (not a static method's, a getter's or
+ * an object literal's method named constructor). */
+static bool ta_in_constructor(const ta_source_tree *tree, const ta_syntax_node *parameter)
+{
+    ta_syntax_node method = *parameter;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&method.storage;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || ta_node_symbol(&method) != TA_GRAMMAR_formal_parameters ||
+        !tinyparse_tree_cursor_goto_parent(cursor) || ta_node_symbol(&method) != TA_GRAMMAR_method_definition) return false;
+    ta_syntax_node owner = method;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&owner.storage) || ta_node_symbol(&owner) != TA_GRAMMAR_class_body)
+        return false;
+    ta_syntax_node child = method;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+        if (ta_node_symbol(&child) == TA_GRAMMAR_kw_static) return false;
+        if (ta_node_symbol(&child) != TA_GRAMMAR_method_head) continue;
+        ta_syntax_node key = child;
+        if (!ta_node_first(&key) || ta_node_symbol(&key) != TA_GRAMMAR_property_key) return false;
+        ta_bytes text = ta_node_text(tree, &key);
+        return ta_equal(text, ta_text("constructor")) || ta_equal(text, ta_text("\"constructor\"")) ||
+            ta_equal(text, ta_text("'constructor'"));
+    }
+    return false;
+}
+
 static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_node *parameter)
 {
     const ta_signature_request *request = reading->request;
@@ -270,17 +308,22 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(parameter));
     if (index >= TA_SOURCE_PARAMETERS) return ta_error(&place, "too many parameters");
     if (function->rest_parameter) return ta_early_error(&place, "a rest parameter must be last");
-    /* A TypeScript parameter property (constructor(public total: number)) assigns a field: code
-     * generation outside erasable TypeScript, which the profile excludes. */
-    ta_syntax_node modifier = *parameter;
-    for (bool more = ta_node_first(&modifier); more; more = ta_node_next(&modifier)) {
-        ta_grammar_symbol symbol = ta_node_symbol(&modifier);
-        if (symbol == TA_GRAMMAR_accessibility_modifier || symbol == TA_GRAMMAR_kw_readonly || symbol == TA_GRAMMAR_kw_override)
-            return ta_error(&place, "parameter properties are not supported: assign the field in the constructor");
+    if (ta_parameter_property(parameter)) {
+        ta_syntax_node rest = *parameter;
+        for (bool more = ta_node_first(&rest); more; more = ta_node_next(&rest))
+            if (ta_node_symbol(&rest) == TA_GRAMMAR_rest_parameter)
+                return ta_early_error(&place, "A parameter property cannot be declared using a rest parameter");
     }
     ta_formal formal;
     ta_read_formal(request->tree, parameter, &formal);
     if (formal.target.syntax == NULL) return ta_error(&place, "unsupported parameter");
+    /* A TypeScript parameter property (constructor(public total: number)) is a name of a class's
+     * constructor (lower-tree-class.c assigns it); tsc refuses the other forms. */
+    if (ta_parameter_property(parameter)) {
+        if (!ta_in_constructor(request->tree, parameter))
+            return ta_early_error(&place, "A parameter property is only allowed in a constructor implementation");
+        if (formal.pattern) return ta_early_error(&place, "A parameter property may not be declared using a binding pattern");
+    }
     if (formal.rest) function->rest_parameter = (uint8_t)(index + 1);
     if (formal.pattern) {
         ta_parameter_form *forms = ta_parameter_forms(compilation, function);

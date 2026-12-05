@@ -1,0 +1,13 @@
+# A modifier before a rest parameter parses (one formal_parameter holding the
+# modifier and the rest_parameter), so the compiler reports tsc's TS1317 for it.
+<<<grammar
+std.typescript
+<<<input
+class Order {
+  constructor(public ...totals: number[]) {}
+}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 1 rest_parameter
+out-count 1 accessibility_modifier

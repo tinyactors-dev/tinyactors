@@ -1,0 +1,32 @@
+# Constructor parameter properties: public, private, protected, readonly and
+# override, alone and combined (readonly with one of the others), with types,
+# optional marks and defaults (packet p2-parameter-properties, step 1).
+<<<grammar
+std.typescript
+<<<input
+class Refund extends Payment {
+  constructor(
+    public total: number,
+    private reason?: string,
+    protected amount = 2,
+    readonly id: string = "r1",
+    override currency: string,
+    public readonly region: string,
+    private readonly note?: string,
+    protected readonly rate = 1,
+    public override readonly source: string = "web",
+    override readonly channel = "api",
+    plain: number,
+    { id: orderID }: { id: string },
+  ) {
+    super(total);
+  }
+}
+<<<assert
+exit 0
+out-absent ERROR
+# 12 parameters, plus the formal_parameters list itself
+out-count 13 formal_parameter
+out-count 7 accessibility_modifier
+out-count 6 kw_readonly
+out-count 3 kw_override

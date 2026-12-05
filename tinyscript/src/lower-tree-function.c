@@ -855,6 +855,10 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     if (!ta_tree_arguments_object(lowering, body, prologue)) return false;
     if (!ta_tree_parameters(lowering, body, prologue)) return false;
     if (!ta_tree_parameter_environment(lowering, body, prologue)) return false;
+    /* A base constructor's parameter properties, once its parameters are bound (lower-tree-class.c). */
+    uint32_t properties = ta_tree_parameter_properties(lowering);
+    if (ir->failed) return false;
+    if (properties != 0) ta_tree_prologue_add(lowering, prologue, properties);
     if (!start_first && !ta_tree_generator_start(lowering, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
@@ -1241,6 +1245,10 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_function_declaration, TA_TREE_OPAQUE, ta_tree_nested_declaration, NULL},
     {TA_GRAMMAR_formal_parameters, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_formal_parameter, TA_TREE_WALKED, NULL, NULL},
+    /* A parameter property's modifiers: the constructor assigns the property (lower-tree-class.c). */
+    {TA_GRAMMAR_accessibility_modifier, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_kw_readonly, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_kw_override, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_function, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_async, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_type_annotation, TA_TREE_OPAQUE, NULL, NULL},

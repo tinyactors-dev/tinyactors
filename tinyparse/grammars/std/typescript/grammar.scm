@@ -353,6 +353,9 @@
   (override (rule formal_parameter
     (choice
       rest_parameter
+      ; A modifier before a rest parameter parses, so that the compiler reports
+      ; tsc's early error for it (TS1317) instead of a syntax error.
+      (seq (repeat (choice accessibility_modifier kw_readonly kw_override) min: 1) rest_parameter)
       ; A parameter property's modifiers lead the name; when they leave no name,
       ; the word is the parameter's own name (`function f(readonly: number)`).
       (seq (repeat decorator)

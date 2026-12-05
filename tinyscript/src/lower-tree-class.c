@@ -261,6 +261,110 @@ const ta_lexical *ta_tree_this_function(const ta_tree_lowering *lowering)
     return lexical;
 }
 
+/* A constructor's parameter properties (TypeScript: constructor(public total: number)) as tsc's
+ * emit for native class fields runs them, checked under Node: each defined undefined ahead of the
+ * class's instance fields (its field declaration), then assigned its value, this.total = total,
+ * once a base constructor's parameters are bound, or once super() and the fields are done in a
+ * derived one. The statements go into sequence; with sequence 0 they are only counted. */
+typedef struct {
+    uint32_t receiver; /* A local, tagged. */
+    uint32_t sequence;
+    bool assign; /* The assignments; else the definitions. */
+    uint32_t count; /* Out: the parameter properties. */
+} ta_class_properties;
+
+/* The formal_parameters of the class constructor the lowering's this is of; false for none. */
+static bool ta_class_constructor_parameters(ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *parameters)
+{
+    const ta_lexical *lexical = ta_tree_this_function(lowering);
+    if (lexical == NULL || lexical->source.callable_kind < TA_JS_CLASS || lexical->source.body == 0) return false;
+    return ta_class_method_at(lowering->syntax, lexical->source.body, parameters) &&
+        ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, parameters);
+}
+
+/* The name a formal parameter's property modifier makes a property of; false when it has none. A
+ * modifier on a pattern is an early error hints.c reports first. */
+static bool ta_class_property_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *parameter,
+                                   tinyparse_tree_cursor_storage *name)
+{
+    if (!ta_class_symbol_is(lowering->syntax, parameter, TA_GRAMMAR_formal_parameter)) return false;
+    tinyparse_tree_cursor_storage child = *parameter;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    bool modifier = false;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_accessibility_modifier || symbol == TA_GRAMMAR_kw_readonly || symbol == TA_GRAMMAR_kw_override)
+            modifier = true;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    *name = *parameter;
+    if (!modifier || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_pattern, name)) return false;
+    if (ta_class_symbol_is(lowering->syntax, name, TA_GRAMMAR_binding_target) &&
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)name)) return false;
+    return ta_class_symbol_is(lowering->syntax, name, TA_GRAMMAR_identifier);
+}
+
+/* The value of the parameter that declares name, read where the lowering is: the constructor's own
+ * local, or an arrow's capture of it; 0 when the arrow does not capture it. */
+static uint32_t ta_class_parameter_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *name)
+{
+    uint32_t binding = ta_tree_declared(lowering, name);
+    if (binding == TA_RESOLVE_NONE) return 0;
+    for (uint32_t i = 0; i < lowering->local_count; ++i) {
+        const ta_tree_local *local = &lowering->locals[i];
+        if (local->binding != binding) continue;
+        return ta_tree_name_read(lowering, &(ta_tree_name){local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type,
+            local->slot, 0});
+    }
+    return 0;
+}
+
+static bool ta_class_parameter_properties(ta_tree_lowering *lowering, ta_class_properties *properties)
+{
+    ta_ir *ir = &lowering->ir;
+    tinyparse_tree_cursor_storage parameter;
+    properties->count = 0;
+    if (!ta_class_constructor_parameters(lowering, &parameter)) return true;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameter;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        tinyparse_tree_cursor_storage name;
+        if (!ta_class_property_name(lowering, &parameter, &name)) continue;
+        ++properties->count;
+        if (properties->sequence == 0) continue;
+        uint32_t key = ta_tree_name_string(lowering, &name);
+        if (key == 0) return false;
+        uint32_t receiver = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = properties->receiver, .type = TA_DYNAMIC});
+        if (!properties->assign) {
+            uint32_t arguments[4] = {receiver, ta_ir_box(ir, key, 0), ta_class_undefined(ir), ta_class_word(ir, 0)};
+            ta_ir_attach(ir, properties->sequence, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                .intrinsic = TA_INTRINSIC_FIELD_DEFINE, .type = TA_VOID, .arguments = {arguments, 4}}));
+            continue;
+        }
+        uint32_t value = ta_class_parameter_value(lowering, &name);
+        if (value == 0)
+            return ta_tree_unsupported(lowering, &parameter, "a parameter property assigned by super() in an arrow that does not name it");
+        uint32_t arguments[3] = {receiver, ta_ir_box(ir, key, 0), ta_ir_box(ir, value, 0)};
+        ta_ir_attach(ir, properties->sequence, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir,
+            (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .arguments = {arguments, 3}})}));
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return !ir->failed;
+}
+
+uint32_t ta_tree_parameter_properties(ta_tree_lowering *lowering)
+{
+    const ta_body *body = lowering->body;
+    if (body->generic_source == NULL || body->generic_source->callable_kind != TA_JS_CLASS) return 0;
+    ta_ir *ir = &lowering->ir;
+    ta_class_properties properties = {.receiver = 0, .sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}),
+        .assign = true};
+    if (!ta_class_parameter_properties(lowering, &properties)) {
+        ir->failed = true;
+        return 0;
+    }
+    return properties.count != 0 ? properties.sequence : 0;
+}
+
 uint32_t ta_tree_instance_fields_cell(ta_tree_lowering *lowering)
 {
     ta_ir *ir = &lowering->ir;
@@ -283,15 +387,18 @@ uint32_t ta_tree_instance_fields_cell(ta_tree_lowering *lowering)
 static uint32_t ta_class_instance_fields(ta_tree_lowering *lowering, uint32_t receiver)
 {
     const ta_lexical *lexical = ta_tree_this_function(lowering);
-    if (lexical == NULL || lexical->fields == NULL) return 0;
-    uint32_t handle = ta_tree_instance_fields_cell(lowering);
-    if (handle == 0) return 0;
+    if (lexical == NULL) return 0;
     ta_ir *ir = &lowering->ir;
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    /* The parameter properties' definitions come first, as their field declarations do in tsc's emit. */
+    ta_class_properties properties = {.receiver = receiver, .sequence = sequence};
+    if (!ta_class_parameter_properties(lowering, &properties)) return UINT32_MAX;
+    uint32_t handle = lexical->fields != NULL ? ta_tree_instance_fields_cell(lowering) : 0;
+    if (handle == 0) return properties.count != 0 ? sequence : 0;
     uint32_t list = ta_class_temporary(lowering, TA_ARRAY);
     if (list == UINT32_MAX) return UINT32_MAX;
     uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
         .arguments = {&handle, 1}});
-    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = list, .variable = TA_ARRAY,
         .value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read})}));
     if (!ta_class_define_fields(lowering, &(ta_class_placement){lexical->fields, true, receiver, list}, sequence)) return UINT32_MAX;
@@ -304,15 +411,22 @@ static uint32_t ta_class_initialized(ta_tree_lowering *lowering, uint32_t value)
 {
     ta_ir *ir = &lowering->ir;
     const ta_lexical *lexical = ta_tree_this_function(lowering);
-    if (lexical == NULL || lexical->fields == NULL) return value;
+    ta_class_properties counted = {0};
+    if (lexical == NULL || !ta_class_parameter_properties(lowering, &counted)) return lexical == NULL ? value : 0;
+    if (lexical->fields == NULL && counted.count == 0) return value;
     uint32_t receiver = ta_class_temporary(lowering, TA_DYNAMIC);
     if (receiver == UINT32_MAX) return 0;
     uint32_t fields = ta_class_instance_fields(lowering, receiver);
     if (fields == UINT32_MAX) return 0;
-    if (fields == 0) return value;
-    uint32_t statements[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = receiver, .variable = TA_DYNAMIC, .value = value}),
-        fields, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver, .type = TA_DYNAMIC})};
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 3}});
+    /* Then the parameter properties' values, after the fields (tsc's emit: right after super()). */
+    ta_class_properties assigned = {.receiver = receiver, .sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}),
+        .assign = true};
+    if (!ta_class_parameter_properties(lowering, &assigned)) return 0;
+    if (fields == 0 && assigned.count == 0) return value;
+    uint32_t statements[4] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = receiver, .variable = TA_DYNAMIC, .value = value}),
+        fields != 0 ? fields : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}), assigned.sequence,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver, .type = TA_DYNAMIC})};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 4}});
 }
 
 uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering)
@@ -453,6 +567,24 @@ static bool ta_class_arguments(ta_tree_lowering *lowering, const tinyparse_tree_
 
 /* super(arguments) (13.3.7.1): the parent constructed, then this bound to it (BIND_SUPER throws a
  * ReferenceError when it was already); its value is this. */
+/* Whether the super() call whose arguments are at node is a statement of its constructor's own
+ * body, super(...); alone, where tsc's emit assigns the parameter properties after it. */
+static bool ta_class_root_super(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *arguments, const ta_lexical *constructor)
+{
+    if (lowering->body->lexical != constructor) return false; /* In an arrow. */
+    tinyparse_tree_cursor_storage node = *arguments;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
+    const ta_grammar_symbol path[] = {TA_GRAMMAR_call_tail, TA_GRAMMAR_member_or_call, TA_GRAMMAR_expression_statement,
+        TA_GRAMMAR_statement_block, TA_GRAMMAR_method_definition};
+    uint32_t end = tinyparse_tree_cursor_end_byte(cursor);
+    for (size_t step = 0; step < sizeof path / sizeof path[0]; ++step) {
+        if (!tinyparse_tree_cursor_goto_parent(cursor) || ta_symbol(lowering->syntax, cursor) != path[step]) return false;
+        /* The call is the whole expression: super(...), with no tail after it. */
+        if (path[step] == TA_GRAMMAR_member_or_call && tinyparse_tree_cursor_end_byte(cursor) != end) return false;
+    }
+    return true;
+}
+
 static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *arguments, uint32_t site)
 {
     /* An early error outside a derived class's constructor and its arrows (15.7.1, 15.4.1, 15.2.1). */
@@ -460,6 +592,13 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
     if (constructor == NULL || constructor->initializer || constructor->static_block ||
         constructor->source.callable_kind != TA_JS_DERIVED)
         return (void)ta_tree_early_error(lowering, arguments, "super() is only valid in a derived class constructor"), 0;
+    /* tsc's emit assigns parameter properties after a super(...); statement of the body itself; it
+     * places them before any other super() call, which then throws, so that form is refused. */
+    ta_class_properties counted = {0};
+    if (!ta_class_parameter_properties(lowering, &counted)) return 0;
+    if (counted.count != 0 && !ta_class_root_super(lowering, arguments, constructor))
+        return (void)ta_tree_unsupported(lowering, arguments,
+            "with parameter properties, super() must be a statement of the constructor's body"), 0;
     if (lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t values[TA_MAX_LOCALS];
