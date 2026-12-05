@@ -97,8 +97,7 @@ early_error() {
     if "$binary" compile --out "$scratch/build/" "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q "syntax error: $2" "$scratch/error"
 }
-# The grammar refuses these two itself now (no automatic semicolon there): a syntax error, at 1:1 until it reports where.
-early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'unsupported token or invalid source'
+early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'missing semicolon'
 early_error 'export function main() { L: { break M; } return 0; }' 'undefined label'
 early_error 'export function main() { break; }' 'break outside a loop or switch'
 early_error 'export function main() { with ({}) {} return 0; }' 'Strict mode code may not include a with statement'
@@ -130,7 +129,7 @@ export function main() {
 JS
 test "$("$binary" run "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
-1 }' 'unsupported token or invalid source'
+1 }' 'line break after throw'
 test "$("$binary" run tests/tree-classes.js)" = 0
 test "$("$binary" run tests/tree-derived-classes.js)" = 0
 test "$("$binary" run tests/tree-class-fields.js)" = 0
