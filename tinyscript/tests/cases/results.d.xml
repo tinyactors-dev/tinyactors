@@ -108,7 +108,7 @@ console.log(rate(21, 2));
     <command args="compile --out build/ tests/switch.js"/>
     <command args="disassemble build/switch.wasm"><matches pattern="br_table .*default->"/></command>
   </case>
-  <case id="d-uncaught-source" fails="the throw is reported at settle.ts:3:20, not at the method name 3:14">
+  <case id="d-uncaught-source">
     <description>An uncaught TypeError from a missing method prints its name, message, file, line and column, at the method's name, from source.</description>
     <file name="settle.ts">
 const order = { id: 7, total: 12 };
@@ -122,7 +122,7 @@ tinyscript: uncaught exception: TypeError: Value is not callable
     at settle.ts:3:14
 </stderr></command>
   </case>
-  <case id="d-uncaught-image" fails="the throw is reported at settle.ts:3:20, not at the method name 3:14">
+  <case id="d-uncaught-image">
     <description>The same uncaught TypeError, from a compiled image.</description>
     <file name="settle.ts">
 const order = { id: 7, total: 12 };
