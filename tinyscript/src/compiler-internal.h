@@ -389,6 +389,9 @@ void ta_include_module(ta_program *program, uint32_t source);
  * which a restored emission never takes back (ta_grow_table). The reserve
  * functions make room for count entries; false when the arena is spent. */
 void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes);
+/* bytes from the arena's top, 8-aligned and not cleared, for stacks that write each entry before
+ * reading it; NULL when the arena is spent. */
+void *ta_take_top(ta_arena *arena, size_t bytes);
 bool ta_reserve_functions(ta_program *program, uint32_t count);
 bool ta_reserve_imports(ta_program *program, uint32_t count);
 bool ta_reserve_closures(ta_program *program, uint32_t count);

@@ -5,14 +5,21 @@
  * an emission lowers the arena's used bytes, never its top, so a table
  * grown inside a speculative emission keeps its block. The old block stays
  * until the compilation ends; doubling bounds what the copies leave. */
-void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes)
+void *ta_take_top(ta_arena *arena, size_t bytes)
 {
     size_t room = arena->capacity - arena->used;
-    if (bytes < old.length || bytes > room) return NULL;
+    if (bytes > room) return NULL;
     size_t padding = (size_t)((uintptr_t)(arena->data + arena->capacity - bytes) & 7u);
     if (padding > room - bytes) return NULL;
     arena->capacity -= bytes + padding;
-    uint8_t *block = arena->data + arena->capacity;
+    return arena->data + arena->capacity;
+}
+
+void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes)
+{
+    if (bytes < old.length) return NULL;
+    uint8_t *block = ta_take_top(arena, bytes);
+    if (block == NULL) return NULL;
     if (old.length) ta_copy(block, old.data, old.length);
     ta_zero(block + old.length, bytes - old.length);
     return block;

@@ -637,7 +637,8 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_body *body = lowering->body;
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
-    uint8_t *stacks = ta_grow_table(arena, (ta_bytes){0}, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES +
+    /* Not cleared, as ta_tree_attempt's: each entry is written before it is read. */
+    uint8_t *stacks = ta_take_top(arena, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES +
         TA_MODULE_VALUES * sizeof(uint32_t));
     if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
