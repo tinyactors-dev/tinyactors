@@ -723,7 +723,8 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
             tinyparse_tree_cursor_storage after = frame->child;
             do {
                 ta_grammar_symbol next = ta_pattern_symbol(walk, &after);
-                if (next == TA_GRAMMAR_TOKEN_COMMA || next == TA_GRAMMAR_pattern_element || next == TA_GRAMMAR_array_element) return false;
+                if (next == TA_GRAMMAR_TOKEN_COMMA || next == TA_GRAMMAR_pattern_element || next == TA_GRAMMAR_array_element)
+                    return ta_tree_early_error(walk->lowering, &node, "Rest element must be last element");
             } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&after));
         }
     } else {
@@ -735,7 +736,8 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
             tinyparse_tree_cursor_storage after = frame->child;
             do {
                 ta_grammar_symbol next = ta_pattern_symbol(walk, &after);
-                if (next == TA_GRAMMAR_pattern_property || next == TA_GRAMMAR_object_member) return false;
+                if (next == TA_GRAMMAR_pattern_property || next == TA_GRAMMAR_object_member)
+                    return ta_tree_early_error(walk->lowering, &node, "Rest element must be last element");
             } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&after));
         }
     }
