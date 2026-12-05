@@ -1061,7 +1061,6 @@ typedef struct {
     unsigned written;
 } ta_static_call;
 bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call);
-bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic);
 bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */

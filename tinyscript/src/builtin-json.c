@@ -449,20 +449,3 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
     ta_object_at(state, handle, TA_OBJECT_RECORD)->value.ordinary.raw_json = true;
     return ta_integrity_level(state, ta_pack_value(TA_RECORD, handle), TA_NATIVE_STATIC_OBJECT_FREEZE);
 }
-
-/* A program's JSON.parse or JSON.stringify call: the live member once it is replaced
- * (d-patched-builtins), called with the arguments as written, else the native's work. The intrinsic
- * names how many were written (TA_INTRINSIC_JSON_PARSE and _STRINGIFY one, _PARSE_TWO and
- * _STRINGIFY_TWO two, _STRINGIFY_THREE three); the stack holds them padded to the native's count. The
- * library's bodies call TA_INTRINSIC_JSON_*_LIBRARY. The run loop calls it once the realm has a global
- * object. */
-bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic)
-{
-    bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
-    ta_static_call call = {.count = parse ? 2u : 3u,
-        .written = intrinsic == TA_INTRINSIC_JSON_STRINGIFY_THREE ? 3u :
-            intrinsic == TA_INTRINSIC_JSON_PARSE_TWO || intrinsic == TA_INTRINSIC_JSON_STRINGIFY_TWO ? 2u : 1u};
-    if (!ta_static_live(state, (ta_static_member){'J', parse ? TA_NATIVE_STATIC_JSON_PARSE : TA_NATIVE_STATIC_JSON_STRINGIFY}, call.live))
-        return ta_call_live_static(state, call);
-    return parse ? ta_parse_json(state) : ta_stringify_json(state);
-}

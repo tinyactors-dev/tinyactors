@@ -714,6 +714,40 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     return ta_boolean_result(state);
 }
 
+/* A program's JSON.parse or JSON.stringify call: the live member once it is replaced
+ * (d-patched-builtins), called with the arguments as written, else the native's work. The intrinsic
+ * names how many were written (TA_INTRINSIC_JSON_PARSE and _STRINGIFY one, _PARSE_TWO and
+ * _STRINGIFY_TWO two, _STRINGIFY_THREE three); the stack holds them padded to the native's count. The
+ * library's bodies call TA_INTRINSIC_JSON_*_LIBRARY. When the work needs guest code (a callable
+ * reviver; a replacer, a toJSON or an accessor, for which the serializer answers its null of payload 1
+ * having run nothing), the call goes where a generic call of the native goes (ta_call_native): the
+ * library's jsonParse or jsonStringify body, linked into the program or in the library image, or the
+ * native's TypeError where neither runs (d-native-reentry). */
+bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic)
+{
+    bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
+    ta_static_call call = {.count = parse ? 2u : 3u,
+        .written = intrinsic == TA_INTRINSIC_JSON_STRINGIFY_THREE ? 3u :
+            intrinsic == TA_INTRINSIC_JSON_PARSE_TWO || intrinsic == TA_INTRINSIC_JSON_STRINGIFY_TWO ? 2u : 1u};
+    if (!ta_static_live(state, (ta_static_member){'J', parse ? TA_NATIVE_STATIC_JSON_PARSE : TA_NATIVE_STATIC_JSON_STRINGIFY}, call.live))
+        return ta_call_live_static(state, call);
+    ta_binary64 arguments[3];
+    for (unsigned i = 0; i < call.count; ++i) arguments[i] = state->hot.values[state->hot.value_count - call.count + i];
+    if (parse && !ta_callable(arguments[1])) return ta_parse_json(state);
+    if (!parse) {
+        if (!ta_stringify_json(state)) return false;
+        if (state->hot.values[state->hot.value_count - 1].bits != ta_pack_value(TA_NULL, 1).bits) return true;
+        --state->hot.value_count;
+    } else state->hot.value_count -= call.count;
+    /* The generic call's operands: a receiver, the native, the arguments and how many were written. */
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_push_slot(state, undefined) || !ta_push_slot(state, ta_pack_value(TA_NATIVE, parse ? TA_NATIVE_STATIC_JSON_PARSE :
+        TA_NATIVE_STATIC_JSON_STRINGIFY))) return false;
+    for (unsigned i = 0; i < call.count; ++i)
+        if (!ta_push_slot(state, arguments[i])) return false;
+    return ta_push(state, call.written) && ta_call_native(state, (ta_native_frame){.width = call.count, .counted = true});
+}
+
 /* The native that paused, run again over its recorded call: its finished engine runs come from the
  * log and the paused one goes on (ta_native_journal), so it takes up where it stopped. Its receiver
  * and arguments stay rooted on the stack while it runs; its result is pushed as ta_call_native's

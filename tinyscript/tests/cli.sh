@@ -362,6 +362,7 @@ test "$("$binary" run tests/arraybuffer.js)" = 0
 test "$("$binary" run tests/typedarrays.js)" = 0
 test "$("$binary" run tests/dataview.js)" = 0
 test "$("$binary" run tests/proxy.js)" = 0
+test "$("$binary" run tests/json-guest.js)" = 0
 # A replacer function in a program whose own calls are narrower than the replace bodies' calls.
 echo 'console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));' > "$scratch/replacer.js"
 test "$("$binary" run "$scratch/replacer.js")" = "a1b ab2 xbxb"

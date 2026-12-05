@@ -685,6 +685,7 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
  * constructs, and whether a bound receiver lies below it. */
 typedef struct { uint32_t width; bool counted, construct, has_receiver; } ta_native_frame;
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape);
+bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic);
 /* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the
  * compile that paused without a resume object (ta_linked_resume). */
 bool ta_native_resume(ta_tinyscript_executor *state);
