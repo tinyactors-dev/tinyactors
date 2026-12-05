@@ -944,6 +944,15 @@ for source in 'await;' 'new await 1;' '(await 1) = 1;' 'async function f() { (aw
     if "$binary" run "$scratch/await.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q '^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
 done
+# await is an identifier in a Script outside async code, reserved in a module, an async
+# function's parameters and a class static block.
+test "$("$binary" run --script tests/await-script.js)" = 4
+for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { let await; } }'; do
+    printf '%s\n' "$source" > "$scratch/await-binding.js"
+    if "$binary" run --script "$scratch/await-binding.js" > "$scratch/error" 2>&1 && test "$source" != 'let await = 1;'; then exit 1; fi
+    if "$binary" run "$scratch/await-binding.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: await-binding.js:1:[0-9]*: syntax error: ' "$scratch/error"
+done
 printf '%s\n' 'export default null;' > "$scratch/script-export.js"
 if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"

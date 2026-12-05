@@ -15560,7 +15560,6 @@ language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/arrow-function/arrow/capturing-closure-variables-1.js
 language/expressions/arrow-function/dflt-params-ref-later.js
 language/expressions/arrow-function/dflt-params-ref-self.js
-language/expressions/arrow-function/static-init-await-reference.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-identifier-strict-futurereservedword.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-no-arguments.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-no-eval.js
@@ -15942,7 +15941,6 @@ language/expressions/assignmenttargettype/parenthesized-unaryexpression-void-una
 language/expressions/assignmenttargettype/parenthesized-updateexpression-star-star-exponentiationexpression-0.js
 language/expressions/assignmenttargettype/parenthesized-updateexpression-star-star-exponentiationexpression-1.js
 language/expressions/assignmenttargettype/parenthesized-updateexpression-star-star-exponentiationexpression-2.js
-language/expressions/assignmenttargettype/simple-basic-identifierreference-await.js
 language/expressions/async-arrow-function/async-lineterminator-identifier-throws.js
 language/expressions/async-arrow-function/await-as-param-nested-arrow-body-position.js
 language/expressions/async-arrow-function/early-errors-arrow-arguments-in-formal-parameters.js
@@ -15973,9 +15971,6 @@ language/expressions/async-generator/named-strict-error-reassign-fn-name-in-body
 language/expressions/async-generator/named-yield-as-identifier-reference.js
 language/expressions/async-generator/yield-as-identifier-reference.js
 language/expressions/await/await-BindingIdentifier-in-global.js
-language/expressions/await/await-in-function.js
-language/expressions/await/await-in-generator.js
-language/expressions/await/await-in-global.js
 language/expressions/await/await-in-nested-function.js
 language/expressions/await/await-in-nested-generator.js
 language/expressions/bitwise-and/S11.10.1_A1.js
@@ -16003,7 +15998,6 @@ language/expressions/class/async-gen-method/dflt-params-ref-later.js
 language/expressions/class/async-gen-method/dflt-params-ref-self.js
 language/expressions/class/async-gen-method/yield-as-identifier-reference.js
 language/expressions/class/class-name-ident-await-escaped-module.js
-language/expressions/class/class-name-ident-await-module.js
 language/expressions/class/class-name-ident-let.js
 language/expressions/class/class-name-ident-static.js
 language/expressions/class/class-name-ident-yield.js
@@ -16163,7 +16157,6 @@ language/expressions/class/private-static-method-brand-check-multiple-evaluation
 language/expressions/class/private-static-setter-multiple-evaluations-of-class-function-ctor.js
 language/expressions/class/restricted-properties.js
 language/expressions/class/static-gen-method-param-dflt-yield.js
-language/expressions/class/static-init-await-binding.js
 language/expressions/class/static-init-await-reference.js
 language/expressions/class/subclass-builtins/subclass-ArrayBuffer.js
 language/expressions/class/subclass-builtins/subclass-BigInt64Array.js
@@ -16936,16 +16929,12 @@ language/expressions/function/dflt-params-ref-self.js
 language/expressions/function/name-arguments-strict.js
 language/expressions/function/name-eval-strict.js
 language/expressions/function/named-strict-error-reassign-fn-name-in-body-in-eval.js
-language/expressions/function/static-init-await-binding.js
-language/expressions/function/static-init-await-reference.js
 language/expressions/generators/dflt-params-ref-later.js
 language/expressions/generators/dflt-params-ref-self.js
 language/expressions/generators/eval-body-proto-realm.js
 language/expressions/generators/named-strict-error-reassign-fn-name-in-body-in-eval.js
 language/expressions/generators/named-yield-as-identifier-reference.js
 language/expressions/generators/param-dflt-yield.js
-language/expressions/generators/static-init-await-binding.js
-language/expressions/generators/static-init-await-reference.js
 language/expressions/generators/yield-as-identifier-reference.js
 language/expressions/generators/yield-star-after-newline.js
 language/expressions/generators/yield-weak-binding.js
@@ -17037,7 +17026,6 @@ language/expressions/object/dstr/object-rest-proxy-gopd-not-called-on-excluded-k
 language/expressions/object/dstr/object-rest-proxy-ownkeys-returned-keys-order.js
 language/expressions/object/fn-name-class.js
 language/expressions/object/getter-body-strict-outside.js
-language/expressions/object/identifier-shorthand-static-init-await-invalid.js
 language/expressions/object/method-definition/async-gen-meth-dflt-params-ref-later.js
 language/expressions/object/method-definition/async-gen-meth-dflt-params-ref-self.js
 language/expressions/object/method-definition/async-gen-yield-as-identifier-reference.js
@@ -17057,12 +17045,6 @@ language/expressions/object/method-definition/private-name-early-error-async-gen
 language/expressions/object/method-definition/private-name-early-error-get-method-inside-class.js
 language/expressions/object/method-definition/private-name-early-error-method-inside-class.js
 language/expressions/object/method-definition/private-name-early-error-set-method-inside-class.js
-language/expressions/object/method-definition/static-init-await-binding-accessor.js
-language/expressions/object/method-definition/static-init-await-binding-generator.js
-language/expressions/object/method-definition/static-init-await-binding-normal.js
-language/expressions/object/method-definition/static-init-await-reference-accessor.js
-language/expressions/object/method-definition/static-init-await-reference-generator.js
-language/expressions/object/method-definition/static-init-await-reference-normal.js
 language/expressions/object/method-definition/yield-star-after-newline.js
 language/expressions/object/method-definition/yield-weak-binding.js
 language/expressions/object/object-spread-proxy-get-not-called-on-dontenum-keys.js
@@ -17240,7 +17222,6 @@ language/global-code/script-decl-var-err.js
 language/global-code/script-decl-var.js
 
 # language/identifier-resolution: 1 failing (runtime-error 1); most often uncaught exception: Test262: This statement should not be evaluated.
-language/identifier-resolution/static-init-invalid-await.js
 
 # language/identifiers: 60 failing (unsupported 60); most often test: outside the supported profile: private names exceed binding limit
 language/identifiers/start-unicode-10.0.0-class-escaped.js
@@ -17771,7 +17752,6 @@ language/module-code/verify-dfs.js
 language/punctuators/S7.7_A1.js
 
 # language/reserved-words: 1 failing (compile-error 1); most often test: syntax error: reserved word in binding
-language/reserved-words/await-script.js
 
 # language/statementList: 53 failing (unsupported 13, runtime-error 40); most often unsupported runtime operation: eval
 language/statementList/block-block-with-labels.js
@@ -17896,12 +17876,9 @@ language/statements/await-using/puts-initializer-on-top-of-disposableresourcesta
 language/statements/await-using/syntax/await-using-allowed-at-top-level-of-module.js
 language/statements/await-using/syntax/await-using-allows-bindingidentifier.js
 language/statements/await-using/syntax/await-using-allows-multiple-bindings.js
-language/statements/await-using/syntax/await-using-invalid-arraybindingpattern-after-bindingidentifier.js
-language/statements/await-using/syntax/await-using-invalid-arraybindingpattern.js
 language/statements/await-using/syntax/await-using-invalid-assignment-next-expression-for.js
 language/statements/await-using/syntax/await-using-invalid-assignment-statement-body-for-of.js
 language/statements/await-using/syntax/await-using-invalid-for-in.js
-language/statements/await-using/syntax/await-using-invalid-objectbindingpattern-after-bindingidentifier.js
 language/statements/await-using/syntax/await-using-invalid-switchstatement-caseclause.js
 language/statements/await-using/syntax/await-using-invalid-switchstatement-defaultclause.js
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
@@ -17909,9 +17886,6 @@ language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-s
 language/statements/await-using/syntax/await-using-outer-inner-using-bindings.js
 language/statements/await-using/syntax/await-using-valid-for-await-using-of-of.js
 language/statements/await-using/syntax/await-using.js
-language/statements/await-using/syntax/block-scope-syntax-await-using-declarations-mixed-with-without-initializer.js
-language/statements/await-using/syntax/block-scope-syntax-await-using-declarations-mixed-without-with-initializer.js
-language/statements/await-using/syntax/block-scope-syntax-await-using-declarations-without-initializer.js
 language/statements/await-using/syntax/with-initializer-case-expression-statement-list.js
 language/statements/await-using/syntax/with-initializer-default-statement-list.js
 language/statements/await-using/syntax/with-initializer-for-statement.js
@@ -17919,11 +17893,6 @@ language/statements/await-using/syntax/with-initializer-if-expression-statement-
 language/statements/await-using/syntax/with-initializer-if-expression-statement.js
 language/statements/await-using/syntax/with-initializer-label-statement.js
 language/statements/await-using/syntax/with-initializer-while-expression-statement.js
-language/statements/await-using/syntax/without-initializer-for-statement.js
-language/statements/await-using/syntax/without-initializer-if-expression-statement-else-statement.js
-language/statements/await-using/syntax/without-initializer-if-expression-statement.js
-language/statements/await-using/syntax/without-initializer-label-statement.js
-language/statements/await-using/syntax/without-initializer-while-expression-statement.js
 language/statements/await-using/throws-error-as-is-if-only-one-error-during-disposal.js
 language/statements/await-using/throws-if-initializer-Symbol.asyncDispose-property-is-null.js
 language/statements/await-using/throws-if-initializer-Symbol.asyncDispose-property-is-undefined.js
@@ -17954,8 +17923,6 @@ language/statements/class/async-gen-method/dflt-params-ref-later.js
 language/statements/class/async-gen-method/dflt-params-ref-self.js
 language/statements/class/async-gen-method/yield-as-identifier-reference.js
 language/statements/class/async-meth-escaped-async.js
-language/statements/class/class-name-ident-await-escaped.js
-language/statements/class/class-name-ident-await.js
 language/statements/class/class-name-ident-static.js
 language/statements/class/cptn-decl.js
 language/statements/class/decorator/syntax/class-valid/decorator-member-expr-private-identifier.js
@@ -18139,7 +18106,6 @@ language/statements/class/method/dflt-params-ref-self.js
 language/statements/class/restricted-properties.js
 language/statements/class/static-gen-method-param-dflt-yield.js
 language/statements/class/static-init-arguments-label.js
-language/statements/class/static-init-await-binding-invalid.js
 language/statements/class/static-init-invalid-await.js
 language/statements/class/static-init-invalid-lex-dup.js
 language/statements/class/strict-mode/arguments-callee.js
@@ -18449,10 +18415,7 @@ language/statements/labeled/decl-const.js
 language/statements/labeled/decl-fun-strict.js
 language/statements/labeled/decl-gen.js
 language/statements/labeled/decl-let.js
-language/statements/labeled/static-init-invalid-await.js
 language/statements/labeled/tco.js
-language/statements/labeled/value-await-non-module-escaped.js
-language/statements/labeled/value-await-non-module.js
 language/statements/let/cptn-value.js
 language/statements/let/dstr/ary-ptrn-rest-init-ary.js
 language/statements/let/dstr/ary-ptrn-rest-init-id.js
@@ -18552,7 +18515,6 @@ language/statements/using/initializer-disposed-if-subsequent-initializer-throws.
 language/statements/using/multiple-resources-disposed-in-reverse-order.js
 language/statements/using/puts-initializer-on-top-of-disposableresourcestack-multiple-bindings.js
 language/statements/using/puts-initializer-on-top-of-disposableresourcestack-subsequent-usings.js
-language/statements/using/static-init-await-binding-invalid.js
 language/statements/using/static-init-await-binding-valid.js
 language/statements/using/syntax/block-scope-syntax-using-declarations-mixed-with-without-initializer.js
 language/statements/using/syntax/block-scope-syntax-using-declarations-mixed-without-with-initializer.js

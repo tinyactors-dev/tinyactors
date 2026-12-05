@@ -282,6 +282,9 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
         function->parameters[index] = ta_node_text(request->tree, &formal.target);
         place.offset = ta_node_start(&formal.target);
         if (ta_reserved_binding(function->parameters[index])) return ta_early_error(&place, "reserved word in binding");
+        /* An async function's parameters reserve await in a script too (15.8.1). */
+        if (function->async && ta_equal(function->parameters[index], ta_text("await")))
+            return ta_early_error(&place, "await is reserved in async functions and class static blocks");
     }
     for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
         if (ta_equal(function->parameters[previous], function->parameters[index])) return ta_early_error(&place, "duplicate parameter");

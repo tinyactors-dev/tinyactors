@@ -40,6 +40,7 @@ typedef struct {
     ta_walk_phase phase;
     ta_type_declaration *types;        /* The declare walk's, for the resolve walk's shapes. */
     uint32_t type_count, shape_capacity;
+    bool module; /* Module code, where await is reserved (16.2.1.1); a script's await is an identifier. */
 } ta_resolve_walk;
 
 static tinyparse_tree_cursor *ta_walk_cursor(ta_resolve_walk *walk)
@@ -996,9 +997,56 @@ static void ta_declare_type(ta_resolve_walk *walk, const ta_node_view *view)
         {view->start, (uint16_t)view->symbol}};
 }
 
+/* Whether the function node under the cursor is async: a kw_async among its children before its parameters. */
+static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_storage node)
+{
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
+    for (bool more = tinyparse_tree_cursor_goto_first_child(cursor); more; more = tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_kw_async) return true;
+        if (symbol == TA_GRAMMAR_formal_parameters || symbol == TA_GRAMMAR_statement_block) return false;
+    }
+    return false;
+}
+
+/* Whether code at the cursor reserves await: an async function's parameters and body, or a class
+ * static block's statements (15.7.1), arrows inherit both; any other function ends the search. */
+static bool ta_await_reserved_here(const ta_resolve_walk *walk)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    while (tinyparse_tree_cursor_goto_parent(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_class_static_block) return true;
+        bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
+            symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
+        if (!function) continue;
+        if (ta_async_function(syntax, storage)) return true;
+        if (symbol != TA_GRAMMAR_arrow_function) return false;
+    }
+    return false;
+}
+
+/* Module code reserves await (13.1.1 and 16.2.1.1): no identifier of a module is spelled await,
+ * bound or referred to. A classic script's await is an ordinary identifier outside async code and
+ * class static blocks, where the grammar reads it as an await expression or it is an early error. */
+static bool ta_module_await(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE) return false;
+    if (view->symbol != TA_GRAMMAR_identifier && !(view->symbol == TA_GRAMMAR_identifier_name && ta_import_name(walk, view)))
+        return false;
+    if (!ta_equal(ta_node_text(walk, view), ta_text("await"))) return false;
+    if (!walk->module && !ta_await_reserved_here(walk)) return false;
+    ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID,
+        (ta_tinyscript_diagnostic){walk->module ? "await is a reserved word in module code" : "await is reserved in async functions and class static blocks", walk->request->source, view->start});
+    return true;
+}
+
 static bool ta_enter(ta_resolve_walk *walk)
 {
     ta_node_view view = ta_view(walk);
+    if (ta_module_await(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (ta_identifier_node(view.symbol)) ta_visit_identifier(walk, &view);
@@ -1090,6 +1138,9 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     *out = (ta_resolved_source){.source = request->source};
     ta_resolve_walk walk = {.request = request, .out = out, .text = compilation->sources[request->source].text,
         .frame_capacity = counts.depth + 1};
+    walk.module = true;
+    for (uint32_t i = 0; i < compilation->request->script_count; ++i)
+        if (compilation->request->scripts[i].source == request->source) walk.module = false;
     out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
     out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
     out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);

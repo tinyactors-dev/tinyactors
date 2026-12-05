@@ -124,12 +124,13 @@ bool ta_node_at(const ta_syntax *syntax, ta_node_sought sought, ta_syntax_node *
     }
 }
 
+/* await is not here: it is reserved in module code alone, which the resolve pass checks. */
 bool ta_reserved_binding(ta_bytes name)
 {
     static const char *const reserved[] = {
         "if", "else", "return", "while", "function", "import", "export", "let", "const",
         "true", "false", "var", "break", "continue", "class", "new", "this", "super",
-        "await", "yield", "null", "throw", "try", "for", "switch", "with", "debugger", "enum",
+        "yield", "null", "throw", "try", "for", "switch", "with", "debugger", "enum",
     };
     for (size_t index = 0; index < sizeof reserved / sizeof reserved[0]; ++index)
         if (ta_equal(name, ta_text(reserved[index]))) return true;
