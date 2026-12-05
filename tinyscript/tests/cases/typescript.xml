@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="typescript">
+<?xml version="1.0" encoding="UTF-8"?><cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="typescript">
   <case id="tree-patterns">
   <description>tests/tree-patterns.ts runs and prints what it should.</description>
   <command args="run tests/tree-patterns.ts"><stdout>0</stdout></command>
@@ -108,7 +107,7 @@
   <description>tests/generic-shapes.ts runs and prints what it should.</description>
   <command args="run tests/generic-shapes.ts"><stdout>0</stdout></command>
   </case>
-  <case id="assertions" fails="refused: an operator after a TypeScript assertion that groups its left operands differently (assertions.ts:17:13)">
+  <case id="assertions">
   <description>tests/assertions.ts runs and prints what it should.</description>
   <command args="run tests/assertions.ts"><stdout>0</stdout></command>
   </case>

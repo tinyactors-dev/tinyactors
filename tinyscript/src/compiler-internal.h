@@ -169,6 +169,9 @@ typedef struct {
     uint32_t binding_count, flag_count, start_function;
     uint32_t module_body; /* One-based: the async body a top-level await runs the module steps in, or 0. */
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
+    /* The first import defer or import source, refused once every module of the graph has read
+     * (a module it names that does not parse is reported first); 0 when none, else its offset + 1. */
+    uint32_t phase_import_source, phase_import_at;
     ta_compiled_pattern *patterns;
     uint32_t pattern_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version (ta_image.regexps). */

@@ -1251,10 +1251,20 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_type) type_only = true;
-        /* An import phase (import defer, import source): its deferred or source-only evaluation is not built. */
-        else if (symbol == TA_GRAMMAR_kw_defer || symbol == TA_GRAMMAR_kw_source) {
+        /* An import phase (import defer, import source): its deferred or source-only evaluation is not
+         * built. import defer * as ns reads its module as an eager import would, and the compile refuses
+         * it once the graph has read (ta_compile_program), so a module that does not parse is reported
+         * first (LoadRequestedModules loads deferred modules too). import source binds no namespace
+         * to read with, and is refused here. */
+        else if (symbol == TA_GRAMMAR_kw_source) {
             ta_place place = ta_reader_place(reader, ta_node_start(&child));
             return ta_error(&place, "import defer and import source are not supported");
+        } else if (symbol == TA_GRAMMAR_kw_defer) {
+            ta_place place = ta_reader_place(reader, ta_node_start(&child));
+            if (!program->phase_import_at) {
+                program->phase_import_source = place.source_index;
+                program->phase_import_at = place.offset + 1;
+            }
         } else if (symbol == TA_GRAMMAR_import_attributes) {
             attributes = child;
             has_attributes = true;

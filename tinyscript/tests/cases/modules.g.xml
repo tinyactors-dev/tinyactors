@@ -1,0 +1,20 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="modules">
+  <case id="g-import-defer-syntax-error">
+    <description>import defer loads its module as any import does: a module that does not parse is its syntax error, reported before the import phase's refusal (test262's import-defer-of-syntax-error-fails.js).</description>
+    <file name="broken.js">invalid syntax!</file>
+    <file name="main.js">import defer * as ns from "./broken.js";</file>
+    <command args="run main.js">
+      <exit>failure</exit>
+      <contains stream="stderr">broken.js:1:9: syntax error</contains>
+    </command>
+  </case>
+  <case id="g-import-defer-refused">
+    <description>An import defer of a module that parses is refused, not imported eagerly.</description>
+    <file name="orders.js">export default 7;</file>
+    <file name="main.js">import defer * as orders from "./orders.js"; console.log(orders.default);</file>
+    <command args="run main.js">
+      <exit>failure</exit>
+      <contains stream="stderr">import defer and import source are not supported</contains>
+    </command>
+  </case>
+</cases>
