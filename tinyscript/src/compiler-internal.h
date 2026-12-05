@@ -646,8 +646,6 @@ bool ta_declare(ta_reader *reader, ta_body *body, bool writable);
 
 /* lower-statement.c */
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode);
-/* The opcodes ta_assignment_opcode gives ??=, ||= and &&= (lower-assignment.c). */
-enum { TA_ASSIGN_NULLISH = 0xf7, TA_ASSIGN_OR = 0xf8, TA_ASSIGN_AND = 0xf9 };
 bool ta_logical_opcode(uint8_t opcode);
 bool ta_logical_test(ta_reader *reader, ta_body *body, uint8_t opcode);
 bool ta_logical_write_start(ta_reader *reader, ta_body *body, ta_operator *write);

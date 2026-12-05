@@ -85,20 +85,10 @@ void ta_call_definition(ta_body *body, uint32_t function)
     ta_definition_call(body, function);
 }
 
-/* Internal operator marker. WASM has no floating-point remainder instruction. */
-enum { TA_INSTANCEOF = 0xf9, TA_ABSTRACT_EQ = 0xfc, TA_ABSTRACT_NE = 0xfd, TA_IN_ARRAY = 0xfe };
-
+/* The opcode and precedence of each binary operator come from the specification's operators
+ * (build/instructions.inc, d-operator-tables); ??, && and || are operator kinds, not opcodes. */
 bool ta_binary(ta_token token, ta_operator *operator)
 {
-    static const struct { const char *text; uint8_t opcode; uint8_t precedence; } choices[] = {
-        {"**", TA_NUMERIC_POWER, 11}, {"*", TA_OP_F64_MUL, 10}, {"/", TA_OP_F64_DIV, 10}, {"%", TA_NUMERIC_REMAINDER, 10},
-        {"+", TA_OP_F64_ADD, 9}, {"-", TA_OP_F64_SUB, 9},
-        {"<", TA_OP_F64_LT, 7}, {"<=", TA_OP_F64_LE, 7},
-        {">", TA_OP_F64_GT, 7}, {">=", TA_OP_F64_GE, 7},
-        {"in", TA_IN_ARRAY, 7}, {"instanceof", TA_INSTANCEOF, 7}, {"==", TA_ABSTRACT_EQ, 6}, {"!=", TA_ABSTRACT_NE, 6}, {"===", TA_OP_F64_EQ, 6}, {"!==", TA_OP_F64_NE, 6},
-        {"&", TA_OP_I32_AND, 5}, {"^", TA_OP_I32_XOR, 4}, {"|", TA_OP_I32_OR, 3},
-        {"<<", TA_OP_I32_SHL, 8}, {">>", TA_OP_I32_SHR_S, 8}, {">>>", TA_OP_I32_SHR_U, 8},
-    };
     if (ta_is(token, "??")) {
         *operator = (ta_operator){.kind = TA_NULLISH, .precedence = 1};
         return true;
@@ -109,37 +99,28 @@ bool ta_binary(ta_token token, ta_operator *operator)
                                   .precedence = both ? 2 : 1};
         return true;
     }
-    for (size_t index = 0; index < sizeof choices / sizeof choices[0]; ++index) {
-        if (!ta_is(token, choices[index].text)) continue;
-        *operator = (ta_operator){.kind = TA_BINARY, .opcode = choices[index].opcode,
-                                  .precedence = choices[index].precedence};
+    for (size_t index = 0; index < sizeof ta_binary_operators / sizeof ta_binary_operators[0]; ++index) {
+        if (!ta_is(token, ta_binary_operators[index].text)) continue;
+        *operator = (ta_operator){.kind = TA_BINARY, .opcode = ta_binary_operators[index].opcode,
+                                  .precedence = ta_binary_operators[index].precedence};
         return true;
     }
     return false;
 }
 
+/* A BigInt operation: the intrinsic an opcode becomes and, for a comparison, the test of its
+ * result against zero (ta_bigint_operations, from the specification's operators). */
 uint8_t ta_bigint_operation_code(ta_body *body, uint8_t opcode)
 {
-    ta_writer *writer = &body->writer;
-    switch (opcode) {
-        case TA_OP_F64_ADD: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_ADD); return TA_BIGINT;
-        case TA_OP_F64_SUB: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_SUBTRACT); return TA_BIGINT;
-        case TA_OP_F64_MUL: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_MULTIPLY); return TA_BIGINT;
-        case TA_OP_F64_DIV: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_DIVIDE); return TA_BIGINT;
-        case TA_NUMERIC_REMAINDER: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_REMAINDER); return TA_BIGINT;
-        case TA_NUMERIC_POWER: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_POWER); return TA_BIGINT;
-        case TA_OP_F64_NEG: ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_NEGATE); return TA_BIGINT;
-        default: break;
+    uint8_t result = ta_bigint_operations[opcode].result;
+    if (!result) return 0;
+    ta_call_intrinsic(body, ta_bigint_operations[opcode].intrinsic);
+    if (ta_bigint_operations[opcode].compare) {
+        ta_write_byte(&body->writer, TA_OP_I32_CONST);
+        ta_write_signed(&body->writer, 0);
+        ta_write_byte(&body->writer, ta_bigint_operations[opcode].compare);
     }
-    static const uint8_t comparison[] = {
-        TA_OP_I32_EQ, TA_OP_I32_NE, TA_OP_I32_LT_S, TA_OP_I32_GT_S, TA_OP_I32_LE_S, TA_OP_I32_GE_S,
-    };
-    if (opcode < TA_OP_F64_EQ || opcode > TA_OP_F64_GE) return 0;
-    ta_call_intrinsic(body, TA_INTRINSIC_BIGINT_COMPARE);
-    ta_write_byte(writer, TA_OP_I32_CONST);
-    ta_write_signed(writer, 0);
-    ta_write_byte(writer, comparison[opcode - TA_OP_F64_EQ]);
-    return TA_BOOLEAN;
+    return result;
 }
 
 void ta_load(ta_writer *writer, uint8_t opcode)

@@ -130,6 +130,15 @@ void ta_static_fallback(ta_body *body, ta_static_arguments arguments)
     --body->labels;
 }
 
+/* The lowered static call of owner the reader is at, taken: its index in ta_static_calls (the
+ * specification's members with a static intrinsic), or SIZE_MAX with nothing taken. */
+static size_t ta_static_call(ta_reader *reader, const char *owner)
+{
+    for (size_t i = 0; i < sizeof ta_static_calls / sizeof ta_static_calls[0]; ++i)
+        if (ta_equal(ta_text(owner), ta_text(ta_static_calls[i].owner)) && ta_take(reader, ta_static_calls[i].member)) return i;
+    return SIZE_MAX;
+}
+
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
@@ -217,7 +226,8 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
             expression->wants_operand = false;
             return true;
         }
-        uint8_t method, arity = 2, result = TA_DYNAMIC;
+        uint32_t method;
+        uint8_t arity, result;
         if (reflect && (ta_is(ta_peek(reader), "apply") || ta_is(ta_peek(reader), "construct"))) {
             bool construct = ta_take(reader, "construct");
             if (!construct) ++reader->position;
@@ -234,15 +244,11 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         if (reflect) {
             if (!ta_expect(reader, "ownKeys")) return false;
             method = TA_INTRINSIC_REFLECT_KEYS; arity = 1; result = TA_ARRAY;
-        } else if (ta_take(reader, "keys")) { method = TA_INTRINSIC_OBJECT_KEYS; arity = 1; result = TA_ARRAY; }
-        else if (ta_take(reader, "values")) { method = TA_INTRINSIC_OBJECT_VALUES; arity = 1; result = TA_ARRAY; }
-        else if (ta_take(reader, "entries")) { method = TA_INTRINSIC_OBJECT_ENTRIES; arity = 1; result = TA_ARRAY; }
-        else if (ta_take(reader, "getOwnPropertyNames")) { method = TA_INTRINSIC_OBJECT_NAMES; arity = 1; result = TA_ARRAY; }
-        else if (ta_take(reader, "getOwnPropertySymbols")) { method = TA_INTRINSIC_OBJECT_SYMBOLS; arity = 1; result = TA_ARRAY; }
-        else if (ta_take(reader, "create")) { method = TA_INTRINSIC_OBJECT_CREATE; result = TA_RECORD; }
-        else if (ta_take(reader, "getPrototypeOf")) { method = TA_INTRINSIC_OBJECT_PROTOTYPE; arity = 1; }
-        else if (ta_take(reader, "setPrototypeOf")) method = TA_INTRINSIC_OBJECT_SET_PROTOTYPE;
-        else return ta_error(reader, "unsupported Object member");
+        } else {
+            size_t call = ta_static_call(reader, "Object");
+            if (call == SIZE_MAX) return ta_error(reader, "unsupported Object member");
+            method = ta_static_calls[call].intrinsic; arity = ta_static_calls[call].arity; result = ta_static_calls[call].result;
+        }
         if (!ta_expect(reader, "(")) return false;
         expression->operators[expression->count++] = (ta_operator){
             .kind = TA_OBJECT_CALL, .base = expression->depth, .function = method, .opcode = arity, .value_type = result};
@@ -265,12 +271,12 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
                 expression->wants_operand = false;
                 return true;
             }
-            uint8_t method = TA_INTRINSIC_BIGINT_AS_INT_N;
-            if (ta_take(reader, "asUintN")) method = TA_INTRINSIC_BIGINT_AS_UINT_N;
-            else if (!ta_expect(reader, "asIntN")) return false;
+            size_t call = ta_static_call(reader, "BigInt");
+            if (call == SIZE_MAX) return ta_error(reader, "unexpected token in supported syntax");
             if (!ta_expect(reader, "(")) return false;
             expression->operators[expression->count++] = (ta_operator){
-                .kind = TA_OBJECT_CALL, .base = expression->depth, .function = method, .opcode = 2, .value_type = TA_BIGINT};
+                .kind = TA_OBJECT_CALL, .base = expression->depth, .function = ta_static_calls[call].intrinsic,
+                .opcode = ta_static_calls[call].arity, .value_type = ta_static_calls[call].result};
             return true;
         }
         if (!ta_expect(reader, "(")) return false;

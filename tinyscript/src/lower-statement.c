@@ -83,30 +83,14 @@ static bool ta_log(ta_reader *reader, ta_body *body)
 /* value: the assignment is an expression's operand, and leaves the value it assigned. */
 typedef struct { ta_binding *binding; uint8_t opcode; bool value; } ta_assignment_operation;
 
+/* The opcode of an assignment operator: 0 for =, a binary operator's for its compound form, a
+ * pseudo-opcode for ??=, ||= and &&= (ta_assignment_operators, from the specification's operators). */
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
 {
     if (!token.text.length || token.text.data[token.text.length - 1] != '=') return false;
-    static const struct { const char *text; uint8_t opcode; } operators[] = {
-        {"=", 0},
-        {"+=", TA_OP_F64_ADD},
-        {"-=", TA_OP_F64_SUB},
-        {"*=", TA_OP_F64_MUL},
-        {"**=", TA_NUMERIC_POWER},
-        {"%=", TA_NUMERIC_REMAINDER},
-        {"&=", TA_OP_I32_AND},
-        {"|=", TA_OP_I32_OR},
-        {"^=", TA_OP_I32_XOR},
-        {"<<=", TA_OP_I32_SHL},
-        {">>=", TA_OP_I32_SHR_S},
-        {">>>=", TA_OP_I32_SHR_U},
-        {"/=", TA_OP_F64_DIV},
-        {"?" "?=", TA_ASSIGN_NULLISH},
-        {"||=", TA_ASSIGN_OR},
-        {"&&=", TA_ASSIGN_AND},
-    };
-    for (unsigned i = 0; i < sizeof operators / sizeof operators[0]; ++i) {
-        if (!ta_is(token, operators[i].text)) continue;
-        *opcode = operators[i].opcode;
+    for (size_t i = 0; i < sizeof ta_assignment_operators / sizeof ta_assignment_operators[0]; ++i) {
+        if (!ta_is(token, ta_assignment_operators[i].text)) continue;
+        *opcode = ta_assignment_operators[i].opcode;
         return true;
     }
     return false;
