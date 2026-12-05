@@ -13,18 +13,25 @@
 #      no `static` declaration in src/*.c that is neither const nor a
 #      function. The CLI, src/cli.c, is held to it too.
 #   2. The archive build/lib/libtinyparse.a defines no writable data at all
-#      (no data, BSS or common symbol, local or global), which the rule
-#      cannot see: a global without `static`, or a const-qualified table of
-#      mutable pointers.
+#      (no data, BSS or common symbol, local or global, outside the sections
+#      the loader makes read-only once it has relocated them), which the
+#      rule cannot see: a global without `static`, or a const-qualified table
+#      of mutable pointers.
 #   3. Neither does the code the library generates: a parser emitted with
 #      `tinyparse c --parser-lib` (std.json; std.fence, with inject sites;
 #      std.shell, with deferred slots) and compiled is linked into a host's
 #      program, and two parses there share its statics just as they would
-#      the library's. (The standalone --parser program keeps its memory
+#      the library's. Its grammar is const tables of pointers, which land in
+#      .data.rel.ro (ELF) or __DATA_CONST (Mach-O): read-only after the
+#      loader relocates them, so the check reads each symbol's section. (The standalone --parser program keeps its memory
 #      grant in a static buffer; it is a program, not a library.)
 
 require 'json'
 require_relative '../../lib/gate'
+
+# Constant tables whose pointers the loader relocates: written once at load, read-only after
+# (ELF RELRO, Mach-O __DATA_CONST). A generated parser carries its grammar in them (src/tables.c).
+READ_ONLY_AFTER_RELOCATION = /\A(\.data\.rel\.ro|__DATA_CONST)/
 
 Tinyparse::Gate.run('no-statics', 'no-global-mutable-state gate') do |gate|
   rule = Tinyparse::ROOT.join('../mise/ast-grep/rules/tinyparse-no-static-mutable.yml').expand_path
@@ -54,9 +61,15 @@ Tinyparse::Gate.run('no-statics', 'no-global-mutable-state gate') do |gate|
   end
   grammars.zip(generated).each { |grammar, object| objects["the generated #{grammar} parser-lib"] = object if object }
   objects.each do |label, object|
-    symbols = Toolchain::Tool[:llvm_nm].run(object.to_s).lines.map(&:split).select { |fields| fields.size == 3 }
-    writable = symbols.select { |_address, type, _name| type.match?(/\A[DdBbCc]\z/) }
-    writable.each { |_address, type, name| gate.fail("#{label} defines writable data #{name} (#{type})") }
+    # name | value | class | type | size | line | section, one row per symbol (the System V format names the
+    # section: constant tables holding pointers sit in a relocated, then read-only section, which nm
+    # reports as data).
+    symbols = Toolchain::Tool[:llvm_nm].run("--format=sysv", object.to_s).lines.map { |line| line.split("|").map(&:strip) }
+                                       .select { |fields| fields.size == 7 && !fields[1].empty? }
+    writable = symbols.select do |_name, _value, type, *, section|
+      type.match?(/\A[DdBbCc]\z/) && !section.match?(READ_ONLY_AFTER_RELOCATION)
+    end
+    writable.each { |name, _value, type, *| gate.fail("#{label} defines writable data #{name} (#{type})") }
     gate.ok("#{label} defines no writable data (#{symbols.size} symbols)") if writable.empty?
   end
 end

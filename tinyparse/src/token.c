@@ -894,6 +894,30 @@ static int tp_first_bytes(const tp_ir *ir, uint8_t out[32])
     }
 }
 
+/* ** Fill the node's lead-byte cache (first_byte_state, _any, _set) unless it is
+** filled already. A pure function of the pattern, so tp_grammar_freeze fills it
+** ahead of time for every node of a grammar a generated parser carries as
+** static tables, and nothing writes it there at run time. */
+void tp_ir_cache_first_bytes(tp_ir *ir)
+{
+    uint8_t set[32];
+    uint32_t i;
+    int open;
+    if (ir->first_byte_state != 0)
+        return;
+    for (i = 0; i < 32; i++)
+        set[i] = 0;
+    open = tp_first_bytes(ir, set);
+    if (open) {
+        ir->first_byte_any = 1;
+    } else {
+        ir->first_byte_any = 0;
+        for (i = 0; i < 32; i++)
+            ir->first_byte_set[i] = set[i];
+    }
+    ir->first_byte_state = 1;
+}
+
 /* ** Decide whether the byte at `start' could begin a match of `ir', using the
 ** cached lead-byte table. Returns 1 when a match is possible (so the caller must
 ** run the interpreter), 0 when it is provably impossible. The table is computed
@@ -903,22 +927,7 @@ static int tp_first_bytes(const tp_ir *ir, uint8_t out[32])
 static int tp_first_byte_admits(tp_ir *ir, const uint8_t *input,
                                 uint32_t length, uint32_t start)
 {
-    if (ir->first_byte_state == 0) {
-        uint8_t set[32];
-        uint32_t i;
-        int open;
-        for (i = 0; i < 32; i++)
-            set[i] = 0;
-        open = tp_first_bytes(ir, set);
-        if (open) {
-            ir->first_byte_any = 1;
-        } else {
-            ir->first_byte_any = 0;
-            for (i = 0; i < 32; i++)
-                ir->first_byte_set[i] = set[i];
-        }
-        ir->first_byte_state = 1;
-    }
+    tp_ir_cache_first_bytes(ir);
     if (ir->first_byte_any)
         return 1;
     if (start >= length)
@@ -965,22 +974,7 @@ void tp_extras_lead_build(tinyparse_grammar *grammar)
         /* Reuse the node-level lead cache so the union shares its computation and
         ** its "open" verdict. An open extra means some byte it begins with cannot
         ** be pinned down, so no lead-byte pre-filter is sound: fall back. */
-        if (pattern->first_byte_state == 0) {
-            uint8_t one[32];
-            uint32_t j;
-            int open;
-            for (j = 0; j < 32; j++)
-                one[j] = 0;
-            open = tp_first_bytes(pattern, one);
-            if (open) {
-                pattern->first_byte_any = 1;
-            } else {
-                pattern->first_byte_any = 0;
-                for (j = 0; j < 32; j++)
-                    pattern->first_byte_set[j] = one[j];
-            }
-            pattern->first_byte_state = 1;
-        }
+        tp_ir_cache_first_bytes(pattern);
         if (pattern->first_byte_any) {
             grammar->extras_lead_open = 1;
         } else {
@@ -1151,25 +1145,30 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
 ** (nullable or lead-unknown) always returns 1, so pruning is sound by
 ** construction. `start' is the position AFTER extras have been consumed, so the
 ** lookahead byte is the first significant byte the alternative would see. */
+void tp_ir_cache_choice_first(const tinyparse_grammar *grammar, tp_ir *ir)
+{
+    uint8_t set[32];
+    uint32_t i;
+    int open;
+    if (ir->choice_first_state != 0)
+        return;
+    for (i = 0; i < 32; i++)
+        set[i] = 0;
+    open = tp_first_set(grammar, ir, set, 0, 0);
+    if (open) {
+        ir->choice_first_open = 1;
+    } else {
+        ir->choice_first_open = 0;
+        for (i = 0; i < 32; i++)
+            ir->choice_first_set[i] = set[i];
+    }
+    ir->choice_first_state = 1;
+}
+
 int tp_choice_first_admits(const tinyparse_grammar *grammar, tp_ir *ir,
                            const uint8_t *input, uint32_t length, uint32_t start)
 {
-    if (ir->choice_first_state == 0) {
-        uint8_t set[32];
-        uint32_t i;
-        int open;
-        for (i = 0; i < 32; i++)
-            set[i] = 0;
-        open = tp_first_set(grammar, ir, set, 0, 0);
-        if (open) {
-            ir->choice_first_open = 1;
-        } else {
-            ir->choice_first_open = 0;
-            for (i = 0; i < 32; i++)
-                ir->choice_first_set[i] = set[i];
-        }
-        ir->choice_first_state = 1;
-    }
+    tp_ir_cache_choice_first(grammar, ir);
     if (ir->choice_first_open)
         return 1;
     if (start >= length)
@@ -1708,8 +1707,8 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
 ** Built lazily on the first match attempt -- the node is arena-owned and mutable,
 ** like the first-byte cache. token_program_tried makes the failure path cheap. The
 ** arena is the engine arena (the IR's lifetime). */
-static tp_token_program *tp_token_program_get(const tinyparse_engine *engine,
-                                              tp_ir *ir)
+tp_token_program *tp_ir_cache_token_program(const tinyparse_engine *engine,
+                                            tp_ir *ir)
 {
     tp_token_program *program;
     tp_arena *arena;
@@ -2105,7 +2104,7 @@ int tp_token_match_memo(const tinyparse_engine *engine, tp_ir *pattern,
     ** shapes the lowering declines (a `not' guard) or a save-stack overflow -- both
     ** byte-identical and rare. */
     {
-        tp_token_program *tprog = tp_token_program_get(engine, pattern);
+        tp_token_program *tprog = tp_ir_cache_token_program(engine, pattern);
         if (tprog != 0) {
             int r = tp_token_run(engine, tprog, input, length, start, &end);
             matched = (r < 0) ? tp_match_ir(engine, pattern, input, length,

@@ -58,10 +58,11 @@
 ** deep input by the measured recursion-depth guard.
 **
 ** HOW A LEAF FINDS ITS RUNTIME IR NODE. The shared terminal/recover/inject helpers
-** take a tp_ir* -- a runtime address that cannot be serialized. The generated
-** parser recovers it by NAVIGATING the loaded grammar's IR tree: the rule/token
-** tables and every IR node's children round-trip in order through pack.c, so the
-** IR node the emitter saw at rule i, child path [a,b,...] is, at runtime, exactly
+** take a tp_ir*. The generated parser recovers it by NAVIGATING its grammar's IR
+** tree, which it carries as static tables (tables.c): the compiled grammar
+** round-tripped through its packed image (pack.c keeps the rule/token tables and
+** every IR node's children in order), so the IR node the emitter saw at rule i,
+** child path [a,b,...] is, at runtime, exactly
 ** state->grammar->rules[i].body->children[a]->children[b]->.... Each emitted
 ** parse_/scan_ function binds the body/pattern root once, and the recursion threads
 ** the C-expression for the current node down to each leaf. No instruction indices,
@@ -86,13 +87,6 @@
 ** file-scope symbol so two generated parsers link into one program collision-free.
 */
 #include "internal.h"
-
-/* ** A text cursor: when `bytes' is NULL the writer only counts (the measuring
-** pass); when it points at a buffer the writer fills it. Mirrors emit.c. */
-typedef struct tp_parser_cursor {
-    char    *bytes;
-    uint32_t length;
-} tp_parser_cursor;
 
 /* ** Append one byte, or just count it during the measuring pass. */
 static void tp_parser_byte(tp_parser_cursor *cursor, char value)
@@ -204,20 +198,6 @@ static void tp_parser_slug(tp_parser_cursor *cursor, tinyparse_string name)
             tp_parser_byte(cursor, 's'); /* keep the leading digit legal */
         tp_parser_byte(cursor, ok ? c : '_');
     }
-}
-
-/* ** Append the packed grammar bytes as a C array body (comma-separated decimal
-** octets, wrapped). The declaration around it is emitted by the caller. */
-static void tp_parser_byte_array(tp_parser_cursor *cursor, tinyparse_string bytes)
-{
-    uint32_t i;
-    for (i = 0; i < bytes.length; i++) {
-        if (i % 16u == 0u)
-            tp_parser_text(cursor, "\n    ");
-        tp_parser_u32(cursor, bytes.pointer[i]);
-        tp_parser_byte(cursor, ',');
-    }
-    tp_parser_byte(cursor, '\n');
 }
 
 /* ** The native recursive-descent depth guard limit (W16-2). Measured, not
@@ -2620,20 +2600,11 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "        return TINYPARSE_SYNTAX_ERROR;\n"
         "    }\n"
         "    /* The shared runtime still needs a lowered program for tp_vm_state_init\n"
-        "    ** (the token index / extras lead set are built from the grammar, and the\n"
-        "    ** state carries a program pointer). The generated functions never\n"
-        "    ** read program->instructions[N]; the program is just the init vehicle, so\n"
-        "    ** the cached lowering is reused if present and built once otherwise. */\n"
-        "    if (parser->grammar->vm_program != 0 &&\n"
-        "        parser->grammar->vm_program_start == parser->start_symbol) {\n"
-        "        program = parser->grammar->vm_program;\n"
-        "    } else {\n"
-        "        program = tp_compile_program(parser->grammar->arena, parser->grammar,\n"
-        "                                     parser->start_symbol);\n"
-        "        if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
-        "        parser->grammar->vm_program = program;\n"
-        "        parser->grammar->vm_program_start = parser->start_symbol;\n"
-        "    }\n"
+        "    ** (the state carries a program pointer). The generated functions never\n"
+        "    ** read program->instructions[N]; the program is just the init vehicle,\n"
+        "    ** and the grammar's tables hold it for the start rule. */\n"
+        "    program = tp_grammar_program(parser);\n"
+        "    if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
         "    tp_vm_state_init(state, parser, program);\n"
         "    state->depth       = 0;\n"
         "    state->depth_limit = ");
@@ -2818,16 +2789,8 @@ static void tp_parser_emit_chunk_driver(tp_parser_emit *ctx, int has_eof,
         "    tp_vm_state state_storage;\n"
         "    tp_vm_state *state = &state_storage;\n"
         "    tp_program *program;\n"
-        "    if (parser->grammar->vm_program != 0 &&\n"
-        "        parser->grammar->vm_program_start == parser->start_symbol) {\n"
-        "        program = parser->grammar->vm_program;\n"
-        "    } else {\n"
-        "        program = tp_compile_program(parser->grammar->arena, parser->grammar,\n"
-        "                                     parser->start_symbol);\n"
-        "        if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
-        "        parser->grammar->vm_program = program;\n"
-        "        parser->grammar->vm_program_start = parser->start_symbol;\n"
-        "    }\n"
+        "    program = tp_grammar_program(parser);\n"
+        "    if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
         "    tp_vm_state_init(state, parser, program);\n"
         "    state->depth       = 0;\n"
         "    state->depth_limit = ");
@@ -2862,28 +2825,23 @@ static void tp_parser_emit_lib_entries(tp_parser_cursor *cursor, const char *pre
                                        int has_chunk)
 {
     tp_parser_text(cursor,
-        "/* Load the embedded grammar into `engine'. The generated functions navigate\n"
-        "** the IR of THIS grammar by index, so a host must parse with the grammar this\n"
-        "** returns (not a separately loaded copy). */\n"
+        "/* Hand out the grammar this parser carries as static tables. Nothing is\n"
+        "** loaded, decoded or allocated, and `engine' is only checked: the grammar is\n"
+        "** read in place and shared by every engine and thread. The generated\n"
+        "** functions navigate the IR of THIS grammar by index, so a host must parse\n"
+        "** with the grammar this returns (not a separately loaded copy). */\n"
         "tinyparse_result ");
     tp_parser_name(cursor, prefix, "tp_compiled_parser_load", "load");
     tp_parser_text(cursor,
         "(tinyparse_engine *engine,\n"
         "                                           tinyparse_grammar **out_grammar)\n"
         "{\n"
-        "    tinyparse_source source;\n"
         "    if (engine == 0 || out_grammar == 0)\n"
         "        return TINYPARSE_INVALID;\n"
-        "    source.name.pointer = ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
-    tp_parser_text(cursor, "; source.name.length = 0;\n"
-        "    source.bytes.pointer = ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
+        "    *out_grammar = (tinyparse_grammar *)&");
+    tp_parser_name(cursor, prefix, "tp_parser_g0", "g0");
     tp_parser_text(cursor, ";\n"
-        "    source.bytes.length = (uint32_t)sizeof ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
-    tp_parser_text(cursor, ";\n"
-        "    return tinyparse_load_binary_grammar(engine, source, out_grammar);\n"
+        "    return TINYPARSE_OK;\n"
         "}\n\n");
 
     tp_parser_text(cursor,
@@ -2939,7 +2897,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
                            const tinyparse_grammar *grammar,
                            tinyparse_string source_name,
                            tinyparse_string start_name,
-                           tinyparse_string packed,
+                           const tp_tables *tables,
                            uint32_t start_symbol,
                            int lib)
 {
@@ -2988,8 +2946,8 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "** entries -- ");
         tp_parser_name(cursor, prefix, "tp_compiled_parser_load", "load");
         tp_parser_text(cursor,
-        "(engine, &grammar) loads the embedded\n"
-        "** grammar; ");
+        "(engine, &grammar) hands out the grammar,\n"
+        "** static tables read in place; ");
         tp_parser_name(cursor, prefix, "tp_compiled_parser_run", "run");
         tp_parser_text(cursor,
         "(parser) runs the generated recursive descent.\n"
@@ -3014,15 +2972,8 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "#include <stdio.h>\n"
         "#include <stdlib.h>\n\n");
 
-    /* Embedded packed grammar + accessor (same as the VM module mode). */
-    tp_parser_text(cursor,
-        "/* The packed grammar image, loaded at startup. The generated functions\n"
-        "** navigate its rule/token IR tables by index (which round-trip in order). */\n"
-        "static const unsigned char ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
-    tp_parser_text(cursor, "[] = {");
-    tp_parser_byte_array(cursor, packed);
-    tp_parser_text(cursor, "};\n\n");
+    /* The grammar as static tables, read in place (tables.c). */
+    tp_tables_emit(cursor, prefix, tables);
 
     /* The IR-walking body, then the outer driver. The body's pre-pass registers the
     ** inject region indices; the driver walks the start body inline and looks them up. */
@@ -3177,7 +3128,6 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "    tinyparse_engine  *engine;\n"
         "    tinyparse_grammar *grammar = NULL;\n"
         "    tinyparse_parser  *parser  = NULL;\n"
-        "    tinyparse_source   source;\n"
         "    tinyparse_string   empty;\n"
         "    tinyparse_result   result;\n"
         "    const tinyparse_tree  *tree;\n"
@@ -3191,21 +3141,9 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "    cfg.memory.chunk_minimum = 0; cfg.flags = 0;\n"
         "    engine = tinyparse_open(cfg);\n"
         "    if (engine == NULL) { fputs(\"out of memory\\n\", stderr); return 1; }\n"
-        "    source.name.pointer = ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
-    tp_parser_text(cursor, "; source.name.length = 0;\n"
-        "    source.bytes.pointer = ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
+        "    grammar = (tinyparse_grammar *)&");
+    tp_parser_name(cursor, prefix, "tp_parser_g0", "g0");
     tp_parser_text(cursor, ";\n"
-        "    source.bytes.length = (uint32_t)sizeof ");
-    tp_parser_name(cursor, prefix, "tp_parser_grammar_bytes", "grammar_bytes");
-    tp_parser_text(cursor, ";\n"
-        "    if (tinyparse_load_binary_grammar(engine, source, &grammar)\n"
-        "            != TINYPARSE_OK) {\n"
-        "        tinyparse_string f = tinyparse_fault(engine);\n"
-        "        fprintf(stderr, \"error: %.*s\\n\", (int)f.length, (const char *)f.pointer);\n"
-        "        return 1;\n"
-        "    }\n"
         "    empty.pointer = NULL; empty.length = 0;\n"
         "    if (tinyparse_parser_new(engine, grammar, empty, &parser)\n"
         "            != TINYPARSE_OK || parser == NULL) {\n"
@@ -3322,6 +3260,8 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     tp_parser_cursor   measure;
     tp_parser_cursor   emit;
     tinyparse_string packed;
+    tinyparse_grammar *loaded = 0;
+    tp_tables         *tables = 0;
     tinyparse_string source_name;
     tinyparse_string start_name;
     tinyparse_result result;
@@ -3345,7 +3285,22 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     if (prefix == 0)
         prefix = tp_parser_default_prefix(grammar);
 
+    /* The tables are the grammar a parse reads: the compiled grammar round-tripped
+    ** through its packed image, as a parser loaded it until the tables replaced the
+    ** image (the generated functions navigate it by index, in the image's order),
+    ** then frozen with every lazily built cache filled. */
     result = tinyparse_grammar_serialize(grammar, &packed);
+    if (result == TINYPARSE_OK) {
+        tinyparse_source image;
+        image.name.pointer  = 0;
+        image.name.length   = 0;
+        image.bytes         = packed;
+        result = tinyparse_load_binary_grammar(engine, image, &loaded);
+    }
+    if (result == TINYPARSE_OK)
+        result = tp_grammar_freeze(engine, loaded);
+    if (result == TINYPARSE_OK)
+        result = tp_tables_build(engine, loaded, &tables);
     if (result != TINYPARSE_OK)
         return result;
 
@@ -3356,7 +3311,7 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
         start_name = tp_intern_name(&grammar->interner, grammar->start_symbol);
 
     measure.bytes = 0; measure.length = 0;
-    tp_parser_emit_all(&measure, prefix, grammar, source_name, start_name, packed,
+    tp_parser_emit_all(&measure, prefix, grammar, source_name, start_name, tables,
                        grammar->start_symbol, lib);
 
     buffer = (char *)tp_alloc(grammar->arena, measure.length);
@@ -3364,7 +3319,7 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
         return TINYPARSE_OUT_OF_MEMORY;
 
     emit.bytes = buffer; emit.length = 0;
-    tp_parser_emit_all(&emit, prefix, grammar, source_name, start_name, packed,
+    tp_parser_emit_all(&emit, prefix, grammar, source_name, start_name, tables,
                        grammar->start_symbol, lib);
 
     out_source->pointer = (const uint8_t *)buffer;

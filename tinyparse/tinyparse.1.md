@@ -172,7 +172,9 @@ flag selects what FILE contains; with several, `--parser-lib` wins over
 
 - `--parser-lib`: The generated parser without `main`. It defines
   `tinyparse_result PREFIX_load(tinyparse_engine *, tinyparse_grammar **)`,
-  and `tinyparse_result PREFIX_run(tinyparse_parser *)`. When the start
+  and `tinyparse_result PREFIX_run(tinyparse_parser *)`. The grammar is in the
+  file as static const tables; `PREFIX_load` hands it out and allocates
+  nothing. When the start
   rule's body is `(repeat ITEM)`, `(seq (repeat ITEM))` or
   `(seq (repeat ITEM) EOF)`, it also defines
   `tinyparse_result PREFIX_run_chunk(tinyparse_parser *)` for an input buffer

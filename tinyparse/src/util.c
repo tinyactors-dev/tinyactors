@@ -80,6 +80,12 @@ uint32_t tp_intern(tp_interner *interner, tinyparse_string name)
     if (tp_intern_find(interner, name, &id))
         return id;
 
+    /* An interner with no arena is a generated parser's static table: read-only.
+    ** tp_grammar_freeze interned every name a parse can add (an injection's), so
+    ** a name missing here has no id. */
+    if (interner->arena == 0)
+        return TP_NO_SYMBOL;
+
     if (interner->count == interner->capacity) {
         uint32_t new_capacity = interner->capacity == 0
                                     ? 16 : interner->capacity * 2;

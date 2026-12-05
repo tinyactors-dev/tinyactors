@@ -1242,15 +1242,28 @@ The file includes `tinyparse.h` and the library's internal header
 the same version. It calls internal library functions, so it links against
 `libtinyparse.a` or the amalgamation's `tinyparse.c`; `libtinyparse.so` exports
 the public functions only. Compiled with `-Wall -Wextra`, the file can produce
-unused-variable, unused-label and unused-function warnings.
+unused-variable, unused-label and unused-function warnings. The grammar's
+tables hold pointers, so the linker places them in `.data.rel.ro` (ELF) or
+`__DATA_CONST` (Mach-O), which the loader makes read-only once it has
+relocated them; a `_Static_assert` at their head refuses a library of another
+version whose internal layout differs.
 
 ### P_load
 
-**Returns:** what `tinyparse_load_binary_grammar` returns for the packed
-grammar the file embeds; `TINYPARSE_INVALID` when an argument is `NULL`.
+**Returns:** `TINYPARSE_OK`, with `*out_grammar` the grammar the file
+carries; `TINYPARSE_INVALID` when an argument is `NULL`.
 
-**Notes:** create parsers for `P_run` and `P_run_chunk` from this grammar
-only.
+**Notes:**
+
+- The grammar is static const data in the file, in the engine's own layout,
+  with every table the engine would otherwise build at the first parse
+  already filled. `P_load` decodes and allocates nothing, and the grammar
+  needs no grant: it is shared by every engine and every parse in the
+  process, and is never freed.
+- The grammar is read-only. A parse from another start rule than the
+  grammar's compiles that rule's program into the parser's memory, each
+  time, where a loaded grammar would keep it.
+- Create parsers for `P_run` and `P_run_chunk` from this grammar only.
 
 ### P_run
 

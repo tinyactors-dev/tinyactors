@@ -396,6 +396,9 @@ It defines
 and
 .Ft tinyparse_result
 .Fn PREFIX_run "tinyparse_parser *" .
+The grammar is in the file as static const tables;
+.Fn PREFIX_load
+hands it out and allocates nothing.
 When the start rule's body is
 .Li (repeat ITEM) ,
 .Li (seq (repeat ITEM))

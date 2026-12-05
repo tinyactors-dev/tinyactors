@@ -398,7 +398,7 @@ typedef struct tp_token_instruction {
 } tp_token_instruction;
 
 /* ** A lowered token pattern: the flat, jump-threaded instruction array, terminated
-** by a TP_TOK_MATCH. Built once per token pattern (tp_token_program_get) and
+** by a TP_TOK_MATCH. Built once per token pattern (tp_ir_cache_token_program) and
 ** read-only during matching. start_program is always 0 (the stream is linear). */
 typedef struct tp_token_program {
     tp_token_instruction *instructions;
@@ -2047,5 +2047,52 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
                                   const tinyparse_grammar *grammar,
                                   int lib,
                                   tinyparse_string *out_source);
+
+/* ** A text cursor for the C emitters: when `bytes' is NULL the writer only counts
+** (the measuring pass); when it points at a buffer the writer fills it. */
+typedef struct tp_parser_cursor {
+    char    *bytes;
+    uint32_t length;
+} tp_parser_cursor;
+
+/* ** A grammar as static tables (tables.c): what a generated parser carries its
+** grammar in. tp_grammar_freeze fills every cache the engine builds lazily while
+** it parses -- each IR node's lead-byte and FIRST sets and token program, the
+** token and hidden-rule indexes, the extras lead set, the program for the start
+** rule -- in `grammar' and in each grammar it embeds, and interns every name an
+** injection's splice adds, so that a parse writes nothing to the grammar. A
+** grammar with no arena (the emitted tables) is frozen already. */
+tinyparse_result tp_grammar_freeze(tinyparse_engine *engine, tinyparse_grammar *grammar);
+
+/* ** A frozen grammar's objects, its embedded grammars' included, numbered for
+** emission (tables.c). Lives in the engine arena. */
+typedef struct tp_tables tp_tables;
+
+/* ** Number a frozen grammar's objects. OUT_OF_MEMORY when the arena is spent. */
+tinyparse_result tp_tables_build(tinyparse_engine *engine,
+                                 const tinyparse_grammar *grammar,
+                                 tp_tables **out_tables);
+
+/* ** Write the tables as `static const' C initializers in the engine's own
+** layout, each name `<prefix>_g<n>...' (tp_parser_g<n> with no prefix); grammar
+** 0, `<prefix>_g0', is the one the tables were built from. The grammar objects
+** have no arena: the engine reads them in place and writes nothing. */
+void tp_tables_emit(tp_parser_cursor *cursor, const char *prefix, const tp_tables *tables);
+
+/* ** The lazily built caches tables.c fills ahead of time (token.c). */
+void tp_ir_cache_first_bytes(tp_ir *ir);
+void tp_ir_cache_choice_first(const tinyparse_grammar *grammar, tp_ir *ir);
+tp_token_program *tp_ir_cache_token_program(const tinyparse_engine *engine, tp_ir *ir);
+
+/* ** Build the grammar's token index, extras lead set and hidden-rule index
+** unless they are built (vm.c). Not for a grammar with no arena, whose tables
+** hold them. */
+void tp_grammar_build_caches(tinyparse_grammar *grammar);
+
+/* ** The program the grammar is lowered to for the parser's start symbol: cached
+** on the grammar, or for a grammar with no arena and another start symbol,
+** lowered into the parser's arena for this parse. NULL when memory is spent
+** (vm.c). */
+tp_program *tp_grammar_program(tinyparse_parser *parser);
 
 #endif /* TINYPARSE_INTERNAL_H */
