@@ -502,7 +502,7 @@ the plan, so update both in one commit):
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
-| p2-classes | todo | Classes and errors complete |
+| p2-classes | done (1affed2c) | Classes and errors complete |
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | done (638506cb) | Map, Set, Date, Math and Number complete |
 | p2-regexp | done (7a729a08) | Regular expressions complete |
