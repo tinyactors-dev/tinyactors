@@ -1031,6 +1031,9 @@ SOURCE
 "$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
+# A function compiled at run time from tinyscript:compiler is called.
+printf 'import {compile} from "tinyscript:compiler";\nconst rate = compile("price, quantity", "return price * quantity;");\nconsole.log(rate(21, 2));\n' > "$scratch/compiled.js"
+test "$("$binary" run "$scratch/compiled.js")" = 42
 test "$("$binary" run tests/switch.js)" = 0
 "$binary" compile --out "$scratch/build/switch.wasm" tests/switch.js
 "$binary" disassemble "$scratch/build/switch.wasm" > "$scratch/assembly"

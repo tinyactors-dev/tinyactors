@@ -16,6 +16,8 @@ typedef enum {
     TA_LIBRARY_PROMISE_OPERATION, /* promiseOperation(a, b, c): the promise drivers' operations. */
     TA_LIBRARY_NUMERIC_REDUCER, /* numericReducer(total, element, index): the reducer a numeric visitor specializes. */
     TA_LIBRARY_NUMBER_SPAN, /* numberSpan(list, index, reverse): how many numbers follow index. */
+    TA_LIBRARY_HOST_EXCHANGE, /* exchange(method, args): tinyscript:host's request, a host effect. */
+    TA_LIBRARY_COMPILE_SOURCE, /* compileSource(parameters, body): tinyscript:compiler's compile. */
     TA_LIBRARY_LOWERED, /* A lowered member the wider visitor links by its name. */
     TA_LIBRARY_KINDS
 } ta_library_kind;
@@ -35,17 +37,29 @@ static const struct {
     {"promiseOperation", TA_LIBRARY_PROMISE_OPERATION, 3},
     {"numericReducer", TA_LIBRARY_NUMERIC_REDUCER, 3},
     {"numberSpan", TA_LIBRARY_NUMBER_SPAN, 3},
+    {"exchange", TA_LIBRARY_HOST_EXCHANGE, 2},
+    {"compileSource", TA_LIBRARY_COMPILE_SOURCE, 2},
 };
 enum { TA_LIBRARY_CALLS = sizeof ta_library_calls / sizeof ta_library_calls[0] };
 
-/* Whether the body is the library's: a visitor the library compiles, or a function of a driver's
- * module (the promise and async generator drivers, linked as sources of the compilation's own). */
+/* The text of the source being lowered: tinyscript:host's and tinyscript:compiler's wrappers are
+ * told apart by their addresses (imports.c). */
+static const uint8_t *ta_library_text(const ta_tree_lowering *lowering)
+{
+    return lowering->compilation->sources[lowering->place->source_index].text.data;
+}
+
+/* Whether the body is the library's: a visitor the library compiles, a function of a driver's
+ * module (the promise and async generator drivers, linked as sources of the compilation's own), or
+ * a builtin module's wrapper. */
 static bool ta_library_body(const ta_tree_lowering *lowering)
 {
     const ta_program *program = lowering->program;
     uint32_t source = lowering->place->source_index + 1;
+    const uint8_t *text = ta_library_text(lowering);
     return lowering->body->library || (program->promise_source != 0 && source == program->promise_source) ||
-        (program->async_generator_source != 0 && source == program->async_generator_source);
+        (program->async_generator_source != 0 && source == program->async_generator_source) ||
+        text == ta_host_source || text == ta_compiler_source;
 }
 
 /* The name at node when it is the library's and resolves to nothing. */
@@ -64,6 +78,11 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
     for (uint32_t row = 0; row < TA_LIBRARY_CALLS; ++row) {
         if (!ta_equal(name, ta_text(ta_library_calls[row].name))) continue;
         uint8_t kind = ta_library_calls[row].kind;
+        /* A builtin module's own call, only in its wrapper; its wrapper has no other. */
+        const uint8_t *text = ta_library_text(lowering);
+        bool wrapper = text == ta_host_source || text == ta_compiler_source;
+        if (kind == TA_LIBRARY_HOST_EXCHANGE ? text != ta_host_source :
+            kind == TA_LIBRARY_COMPILE_SOURCE ? text != ta_compiler_source : wrapper) return false;
         /* A numeric visitor's own names: only in the visitor that specializes a reducer. */
         if ((kind == TA_LIBRARY_NUMERIC_REDUCER || kind == TA_LIBRARY_NUMBER_SPAN) && lowering->body->reducer == 0) return false;
         *found = row;
@@ -211,6 +230,12 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         break;
     case TA_LIBRARY_PROMISE_OPERATION:
         call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROMISE_OPERATION,
+            .type = TA_DYNAMIC, .site = site, .arguments = arguments});
+        break;
+    case TA_LIBRARY_HOST_EXCHANGE:
+    case TA_LIBRARY_COMPILE_SOURCE:
+        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
+            .intrinsic = kind == TA_LIBRARY_HOST_EXCHANGE ? TA_INTRINSIC_HOST_REQUEST : TA_INTRINSIC_COMPILE_SOURCE,
             .type = TA_DYNAMIC, .site = site, .arguments = arguments});
         break;
     default: return false;
