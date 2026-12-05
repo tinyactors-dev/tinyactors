@@ -209,8 +209,10 @@ kind is either the pass's, fixed, or the scanner's, recorded in
 known gaps: a word before `(` that is a key counts as a call, `f?.()`,
 `` f`…` `` and `(f)()` do not, a local shadowing a module function
 calls the function, a nested function's own `let` or a key still
-captures an outer binding, and a `for (const x of …)` head is marked
-lexical by the token compiler, not the scanner.
+captures an outer binding, a decorated class's name is not marked
+lexical (the decorator's is), a class body starts at a comment before its
+brace, and a `for (const x of …)` head is marked lexical by the token
+compiler, not the scanner.
 
 ### Object shapes
 

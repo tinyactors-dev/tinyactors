@@ -303,6 +303,7 @@ bool ta_resolve_check(const ta_resolve_request *request, const ta_tokens *tokens
         ta_resolve_report(&(ta_resolve_difference){.category = "source", .source = check.source,
             .scanner = tokens->count, .pass = resolved.reference_count});
     }
+    if (compilation->arena.used > mark) ta_zero(compilation->arena.data + mark, compilation->arena.used - mark);
     compilation->arena.used = mark;
     return good;
 }

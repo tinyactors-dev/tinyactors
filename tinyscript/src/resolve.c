@@ -185,11 +185,46 @@ static bool ta_identifier_head(uint8_t head)
     return (head >= 'a' && head <= 'z') || (head >= 'A' && head <= 'Z') || head == '_' || head == '$' || head >= 0x80;
 }
 
+static bool ta_trivia(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment ||
+           symbol == TA_GRAMMAR_html_comment || symbol == TA_GRAMMAR_hash_bang;
+}
+
+/* Where a node's first token starts: a node's own start can be a comment before it. */
+static uint32_t ta_leading_start(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    while (tinyparse_tree_cursor_goto_first_child(cursor)) {
+        while (ta_trivia(ta_symbol(syntax, cursor)))
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return tinyparse_tree_cursor_end_byte(cursor);
+    }
+    return tinyparse_tree_cursor_start_byte(cursor);
+}
+
+/* Where a node's last token ends: a node's own end can be a comment after it. */
+static uint32_t ta_trailing_end(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    for (;;) {
+        tinyparse_tree_cursor_storage last = *(tinyparse_tree_cursor_storage *)cursor;
+        bool found = false;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return tinyparse_tree_cursor_end_byte(cursor);
+        do {
+            if (!ta_trivia(ta_symbol(syntax, cursor))) {
+                last = *(tinyparse_tree_cursor_storage *)cursor;
+                found = true;
+            }
+        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+        *(tinyparse_tree_cursor_storage *)cursor = last;
+        if (!found) return tinyparse_tree_cursor_end_byte(cursor);
+    }
+}
+
 static ta_inferred ta_key_name(const ta_resolve_walk *walk, tinyparse_tree_cursor *key, bool keyed)
 {
     const ta_syntax *syntax = walk->request->syntax;
-    uint32_t begin = tinyparse_tree_cursor_start_byte(key), end = tinyparse_tree_cursor_end_byte(key);
-    while (tinyparse_tree_cursor_goto_first_child(key)) {}
+    tinyparse_tree_cursor_storage tail = *(tinyparse_tree_cursor_storage *)key;
+    uint32_t end = ta_trailing_end(syntax, (tinyparse_tree_cursor *)&tail);
+    uint32_t begin = ta_leading_start(syntax, key);
     ta_grammar_symbol leaf = ta_symbol(syntax, key);
     uint32_t leaf_start = tinyparse_tree_cursor_start_byte(key), leaf_end = tinyparse_tree_cursor_end_byte(key);
     if (leaf_start != begin || leaf_start >= walk->text.length) return (ta_inferred){0};
@@ -235,22 +270,6 @@ static ta_inferred ta_inferred_name(const ta_resolve_walk *walk, ta_grammar_symb
     if (key != TA_GRAMMAR_NO_FIELD ? !ta_goto_field(syntax, cursor, key) : !tinyparse_tree_cursor_goto_first_child(cursor))
         return (ta_inferred){0};
     return ta_key_name(walk, cursor, key == TA_GRAMMAR_FIELD_key || key == TA_GRAMMAR_FIELD_property);
-}
-
-static bool ta_trivia(ta_grammar_symbol symbol)
-{
-    return symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment ||
-           symbol == TA_GRAMMAR_html_comment || symbol == TA_GRAMMAR_hash_bang;
-}
-
-/* Where a node's first token starts: a node's own start can be a comment before it. */
-static uint32_t ta_leading_start(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
-{
-    while (tinyparse_tree_cursor_goto_first_child(cursor)) {
-        while (ta_trivia(ta_symbol(syntax, cursor)))
-            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return tinyparse_tree_cursor_end_byte(cursor);
-    }
-    return tinyparse_tree_cursor_start_byte(cursor);
 }
 
 static uint32_t ta_field_start(const ta_resolve_walk *walk, ta_grammar_field field)
