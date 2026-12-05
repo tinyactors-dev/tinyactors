@@ -792,12 +792,47 @@ static bool ta_tree_enum_fold_regular(ta_tree_lowering *lowering, const tinypars
     return true;
 }
 
+/* A const enum another module exports, which the name at node imports directly: the exporting
+ * source's enum table, *group its top-level declaration's; *group UINT32_MAX when it is none. */
+static const ta_tree_enums *ta_tree_enum_imported(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node,
+                                                  uint32_t *group)
+{
+    *group = UINT32_MAX;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+                                                            sizeof *resolved->references}, start);
+    if (reference == TA_RESOLVE_NONE || resolved->references[reference].start != start) return NULL;
+    uint32_t binding = resolved->references[reference].binding;
+    if (binding == TA_RESOLVE_NONE || resolved->bindings[binding].kind != TA_BIND_IMPORT) return NULL;
+    const ta_program *program = lowering->program;
+    ta_bytes local = resolved->bindings[binding].name;
+    for (uint32_t index = 0; index < program->import_count; ++index) {
+        const ta_import *item = &program->imports[index];
+        if (item->source != lowering->place->source_index || !ta_equal(item->name, local) ||
+            item->resolved.kind != TA_RESOLVED_TYPE || item->target >= program->source_capacity) continue;
+        const ta_source_facts *facts = program->sources[item->target];
+        if (facts == NULL || facts->tree_facts == NULL) return NULL;
+        const ta_tree_enums *table = &facts->tree_facts->enums;
+        const ta_resolved_source *exporter = &facts->tree_facts->resolved;
+        for (uint32_t at = 0; at < table->count; ++at) {
+            const ta_tree_enum *declaration = &table->enums[at];
+            if (declaration->constant && ta_equal(declaration->name, item->original) &&
+                exporter->scopes[declaration->scope].kind == TA_SCOPE_MODULE) *group = declaration->merged;
+        }
+        return *group == UINT32_MAX ? NULL : table;
+    }
+    return NULL;
+}
+
 bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *value)
 {
     *value = 0;
     tinyparse_tree_cursor_storage head = *chain;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
+    const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
     uint32_t group = ta_tree_enum_constant_named(lowering, &head);
+    if (group == UINT32_MAX) table = ta_tree_enum_imported(lowering, &head, &group);
     if (group == UINT32_MAX) return ta_tree_enum_fold_regular(lowering, &head, value);
     /* head .Name or head ["Name"], and nothing after it. */
     tinyparse_tree_cursor_storage tail = head;
@@ -822,7 +857,6 @@ bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_TOKEN_QUESTION_DOT) key = (ta_bytes){0};
     if (key.length == 0)
         return (void)ta_tree_early_error(lowering, chain, "a const enum member can only be read by its name or a string literal"), true;
-    const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
     const ta_tree_enum_member *member = ta_tree_enum_member_of(table, group, key);
     if (member == NULL) return (void)ta_tree_early_error(lowering, chain, "a const enum has no member of that name"), true;
     if (member->kind == TA_ENUM_RUNTIME)

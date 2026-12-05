@@ -107,7 +107,8 @@ static bool ta_module_enum(const ta_module_reader *reader, const ta_syntax_node 
     uint32_t source = reader->tree->source;
     ta_syntax_node name = *node, first = *node;
     ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(node));
-    if (ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_const) return true;
+    /* An exported const enum is a type to its importers, whose member reads fold (lower-tree-enum.c). */
+    if (ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_const) return !kind.exported || ta_exported_type(reader, node);
     if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
     ta_bytes text = ta_node_text(reader->tree, &name);
     ta_module_binding *binding = (ta_module_binding *)ta_own_binding(program, source, text);
