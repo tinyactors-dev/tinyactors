@@ -535,10 +535,31 @@ console.log(entry.total);
     <command args="run bundler/typed.ts"><stdout>3</stdout></command>
   </case>
   <case id="typescript-missing-export">
-    <description>An import from a TypeScript module, whose types are known, must name an export.</description>
+    <description>An import from a TypeScript module, whose types are known, must name an export (a binding used as a value; one used only as a type is dropped with its import, as tsc drops it).</description>
     <file name="bundler/fees.ts">export const fee = 2;</file>
-    <file name="bundler/missing.ts">import { Missing } from "./fees";</file>
+    <file name="bundler/missing.ts">import { Missing } from "./fees"; console.log(Missing);</file>
     <command args="run bundler/missing.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: missing.ts:1:10: syntax error: import does not name an exported binding$"/></command>
+  </case>
+  <case id="typescript-unused-import-elided">
+    <description>A TypeScript import none of whose bindings is used as a value (types, or unused) is dropped with its module, as tsc's default emit drops it; import "x", which binds nothing, stays, and an import used as a value evaluates its module.</description>
+    <file name="elide/types.ts">
+declare function accept(x: unknown): void;
+export interface Order { total: number }
+export const tax = 2;
+console.log("types evaluated");
+accept(1);
+    </file>
+    <file name="elide/effect.ts">console.log("effect evaluated"); export const unused = 1;</file>
+    <file name="elide/side.ts">console.log("side evaluated");</file>
+    <file name="elide/main.ts">
+import { Order } from "./types";
+import { unused } from "./effect";
+import "./side";
+const order: Order = { total: 3 };
+console.log(order.total);
+    </file>
+    <command args="run elide/main.ts"><stdout>side evaluated
+3</stdout></command>
   </case>
   <case id="commonjs-from-esm">
     <description>CommonJS modules as Node interoperates with them: require resolves as Node's (X, X.js, X/index.js, JSON); an ES importer gets module.exports as default and the names cjs-module-lexer finds; the module runs in Node's function wrapper.</description>

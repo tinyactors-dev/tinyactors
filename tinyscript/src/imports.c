@@ -1240,6 +1240,26 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
 }
 
 
+static const ta_resolved_source *ta_reader_resolved(const ta_module_reader *reader);
+static bool ta_typescript_name(ta_bytes name);
+
+/* Whether a module-scope import binding of this name is read or called anywhere in the source as a
+ * value: a reference the resolver made to it. A name used only in types has none. */
+static bool ta_value_used(const ta_module_reader *reader, ta_bytes name)
+{
+    const ta_resolved_source *resolved = ta_reader_resolved(reader);
+    for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+        const ta_resolved_binding *binding = &resolved->bindings[b];
+        if (binding->kind != TA_BIND_IMPORT || resolved->scopes[binding->scope].kind != TA_SCOPE_MODULE ||
+            !ta_equal(binding->name, name)) continue;
+        for (uint32_t r = 0; r < resolved->reference_count; ++r)
+            if (resolved->references[r].binding == b) return true;
+        return false;
+    }
+    /* No binding found: keep the import, as before. */
+    return true;
+}
+
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
 {
     ta_program *program = reader->program;
@@ -1301,8 +1321,14 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     ta_module_request request = {.offset = ta_node_start(&specifier)};
     if (has_attributes && !ta_attributes(reader, &attributes, &request)) return false;
     /* An import of types only is erased with its module, as TypeScript
-     * erases it: import type, and braces whose every specifier is a type. */
-    if (type_only || (bindings && program->import_count == start)) {
+     * erases it: import type, and braces whose every specifier is a type. In
+     * a TypeScript module, so is one none of whose bindings is used as a
+     * value (tsc's default, without verbatimModuleSyntax): `import "x"`,
+     * which binds nothing, stays. */
+    bool used = !bindings || !ta_typescript_name(reader->compilation->sources[reader->tree->source].name);
+    for (uint32_t index = start; !used && index < program->import_count; ++index)
+        used = ta_value_used(reader, program->imports[index].name);
+    if (type_only || (bindings && program->import_count == start) || !used) {
         program->import_count = start;
         return true;
     }
