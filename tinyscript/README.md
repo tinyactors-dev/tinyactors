@@ -536,6 +536,7 @@ the plan, so update both in one commit):
 | p2-parameter-properties | done (40142b58) | TypeScript parameter properties, with defaults and beside destructured parameters |
 | p2-cli-results | done (6c9dca27) | The command-line tool prints any result as JSON, raw text or flat lines |
 | p2-cli-cases | doing | The command-line tests are XML cases, run by one data-driven runner |
+| p2-test262-scope | todo | test262 skips what is out of scope or not yet planned by feature, and reports skips apart from failures |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
@@ -553,10 +554,13 @@ the plan, so update both in one commit):
 | p2-complete | doing | The complete tier |
 | p3-datamodel | done (043887c8) | The SCXML adapter becomes a datamodel |
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
+| p3-conformance-page | todo | A conformance section on the website: every test262 test browsable, run live in four engines, compared and timed |
 | p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 | p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |
+| p4-temporal | todo | Temporal, on the clock effect and host-supplied time-zone data |
+| p4-intl | todo | Intl, built only when used, with host-supplied locale data, "en" without it |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
 writes `spec/tiers.xml`: each feature's and member's share of files, the
