@@ -111,6 +111,16 @@ static bool ta_pattern_done(ta_pattern_walk *walk, bool built)
     return built;
 }
 
+/* A spread's walk inside an expression: its temporaries are the statement's, given back when the
+ * statement ends (ta_tree_take_temporary's). */
+static uint32_t ta_pattern_lend(ta_pattern_walk *walk, uint32_t built)
+{
+    ta_tree_lowering *lowering = walk->lowering;
+    for (uint32_t i = 0; built && i < walk->taken_count && lowering->taken_count < TA_MAX_LOCALS; ++i)
+        lowering->taken[lowering->taken_count++] = walk->taken[i];
+    return built;
+}
+
 static uint32_t ta_pattern_get(ta_pattern_walk *walk, uint32_t slot, uint8_t type)
 {
     return ta_ir_local_get(walk->ir, (ta_ir_local_get_fields){.local = slot, .type = type});
@@ -1092,7 +1102,7 @@ uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request
     uint32_t opened = ta_pattern_open(&walk, &frame);
     if (opened == 0) return 0;
     uint32_t statements[] = {kept, opened, ta_pattern_drain(&walk, &frame, &(ta_pattern_sink){request->array, TA_ARRAY})};
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 3}});
+    return ta_pattern_lend(&walk, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 3}}));
 }
 
 uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_collection_request *request)

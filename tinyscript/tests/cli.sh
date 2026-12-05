@@ -63,6 +63,7 @@ test "$("$binary" run tests/tree-patterns.ts)" = 0
 test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
+test "$("$binary" run tests/spread-slots.js)" = '60 [[4,1],[4,2],[4,3]] 16'
 test "$("$binary" run tests/slot-reuse.js)" = '1176 1,2,declined 3,30,4,40 12'
 # A block's let, const, class and catch slots are reused after the block: 400 sibling blocks fit one frame.
 { echo 'function pick(t) { let a = 0;'; i=0; while [ $i -lt 400 ]; do echo "if (t === $i) { const x$i = { k: t }; a += x$i.k; }"; i=$((i + 1)); done
