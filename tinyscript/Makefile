@@ -170,6 +170,7 @@ protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vec
 	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-vectors.json -- node protocol/host-adapter.mjs
 	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
+	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-v2-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 
 test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript

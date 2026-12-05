@@ -85,7 +85,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             if (args.count == 1 ? !ta_push_slot(state, arg) : !ta_console_message(state, args)) return false;
             state->effect_undefined_result = true;
             if (ta_effect(state, TA_INTRINSIC_LOG_VALUE)) return true;
-            if (state->hot.status != TA_TINYSCRIPT_EFFECT) state->effect_undefined_result = false;
+            if (state->hot.status != TA_TINYSCRIPT_EFFECT && state->hot.status != TA_TINYSCRIPT_NOTIFY)
+                state->effect_undefined_result = false;
             return false;
         case TA_NATIVE_STATIC_REFLECT_SET: case TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY: case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS:
         case TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:
@@ -682,7 +683,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     ta_binary64 options = count > options_index ? args.values[options_index] : absent;
     state->hot.value_count = base;
     if (!ok) {
-        if (state->hot.status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
+        if (state->hot.status == TA_TINYSCRIPT_EFFECT || state->hot.status == TA_TINYSCRIPT_NOTIFY)
+            state->effect_truth_result = truth_result;
         else if (__builtin_expect(state->hot.pending_error == TA_ERROR_THROW_VALUE, 0))
             state->hot.values[state->hot.value_count++] = result; /* Kept above the call for the unwind. */
         else if (__builtin_expect(state->hot.pending != 0, 0))

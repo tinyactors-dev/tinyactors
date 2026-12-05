@@ -181,6 +181,25 @@ static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
+bool ta_promise_queue_settle(ta_tinyscript_executor *state, const ta_settle_job *settle)
+{
+    const ta_array *functions = ta_tag_kind(settle->functions.bits) == TA_ARRAY ?
+        ta_array_at(state, ta_unpack_scalar(settle->functions)) : NULL;
+    if (!functions || functions->length < 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 resolve = {.bits = ta_array_element(state, functions, 0)};
+    ta_binary64 reject = {.bits = ta_array_element(state, functions, 1)};
+    /* A reaction job with no capability: its handler, resolve or reject, called with the value. */
+    const ta_binary64 items[] = {
+        ta_pack_value(TA_NUMBER, 0), ta_pack_value(TA_VOID, 0), resolve, reject, settle->value, ta_pack_value(TA_BOOLEAN, settle->thrown),
+    };
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    for (unsigned i = 0; i < sizeof items / sizeof items[0]; ++i)
+        if (!ta_push_slot(state, items[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+    if (!ta_promise_queue(state, ta_pack_value(TA_ARRAY, ta_pop(state)))) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
 /* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
  * goes on; rejected, it throws the reason; still pending, nothing is left that could settle it. */
 static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body)

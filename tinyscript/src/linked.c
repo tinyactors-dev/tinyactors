@@ -388,6 +388,7 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
             intrinsic == TA_INTRINSIC_YIELD_VALUE || intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE ||
             intrinsic == TA_INTRINSIC_BIGINT_LITERAL || intrinsic == TA_INTRINSIC_REGEXP_NEW ||
             intrinsic == TA_INTRINSIC_SHAPE_LITERAL || intrinsic == TA_INTRINSIC_HOST_REQUEST ||
+            intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY ||
             intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE || intrinsic == TA_INTRINSIC_COMPILE_SOURCE ||
             (intrinsic >= TA_INTRINSIC_GENERATOR_START && intrinsic <= TA_INTRINSIC_ASYNC_START)) return false;
     }

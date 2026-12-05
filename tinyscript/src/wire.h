@@ -15,11 +15,14 @@ typedef struct {
     ta_bytes bytes;
 } ta_wire_value;
 
+/* A request the engine writes: version 1's [1, id, method, args] (protocol 0 or 1), or version 2's
+ * frame of that kind (protocol 2): [kind, id, method, args], or [4, method, args] for a notification. */
 typedef struct {
     uint64_t id;
     ta_bytes method;
     uint32_t argument_count;
     ta_wire_value argument;
+    uint8_t protocol, kind;
 } ta_wire_request;
 
 typedef struct {
@@ -42,7 +45,9 @@ bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value);
 void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join);
 bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value);
 
-void ta_wire_prefix(ta_writer *writer, uint32_t fields, uint64_t id);
+/* A frame's array head, its slot 0 and, unless id is 0 (a version 2 notification), its id. */
+typedef struct { uint32_t fields; uint64_t kind, id; } ta_wire_head;
+void ta_wire_prefix(ta_writer *writer, const ta_wire_head *head);
 bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id);
 bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, const ta_wire_join *join);
 bool ta_wire_read_request(ta_bytes input, ta_wire_request *request);
@@ -50,5 +55,25 @@ bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply);
 bool ta_wire_read_reply(ta_bytes input, ta_wire_reply *reply);
 /* Reads [version, id, ...] or [TA_WIRE_THROWN, id, ...] up to the reply's value. */
 bool ta_wire_read_reply_head(ta_bytes *input, uint64_t *id, bool *thrown);
+
+#include "host-protocol.inc"
+
+/* A version 2 frame as ta_wire_read_frame found it: its kind, its id (0 for a notification), and
+ * the spans of its method's text, its arguments' array item and its value item (each empty when
+ * the kind has none). */
+typedef struct {
+    uint32_t kind;
+    uint64_t id;
+    ta_bytes method, arguments, value;
+} ta_wire_frame;
+
+/* Skips one well-formed CBOR item: definite lengths, minimal heads, no break, no reserved simple
+ * value; nesting is counted, not recursed. Text is not checked for UTF-8 nor maps for duplicate
+ * keys: that is the import's. */
+bool ta_cbor_skip(ta_bytes *input);
+/* Reads one version 2 frame: checks its kind, its arity and each field against the rules the
+ * protocol's specification gives (host-protocol.inc), and that nothing follows it, before anything
+ * else reads it. */
+bool ta_wire_read_frame(ta_bytes input, ta_wire_frame *frame);
 
 #endif

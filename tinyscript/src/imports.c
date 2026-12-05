@@ -169,7 +169,11 @@ static uint32_t ta_commonjs_specifier(const ta_module_reader *reader, ta_source_
 /* These sources have unique addresses. Only their wrappers can emit the host and compiler
  * intrinsics. A user module may freely bind the same spellings. */
 const uint8_t ta_host_source[] =
-    "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}";
+    "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}"
+    "export function requestAsync(method:unknown,args:unknown):unknown{"
+    "let settle:unknown=undefined;const promise=new Promise((resolve,reject)=>{settle=[resolve,reject];});"
+    "exchangeAsync(method,args,settle);return promise;}"
+    "export function notify(method:unknown,args:unknown):unknown{return notifyHost(method,args);}";
 const uint8_t ta_compiler_source[] =
     "export function compile(parameters:unknown,body:unknown):unknown{return compileSource(parameters,body);}";
 

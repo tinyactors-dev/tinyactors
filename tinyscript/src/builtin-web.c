@@ -142,6 +142,38 @@ static unsigned ta_exception_code(const ta_tinyscript_executor *state, ta_binary
     return 0;
 }
 
+bool ta_exception_named(const ta_tinyscript_executor *state, ta_binary64 name)
+{
+    ta_string_view view;
+    if (ta_tag_kind(name.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(name), &view)) return false;
+    return ta_equals_ascii(view.units, ta_text("DOMException")) || ta_exception_code(state, name) != 0;
+}
+
+bool ta_exception_from_reply(ta_tinyscript_executor *state, ta_binary64 data, ta_binary64 name)
+{
+    ta_key name_key = ta_fixed_key(TA_FIELD_NAME), message_key = ta_fixed_key(TA_FIELD_MESSAGE);
+    ta_binary64 message = ta_pack_value(TA_STRING, INT32_MIN); /* The empty string. */
+    double handle = ta_unpack_scalar(data);
+    uint64_t own;
+    if (ta_record_own(ta_record_at(state, handle), &message_key, &own) && ta_tag_kind(own) == TA_STRING)
+        message.bits = own;
+    /* The map is the reply's own, made by the import: its name and message go, its other fields move. */
+    if (!ta_remove_own_record(state, ta_new_record_at(state, handle), &name_key) ||
+        !ta_remove_own_record(state, ta_new_record_at(state, handle), &message_key) ||
+        !ta_new_exception(state, ta_pack_value(TA_VOID, 0), (ta_exception_fields){name, message})) return false;
+    ta_binary64 exception = ta_pop_slot(state);
+    double made = ta_unpack_scalar(exception);
+    ta_own_source fields = {0};
+    if (!ta_own_source_for(state, data, &fields)) return false;
+    for (uint32_t i = 0; i < fields.named + fields.slots; ++i) {
+        ta_map_pair pair = ta_own_slot(&fields, i);
+        if (!pair.key.type || pair.key.hidden) continue;
+        if (!ta_record_put(ta_new_record_at(state, made), &pair, ta_heap_arena(state)))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return ta_push_slot(state, exception);
+}
+
 static bool ta_exception_getter(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
 {
     const ta_exception_box *box = ta_exception_at(state, receiver);

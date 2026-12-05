@@ -1,6 +1,8 @@
-/* Reference engine adapter for tinyscript host protocol v1 conformance tests.
+/* Reference engine adapter for tinyscript host protocol conformance tests, versions 1 and 2.
  * Speaks the newline-delimited JSON stdio protocol described in protocol/README.md
- * against libtinyscript.a. */
+ * against libtinyscript.a. In version 2 it checks every call it makes against the protocol's
+ * transition table (host-protocol-states.inc, generated from spec/host-protocol-v2.xml) and
+ * reports a call the table does not allow as "violation". */
 
 #include "tinyscript.h"
 
@@ -10,13 +12,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "host-protocol-states.inc"
+/* The at-rest check reads whether a parked session kept only its compact record. */
+#include "runtime.h"
+
 enum {
     COMPILER_BYTES = 2 * 1024 * 1024,
     COMPILE_SCRATCH_BYTES = 8 * 1024 * 1024,
-    IMAGE_BYTES = 512 * 1024,
-    PREPARE_BYTES = 512 * 1024,
+    IMAGE_BYTES = 2 * 1024 * 1024,
+    PREPARE_BYTES = 4 * 1024 * 1024,
     EXECUTOR_BYTES = 512 * 1024,
-    REALM_BYTES = 512 * 1024,
+    REALM_BYTES = 2 * 1024 * 1024,
     HOST_PACKET_BYTES = 64 * 1024,
     HOST_SCRATCH_BYTES = 64 * 1024,
     RESULT_BYTES = 64 * 1024,
@@ -39,12 +45,25 @@ typedef struct {
     ta_tinyscript_module *module;
     ta_tinyscript_executor *executor;
     ta_tinyscript_invocation *realm;
+    uint32_t protocol;       /* The version the realm asked for: 1 or 2. */
+    uint32_t status;         /* The realm's status as the transition table follows it. */
+    uint64_t parked_request; /* The request a reply in EFFECT answers synchronously. */
+    char violation[160];     /* The first call the table did not allow, or empty. */
 } adapter_state;
+
+/* One call the adapter made: the status it found, the call, what it returned and the case. */
+typedef struct {
+    uint32_t call;
+    uint32_t returned;
+    uint32_t reply;
+} adapter_call;
 
 typedef struct {
     const char *line;
     const char *key;
 } json_query;
+
+static void write_json_string(const uint8_t *data, size_t length);
 
 static const char *status_name(ta_tinyscript_status status)
 {
@@ -59,8 +78,40 @@ static const char *status_name(ta_tinyscript_status status)
         case TA_TINYSCRIPT_DONE: return "DONE";
         case TA_TINYSCRIPT_SUSPENDED: return "SUSPENDED";
         case TA_TINYSCRIPT_THROWN: return "THROWN";
+        case TA_TINYSCRIPT_NOTIFY: return "NOTIFY";
         default: return "UNKNOWN";
     }
+}
+
+/* Follows the status through the call: the table's row for (status, call, returned, case) gives the
+ * status after it; a call with no row is a violation of the protocol. */
+static void follow(adapter_state *state, adapter_call call)
+{
+    if (state->protocol != 2) return;
+    size_t count = sizeof ta_protocol_transitions / sizeof ta_protocol_transitions[0];
+    for (size_t i = 0; i < count; ++i) {
+        const ta_protocol_transition *row = &ta_protocol_transitions[i];
+        if (row->from == state->status && row->call == call.call && row->returns == call.returned && row->reply == call.reply) {
+            state->status = row->to;
+            return;
+        }
+    }
+    if (!state->violation[0])
+        snprintf(state->violation, sizeof state->violation, "no transition from %s by call %u returning %s (case %u)",
+                 status_name((ta_tinyscript_status)state->status), call.call,
+                 status_name((ta_tinyscript_status)call.returned), call.reply);
+    state->status = call.returned;
+}
+
+/* Ends a JSON reply: the violation, once, if a call made one. */
+static void end_reply(adapter_state *state)
+{
+    if (state->violation[0]) {
+        fputs(",\"violation\":", stdout);
+        write_json_string((const uint8_t *)state->violation, strlen(state->violation));
+        state->violation[0] = 0;
+    }
+    puts("}");
 }
 
 static void write_json_string(const uint8_t *data, size_t length)
@@ -210,6 +261,7 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
         return;
     }
     bool attach_buffers = json_read_bool((json_query){line, "hostBuffers"}, true);
+    state->protocol = (uint32_t)json_read_u64((json_query){line, "protocol"}, 1);
     static const char source_name[] = "main.ts";
     ta_tinyscript_source source = {
         .name = {(const uint8_t *)source_name, sizeof source_name - 1},
@@ -257,6 +309,7 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
         .workspace = {state->realm_memory, REALM_BYTES, 0},
         .slot_count = 4,
         .executor = state->executor,
+        .host_protocol = state->protocol,
     };
     status = ta_tinyscript_open_realm(&realm_request, &state->realm);
     if (status != TA_TINYSCRIPT_OK) {
@@ -277,7 +330,10 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
     ta_tinyscript_call_request call_request = {
         .name = {(const uint8_t *)entry_name, sizeof entry_name - 1},
     };
+    state->status = TA_TINYSCRIPT_OK;
+    state->violation[0] = 0;
     status = ta_tinyscript_call(state->realm, &call_request);
+    follow(state, (adapter_call){TA_PROTOCOL_CALL_CALL, status, TA_PROTOCOL_CASE_NONE});
     if (status != TA_TINYSCRIPT_OK) {
         printf("{\"ok\":false,\"error\":\"call:%s\"}\n", status_name(status));
         return;
@@ -337,15 +393,29 @@ static void handle_run(adapter_state *state, const char *line)
     uint64_t fuel = json_read_u64((json_query){line, "fuel"}, 10000000);
     ta_tinyscript_outcome outcome = {0};
     ta_tinyscript_status status = ta_tinyscript_run(state->realm, fuel, &outcome);
+    follow(state, (adapter_call){TA_PROTOCOL_CALL_RUN, status, TA_PROTOCOL_CASE_NONE});
     printf("{\"status\":\"%s\",\"instructions\":%llu",
            status_name(status), (unsigned long long)outcome.instructions);
-    if (status == TA_TINYSCRIPT_EFFECT) {
+    if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
+        if (status == TA_TINYSCRIPT_EFFECT) state->parked_request = outcome.request;
         printf(",\"requestID\":%llu,\"messageHex\":", (unsigned long long)outcome.request);
         write_hex_string(outcome.message);
     } else if (status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) {
         format_result_field(state, &outcome);
     }
-    puts("}");
+    end_reply(state);
+}
+
+/* A reply frame's id: the unsigned after its head and kind (an accepted reply is well-formed). */
+static uint64_t reply_id(ta_tinyscript_bytes frame)
+{
+    if (frame.length < 3) return 0;
+    uint8_t head = frame.data[2];
+    if (head < 24) return head;
+    size_t width = head == 24 ? 1 : head == 25 ? 2 : head == 26 ? 4 : 8;
+    uint64_t id = 0;
+    for (size_t i = 0; i < width && 3 + i < frame.length; ++i) id = (id << 8) | frame.data[3 + i];
+    return id;
 }
 
 static void handle_reply(adapter_state *state, const char *line, ta_tinyscript_buffer *scratch)
@@ -361,11 +431,47 @@ static void handle_reply(adapter_state *state, const char *line, ta_tinyscript_b
     }
     ta_tinyscript_status status = ta_tinyscript_reply(
         state->realm, (ta_tinyscript_bytes){decoded.data, decoded.length});
-    printf("{\"status\":\"%s\"}\n", status_name(status));
+    /* The case: a refusal, the parked request's reply, or an async request's. */
+    uint32_t reply = TA_PROTOCOL_CASE_REFUSED;
+    if (status == TA_TINYSCRIPT_OK) {
+        uint64_t id = reply_id((ta_tinyscript_bytes){decoded.data, decoded.length});
+        reply = state->status == TA_TINYSCRIPT_EFFECT && id == state->parked_request ?
+            TA_PROTOCOL_CASE_SYNC_REPLY : TA_PROTOCOL_CASE_ASYNC_REPLY;
+    }
+    follow(state, (adapter_call){TA_PROTOCOL_CALL_REPLY, status, reply});
+    printf("{\"status\":\"%s\"", status_name(status));
+    end_reply(state);
+}
+
+static void handle_start_jobs(adapter_state *state)
+{
+    if (!state->realm) {
+        puts("{\"status\":\"INVALID\"}");
+        return;
+    }
+    ta_tinyscript_status status = ta_tinyscript_run_jobs(state->realm);
+    follow(state, (adapter_call){TA_PROTOCOL_CALL_RUN_JOBS, status, TA_PROTOCOL_CASE_NONE});
+    printf("{\"status\":\"%s\"", status_name(status));
+    end_reply(state);
+}
+
+static void handle_collect(adapter_state *state)
+{
+    if (!state->realm) {
+        puts("{\"status\":\"INVALID\"}");
+        return;
+    }
+    ta_tinyscript_collection collection = {0};
+    ta_tinyscript_status status = ta_tinyscript_collect(
+        state->realm, (ta_tinyscript_buffer){state->result_storage, RESULT_BYTES, 0}, &collection);
+    follow(state, (adapter_call){TA_PROTOCOL_CALL_COLLECT, status, TA_PROTOCOL_CASE_NONE});
+    printf("{\"status\":\"%s\"", status_name(status));
+    end_reply(state);
 }
 
 static void handle_buffer_check(adapter_state *state, const char *line, ta_tinyscript_buffer *scratch)
 {
+    uint32_t protocol = (uint32_t)json_read_u64((json_query){line, "protocol"}, 1);
     if (!json_read_string((json_query){line, "id"}, scratch)) {
         puts("{\"status\":\"INVALID\"}");
         return;
@@ -408,6 +514,7 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             .workspace = {state->realm_memory, REALM_BYTES, 0},
             .slot_count = 4,
             .executor = state->executor,
+            .host_protocol = protocol,
         }, &state->realm) != TA_TINYSCRIPT_OK) {
         puts("{\"status\":\"TRAP\"}");
         return;
@@ -415,14 +522,59 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
 
     const char *check_id = (const char *)scratch->data;
     ta_tinyscript_status result = TA_TINYSCRIPT_TRAP;
-    if (strcmp(check_id, "overlap-packet-scratch") == 0) {
+    if (strcmp(check_id, "protocol-version-api") == 0) {
+        result = ta_tinyscript_host_protocol_version() == 2 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
+    } else if (strcmp(check_id, "overlap-packet-scratch") == 0) {
         ta_tinyscript_buffer packet = {state->host_packet, 1024, 0};
         ta_tinyscript_buffer overlap = {state->host_packet + 512, 1024, 0};
         result = ta_tinyscript_set_host_buffers(state->realm, packet, overlap);
-    } else if (strcmp(check_id, "overlap-workspace") == 0) {
+    } else if (strcmp(check_id, "overlap-workspace") == 0 || strcmp(check_id, "overlap-packet-workspace") == 0) {
         ta_tinyscript_buffer in_workspace = {state->realm_memory + 64, 1024, 0};
         ta_tinyscript_buffer good_scratch = {state->host_scratch, 1024, 0};
         result = ta_tinyscript_set_host_buffers(state->realm, in_workspace, good_scratch);
+    } else if (strcmp(check_id, "collect-clears-effect-message") == 0) {
+        /* Parked on a request, a collection leaves the request parked and its message empty. */
+        static const char entry_name[] = "main";
+        ta_tinyscript_outcome outcome = {0}, after = {0};
+        ta_tinyscript_collection collection = {0};
+        if (ta_tinyscript_set_host_buffers(state->realm, (ta_tinyscript_buffer){state->host_packet, HOST_PACKET_BYTES, 0},
+                (ta_tinyscript_buffer){state->host_scratch, HOST_SCRATCH_BYTES, 0}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_call(state->realm, &(ta_tinyscript_call_request){
+                .name = {(const uint8_t *)entry_name, sizeof entry_name - 1}}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_EFFECT &&
+            ta_tinyscript_collect(state->realm, (ta_tinyscript_buffer){state->result_storage, RESULT_BYTES, 0},
+                &collection) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(state->realm, 5, &after) == TA_TINYSCRIPT_EFFECT && after.message.length == 0 &&
+            after.request == outcome.request)
+            result = TA_TINYSCRIPT_OK;
+    } else if (strcmp(check_id, "at-rest-with-host-buffers") == 0) {
+        /* An idle realm with host buffers, parked by another realm's opening, keeps only its compact
+         * record (parked is 0), and its buffers serve its next request. */
+        static const char entry_name[] = "main";
+        static const uint8_t reply_v1[] = {0x83, 0x01, 0x01, 0x01}, reply_v2[] = {0x83, 0x02, 0x01, 0x01};
+        ta_tinyscript_outcome outcome = {0};
+        ta_tinyscript_invocation *other = NULL;
+        uint8_t *other_memory = malloc(REALM_BYTES);
+        ta_tinyscript_call_request call = {.name = {(const uint8_t *)entry_name, sizeof entry_name - 1}};
+        ta_tinyscript_bytes reply = protocol == 2 ? (ta_tinyscript_bytes){reply_v2, sizeof reply_v2} :
+            (ta_tinyscript_bytes){reply_v1, sizeof reply_v1};
+        if (other_memory &&
+            ta_tinyscript_set_host_buffers(state->realm, (ta_tinyscript_buffer){state->host_packet, HOST_PACKET_BYTES, 0},
+                (ta_tinyscript_buffer){state->host_scratch, HOST_SCRATCH_BYTES, 0}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_call(state->realm, &call) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_EFFECT &&
+            ta_tinyscript_reply(state->realm, reply) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
+                .module = state->module, .workspace = {other_memory, REALM_BYTES, 0}, .slot_count = 4,
+                .executor = state->executor, .host_protocol = protocol}, &other) == TA_TINYSCRIPT_OK &&
+            state->realm->parked == 0 &&
+            ta_tinyscript_call(state->realm, &call) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_EFFECT &&
+            outcome.message.data == state->host_packet)
+            result = TA_TINYSCRIPT_OK;
+        if (other) ta_tinyscript_close_realm(other);
+        free(other_memory);
     } else if (strcmp(check_id, "replace-while-effect") == 0 ||
                strcmp(check_id, "run-while-effect-zero-fuel") == 0) {
         ta_tinyscript_buffer packet = {state->host_packet, HOST_PACKET_BYTES, 0};
@@ -507,6 +659,10 @@ int main(void)
         } else if (strcmp((const char *)op_buffer.data, "reply") == 0) {
             ta_tinyscript_buffer reply_buffer = {scratch_bytes, DECODE_BYTES, 0};
             handle_reply(&state, line, &reply_buffer);
+        } else if (strcmp((const char *)op_buffer.data, "startJobs") == 0) {
+            handle_start_jobs(&state);
+        } else if (strcmp((const char *)op_buffer.data, "collect") == 0) {
+            handle_collect(&state);
         } else if (strcmp((const char *)op_buffer.data, "bufferCheck") == 0) {
             ta_tinyscript_buffer check_buffer = {scratch_bytes, DECODE_BYTES, 0};
             handle_buffer_check(&state, line, &check_buffer);

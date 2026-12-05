@@ -13,10 +13,10 @@ export const KIND = Object.freeze({
 });
 
 export const frames = Object.freeze([
-  { id: "request", kind: 0, arity: 4, direction: "engine-to-host", syntax: "[0, requestId, method, arguments]", example: "840001646563686f8101", fields: [{ name: "kind", cbor: "unsigned", least: 0 }, { name: "requestId", cbor: "unsigned", least: 1 }, { name: "method", cbor: "text", least: 1 }, { name: "arguments", cbor: "array", least: 0 }] },
-  { id: "async-request", kind: 1, arity: 4, direction: "engine-to-host", syntax: "[1, requestId, method, arguments]", example: "840101646563686f8101", fields: [{ name: "kind", cbor: "unsigned", least: 1 }, { name: "requestId", cbor: "unsigned", least: 1 }, { name: "method", cbor: "text", least: 1 }, { name: "arguments", cbor: "array", least: 0 }] },
-  { id: "reply", kind: 2, arity: 3, direction: "host-to-engine", syntax: "[2, requestId, result]", example: "83020101", fields: [{ name: "kind", cbor: "unsigned", least: 2 }, { name: "requestId", cbor: "unsigned", least: 1 }, { name: "result", cbor: "any", least: 0 }] },
-  { id: "thrown-reply", kind: 3, arity: 3, direction: "host-to-engine", syntax: "[3, requestId, error]", example: "83030164626f6f6d", fields: [{ name: "kind", cbor: "unsigned", least: 3 }, { name: "requestId", cbor: "unsigned", least: 1 }, { name: "error", cbor: "any", least: 0 }] },
+  { id: "request", kind: 0, arity: 4, direction: "engine-to-host", syntax: "[0, requestID, method, arguments]", example: "840001646563686f8101", fields: [{ name: "kind", cbor: "unsigned", least: 0 }, { name: "requestID", cbor: "unsigned", least: 1 }, { name: "method", cbor: "text", least: 1 }, { name: "arguments", cbor: "array", least: 0 }] },
+  { id: "async-request", kind: 1, arity: 4, direction: "engine-to-host", syntax: "[1, requestID, method, arguments]", example: "840101646563686f8101", fields: [{ name: "kind", cbor: "unsigned", least: 1 }, { name: "requestID", cbor: "unsigned", least: 1 }, { name: "method", cbor: "text", least: 1 }, { name: "arguments", cbor: "array", least: 0 }] },
+  { id: "reply", kind: 2, arity: 3, direction: "host-to-engine", syntax: "[2, requestID, result]", example: "83020101", fields: [{ name: "kind", cbor: "unsigned", least: 2 }, { name: "requestID", cbor: "unsigned", least: 1 }, { name: "result", cbor: "any", least: 0 }] },
+  { id: "thrown-reply", kind: 3, arity: 3, direction: "host-to-engine", syntax: "[3, requestID, error]", example: "83030164626f6f6d", fields: [{ name: "kind", cbor: "unsigned", least: 3 }, { name: "requestID", cbor: "unsigned", least: 1 }, { name: "error", cbor: "any", least: 0 }] },
   { id: "notification", kind: 4, arity: 3, direction: "engine-to-host", syntax: "[4, method, arguments]", example: "83046c74696d65722e63616e63656c8107", fields: [{ name: "kind", cbor: "unsigned", least: 4 }, { name: "method", cbor: "text", least: 1 }, { name: "arguments", cbor: "array", least: 0 }] },
 ]);
 
@@ -89,15 +89,18 @@ export const transitions = Object.freeze([
   { from: "THROWN", call: "ta_tinyscript_reply", returns: "OK", to: "THROWN", case: "async-reply" },
   { from: "DONE", call: "ta_tinyscript_run_jobs", returns: "OK", to: "OK", case: "none" },
   { from: "DONE", call: "ta_tinyscript_run_jobs", returns: "DONE", to: "DONE", case: "none" },
-  { from: "DONE", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
   { from: "THROWN", call: "ta_tinyscript_run_jobs", returns: "OK", to: "OK", case: "none" },
   { from: "THROWN", call: "ta_tinyscript_run_jobs", returns: "DONE", to: "THROWN", case: "none" },
-  { from: "THROWN", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
   { from: "YIELD", call: "ta_tinyscript_collect", returns: "OK", to: "YIELD", case: "none" },
   { from: "EFFECT", call: "ta_tinyscript_collect", returns: "OK", to: "EFFECT", case: "none" },
   { from: "SUSPENDED", call: "ta_tinyscript_collect", returns: "OK", to: "SUSPENDED", case: "none" },
   { from: "DONE", call: "ta_tinyscript_collect", returns: "OK", to: "DONE", case: "none" },
   { from: "THROWN", call: "ta_tinyscript_collect", returns: "OK", to: "THROWN", case: "none" },
   { from: "SUSPENDED", call: "ta_tinyscript_resume", returns: "OK", to: "YIELD", case: "none" },
+  { from: "OK", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
+  { from: "DONE", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
+  { from: "THROWN", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
+  { from: "YIELD", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
+  { from: "NOTIFY", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
 ]);
 

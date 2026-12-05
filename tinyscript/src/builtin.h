@@ -533,6 +533,13 @@ bool ta_promise_operation(ta_tinyscript_executor *state);
 bool ta_promise_prototype(ta_tinyscript_executor *state);
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);
 bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *outcome);
+/* An async host request's reply (host protocol version 2): its promise's [resolve, reject], the
+ * value, and whether it is thrown. */
+typedef struct { ta_binary64 functions, value; bool thrown; } ta_settle_job;
+/* Queues the job that settles the request's promise: resolve or reject called with the value, as a
+ * reaction job calls its handler, so the resolution (a thenable's included) runs as guest code
+ * among the jobs. */
+bool ta_promise_queue_settle(ta_tinyscript_executor *state, const ta_settle_job *settle);
 void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome);
 /* The answer to TA_ERROR_JOB_TAKE: with room, the next job; without, undefined, which ends the drain
  * with the jobs left queued. */
@@ -890,6 +897,14 @@ ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state);
 bool ta_exception_prototype(ta_tinyscript_executor *state);
 bool ta_exception_constants_on(ta_tinyscript_executor *state, ta_record *record);
 bool ta_exception_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
+/* The host protocol version the running session speaks: 1 or 2 (realm.c). */
+uint32_t ta_host_protocol(const ta_tinyscript_executor *state);
+/* Whether name, a string, is "DOMException" or a name of WebIDL's DOMException names table. */
+bool ta_exception_named(const ta_tinyscript_executor *state, ta_binary64 name);
+/* A thrown reply's error map whose name is a DOMException's (host protocol version 2): a new
+ * DOMException of that name and the map's string message (empty for none), with the map's other
+ * own fields copied onto it, pushed. */
+bool ta_exception_from_reply(ta_tinyscript_executor *state, ta_binary64 data, ta_binary64 name);
 /* When *field is DOMException.prototype's name or message getter and receiver a DOMException, *field
  * becomes what the getter gives, read without a call (Error.prototype.toString, an uncaught error). */
 void ta_exception_field(const ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *field);

@@ -293,6 +293,7 @@ struct ta_tinyscript_executor {
     uint32_t kept_head;
     bool host_globals;
     bool started;
+    uint8_t protocol; /* The host protocol version the session speaks: 1 or 2. */
     uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
@@ -305,6 +306,12 @@ struct ta_tinyscript_executor {
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
     uint32_t promise_jobs; /* An array handle: the queued promise jobs from promise_head on; zero when none is queued. */
     uint32_t promise_head;
+    /* A map handle: each in-flight async host request's id -> its promise's [resolve, reject]
+     * (host protocol version 2); zero when none is in flight. A session holding one parks whole. */
+    uint32_t pending_requests;
+    /* A Uint8Array handle holding the host buffers ta_tinyscript_set_host_buffers gave, so a session
+     * at rest keeps them; zero when none were given. */
+    uint32_t host_buffers;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
@@ -469,9 +476,10 @@ typedef struct {
     double result_number;
     uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
-    uint32_t nonextensible_natives, pending_intrinsic, iterator_result_layout, overrides;
+    uint32_t nonextensible_natives, pending_intrinsic, iterator_result_layout, overrides, host_buffers;
     uint8_t status, result_type, flags;
-    bool parked_block; /* The full state lies in a block of the allocator's (parked_at). */
+    bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
+    bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
 } ta_session_kept;
 
 /* A session: what of the executor's state it owns, kept here while another session runs. A session

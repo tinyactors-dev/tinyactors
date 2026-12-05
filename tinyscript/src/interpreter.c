@@ -395,7 +395,8 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     ta_buffer packet = state->host_packet;
     packet.length = 0;
     ta_writer writer = {&packet, false};
-    ta_wire_prefix(&writer, 4, state->next_request);
+    ta_wire_prefix(&writer, &(ta_wire_head){4, state->protocol == 2 ? TA_WIRE_REQUEST : TA_HOST_PROTOCOL_VERSION,
+                                            state->next_request});
     ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
     if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch}, &packet);
     if (status == TA_TINYSCRIPT_UNSUPPORTED)
@@ -404,6 +405,55 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     state->pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
     state->effect = (ta_tinyscript_outcome){.request = state->next_request++, .message = {packet.data, packet.length}};
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
+}
+
+/* Records an async request's resolving functions under its id (pending_requests). */
+static bool ta_pending_add(ta_tinyscript_executor *state, uint64_t id, ta_binary64 settle)
+{
+    ta_arena *arena = &state->hot.managed;
+    if (!state->pending_requests) {
+        ta_ordered_table *map = ta_allocate(arena, sizeof *map, _Alignof(ta_ordered_table));
+        if (!map) return false;
+        *map = (ta_ordered_table){.mapped = true};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = map})) return false;
+        state->pending_requests = (uint32_t)ta_pop(state);
+    }
+    ta_map_pair pair = {.key = ta_index_key((double)id), .value = settle.bits};
+    return ta_map_put(ta_handle_slot(state, state->pending_requests)->value.table, &pair, arena);
+}
+
+/* requestAsync's [1, id, method, args] and notify's [4, method, args] (host protocol version 2): the
+ * run pauses on NOTIFY with the frame, the call's result, undefined, already on the stack. An async
+ * request's promise is settled by a later reply with its id (ta_tinyscript_reply). */
+static __attribute__((noinline, cold)) bool ta_host_send(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    bool async = intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC;
+    ta_binary64 settle = async ? state->hot.values[--state->hot.value_count] : ta_pack_value(TA_VOID, 0);
+    ta_binary64 args = state->hot.values[--state->hot.value_count];
+    ta_binary64 method = state->hot.values[--state->hot.value_count];
+    ta_string_view name;
+    if (ta_tag_kind(method.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(method), &name) ||
+        !name.units.length || ta_tag_kind(args.bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request requires a method name and an argument array");
+    if (state->protocol != 2)
+        return ta_unsupported(state, async ? "requestAsync needs host protocol version 2" : "notify needs host protocol version 2");
+    /* An id past 2^32 - 1 has no key in the pending table. */
+    if ((async && state->next_request > UINT32_MAX) || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint64_t id = async ? state->next_request : 0;
+    ta_buffer packet = state->host_packet;
+    packet.length = 0;
+    ta_writer writer = {&packet, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){async ? 4 : 3, async ? TA_WIRE_ASYNC_REQUEST : TA_WIRE_NOTIFICATION, id});
+    ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
+    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch}, &packet);
+    if (status == TA_TINYSCRIPT_UNSUPPORTED)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request contains a value outside the CBOR data model");
+    if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
+    if (async && !ta_pending_add(state, id, settle)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (async) ++state->next_request;
+    state->effect = (ta_tinyscript_outcome){.request = id, .message = {packet.data, packet.length}};
+    return ta_runtime_error(state, TA_TINYSCRIPT_NOTIFY);
 }
 
 __attribute__((noinline, cold)) bool ta_unsupported(ta_tinyscript_executor *state, const char *reason)
@@ -506,6 +556,18 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         if (intrinsic >= TA_INTRINSIC_JSON_PARSE_TWO) return ta_json_call(invocation, (uint8_t)intrinsic);
         return intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY ? ta_parse_json(invocation) : ta_stringify_json(invocation);
     }
+    /* Version 2 sends console.write as a notification, which takes no request id and no reply, and
+     * clock.now and random.next as requests. */
+    bool notification = false;
+    if (invocation->protocol == 2) {
+        notification = ta_intrinsics[intrinsic].type != TA_INTRINSIC_VOID_TO_NUMBER;
+        request.protocol = 2;
+        request.kind = notification ? TA_WIRE_NOTIFICATION : TA_WIRE_REQUEST;
+        if (notification) {
+            request.id = 0;
+            --invocation->next_request;
+        }
+    }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */
     ta_arena *heap = &invocation->hot.managed;
@@ -528,10 +590,27 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     }
     invocation->pending_intrinsic = intrinsic;
     invocation->effect = (ta_tinyscript_outcome){
-        .message = {message.data, message.length},
+        .message = {message.data, message.length}, .request = request.id,
     };
-    invocation->hot.status = TA_TINYSCRIPT_EFFECT;
+    invocation->hot.status = notification ? TA_TINYSCRIPT_NOTIFY : TA_TINYSCRIPT_EFFECT;
     return false;
+}
+
+/* The run goes on past a notification or an async request's frame (host protocol version 2): the
+ * call that paused it returns what a reply would have left, undefined and its truth test. */
+static __attribute__((noinline, cold)) bool ta_notified(ta_tinyscript_executor *invocation)
+{
+    invocation->effect = (ta_tinyscript_outcome){0};
+    invocation->hot.status = TA_TINYSCRIPT_YIELD;
+    if (invocation->effect_undefined_result) {
+        invocation->effect_undefined_result = false;
+        if (!ta_push_slot(invocation, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    }
+    if (invocation->effect_truth_result) {
+        invocation->effect_truth_result = false;
+        if (!ta_boolean_result(invocation)) return false;
+    }
+    return true;
 }
 
 static bool ta_leave_frame(ta_tinyscript_executor *invocation)
@@ -1517,6 +1596,8 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_push(invocation, value);
                 }
                 if (intrinsic == TA_INTRINSIC_HOST_REQUEST) return ta_host_request(invocation);
+                if (intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY)
+                    return ta_host_send(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SESSION_READ || intrinsic == TA_INTRINSIC_SESSION_WRITE)
                     return ta_session_variable(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_PRIVATE_NAME) return ta_private_name(invocation); /* Once per name per class evaluation. */
@@ -1768,6 +1849,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
     uint64_t spent = 0;
     invocation->native.journal.fuel = fuel; /* Natives take as many steps as the run may (d-native-fuel). */
     if (__builtin_expect(ta_entry_word(&invocation->hot) != ta_yield_word(), 0)) {
+        if (invocation->hot.status == TA_TINYSCRIPT_NOTIFY && !ta_notified(invocation)) goto finished;
         if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto finished;
         if (invocation->hot.pending_error == TA_ERROR_PAUSED) {
             spent = ta_resume_paused(invocation, fuel);

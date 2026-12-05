@@ -17,6 +17,8 @@ typedef enum {
     TA_LIBRARY_NUMERIC_REDUCER, /* numericReducer(total, element, index): the reducer a numeric visitor specializes. */
     TA_LIBRARY_NUMBER_SPAN, /* numberSpan(list, index, reverse): how many numbers follow index. */
     TA_LIBRARY_HOST_EXCHANGE, /* exchange(method, args): tinyscript:host's request, a host effect. */
+    TA_LIBRARY_HOST_EXCHANGE_ASYNC, /* exchangeAsync(method, args, [resolve, reject]): requestAsync's frame. */
+    TA_LIBRARY_HOST_NOTIFY, /* notifyHost(method, args): notify's frame. */
     TA_LIBRARY_COMPILE_SOURCE, /* compileSource(parameters, body): tinyscript:compiler's compile. */
     TA_LIBRARY_JSON_PARSE, /* JSON.parse(text, ...): the native's parse, never the live member (d-patched-builtins). */
     TA_LIBRARY_JSON_STRINGIFY, /* JSON.stringify(value, ...): the native's, never the live member. */
@@ -40,6 +42,8 @@ static const struct {
     {"numericReducer", TA_LIBRARY_NUMERIC_REDUCER, 3},
     {"numberSpan", TA_LIBRARY_NUMBER_SPAN, 3},
     {"exchange", TA_LIBRARY_HOST_EXCHANGE, 2},
+    {"exchangeAsync", TA_LIBRARY_HOST_EXCHANGE_ASYNC, 3},
+    {"notifyHost", TA_LIBRARY_HOST_NOTIFY, 2},
     {"compileSource", TA_LIBRARY_COMPILE_SOURCE, 2},
     {"JSON.parse", TA_LIBRARY_JSON_PARSE, UINT8_MAX}, /* Found by ta_library_json, never by a name. */
     {"JSON.stringify", TA_LIBRARY_JSON_STRINGIFY, UINT8_MAX},
@@ -85,7 +89,8 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
         /* A builtin module's own call, only in its wrapper; its wrapper has no other. */
         const uint8_t *text = ta_library_text(lowering);
         bool wrapper = text == ta_host_source || text == ta_compiler_source;
-        if (kind == TA_LIBRARY_HOST_EXCHANGE ? text != ta_host_source :
+        bool host = kind == TA_LIBRARY_HOST_EXCHANGE || kind == TA_LIBRARY_HOST_EXCHANGE_ASYNC || kind == TA_LIBRARY_HOST_NOTIFY;
+        if (host ? text != ta_host_source :
             kind == TA_LIBRARY_COMPILE_SOURCE ? text != ta_compiler_source : wrapper) return false;
         /* A numeric visitor's own names: only in the visitor that specializes a reducer. */
         if ((kind == TA_LIBRARY_NUMERIC_REDUCER || kind == TA_LIBRARY_NUMBER_SPAN) && lowering->body->reducer == 0) return false;
@@ -370,9 +375,13 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         break;
     }
     case TA_LIBRARY_HOST_EXCHANGE:
+    case TA_LIBRARY_HOST_EXCHANGE_ASYNC:
+    case TA_LIBRARY_HOST_NOTIFY:
     case TA_LIBRARY_COMPILE_SOURCE:
         call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
-            .intrinsic = kind == TA_LIBRARY_HOST_EXCHANGE ? TA_INTRINSIC_HOST_REQUEST : TA_INTRINSIC_COMPILE_SOURCE,
+            .intrinsic = kind == TA_LIBRARY_HOST_EXCHANGE ? TA_INTRINSIC_HOST_REQUEST :
+                kind == TA_LIBRARY_HOST_EXCHANGE_ASYNC ? TA_INTRINSIC_HOST_REQUEST_ASYNC :
+                kind == TA_LIBRARY_HOST_NOTIFY ? TA_INTRINSIC_HOST_NOTIFY : TA_INTRINSIC_COMPILE_SOURCE,
             .type = TA_DYNAMIC, .site = site, .arguments = arguments});
         break;
     default: return false;

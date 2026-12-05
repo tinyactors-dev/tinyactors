@@ -60,7 +60,10 @@ class AdapterClient {
         this.waiters.push({ resolve, reject });
       });
     }
-    return JSON.parse(line);
+    const reply = JSON.parse(line);
+    // An engine adapter reports a call the protocol's transition table does not allow.
+    if (reply.violation) throw new Error(`protocol violation after ${obj.op}: ${reply.violation}`);
+    return reply;
   }
 
   close() {
@@ -155,6 +158,7 @@ async function runEngineSuite(vectors, client) {
       op: "start",
       script: vector.script,
       hostBuffers: vector.hostBuffers,
+      protocol: version,
     });
     if (!started.ok) {
       throw new Error(`[${vector.id}] start failed: ${started.error || JSON.stringify(started)}`);
@@ -246,7 +250,7 @@ async function runEngineSuite(vectors, client) {
 
   let bufferPassed = 0;
   for (const check of vectors.bufferChecks) {
-    const res = await client.send({ op: "bufferCheck", id: check.id });
+    const res = await client.send({ op: "bufferCheck", id: check.id, protocol: version });
     assertEqual(res.status, check.expect, `[buffer-check ${check.id}] status`);
     bufferPassed += 1;
   }

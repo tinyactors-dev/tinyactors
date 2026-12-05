@@ -82,19 +82,24 @@ void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta
     }
 }
 
-void ta_wire_prefix(ta_writer *writer, uint32_t fields, uint64_t id)
+void ta_wire_prefix(ta_writer *writer, const ta_wire_head *head)
 {
-    ta_cbor_head(writer, TA_CBOR_ARRAY, fields);
-    ta_cbor_head(writer, TA_CBOR_UNSIGNED, TA_HOST_PROTOCOL_VERSION);
-    ta_cbor_head(writer, TA_CBOR_UNSIGNED, id);
+    ta_cbor_head(writer, TA_CBOR_ARRAY, head->fields);
+    ta_cbor_head(writer, TA_CBOR_UNSIGNED, head->kind);
+    if (head->id != 0) ta_cbor_head(writer, TA_CBOR_UNSIGNED, head->id);
 }
 
 bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, const ta_wire_join *join)
 {
     output->length = 0;
-    if (request->argument_count > 1 || request->id == 0) return false;
+    bool notification = request->protocol == 2 && request->kind == TA_WIRE_NOTIFICATION;
+    if (request->argument_count > 1 || (request->id == 0) != notification) return false;
     ta_writer writer = {output, false};
-    ta_wire_prefix(&writer, 4, request->id);
+    ta_wire_prefix(&writer, &(ta_wire_head){
+        .fields = notification ? 3 : 4,
+        .kind = request->protocol == 2 ? request->kind : TA_HOST_PROTOCOL_VERSION,
+        .id = request->id,
+    });
     ta_cbor_head(&writer, TA_CBOR_TEXT, request->method.length);
     ta_write(&writer, request->method);
     ta_cbor_head(&writer, TA_CBOR_ARRAY, request->argument_count);
@@ -108,7 +113,7 @@ bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply)
     output->length = 0;
     if (reply->id == 0) return false;
     ta_writer writer = {output, false};
-    ta_wire_prefix(&writer, 3, reply->id);
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_HOST_PROTOCOL_VERSION, reply->id});
     ta_wire_value_write(&writer, &reply->value, NULL);
     if (writer.failed) output->length = 0;
     return !writer.failed;
@@ -231,4 +236,77 @@ bool ta_wire_read_reply(ta_bytes input, ta_wire_reply *reply)
 {
     return ta_wire_read_prefix(&input, 3, &reply->id) && ta_wire_value_read(&input, &reply->value) &&
         input.length == 0;
+}
+
+bool ta_cbor_skip(ta_bytes *input)
+{
+    /* Items still to read: an array's elements, a map's keys and values, a tag's item. */
+    uint64_t pending = 1;
+    while (pending != 0) {
+        --pending;
+        if (input->length == 0) return false;
+        uint8_t head = input->data[0];
+        uint8_t major = (uint8_t)(head >> 5), code = head & 31;
+        uint64_t argument;
+        if (major == 7) {
+            ++input->data;
+            --input->length;
+            /* false, true, null, undefined; then binary16, binary32 and binary64. */
+            static const uint8_t widths[] = {[25] = 2, [26] = 4, [27] = 8};
+            if (code >= 20 && code <= 23) continue;
+            if (code < 25 || code > 27 || input->length < widths[code]) return false;
+            input->data += widths[code];
+            input->length -= widths[code];
+            continue;
+        }
+        if (!ta_cbor_read_head(input, major, &argument)) return false;
+        if (major == TA_CBOR_BYTES || major == TA_CBOR_TEXT) {
+            if (argument > input->length) return false;
+            input->data += (size_t)argument;
+            input->length -= (size_t)argument;
+        } else if (major == TA_CBOR_ARRAY || major == TA_CBOR_MAP) {
+            /* Every item takes a byte at least: a count past the input is refused here. */
+            uint64_t items = major == TA_CBOR_MAP ? argument * 2 : argument;
+            if (argument > input->length || items > input->length) return false;
+            pending += items;
+        } else if (major == TA_CBOR_TAG) {
+            ++pending;
+        }
+    }
+    return true;
+}
+
+bool ta_wire_read_frame(ta_bytes input, ta_wire_frame *frame)
+{
+    uint64_t count, kind;
+    *frame = (ta_wire_frame){0};
+    if (input.data == NULL || !ta_cbor_read_head(&input, TA_CBOR_ARRAY, &count) ||
+        !ta_cbor_read_head(&input, TA_CBOR_UNSIGNED, &kind) || kind >= TA_WIRE_KINDS) return false;
+    const ta_wire_frame_rule *rule = &ta_wire_frame_rules[kind];
+    if (count != rule->arity) return false;
+    frame->kind = (uint32_t)kind;
+    for (uint32_t index = 1; index < rule->arity; ++index) {
+        const ta_wire_field_rule *field = &rule->fields[index];
+        const uint8_t *start = input.data;
+        uint64_t number;
+        ta_bytes text;
+        switch (field->cbor) {
+            case TA_WIRE_CBOR_UNSIGNED:
+                if (!ta_cbor_read_head(&input, TA_CBOR_UNSIGNED, &number) || number < field->least) return false;
+                frame->id = number; /* The one unsigned past the kind is the id. */
+                break;
+            case TA_WIRE_CBOR_TEXT:
+                if (!ta_cbor_read_span(&input, TA_CBOR_TEXT, &text) || text.length < field->least) return false;
+                frame->method = text;
+                break;
+            case TA_WIRE_CBOR_ARRAY:
+                if (input.length == 0 || input.data[0] >> 5 != TA_CBOR_ARRAY || !ta_cbor_skip(&input)) return false;
+                frame->arguments = (ta_bytes){start, (size_t)(input.data - start)};
+                break;
+            default:
+                if (!ta_cbor_skip(&input)) return false;
+                frame->value = (ta_bytes){start, (size_t)(input.data - start)};
+        }
+    }
+    return input.length == 0;
 }
