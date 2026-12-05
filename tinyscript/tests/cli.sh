@@ -113,6 +113,14 @@ test "$("$binary" run tests/async-generators.js)" = 'c1-1a,c1-1b,c1-2a,c1-2b,rel
 echo 'export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }' > "$scratch/collection.js"
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string' "$scratch/error"
+# A library call that must convert an object through guest code, in a program that links no wide
+# visitor, is refused, never answered without its valueOf (p1-runtime-compiler; p2-library's repro).
+echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }" > "$scratch/unlinked.js"
+if "$binary" run "$scratch/unlinked.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it' "$scratch/error"
+# With the wide visitor linked (a flatMap names it), the same call converts through valueOf.
+echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }" > "$scratch/linked.js"
+test "$("$binary" run "$scratch/linked.js")" = '0'
 # Date is a value whose call and construct are refused, naming it.
 for date in 'new Date(0).getTime()' 'Date()'; do
     echo "export function main() { return $date; }" > "$scratch/date.js"
