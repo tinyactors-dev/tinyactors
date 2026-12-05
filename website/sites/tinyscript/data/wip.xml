@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit de3aad55 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 9110be47 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1119,6 +1119,25 @@
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-instructions</field>
       <field label="Decisions">d-ahead-of-time, d-linked-images</field>
+    </card>
+    <card id="p2-native-builtins" status="doing">
+      <title>Built-ins in C: native drivers for the ones that call guest code</title>
+      <field label="Now">Array's callback methods (map, filter, forEach, reduce, find, some, every, sort's comparator, flatMap, from with a map), JSON's reviver, replacer and toJSON path, String's replace with a function, iterator helpers and the promise and async generator drivers run as guest library bodies, in step mode, compiled into every program that reaches them (d-library-bodies).</field>
+      <field label="Then">Each runs as a native driver (d-native-builtins): C loops, element reads and result writes, the interpreter making only the guest calls; guest library bodies remain only where measured no slower, each named with its measurement.</field>
+      <list label="Work">
+        <item>Inventory every guest library body: the built-ins it serves, its compile cost, its run cost on the bench and corpus workloads; the order follows the cost.</item>
+        <item>The native driver mechanism: the driver's record on the guest frame, the call-and-resume protocol with the interpreter, suspension and hibernation between callbacks; refuted by a fresh agent before code.</item>
+        <item>Array's callback methods on it, the number-array fast path first (reduction, p1-baseline's cause 5).</item>
+        <item>JSON's reviver, replacer and toJSON path; String's replace and replaceAll with a function; iterator helpers. The promise and async generator drivers are p2-async-memory's.</item>
+        <item>Delete each guest body the driver replaces, and the library code that only it used.</item>
+      </list>
+      <list label="Done when">
+        <item>measure: Every Callgrind workload that calls a callback built-in retires fewer instructions than QuickJS-ng, and a program that reaches one compiles no guest body for it.</item>
+        <item>suite: test262's built-ins for each family show no new failure; the corpus and the real-code programs do not regress.</item>
+      </list>
+      <ref label="After" card="p1-baseline"/>
+      <field label="Gates">g-instructions, g-memory, g-test262, g-real-code</field>
+      <field label="Decisions">d-native-builtins, d-native-reentry</field>
     </card>
     <card id="p2-strings" status="done">
       <title>Strings and templates complete</title>
