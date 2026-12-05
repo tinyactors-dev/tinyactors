@@ -1,0 +1,14 @@
+# A shorthand member with an initializer, `{x = 1}`, parses in an object
+# literal so that the object can be read as an assignment pattern
+# (CoverInitializedName): the initializer is the member's `value`.
+<<<grammar
+std.javascript
+<<<input
+({x = 1} = o);
+[{y = 2, z}] = p;
+for ({w = 3} of q) {}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 4 shorthand: identifier
+out-count 3 value: number

@@ -1064,11 +1064,17 @@
   (rule object
     (seq "{" (optional (seq object_member (repeat (seq "," (optional object_member))))) "}"))
 
+  ; A shorthand member with an initializer, `{x = 1}`, is valid only where the
+  ; object is read as an assignment pattern (13.2.5.1, CoverInitializedName):
+  ; `({x = 1} = o)`, `for ({x = 1} of xs)`, an arrow's parameters. It has the
+  ; shape of pattern_property's; the compiler refuses it in an object that
+  ; stays an expression.
   (rule object_member
     (choice
       spread_element
       method_definition
       pair
+      (seq (field shorthand: identifier) "=" (field value: assignment_expression))
       (field shorthand: identifier)))
 
   (rule pair
