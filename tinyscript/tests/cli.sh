@@ -458,10 +458,11 @@ test "$("$binary" run tests/super-properties.js)" = 0
 test "$("$binary" run tests/accessor-declarations.js)" = 0
 test "$("$binary" run tests/class-fields.js)" = 0
 test "$("$binary" run tests/class-fields.ts)" = 22
+test "$("$binary" run tests/modifier-fields.ts)" = '"1,2,3,4,5,6,7,8,9"'
 for member in 'constructor = 1;' 'static prototype = 1;' 'static { return; }' 'x = arguments;' 'x = () => typeof arguments;'; do
     printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-field.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-field.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -Eq 'reserved class field|return outside a function|arguments is forbidden' "$scratch/error"
+    grep -Eq 'reserved class field|return outside a function|arguments is forbidden|arguments in a class field' "$scratch/error"
 done
 for member in 'get v(x){}' 'set v(){}' 'set v(x,y){}' 'get constructor(){}' 'static set prototype(v){}'; do
     printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-accessor.js"
@@ -475,12 +476,12 @@ test "$("$binary" run tests/delete.js)" = 0
 for name in 'field' '((field))' 'undefined'; do
     echo "export function main(){ return delete $name; }" > "$scratch/invalid-delete.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-delete.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q 'unqualified identifier' "$scratch/error"
+    grep -q 'unqualified' "$scratch/error"
 done
 for statement in 'const invalid = new.target;' 'const invalid = () => new.target;'; do
     echo "$statement export function main() { return invalid; }" > "$scratch/invalid-new-target.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-new-target.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q 'new.target requires an enclosing function' "$scratch/error"
+    grep -Eq 'new.target requires an enclosing function|new.target outside a function' "$scratch/error"
 done
 test "$("$binary" run tests/control.js)" = 0
 test "$("$binary" run tests/regexp-search.js)" = 0

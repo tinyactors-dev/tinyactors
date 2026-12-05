@@ -617,7 +617,9 @@ static ta_element_head ta_element(const ta_syntax_node *element)
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_static) head.is_static = true;
         else if (symbol == TA_GRAMMAR_kw_accessor) head.auto_accessor = true;
-        else if (symbol == TA_GRAMMAR_property_key && ta_node_symbol(element) == TA_GRAMMAR_field_definition) {
+        /* A TypeScript field named by a contextual modifier (static = 1) has an identifier_name key. */
+        else if ((symbol == TA_GRAMMAR_property_key || symbol == TA_GRAMMAR_identifier_name) &&
+                 ta_node_symbol(element) == TA_GRAMMAR_field_definition) {
             head.key = child;
             head.keyed = true;
         } else if (symbol == TA_GRAMMAR_method_head) {

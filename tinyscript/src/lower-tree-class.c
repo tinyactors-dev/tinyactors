@@ -973,7 +973,9 @@ static uint32_t ta_class_key(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t site = ta_tree_site(lowering, key);
     tinyparse_tree_cursor_storage child = *key;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
-    if (!ta_tree_first_token_child(lowering->syntax, cursor)) return 0;
+    /* A TypeScript field named by a contextual modifier (static = 1) has no property_key around its name. */
+    bool bare = ta_class_symbol_is(lowering->syntax, key, TA_GRAMMAR_identifier_name);
+    if (!bare && !ta_tree_first_token_child(lowering->syntax, cursor)) return 0;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
     uint32_t value = 0;
     if (symbol == TA_GRAMMAR_private_property_identifier) return ta_class_private_key(lowering, &child);
@@ -1011,6 +1013,7 @@ typedef struct {
 static bool ta_class_key_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *key, ta_bytes name)
 {
     tinyparse_tree_cursor_storage first = *key;
+    if (ta_class_symbol_is(lowering->syntax, key, TA_GRAMMAR_identifier_name)) return ta_tree_name_is(lowering, key, name);
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
     if (ta_class_symbol_is(lowering->syntax, &first, TA_GRAMMAR_identifier_name)) return ta_tree_name_is(lowering, &first, name);
     if (!ta_class_symbol_is(lowering->syntax, &first, TA_GRAMMAR_string)) return false;
