@@ -261,6 +261,10 @@ uint32_t argument_slot_count;
 uint16_t live_temporaries[TA_MAX_LOCALS];
 uint32_t live_temporary_count;
 bool free_locals[TA_MAX_LOCALS];
+/* A linked program's start function lowers its modules' top levels one after another: the frame
+ * slots the modules before took, free once they ran, which the next module's lowering starts with. */
+uint16_t module_spare[TA_MAX_LOCALS];
+uint32_t module_spare_count;
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool original_intrinsics, effectful;

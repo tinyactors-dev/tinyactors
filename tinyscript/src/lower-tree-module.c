@@ -666,14 +666,24 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
     ta_tree_widening widening = {0};
     ta_tree_lowering lowering;
     const ta_place entered = *reader;
+    uint32_t first = body->function->parameter_count + body->function->local_count;
     for (;;) {
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
             .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .function = TA_RESOLVE_NONE,
             .text = {compilation->sources[source].text.data, compilation->sources[source].text.length}, .cases = cases,
             .frame_capacity = TA_MODULE_FRAMES, .value_capacity = TA_MODULE_VALUES, .widening = &widening};
+        /* The slots the modules lowered before this one took: their top levels ran to their end
+         * before this one starts, and what outlives them is in globals and cells, not slots. */
+        for (uint32_t i = 0; i < body->module_spare_count && lowering.spare_count < TA_TREE_SPARE; ++i)
+            lowering.spare[lowering.spare_count++] = body->module_spare[i];
         widening.asked = false;
-        if (ta_module_attempt(&lowering, &program, target->script)) return true;
+        if (ta_module_attempt(&lowering, &program, target->script)) {
+            uint32_t end = body->function->parameter_count + body->function->local_count;
+            for (uint32_t slot = first; slot < end && body->module_spare_count < TA_MAX_LOCALS; ++slot)
+                body->module_spare[body->module_spare_count++] = (uint16_t)slot;
+            return true;
+        }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.early) {

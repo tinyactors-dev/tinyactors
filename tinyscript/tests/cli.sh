@@ -70,6 +70,17 @@ test "$("$binary" run tests/slot-reuse.js)" = '1176 1,2,declined 3,30,4,40 12'
 { echo 'function pick(t) { let a = 0;'; i=0; while [ $i -lt 400 ]; do echo "if (t === $i) { const x$i = { k: t }; a += x$i.k; }"; i=$((i + 1)); done
   echo 'return a; }'; echo 'console.log(pick(7), pick(399));'; } > "$scratch/blocks.js"
 test "$("$binary" run "$scratch/blocks.js")" = '7 399'
+# A class's private names take their cells' slots back when the class ends, and a module's slots
+# are the next module's once it ran: 60 classes of five private fields in one module, and two
+# modules of 30 such classes each, fit the start function's frame.
+classes() { i=0; while [ $i -lt "$1" ]; do echo "export class $2$i { #a = 1; #b = 2; #c = 3; #d = 4; #e = $i; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }"; i=$((i + 1)); done; }
+{ classes 60 Order; echo 'export function main() { return new Order0().total() + new Order59().total(); }'; } > "$scratch/private-names.js"
+test "$("$binary" run "$scratch/private-names.js")" = 79
+mkdir -p "$scratch/module-slots"
+classes 30 Order > "$scratch/module-slots/orders.js"
+classes 30 Payment > "$scratch/module-slots/payments.js"
+printf "import { Order29 } from './orders.js';\nimport { Payment29 } from './payments.js';\nexport function main() { return new Order29().total() + new Payment29().total(); }\n" > "$scratch/module-slots/index.js"
+test "$("$binary" run "$scratch/module-slots/index.js")" = 78
 # A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.
 { echo 'function sum(t) {'; i=0; while [ $i -lt 300 ]; do echo "const x$i = t + $i;"; i=$((i + 1)); done
   echo 'return x0 + x299; }'; echo 'console.log(sum(1));'; } > "$scratch/locals.js"
