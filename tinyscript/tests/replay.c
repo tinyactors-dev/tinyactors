@@ -71,14 +71,31 @@ static ta_tinyscript_module *prepare(driver *state)
     for (size_t index = 0; index < data->source_count; ++index)
         state->sources[index] = (ta_tinyscript_source){engine_bytes(data->sources[index].name),
                                                          engine_bytes(data->sources[index].text)};
-    ta_tinyscript_compile_request request = {
-        .sources = state->sources, .source_count = (uint32_t)data->source_count, .entry_source = 0,
-        .workspace = {replay_allocate(COMPILE_BYTES), COMPILE_BYTES, 0},
-    };
-    ta_tinyscript_compile_result compiled = {.image = {replay_allocate(IMAGE_BYTES), IMAGE_BYTES, 0}};
-    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) {
-        diagnose(state, compiled.diagnostic, "compile");
-        return NULL;
+    /* A workspace or an image buffer that ran out is doubled and the compile run again, as the CLI
+     * does, up to 1 GiB each; any other result stands. */
+    size_t workspace = COMPILE_BYTES, image = IMAGE_BYTES;
+    ta_tinyscript_compile_request request;
+    ta_tinyscript_compile_result compiled;
+    for (;;) {
+        request = (ta_tinyscript_compile_request){
+            .sources = state->sources, .source_count = (uint32_t)data->source_count, .entry_source = 0,
+            .workspace = {replay_allocate(workspace), workspace, 0},
+        };
+        compiled = (ta_tinyscript_compile_result){.image = {replay_allocate(image), image, 0}};
+        ta_tinyscript_status status = ta_tinyscript_compile(&request, &compiled);
+        if (status == TA_TINYSCRIPT_OK) break;
+        const char *named = compiled.diagnostic.message;
+        bool output = named != NULL && strstr(named, "output buffer") != NULL;
+        bool exhausted = named != NULL && strstr(named, "workspace") != NULL;
+        if (status != TA_TINYSCRIPT_LIMIT || (!output && !exhausted) ||
+            (output ? image : workspace) >= (size_t)1 << 30) {
+            diagnose(state, compiled.diagnostic, "compile");
+            return NULL;
+        }
+        free(request.workspace.data);
+        free(compiled.image.data);
+        if (output) image *= 2;
+        else workspace *= 2;
     }
     free(request.workspace.data);
     size_t size = compiled.image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */

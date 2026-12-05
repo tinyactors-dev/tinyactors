@@ -250,6 +250,9 @@ bool ta_tree_sloppy_this(const ta_tree_lowering *lowering);
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
 /* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */
 bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering);
+/* A lowering whose IR ran out of the compilation's arena: LIMIT at the node it stopped at (a larger
+ * workspace compiles it), never "not lowered yet". */
+bool ta_tree_exhausted(ta_place *reader, const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *whole);
 
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
  * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */

@@ -623,7 +623,7 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
     uint8_t *stacks = ta_grow_table(arena, (ta_bytes){0}, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_MODULE_VALUES * sizeof(uint32_t));
-    if (stacks == NULL) return false;
+    if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
     lowering->frames = (ta_tree_frame *)stacks;
     lowering->values = (uint32_t *)(stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame));
@@ -686,6 +686,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
+        if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &program);
         if (lowering.early) {
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);

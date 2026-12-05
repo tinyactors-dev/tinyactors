@@ -936,6 +936,16 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     return ta_tree_class_returns(lowering) ? root : 0;
 }
 
+bool ta_tree_exhausted(ta_place *reader, const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *whole)
+{
+    ta_compilation *compilation = reader->compilation;
+    compilation->status = TA_TINYSCRIPT_OK;
+    *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
+    const tinyparse_tree_cursor_storage *at = lowering->has_refused ? &lowering->refused : whole;
+    reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)at);
+    return ta_limit(reader, "compilation workspace exhausted");
+}
+
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
 {
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
@@ -1050,7 +1060,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
     uint8_t *stacks = ta_grow_table(arena, (ta_bytes){0}, TA_TREE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_VALUES * sizeof(uint32_t));
-    if (stacks == NULL) return false;
+    if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
     lowering->frames = (ta_tree_frame *)stacks;
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAMES * sizeof(ta_tree_frame));
@@ -1127,6 +1137,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         if (ta_tree_attempt(&lowering, &declaration)) return true;
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
+        if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &declaration);
         if (lowering.early) { /* An early error, or a refusal with its reason, stands whatever the types. */
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);

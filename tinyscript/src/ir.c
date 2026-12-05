@@ -13,7 +13,7 @@ void ta_ir_end(ta_ir *ir)
 {
     /* Every block the array took lies between the top it left and the top before it began. */
     if (ir->arena != NULL && ir->arena->capacity == ir->top) ir->arena->capacity = ir->saved;
-    *ir = (ta_ir){0};
+    *ir = (ta_ir){.exhausted = ir->exhausted}; /* Kept for the refusal's report (ta_tree_unlowered_at). */
 }
 
 static bool ta_ir_grow(ta_ir *ir)
@@ -34,7 +34,7 @@ uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node)
 {
     if (ir->failed) return 0;
     if (ir->count >= ir->capacity && !ta_ir_grow(ir)) {
-        ir->failed = true;
+        ir->failed = ir->exhausted = true;
         return 0;
     }
     const ta_ir_kind *kind = &ta_ir_kinds[node.kind];
