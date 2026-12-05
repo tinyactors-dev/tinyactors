@@ -494,7 +494,7 @@ the plan, so update both in one commit):
 | p2-type-imports | done (7363b1db) | Type-only imports and declarations erased |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
-| p2-async | todo | Promises, async functions and the job queue |
+| p2-async | done (e689a796) | Promises, async functions and the job queue |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | todo | Classes and errors complete |
