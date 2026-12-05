@@ -85,6 +85,11 @@ typedef struct {
     ta_tinyscript_buffer workspace; /* Scratch. Contents discarded on return. */
     ta_tinyscript_resolve_source resolve; /* Optional. Called for missing named imports. */
     void *resolve_context;
+    /* Files an import may read by name that are not program sources until one is imported: modules,
+     * package.json files. Borrowed for compile. Without resolve, a name neither here nor among the
+     * sources is a missing file (a closed world). */
+    const ta_tinyscript_source *files;
+    uint32_t file_count;
     const ta_tinyscript_script *scripts;
     uint32_t script_count;
     const ta_tinyscript_record_layout *layouts;

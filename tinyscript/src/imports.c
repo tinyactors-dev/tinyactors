@@ -37,8 +37,7 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
 {
     ta_compilation *compilation = reader->compilation;
     ta_bytes folder = source.folder, relative = source.relative;
-    const ta_tinyscript_compile_request *request = compilation->request;
-    if (request->resolve == NULL || !ta_relative_path(relative) ||
+    if (!ta_can_lookup(compilation) || !ta_relative_path(relative) ||
         (folder.length != 0 && !ta_relative_path((ta_bytes){folder.data, folder.length - 1}))) return UINT32_MAX;
     uint8_t *path = NULL;
     if (ta_reserve_sources(compilation, reader->program, compilation->source_count + 1) && folder.length <= SIZE_MAX - relative.length)
@@ -52,7 +51,7 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
     ta_copy(path + folder.length, relative.data, relative.length);
     ta_bytes name = {path, folder.length + relative.length};
     ta_bytes text = {0};
-    ta_tinyscript_status status = request->resolve(request->resolve_context, name, &text);
+    ta_tinyscript_status status = ta_read_file(compilation, name, &text);
     if (status == TA_TINYSCRIPT_INVALID && source.dynamic) return TA_SOURCE_MISSING;
     if (status != TA_TINYSCRIPT_OK || (text.length != 0 && text.data == NULL) || text.length > UINT32_MAX) {
         ta_fail(compilation, status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_INVALID : status,
@@ -181,14 +180,20 @@ const uint8_t ta_compiler_source[] =
 
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */
-static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic);
+static uint32_t ta_subpath_import(const ta_module_reader *reader, ta_specifier specifier, bool dynamic);
 typedef struct { ta_bytes specifier, folder; uint32_t offset; bool dynamic; } ta_bare_request;
 static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_request *bare);
 
 static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
 {
-    ta_bytes path = ta_node_text(reader->tree, specifier);
-    if (ta_node_symbol(specifier) != TA_GRAMMAR_string || path.length < 2) return UINT32_MAX;
+    if (ta_node_symbol(specifier) != TA_GRAMMAR_string) return UINT32_MAX;
+    return ta_import_path(reader, (ta_specifier){ta_node_text(reader->tree, specifier), ta_node_start(specifier)}, dynamic);
+}
+
+uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, bool dynamic)
+{
+    ta_bytes path = specifier.quoted;
+    if (path.length < 2) return UINT32_MAX;
     if (path.length > 2 && path.data[1] == '#') return ta_subpath_import(reader, specifier, dynamic);
     static const struct { const char *specifier, *name; const uint8_t *text; size_t length; } builtins[] = {
         {"tinyscript:host", "tinyscript:host.ts", ta_host_source, sizeof ta_host_source - 1},
@@ -211,7 +216,7 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
     while (parent != 0 && caller.data[parent - 1] != '/')
         --parent;
     if (relative.length != 0 && relative.data[0] != '.' && relative.data[0] != '/')
-        return ta_bare_import(reader, &(ta_bare_request){relative, {caller.data, parent}, ta_node_start(specifier), dynamic});
+        return ta_bare_import(reader, &(ta_bare_request){relative, {caller.data, parent}, specifier.offset, dynamic});
     if (relative.length < 3 || relative.data[0] != '.') return UINT32_MAX;
     for (;;) {
         if (relative.length >= 2 && ta_equal((ta_bytes){relative.data, 2}, ta_text("./"))) {
@@ -224,7 +229,7 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
         } else break;
     }
     if (relative.length == 0 || relative.data == path.data + 1) return UINT32_MAX;
-    ta_source_path wanted = {{caller.data, parent}, relative, ta_node_start(specifier), dynamic};
+    ta_source_path wanted = {{caller.data, parent}, relative, specifier.offset, dynamic};
     bool typescript = caller.length >= 3 && ta_equal((ta_bytes){caller.data + caller.length - 3, 3}, ta_text(".ts"));
     if (typescript) return ta_typescript_specifier(reader, wanted);
     /* A CommonJS module's require, as Node's require resolves a relative path: the file, X.js, X/index.js. */
@@ -634,7 +639,6 @@ typedef struct { ta_bytes folder, below; } ta_package_path;
 static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path path)
 {
     ta_compilation *compilation = reader->compilation;
-    const ta_tinyscript_compile_request *request = compilation->request;
     size_t length = path.folder.length + path.below.length + sizeof "package.json" - 1;
     uint8_t *name = ta_allocate(&compilation->arena, length, 1);
     ta_bytes text = {0};
@@ -645,7 +649,7 @@ static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path 
     ta_copy(name, path.folder.data, path.folder.length);
     ta_copy(name + path.folder.length, path.below.data, path.below.length);
     ta_copy(name + path.folder.length + path.below.length, "package.json", sizeof "package.json" - 1);
-    if (request->resolve(request->resolve_context, (ta_bytes){name, length}, &text) != TA_TINYSCRIPT_OK || !text.data)
+    if (ta_read_file(compilation, (ta_bytes){name, length}, &text) != TA_TINYSCRIPT_OK || !text.data)
         return (ta_bytes){0};
     if (ta_json_text(&compilation->arena, text) != TA_TINYSCRIPT_OK) {
         ta_place place = ta_reader_place(reader, reader->offset);
@@ -679,7 +683,7 @@ static ta_package ta_nearest_package(const ta_module_reader *reader, ta_bytes fo
 static bool ta_module_typed(void *context, uint32_t index)
 {
     const ta_module_reader *reader = context;
-    if (reader->compilation->request->resolve == NULL) return false;
+    if (!ta_can_lookup(reader->compilation)) return false;
     ta_bytes name = reader->compilation->sources[index].name;
     size_t folder = name.length;
     while (folder != 0 && name.data[folder - 1] != '/') --folder;
@@ -757,7 +761,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
     ta_compilation *compilation = reader->compilation;
     ta_place place = ta_reader_place(reader, bare->offset);
     ta_bytes specifier = bare->specifier;
-    if (compilation->request->resolve == NULL) return ta_error(&place, "a package import needs the request's resolver"), UINT32_MAX;
+    if (!ta_can_lookup(compilation)) return ta_error(&place, "a package import needs the request's resolver"), UINT32_MAX;
     for (size_t i = 0; i < specifier.length; ++i) {
         /* An import() of one rejects when it runs, as in a host without Node's modules; code that tries
          * node:crypto and falls back keeps working. */
@@ -839,16 +843,16 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
 }
 
 /* The source a # specifier names, or UINT32_MAX (a refusal reported) or, for an import(), TA_SOURCE_MISSING. */
-static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
+static uint32_t ta_subpath_import(const ta_module_reader *reader, ta_specifier specifier, bool dynamic)
 {
     ta_compilation *compilation = reader->compilation;
-    ta_bytes quoted = ta_node_text(reader->tree, specifier);
+    ta_bytes quoted = specifier.quoted;
     ta_subpath_match match = {.specifier = {quoted.data + 1, quoted.length - 2}};
-    uint32_t offset = ta_node_start(specifier);
+    uint32_t offset = specifier.offset;
     ta_place place = ta_reader_place(reader, offset);
     for (size_t i = 0; i < match.specifier.length; ++i)
         if (match.specifier.data[i] == '\\') return ta_error(&place, "an escaped # specifier is not supported"), UINT32_MAX;
-    if (compilation->request->resolve == NULL) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
+    if (!ta_can_lookup(compilation)) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
     ta_bytes caller = compilation->sources[reader->tree->source].name;
     size_t folder = caller.length;
     while (folder != 0 && caller.data[folder - 1] != '/') --folder;
@@ -2082,3 +2086,64 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
     return NULL;
 }
 
+/* ---- Files by name (d-compile-rounds): the request's resolver or files, and a resumable compile's
+ * answers, which discovery fills round by round through the host protocol ---- */
+
+bool ta_can_lookup(const ta_compilation *compilation)
+{
+    const ta_tinyscript_compile_request *request = compilation->request;
+    return request->resolve != NULL || request->file_count != 0 || compilation->lookup != NULL;
+}
+
+/* The table's entry for the name, or NULL. */
+static ta_lookup_entry *ta_lookup_entry_of(ta_lookup_table *table, ta_bytes name)
+{
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (ta_equal(table->entries[i].name, name)) return &table->entries[i];
+    return NULL;
+}
+
+/* A name the table does not hold, asked: copied into the table's arena. */
+static ta_tinyscript_status ta_lookup_ask(ta_lookup_table *table, ta_bytes name)
+{
+    if (table->count == table->capacity) {
+        uint32_t capacity = table->capacity ? table->capacity * 2 : 16;
+        ta_lookup_entry *grown = ta_allocate(table->arena, capacity * sizeof *grown, _Alignof(ta_lookup_entry));
+        if (grown == NULL) return TA_TINYSCRIPT_LIMIT;
+        if (table->count) ta_copy(grown, table->entries, table->count * sizeof *grown);
+        table->entries = grown;
+        table->capacity = capacity;
+    }
+    uint8_t *copy = ta_allocate(table->arena, name.length ? name.length : 1, 1);
+    if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_copy(copy, name.data, name.length);
+    table->entries[table->count++] = (ta_lookup_entry){.name = {copy, name.length}, .state = TA_LOOKUP_ASKED};
+    return TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text)
+{
+    const ta_tinyscript_compile_request *request = compilation->request;
+    if (request->resolve != NULL) return request->resolve(request->resolve_context, name, text);
+    for (uint32_t i = 0; i < request->file_count; ++i) {
+        if (!ta_equal(request->files[i].name, name)) continue;
+        *text = request->files[i].text;
+        return TA_TINYSCRIPT_OK;
+    }
+    ta_lookup_table *table = compilation->lookup;
+    if (table == NULL) return TA_TINYSCRIPT_INVALID;
+    ta_lookup_entry *entry = ta_lookup_entry_of(table, name);
+    if (entry != NULL && entry->state == TA_LOOKUP_FOUND) {
+        *text = entry->text;
+        return TA_TINYSCRIPT_OK;
+    }
+    if (entry != NULL && entry->state == TA_LOOKUP_MISSING) return TA_TINYSCRIPT_INVALID;
+    if (!table->recording) return TA_TINYSCRIPT_INVALID;
+    /* Asked now, or asked before and not answered yet: the resolution that wanted it is blocked. */
+    table->blocked = true;
+    if (entry == NULL) {
+        ta_tinyscript_status status = ta_lookup_ask(table, name);
+        if (status != TA_TINYSCRIPT_OK) return status;
+    }
+    return TA_TINYSCRIPT_INVALID;
+}

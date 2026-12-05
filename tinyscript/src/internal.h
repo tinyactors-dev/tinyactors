@@ -169,10 +169,27 @@ typedef struct ta_source_shift {
     uint32_t source, shift;
 } ta_source_shift;
 
+/* A file a compile looked up by name (d-compile-rounds): its text, missing, or asked of the host
+ * and not answered yet. */
+enum { TA_LOOKUP_FOUND, TA_LOOKUP_MISSING, TA_LOOKUP_ASKED };
+typedef struct { ta_bytes name, text; uint8_t state; } ta_lookup_entry;
+
+/* The answers a resumable compile has (discovery.c). While discovery records, a name the table does
+ * not hold is added as asked and the lookup is blocked: it answers "missing" to its caller, and
+ * blocked tells discovery to take nothing from that resolution. */
+typedef struct {
+    ta_lookup_entry *entries;
+    uint32_t count, capacity;
+    ta_arena *arena; /* Where new entries and their names go. */
+    bool recording;
+    bool blocked;
+} ta_lookup_table;
+
 typedef struct {
     const ta_tinyscript_compile_request *request;
     ta_tinyscript_source *sources;
     ta_source_shift *shifts;
+    ta_lookup_table *lookup; /* A resumable compile's answers, or NULL. */
     uint32_t source_count, supplied_arguments;
     ta_tinyscript_diagnostic *diagnostic;
     ta_arena arena;
@@ -412,6 +429,12 @@ void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
 /* The bytes a wrapper put before a source's original text; 0 for a source as given. */
 uint32_t ta_source_shift_of(const ta_compilation *compilation, uint32_t source);
+/* A file by name, as the request's resolver, its files or the lookup table answer: OK with its text,
+ * INVALID for a missing file (or one asked of the host, the table blocked), LIMIT when the table
+ * has no room. */
+ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text);
+/* Whether the compile can look a file up by name at all. */
+bool ta_can_lookup(const ta_compilation *compilation);
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic);
 /* A source while its parse is alive: its tree, its text and index, and its facts. */

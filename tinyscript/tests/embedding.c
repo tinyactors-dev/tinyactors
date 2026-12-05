@@ -2211,6 +2211,55 @@ static int structured_slots(regions memory)
             ta_equal((ta_bytes){deep,sizeof deep}, (ta_bytes){copy,nested.length}), "512 nested CBOR arrays use bounded caller scratch");
 }
 
+/* A compile request's files (d-compile-rounds): without a resolver, an import reads them by name
+ * and a name they do not hold is missing (a closed world). Here an extensionless TypeScript import
+ * finds tax.js after tax.ts is missing, a package resolves through node_modules/ and its
+ * package.json, and an import() of a module the files lack rejects when it runs. */
+static int request_files(regions memory)
+{
+    static const char main_text[] =
+        "import { rate } from './tax';\n"
+        "import { format } from 'receipts';\n"
+        "export async function main(): Promise<string> {\n"
+        "  let missing = 'loaded';\n"
+        "  try { await import('./absent.js'); } catch (e) { missing = 'rejected'; }\n"
+        "  return format(100 * rate) + ' ' + missing;\n"
+        "}\n";
+    const ta_tinyscript_source sources[] = {{ta_text("main.ts"), ta_text(main_text)}};
+    const ta_tinyscript_source files[] = {
+        {ta_text("tax.js"), ta_text("export const rate = 0.25;")},
+        {ta_text("node_modules/receipts/package.json"), ta_text("{\"name\": \"receipts\", \"type\": \"module\", \"exports\": \"./index.js\"}")},
+        {ta_text("node_modules/receipts/index.js"), ta_text("export function format(n) { return n.toFixed(2) + ' EUR'; }")},
+    };
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .files = files, .file_count = 3,
+    };
+    /* The async main links the promise driver: an image and module larger than the suite's buffers. */
+    enum { FILES_IMAGE_BYTES = 1 << 20, FILES_MODULE_BYTES = 4 << 20 };
+    static uint8_t image[FILES_IMAGE_BYTES], module[FILES_MODULE_BYTES];
+    ta_tinyscript_compile_result compiled = {.image = {image, sizeof image, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with the request's files")) return 0;
+    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module, sizeof module, 0}};
+    ta_tinyscript_prepare_result prepared;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(),
+                   .module = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE, "run the program the files make")) return 0;
+    uint8_t storage[256], text[64];
+    ta_tinyscript_buffer buffer = {storage, sizeof storage, 0}, utf8 = {text, sizeof text, 0};
+    ta_tinyscript_settled settled;
+    int ok = check(ta_tinyscript_read_settled(realm, &buffer, &settled) == TA_TINYSCRIPT_OK &&
+                   settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED && settled.value.kind == TA_TINYSCRIPT_STRING_VALUE &&
+                   ta_tinyscript_encode_utf8(settled.value.bytes, &utf8) == TA_TINYSCRIPT_OK &&
+                   ta_equal((ta_bytes){utf8.data, utf8.length}, ta_text("25.00 EUR rejected")),
+                   "imports read the request's files, and a name they lack is missing");
+    ta_tinyscript_close_realm(realm);
+    return ok;
+}
+
 static int host_request(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/host-request.ts");
@@ -3297,7 +3346,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

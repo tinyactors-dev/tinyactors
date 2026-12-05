@@ -393,6 +393,11 @@ bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32
 /* A module's statement read from its node: the tree, the program and the statement. */
 /* offset: the statement's start, where a refusal without a node of its own points. */
 typedef struct { ta_compilation *compilation; const ta_source_tree *tree; ta_program *program; uint32_t offset; } ta_module_reader;
+/* A module specifier as written, its quotes included, and where it is. */
+typedef struct { ta_bytes quoted; uint32_t offset; } ta_specifier;
+/* The source a specifier names (an import()'s when dynamic): its index, TA_SOURCE_MISSING, or
+ * UINT32_MAX with a refusal reported (imports.c). */
+uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, bool dynamic);
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
 /* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
