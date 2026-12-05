@@ -988,7 +988,7 @@ static void ta_visit_private(ta_resolve_walk *walk, const ta_node_view *view)
 static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
 {
     ta_resolved_source *out = walk->out;
-    uint32_t binding = ta_lookup(walk, ta_text("undefined"));
+    uint32_t binding = ta_lookup(walk, ta_text("undefined"), view->start);
     if (binding == TA_RESOLVE_NONE) return;
     out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
     if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
