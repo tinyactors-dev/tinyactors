@@ -42,6 +42,12 @@ let $plan-rows := $packets ! string-join((@id, @status, string(@landed)), ' ')
 let $tiers := doc('spec/tiers.xml')/tiers
 let $tier-keys := $tiers/feature/@key ! string(.)
 let $cases := $root/architecture-cases/case/@name ! string(.)
+(: The id blocks (d-id-blocks): each table's ids in use, and its blocks. :)
+let $blocks := $plan/id-blocks/block
+let $table-ids := map {
+  "native-abi": $native-abi/@id ! xs:integer(.),
+  "intrinsic": $intrinsics/@id ! xs:integer(.),
+  "opcode": $instructions/@code ! xs:integer(.) }
 return
   if (count($keys) != count(distinct-values($keys))) then error((), 'Duplicate feature')
   else if (empty($paths) or
@@ -188,4 +194,17 @@ return
     then error((), 'spec/tiers.xml is stale: run mise run census (features differ: ' || string-join(($keys[not(. = $tier-keys)], $tier-keys[not(. = $keys)]), ', ') || ')')
   else if (exists($tiers/(feature | member)[@tier != (if (xs:integer(@everyday-projects) ge xs:integer($tiers/@everyday-projects)) then 'everyday' else 'complete')]))
     then error((), 'A tier in spec/tiers.xml differs from the census rule')
+  else if (some $b in $blocks satisfies xs:integer($b/@first) gt xs:integer($b/@last) or
+           (some $c in $blocks satisfies not($b is $c) and $b/@table = $c/@table and
+              xs:integer($b/@first) le xs:integer($c/@last) and xs:integer($c/@first) le xs:integer($b/@last)))
+    then error((), 'Two id blocks of one table overlap, or a block ends before it starts')
+  else if (some $table in map:keys($table-ids) satisfies
+             (some $id in $table-ids($table) satisfies
+                not(some $b in $blocks[@table = $table] satisfies $id ge xs:integer($b/@first) and $id le xs:integer($b/@last))))
+    then error((), 'An id in use lies in no block of its table: ' || string-join(
+           for $table in map:keys($table-ids), $id in $table-ids($table)
+           where not(some $b in $blocks[@table = $table] satisfies $id ge xs:integer($b/@first) and $id le xs:integer($b/@last))
+           return $table || ' ' || $id, ', '))
+  else if (exists($blocks[not(@packet = ($packet-ids, 'shared'))]))
+    then error((), 'An id block names an unknown packet: ' || string-join($blocks[not(@packet = ($packet-ids, 'shared'))]/@packet, ', '))
   else 'Tinyscript specification valid'

@@ -1,13 +1,15 @@
 #!/usr/bin/env ruby
-#MISE description="Where the plan stands: status (default), next, or show PACKET"
-#USAGE arg "[action]" default="status"
-#USAGE arg "[packet]"
+#MISE description="Where the plan stands: status (default), next, show PACKET, or ids (the id blocks)"
+#USAGE arg "[action]" default="status" help="status, next, show or ids"
+#USAGE arg "[packet]" help="the packet show names"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
 
 action = ARGV[0] || 'status'
 packet = ARGV[1]
 arguments = ["--context-item=#{Tinyscript::ROOT.join('spec/tinyscript.xml')}", "--param=action=#{action}"]
 arguments << "--param=packet=#{packet}" if packet
-system(Tinyscript.sxml, 'xquery', *arguments, Tinyscript::ROOT.join('spec/plan.xq').to_s) || exit(1)
+sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
+system(sxml, 'xquery', *arguments, Tinyscript::ROOT.join('spec/plan.xq').to_s) || exit(1)
