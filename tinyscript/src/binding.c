@@ -137,7 +137,13 @@ static bool ta_module_variables(const ta_module_reader *reader, const ta_syntax_
 {
     bool hoisted = ta_node_symbol(node) == TA_GRAMMAR_variable_declaration;
     ta_syntax_node first = *node;
-    bool constant = ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_const;
+    bool leading = ta_node_first(&first);
+    /* using and await using: their disposal at the end of the module is not built. */
+    if (leading && (ta_node_symbol(&first) == TA_GRAMMAR_kw_using || ta_node_symbol(&first) == TA_GRAMMAR_kw_await)) {
+        ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(node));
+        return ta_error(&place, "using and await using declarations are not supported");
+    }
+    bool constant = leading && ta_node_symbol(&first) == TA_GRAMMAR_kw_const;
     return ta_module_declaration(reader, node, (ta_declaration_flags){!constant, exported, hoisted});
 }
 
