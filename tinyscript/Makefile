@@ -11,9 +11,10 @@ CPPFLAGS += -Iinclude -Isrc -I$(BUILD) -I../tinyparse/include
 PARSE_SRC := $(filter-out ../tinyparse/src/cli.c,$(wildcard ../tinyparse/src/*.c))
 PARSE_OBJ := $(patsubst ../tinyparse/src/%.c,$(BUILD)/parse/%.o,$(PARSE_SRC))
 OBJ := $(patsubst src/%.c,$(BUILD)/%.o,$(wildcard src/*.c))
-JAVASCRIPT_GRAMMAR := grammar/javascript.scm
-TYPESCRIPT_GRAMMAR := grammar/typescript-base.scm
-# What generate-parser reads for TypeScript: JavaScript's grammar, which it extends, then its own.
+JAVASCRIPT_GRAMMAR := ../tinyparse/grammars/std/javascript/grammar.scm
+TYPESCRIPT_GRAMMAR := ../tinyparse/grammars/std/typescript/grammar.scm
+# What generate-parser reads for TypeScript: tinyparse's std.javascript and std.typescript, then
+# Tinyscript's extension (grammar/typescript.scm says why it is not upstream).
 TYPESCRIPT_GRAMMARS := $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm
 PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 

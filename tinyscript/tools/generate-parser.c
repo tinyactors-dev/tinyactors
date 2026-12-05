@@ -101,7 +101,7 @@ static int generate(compiled_grammar compiled, tinyparse_string grammar_source, 
     return good;
 }
 
-/* generate-parser [--node-types | --names] javascript.scm [typescript-base.scm typescript.scm] */
+/* generate-parser [--node-types | --names] javascript.scm [typescript.scm extension.scm] */
 int main(int count, char **arguments)
 {
     output_kind kind = OUTPUT_PARSER;
