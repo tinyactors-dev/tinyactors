@@ -644,6 +644,9 @@ if "$binary" disassemble "$scratch/build/await-names.wasm" | grep -q promise_ope
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0
+# Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).
+"$binary" run tests/collection-iterables.js > "$scratch/collection-iterables.out"
+cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
 test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0

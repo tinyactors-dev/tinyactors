@@ -416,6 +416,17 @@ typedef struct {
     uint32_t site;
 } ta_tree_spread_request;
 uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request *request);
+/* new Map(x), new Set(x), new WeakMap(x), new WeakSet(x) (lower-tree-pattern.c): fast, the native
+ * constructor's call, when x is nullish, an array, a collection of the kind or (a Set's) a string;
+ * else a new collection, each value x's iterator gives added in order (a Map's an entry: an object
+ * read at 0 and 1), the iterator closed when an add throws. A dynamic value, or 0. */
+typedef struct {
+    uint32_t source; /* The local holding x, tagged. */
+    uint32_t fast; /* The IR of the native constructor's call with x. */
+    uint32_t site;
+    uint8_t kind; /* TA_MAP, TA_SET, TA_WEAK_MAP or TA_WEAK_SET */
+} ta_tree_collection_request;
+uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_collection_request *request);
 
 /* A call or a construction whose arguments spread (13.3.8.1 ArgumentListEvaluation): the
  * operands before the arguments (the receiver and the callee, or new.target and the constructor)
