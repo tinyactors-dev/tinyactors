@@ -200,6 +200,14 @@ static bool ta_tree_refuse(ta_tree_lowering *lowering, const tinyparse_tree_curs
     return false;
 }
 
+bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name)
+{
+    if (name->kind != TA_TREE_NAME_LOCAL) return false;
+    for (uint32_t i = 0; i < lowering->local_count; ++i)
+        if (lowering->locals[i].slot == name->index && !lowering->locals[i].cell) return ta_tree_widen(lowering, lowering->locals[i].binding);
+    return false;
+}
+
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
 {
     if (lowering->early == NULL) {
