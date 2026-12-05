@@ -17,7 +17,7 @@ enum {
     IMAGE_SPACE = 512 * 1024,
     PREPARED_SPACE = IMAGE_SPACE + 96 * 1024, /* and the image heap, built at prepare */
     REALM_SPACE = 512 * 1024,                 /* a realm's ceiling, and the CBOR exchange's scratch */
-    EXECUTOR_SPACE = 256 * 1024,
+    EXECUTOR_SPACE = 384 * 1024,
     COMPILE_SPACE = 16 * 1024 * 1024,
     FUEL = 1000000,                           /* instructions per call of an export */
     JOB_RUNS = 4,                             /* runs of queued promise jobs per stable point */

@@ -266,3 +266,43 @@ uint32_t ta_frame_local(ta_function *fn, uint8_t type)
     fn->local_types[fn->local_count++] = type;
     return slot;
 }
+
+uint32_t ta_temporary_local(ta_body *body, uint8_t type)
+{
+    return ta_temporary_run(body, &type, 1);
+}
+
+uint32_t ta_temporary_run(ta_body *body, const uint8_t *types, uint32_t count)
+{
+    ta_function *fn = body->function;
+    uint32_t first = fn->parameter_count, top = fn->parameter_count + fn->local_count, taken = 0;
+    /* The first run of free slots of these types; else the rest of the run at the frame's end. */
+    for (; first < top; ++first) {
+        for (taken = 0; taken < count && first + taken < top; ++taken)
+            if (!body->free_locals[first + taken] || fn->local_types[first + taken - fn->parameter_count] != types[taken]) break;
+        if (taken == count || first + taken == top) break;
+    }
+    if (first + count > TA_MAX_LOCALS) return UINT32_MAX;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t slot = first + i;
+        if (i < taken) body->free_locals[slot] = false;
+        else if (ta_frame_local(fn, types[i]) != slot) return UINT32_MAX;
+        body->live_temporaries[body->live_temporary_count++] = (uint16_t)slot;
+    }
+    return first;
+}
+
+void ta_release_temporaries(ta_body *body, uint32_t count)
+{
+    uint32_t top = body->function->parameter_count + body->function->local_count;
+    while (body->live_temporary_count > count) {
+        uint16_t slot = body->live_temporaries[--body->live_temporary_count];
+        if (slot < top) body->free_locals[slot] = true;
+    }
+}
+
+void ta_keep_local(ta_body *body, uint32_t slot)
+{
+    for (uint32_t i = 0; i < body->live_temporary_count; ++i)
+        if (body->live_temporaries[i] == slot) body->live_temporaries[i] = UINT16_MAX;
+}

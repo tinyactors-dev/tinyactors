@@ -278,8 +278,13 @@ typedef struct {
     ta_loop *loop;
     uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
-    uint8_t argument_slots[TA_MAX_LOCALS];
-    uint32_t argument_slot_count;
+uint16_t argument_slots[TA_MAX_LOCALS];
+uint32_t argument_slot_count;
+/* Temporaries that end with their statement (ta_temporary_local): the live ones, newest last
+ * (UINT16_MAX for one a binding kept), and the frame slots free to be taken again. */
+uint16_t live_temporaries[TA_MAX_LOCALS];
+uint32_t live_temporary_count;
+bool free_locals[TA_MAX_LOCALS];
     ta_binding bindings[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool saw_return;
@@ -339,6 +344,7 @@ typedef struct {
     uint32_t local_count;
     uint32_t temporary_slots[4];
     uint32_t argument_slot_count;
+    uint32_t live_temporary_count;
     bool input_memory;
     bool export_memory;
 } ta_emission_mark;
@@ -533,7 +539,7 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
 bool ta_lowered_builtin(const ta_reader *reader);
 /* The arguments of a guarded static call, spilled to locals, and its guard (ta_operator.static_guard). */
 typedef struct {
-    const uint8_t *slots;
+    const uint16_t *slots;
     uint32_t count;
     uint32_t guard;
 } ta_static_arguments;
@@ -686,6 +692,15 @@ void ta_version_intrinsic_kernel(ta_reader *reader, ta_body *generic, size_t sta
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
 bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry);
 uint32_t ta_frame_local(ta_function *fn, uint8_t type);
+/* A frame local that lives until the statement taking it ends, when ta_statements releases it
+ * for the next temporary of its type (d-frame-locals). Its caller writes it before reading it:
+ * a reused slot holds an earlier statement's value. */
+uint32_t ta_temporary_local(ta_body *body, uint8_t type);
+/* count temporaries in consecutive slots, of types[0] onwards: the first slot, or UINT32_MAX. */
+uint32_t ta_temporary_run(ta_body *body, const uint8_t *types, uint32_t count);
+/* Releases the temporaries taken after the first count; ta_keep_local exempts one a binding took. */
+void ta_release_temporaries(ta_body *body, uint32_t count);
+void ta_keep_local(ta_body *body, uint32_t slot);
 
 /* lower-protocol.c */
 bool ta_build_descriptor_driver(ta_program *program);

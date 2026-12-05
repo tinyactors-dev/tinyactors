@@ -294,6 +294,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .positions = program->positions, .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
+        .live_temporary_count = body->live_temporary_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
         .input_memory = program->input_memory, .export_memory = program->export_memory,
@@ -368,8 +369,11 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     }
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
-    body->function->local_count = mark->local_count;
-    ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
+ta_release_temporaries(body, mark->live_temporary_count);
+for (uint32_t slot = body->function->parameter_count + mark->local_count;
+     slot < body->function->parameter_count + body->function->local_count; ++slot) body->free_locals[slot] = false;
+body->function->local_count = mark->local_count;
+ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
     body->argument_slot_count = mark->argument_slot_count;
     while (program->layouts != mark->layouts) {
         const ta_image_layout *retired = program->layouts;
@@ -390,7 +394,7 @@ void ta_emit_type_name(ta_writer *writer, unsigned name)
 static bool ta_emit_instanceof(ta_reader *reader, ta_body *body)
 {
     if (!ta_argument_locals(reader, body, 3)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[1]);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[0]);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
@@ -422,7 +426,7 @@ bool ta_super_reflect(ta_reader *r, ta_body *body, bool write, bool keep_referen
 {
     uint32_t count = write ? 4u : 3u;
     if (!ta_argument_locals(r, body, count)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     for (uint32_t i = count; i; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
     if (keep_reference) for (uint32_t i = 0; i < 3; ++i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[i]);
     if (write) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[3]);

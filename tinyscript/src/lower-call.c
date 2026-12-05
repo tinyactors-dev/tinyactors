@@ -35,7 +35,7 @@ static bool ta_local_arguments(ta_bytes code, ta_arguments *arguments)
     size_t position = 0;
     for (uint32_t index = 0; index < arguments->count; ++index) {
         if (code.length - position < 2 || code.data[position++] != TA_OP_LOCAL_GET ||
-            code.data[position] >= TA_MAX_LOCALS)
+            code.data[position] >= 0x80) /* A one-byte LEB128 index; a longer one takes the general path. */
             return false;
         arguments->slots[index] = code.data[position++];
     }
@@ -318,7 +318,7 @@ static bool ta_private_call(ta_body *body, ta_expression *expr, ta_operator call
 static bool ta_apply_callback(ta_reader *reader, ta_body *body, bool construct, uint32_t argc)
 {
     if (!ta_argument_locals(reader, body, 3)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     for (unsigned i = 3; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
     uint32_t receiver = construct ? (argc >= 3 ? slots[2] : slots[0]) : slots[1];
     uint32_t list = construct ? slots[1] : slots[2];
@@ -498,7 +498,7 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
             for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
         /* A guarded static call (d-patched-builtins): the arguments wait in locals while the guard
          * picks the lowered arm or a generic call of the live property. */
-        uint8_t spilled[4];
+        uint16_t spilled[4];
         unsigned passed = argc < marker.opcode ? argc : marker.opcode;
         if (marker.static_guard) {
             if (marker.opcode > sizeof spilled || passed > body->program->arity)
