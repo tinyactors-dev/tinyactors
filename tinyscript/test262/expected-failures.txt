@@ -1341,7 +1341,7 @@ built-ins/Boolean/S9.2_A1_T1.js
 built-ins/Boolean/S9.2_A6_T1.js
 built-ins/Boolean/proto-from-ctor-realm.js
 
-# built-ins/DataView: 274 failing (runtime-error 274); most often uncaught exception: ReferenceError: Identifier is not defined
+# built-ins/DataView: 255 failing (runtime-error 255); most often uncaught exception: ReferenceError: Identifier is not defined
 built-ins/DataView/buffer-does-not-have-arraybuffer-data-throws-sab.js
 built-ins/DataView/buffer-reference-sab.js
 built-ins/DataView/byteoffset-is-negative-throws-sab.js
@@ -1414,18 +1414,8 @@ built-ins/DataView/prototype/getBigUint64/toindex-byteoffset.js
 built-ins/DataView/prototype/getFloat16/detached-buffer-after-toindex-byteoffset.js
 built-ins/DataView/prototype/getFloat16/detached-buffer-before-outofrange-byteoffset.js
 built-ins/DataView/prototype/getFloat16/detached-buffer.js
-built-ins/DataView/prototype/getFloat16/index-is-out-of-range.js
-built-ins/DataView/prototype/getFloat16/minus-zero.js
-built-ins/DataView/prototype/getFloat16/negative-byteoffset-throws.js
 built-ins/DataView/prototype/getFloat16/resizable-buffer.js
-built-ins/DataView/prototype/getFloat16/return-abrupt-from-tonumber-byteoffset-symbol.js
 built-ins/DataView/prototype/getFloat16/return-abrupt-from-tonumber-byteoffset.js
-built-ins/DataView/prototype/getFloat16/return-infinity.js
-built-ins/DataView/prototype/getFloat16/return-nan.js
-built-ins/DataView/prototype/getFloat16/return-value-clean-arraybuffer.js
-built-ins/DataView/prototype/getFloat16/return-values-custom-offset.js
-built-ins/DataView/prototype/getFloat16/return-values.js
-built-ins/DataView/prototype/getFloat16/to-boolean-littleendian.js
 built-ins/DataView/prototype/getFloat16/toindex-byteoffset.js
 built-ins/DataView/prototype/getFloat32/detached-buffer-after-toindex-byteoffset.js
 built-ins/DataView/prototype/getFloat32/detached-buffer-before-outofrange-byteoffset.js
@@ -1511,19 +1501,10 @@ built-ins/DataView/prototype/setFloat16/detached-buffer-after-toindex-byteoffset
 built-ins/DataView/prototype/setFloat16/detached-buffer-before-outofrange-byteoffset.js
 built-ins/DataView/prototype/setFloat16/detached-buffer.js
 built-ins/DataView/prototype/setFloat16/immutable-buffer.js
-built-ins/DataView/prototype/setFloat16/index-check-before-value-conversion.js
-built-ins/DataView/prototype/setFloat16/index-is-out-of-range.js
-built-ins/DataView/prototype/setFloat16/negative-byteoffset-throws.js
-built-ins/DataView/prototype/setFloat16/no-value-arg.js
 built-ins/DataView/prototype/setFloat16/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setFloat16/resizable-buffer.js
-built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-byteoffset-symbol.js
 built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-byteoffset.js
-built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-value-symbol.js
 built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-value.js
-built-ins/DataView/prototype/setFloat16/set-values-little-endian-order.js
-built-ins/DataView/prototype/setFloat16/set-values-return-undefined.js
-built-ins/DataView/prototype/setFloat16/to-boolean-littleendian.js
 built-ins/DataView/prototype/setFloat16/toindex-byteoffset.js
 built-ins/DataView/prototype/setFloat32/detached-buffer-after-number-value.js
 built-ins/DataView/prototype/setFloat32/detached-buffer-after-toindex-byteoffset.js

@@ -147,9 +147,9 @@ test "$("$binary" run tests/generators.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.
 test "$("$binary" run tests/planned-globals.js)" = 0
-echo 'export function main() { try { Float16Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
+echo 'export function main() { try { BigUint64Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
 if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
-grep -qx 'tinyscript: unsupported runtime operation: Float16Array' "$scratch/error"
+grep -qx 'tinyscript: unsupported runtime operation: BigUint64Array' "$scratch/error"
 # Promise jobs run after main returns, in the order a V8 run of the same program gives.
 test "$("$binary" run tests/promises.js)" = 'start
 identity true [object Promise]

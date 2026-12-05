@@ -16,11 +16,11 @@ static const uint16_t ta_element_constructors[TA_ELEMENT_COUNT] = {
     [TA_ELEMENT_UINT8CLAMPED] = TA_NATIVE_GLOBAL_UINT8CLAMPEDARRAY, [TA_ELEMENT_INT16] = TA_NATIVE_GLOBAL_INT16ARRAY,
     [TA_ELEMENT_UINT16] = TA_NATIVE_GLOBAL_UINT16ARRAY, [TA_ELEMENT_INT32] = TA_NATIVE_GLOBAL_INT32ARRAY,
     [TA_ELEMENT_UINT32] = TA_NATIVE_GLOBAL_UINT32ARRAY, [TA_ELEMENT_FLOAT32] = TA_NATIVE_GLOBAL_FLOAT32ARRAY,
-    [TA_ELEMENT_FLOAT64] = TA_NATIVE_GLOBAL_FLOAT64ARRAY,
+    [TA_ELEMENT_FLOAT64] = TA_NATIVE_GLOBAL_FLOAT64ARRAY, [TA_ELEMENT_FLOAT16] = TA_NATIVE_GLOBAL_FLOAT16ARRAY,
 };
 static const char *const ta_element_names[TA_ELEMENT_COUNT] = {
     "Uint8Array", "Int8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array",
-    "Float32Array", "Float64Array",
+    "Float32Array", "Float64Array", "Float16Array",
 };
 
 int ta_typedarray_type(uint32_t native)
@@ -104,6 +104,18 @@ static uint64_t ta_clamp(double number)
     return (uint64_t)floor % 2 ? (uint64_t)floor + 1 : (uint64_t)floor;
 }
 
+/* The binary16 bits of a Number, rounded to nearest, ties to even (ta_round_f16). */
+static uint64_t ta_half_bits(double number)
+{
+    union { double value; uint64_t bits; } rounded = {ta_round_f16(number)};
+    uint64_t sign = rounded.bits >> 48 & 0x8000;
+    rounded.bits &= ~(UINT64_C(1) << 63);
+    if (rounded.value != rounded.value) return 0x7e00;
+    if (rounded.value > 65504) return sign | 0x7c00;
+    if (rounded.value < 0x1p-14) return sign | (uint64_t)(rounded.value * 0x1p24);
+    return sign | ((rounded.bits >> 52) - 1023 + 15) << 10 | (rounded.bits >> 42 & 0x3ff);
+}
+
 /* SetValueInBuffer (25.1.3.17) of a Number, little-endian. */
 static void ta_element_store(uint8_t *at, uint8_t type, double number)
 {
@@ -115,7 +127,7 @@ static void ta_element_store(uint8_t *at, uint8_t type, double number)
     } else if (type == TA_ELEMENT_FLOAT32) {
         union { float value; uint32_t bits; } pun = {(float)number};
         bits = pun.bits;
-    } else bits = type == TA_ELEMENT_UINT8CLAMPED ? ta_clamp(number) : ta_modular(number, size);
+    } else if (type == TA_ELEMENT_FLOAT16) bits = ta_half_bits(number); else bits = type == TA_ELEMENT_UINT8CLAMPED ? ta_clamp(number) : ta_modular(number, size);
     for (size_t index = 0; index < size; ++index, bits >>= 8) at[index] = (uint8_t)bits;
 }
 
@@ -979,8 +991,8 @@ bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_ca
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
-/* Each get and set method's element type, and whether it stores; the BigInt and Float16 accessors
- * are not built (-1). */
+/* Each get and set method's element type, and whether it stores; the BigInt accessors are not
+ * built (-1). */
 static int ta_view_access(uint32_t id, bool *store)
 {
     static const struct { uint16_t id; int8_t type; } access[] = {
@@ -988,6 +1000,7 @@ static int ta_view_access(uint32_t id, bool *store)
         {TA_NATIVE_PROTO_DATAVIEW_GETINT16, TA_ELEMENT_INT16}, {TA_NATIVE_PROTO_DATAVIEW_GETUINT16, TA_ELEMENT_UINT16},
         {TA_NATIVE_PROTO_DATAVIEW_GETINT32, TA_ELEMENT_INT32}, {TA_NATIVE_PROTO_DATAVIEW_GETUINT32, TA_ELEMENT_UINT32},
         {TA_NATIVE_PROTO_DATAVIEW_GETFLOAT32, TA_ELEMENT_FLOAT32}, {TA_NATIVE_PROTO_DATAVIEW_GETFLOAT64, TA_ELEMENT_FLOAT64},
+        {TA_NATIVE_PROTO_DATAVIEW_GETFLOAT16, TA_ELEMENT_FLOAT16}, {TA_NATIVE_PROTO_DATAVIEW_SETFLOAT16, TA_ELEMENT_FLOAT16},
         {TA_NATIVE_PROTO_DATAVIEW_SETINT8, TA_ELEMENT_INT8}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT8, TA_ELEMENT_UINT8},
         {TA_NATIVE_PROTO_DATAVIEW_SETINT16, TA_ELEMENT_INT16}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT16, TA_ELEMENT_UINT16},
         {TA_NATIVE_PROTO_DATAVIEW_SETINT32, TA_ELEMENT_INT32}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT32, TA_ELEMENT_UINT32},
@@ -1013,7 +1026,7 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
 {
     bool store;
     int type = ta_view_access(call->id, &store);
-    if (type < 0) return ta_unsupported(state, "DataView's BigInt and Float16 accessors (not built yet)");
+    if (type < 0) return ta_unsupported(state, "DataView's BigInt accessors (not built yet)");
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
     double index, number = 0;

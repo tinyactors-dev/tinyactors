@@ -41,6 +41,8 @@ export function main() {
   if (thrown !== "RangeErrorRangeErrorRangeErrorTypeError") return 10;
   if (view.getUint8("1") !== 255 || view.getUint8(1.9) !== 255 || view.getUint8() !== 200 || view.setUint8(0, 1) !== undefined) return 11;
   if (view.getInt16(2, 1) !== view.getInt16(2, true) || view.getInt16(2, "") !== view.getInt16(2)) return 12;
+  view.setFloat16(14, -2.5);
+  if (view.getUint16(14) !== 0xc100 || view.getFloat16(14) !== -2.5 || view.getFloat16(14, true) !== new Float16Array(buffer, 14, 1)[0]) return 14;
   // A subclass.
   class Reader extends DataView {
     first() { return this.getUint8(0); }

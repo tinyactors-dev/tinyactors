@@ -70,5 +70,9 @@ export function main() {
   c[2] = 1;
   if (c.join() !== "255,0" || c[2] !== undefined || Object.keys(new Float32Array(3)).length !== 3 || [...new Int32Array([4, 5]).entries()].join(";") !== "0,4;1,5") return 21;
   if (JSON.stringify(Object.entries(new Int16Array([-1, 2]))) !== '[["0",-1],["1",2]]' || [...new Float64Array([0.5, 1])].join() !== "0.5,1") return 22;
+  // Float16Array: binary16, rounded to nearest, ties to even.
+  const h = new Float16Array([1.5, 65504, 65520, 1e-8, 5.960464477539063e-8, 0.1, -0, NaN, 1 + 2 ** -11, 1 + 3 * 2 ** -11]);
+  if (h.join() !== "1.5,65504,Infinity,0,5.960464477539063e-8,0.0999755859375,0,NaN,1,1.001953125" || !Object.is(h[6], -0) ||
+      Float16Array.BYTES_PER_ELEMENT !== 2 || new Uint16Array(h.buffer)[0] !== 0x3e00 || new Uint16Array(h.buffer)[1] !== 0x7bff) return 23;
   return 0;
 }
