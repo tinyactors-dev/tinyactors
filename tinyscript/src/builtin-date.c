@@ -509,7 +509,8 @@ bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta
 bool ta_date_primitive(ta_tinyscript_executor *state, const ta_record *record, uint32_t method, ta_binary64 *result)
 {
     const ta_boxed_record *date = ta_date_record(state, ta_pack_value(TA_RECORD, record->identity));
-    if (!date) return false;
+    /* thisTimeValue (21.4.4.41, 21.4.4.44): an object that only inherits Date.prototype is no Date. */
+    if (!date) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a Date object.");
     double time = date->primitive.number;
     if (method == TA_NATIVE_PROTO_DATE_VALUEOF) {
         *result = ta_pack_value(TA_NUMBER, time);

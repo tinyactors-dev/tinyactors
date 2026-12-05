@@ -60,5 +60,16 @@ export function main() {
   const now = new Date();
   if (typeof now.getTime() !== "number" || typeof Date() !== "string" || Date(0) === "Thu Jan 01 1970 00:00:00 GMT+0000")
     return 18;
+  // An object that only inherits Date.prototype has no time value: converting it throws (thisTimeValue).
+  const fake = Object.create(Date.prototype);
+  for (const call of [() => String(fake), () => +fake, () => `${Date.prototype}`, () => fake + "",
+                      () => Date.prototype.toJSON.call(fake), () => JSON.stringify({ fake })]) {
+    try {
+      call();
+      return 19;
+    } catch (error) {
+      if (!(error instanceof TypeError)) return 20;
+    }
+  }
   return 0;
 }

@@ -127,10 +127,11 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
     return true;
 }
 
-/* A failed ta_record_primitive traps, unless it refused a guest conversion method by name. */
+/* A failed ta_record_primitive traps, unless it refused a guest conversion method by name or a
+ * native method threw (Date.prototype.valueOf on an object that is no Date). */
 static bool ta_primitive_refused(ta_tinyscript_executor *state)
 {
-    return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED ? false : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error ? false : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
 /* ToPrimitive by @@toPrimitive (exotic) or, else, OrdinaryToPrimitive, when the methods are natives. */
@@ -205,7 +206,7 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
     const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
     if (!record) return false;
     if (!ta_primitive_by_methods(state, record, hint, ta_tag_prefix(TA_VOID), value)) {
-        if (state->hot.status == TA_TINYSCRIPT_UNSUPPORTED) return false;
+        if (state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return false;
         /* OrdinaryToPrimitive: neither method callable is a TypeError; a native that converts nothing here is refused. */
         for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {
             ta_key name = ta_native_key(id);
