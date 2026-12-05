@@ -890,10 +890,45 @@ static bool ta_strict_directive(const ta_reader *reader, const ta_function *sour
     return false;
 }
 
+/* Whether a parameter, a plain name or one a pattern binds, is named name. */
+static bool ta_parameter_named(const ta_reader *reader, const ta_function *source, ta_bytes name)
+{
+    for (uint32_t i = 0; i < source->parameter_count; ++i) {
+        if (ta_equal(source->parameters[i], name)) return true;
+        uint32_t pattern = source->parameter_forms ? source->parameter_forms[i].pattern : 0;
+        if (pattern && ta_pattern_binds(reader->source, pattern - 1, name)) return true;
+    }
+    return false;
+}
+
+/* With a closure in its parameters, a function's body var or function declaration of a
+ * parameter's name is a second binding, in the body's own environment (ECMA-262 10.2.11, step 28):
+ * the closure keeps the parameter's. One binding serves both here, so that is refused. */
+static bool ta_parameter_environment(ta_reader *reader, const ta_body *body, const ta_function *source)
+{
+    const ta_token *tokens = reader->source->tokens;
+    const ta_program *program = body->program;
+    bool closure = false;
+    for (uint32_t i = source->parameter_head; i < source->body && !closure; ++i) closure = tokens[i].closure != 0;
+    if (!closure) return true;
+    for (uint32_t i = source->body; i < source->end; ++i) {
+        ta_token token = tokens[i];
+        ta_bytes name = {0};
+        if (token.form == TA_FORM_DECLARATION && token.closure) name = program->closures[token.closure - 1]->source.name;
+        else if (token.function_var && !ta_pattern_head(token)) name = token.text;
+        if (token.closure) i = program->closures[token.closure - 1]->after - 1;
+        if (name.length && ta_parameter_named(reader, source, name))
+            return ta_error(reader, "a body declaration of a parameter's name beside a closure in the parameters");
+    }
+    return true;
+}
+
 bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *source)
 {
     if (ta_plain_parameters(source)) return true;
-    if (source->names_arguments && !ta_arguments_object(reader, body, source)) return false;
+    if (source->parameter_forms && !ta_parameter_environment(reader, body, source)) return false;
+    if (source->names_arguments && (!ta_arguments_object(reader, body, source) ||
+                                    !ta_cell_if_captured(reader, body, &body->bindings[body->binding_count - 1]))) return false;
     if ((source->parameter_forms || source->rest_parameter) && (!body->lexical || !body->lexical->expression) &&
         ta_strict_directive(reader, source))
         return ta_early_error(reader, "a function with non-simple parameters cannot say \"use strict\"");
@@ -908,6 +943,9 @@ bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *
             reader->position = form.pattern - 1;
             if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slot, TA_PATTERN_LET, 0})) return false;
         }
+        /* A closure in a later initializer may capture it: its cell exists before that runs. */
+        ta_binding *bound = source->parameters[i].length ? ta_local(body, source->parameters[i]) : NULL;
+        if (bound && !ta_cell_if_captured(reader, body, bound)) return false;
     }
     reader->position = position;
     return true;

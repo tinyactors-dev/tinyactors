@@ -74,6 +74,15 @@ static bool ta_private_environment(ta_reader *reader, ta_body *body, uint32_t st
     return true;
 }
 
+bool ta_cell_if_captured(ta_reader *reader, ta_body *body, ta_binding *binding)
+{
+    if (binding->cell || !ta_captured(body, binding->name)) return true;
+    if (binding->type != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, binding->slot);
+    ta_box_value(body, binding->type);
+    ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+    return ta_store_cell_local(reader, body, binding);
+}
+
 bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding)
 {
     ta_function *fn = body->function;

@@ -606,7 +606,8 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
 static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program, uint32_t owner, const ta_function *fn)
 {
     ta_tokens *source = program->sources[fn->source];
-    for (uint32_t i = fn->body; i < fn->end;) {
+    /* Its parameters' initializers hold closures too, owned by the function: they run in its frame. */
+    for (uint32_t i = fn->parameter_forms ? fn->parameter_head : fn->body; i < fn->end;) {
         ta_token *head = &source->tokens[i++];
         ta_reader reader = {compilation, source, fn->source, i - 1};
         if (head->class_end && !ta_inventory_class(&reader, program, owner)) return false;

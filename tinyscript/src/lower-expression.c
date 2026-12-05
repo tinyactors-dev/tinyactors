@@ -428,7 +428,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->wants_operand = false;
         return true;
     }
-    if (token.identifier && ta_equal(token.text, body->initializing) && !ta_local(body, token.text)) {
+    if (token.identifier && !token.closure && ta_equal(token.text, body->initializing) && !ta_local(body, token.text)) {
         if (!ta_reference_error(reader, body, token, true)) return false;
         ++reader->position;
         expression->types[expression->depth++] = TA_DYNAMIC;
