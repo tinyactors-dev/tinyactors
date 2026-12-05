@@ -81,7 +81,8 @@ extern const ta_tree_cases ta_tree_frame_cases;
  * of the function being lowered, or a top-level function it calls directly. */
 typedef enum {
     TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION, TA_TREE_NAME_CELL,
-    TA_TREE_NAME_MODULE /* A module binding (ta_tree_module_name): a global; index is the resolve pass's binding. */
+    TA_TREE_NAME_MODULE, /* A module binding (ta_tree_module_name): a global; index is the resolve pass's binding. */
+    TA_TREE_NAME_SESSION /* A session variable of the request (ta_tree_session_name): index is its realm slot. */
 } ta_tree_name_kind;
 
 typedef struct {
@@ -272,6 +273,13 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
 
 /* Names and member references, for whatever writes to them (lower-tree-reference.c). Whether the
  * name at node (an identifier or identifier_name), its escapes decoded, is name. */
+/* lower-tree-reference.c, session variables (an SCXML chart's data and system variables, the
+ * request's session_variables): the name text names one, or kind TA_TREE_NAME_NONE; its read, and its
+ * write of value (boxed; a read-only one throws TypeError), each 0 when it cannot be lowered. */
+ta_tree_name ta_tree_session_name(const ta_tree_lowering *lowering, ta_bytes text);
+uint32_t ta_tree_session_read(ta_tree_lowering *lowering, const ta_tree_name *name);
+uint32_t ta_tree_session_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value);
+
 bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_bytes name);
 /* The name at node, its escapes decoded, as an interned string's constant (i32, typed string); 0
  * when it cannot be interned. */

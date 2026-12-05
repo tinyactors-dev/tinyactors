@@ -253,9 +253,9 @@ static uint32_t ta_tree_module_read(ta_ir *ir, const ta_module_binding *binding,
 static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
-    /* A session variable (a chart's datamodel) is not lowered yet. */
-    ta_binding session;
-    if (ta_session_binding(lowering->reader, name, &session)) return 0;
+    /* A session variable (a chart's datamodel), before the global environment. */
+    ta_tree_name session = ta_tree_session_name(lowering, name);
+    if (session.kind == TA_TREE_NAME_SESSION) return ta_tree_session_read(lowering, &session);
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
         if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name)))
             return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
@@ -395,6 +395,10 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
     *name = ta_tree_resolve(lowering, node);
     if (name->kind == TA_TREE_NAME_NONE) *name = ta_tree_module_name(lowering, node);
+    if (name->kind == TA_TREE_NAME_NONE) {
+        *name = ta_tree_session_name(lowering, ta_tree_text(lowering, node));
+        if (name->kind == TA_TREE_NAME_SESSION) return true;
+    }
     if (name->kind != TA_TREE_NAME_LOCAL && name->kind != TA_TREE_NAME_CELL && name->kind != TA_TREE_NAME_MODULE) return false;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
@@ -421,7 +425,7 @@ static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, 
     uint8_t type = ir->nodes[value].type;
     /* A captured binding is written through its cell (tagged), and the expression's value kept in a
      * temporary of its own type. */
-    if (name->kind == TA_TREE_NAME_CELL || name->kind == TA_TREE_NAME_MODULE) {
+    if (name->kind == TA_TREE_NAME_CELL || name->kind == TA_TREE_NAME_MODULE || name->kind == TA_TREE_NAME_SESSION) {
         if (!ta_tree_operand(type)) return false;
         if (ta_tree_discarded(lowering)) return ta_tree_push(lowering, ta_tree_name_write(lowering, name, value));
         uint32_t kept = ta_tree_temporary(lowering, type);
@@ -602,8 +606,9 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = type, .body = {body, values.count}}));
 }
 
-/* A prefix operator: its argument walked; typeof of a name the function does not hold is the token
- * compiler's (it must not throw for an undeclared global). */
+/* A prefix operator: its argument walked; typeof of a name the function does not hold is not
+ * lowered yet (it must not throw for an undeclared global), but a session variable's read never
+ * throws. */
 static bool ta_tree_unary_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage operator = frame->node, argument = frame->node;
@@ -612,7 +617,8 @@ static bool ta_tree_unary_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     frame->state[0] = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&operator);
     if (frame->state[0] == TA_GRAMMAR_kw_typeof &&
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_identifier &&
-        ta_tree_resolve(lowering, &argument).kind != TA_TREE_NAME_LOCAL) return false;
+        ta_tree_resolve(lowering, &argument).kind != TA_TREE_NAME_LOCAL &&
+        ta_tree_session_name(lowering, ta_tree_text(lowering, &argument)).kind != TA_TREE_NAME_SESSION) return false;
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_argument;
     return true;

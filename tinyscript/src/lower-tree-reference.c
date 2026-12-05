@@ -84,3 +84,48 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
     *reference = (ta_tree_reference){.object = object, .key = key};
     return true;
 }
+
+ta_tree_name ta_tree_session_name(const ta_tree_lowering *lowering, ta_bytes text)
+{
+    ta_binding session;
+    if (!ta_session_binding(lowering->reader, text, &session)) return (ta_tree_name){0};
+    return (ta_tree_name){TA_TREE_NAME_SESSION, TA_DYNAMIC, session.slot};
+}
+
+uint32_t ta_tree_session_read(ta_tree_lowering *lowering, const ta_tree_name *name)
+{
+    uint32_t slot = ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index, .type = TA_BOOLEAN});
+    return ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SESSION_READ,
+        .type = TA_DYNAMIC, .arguments = {&slot, 1}});
+}
+
+/* Whether the session variable in slot is read-only (the request's read_only: a system variable). */
+static bool ta_tree_session_read_only(const ta_tree_lowering *lowering, uint32_t slot)
+{
+    const ta_tinyscript_compile_request *request = lowering->compilation->request;
+    for (uint32_t i = 0; i < request->session_variable_count; ++i)
+        if (request->session_variables[i].slot == slot) return request->session_variables[i].read_only != 0;
+    return false;
+}
+
+uint32_t ta_tree_session_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value)
+{
+    ta_ir *ir = &lowering->ir;
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_IR_NEVER) return 0;
+    if (type != TA_DYNAMIC) value = ta_ir_box(ir, value, 0);
+    if (ta_tree_session_read_only(lowering, name->index)) {
+        /* A write to a read-only session variable throws TypeError, its value evaluated first. */
+        uint32_t offset;
+        if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal =
+            (ta_token){.kind = TA_WORD, .text = ta_text("Assignment to a read-only binding")}}, &offset)) return 0;
+        lowering->program->exception_tag = true;
+        uint32_t dropped = ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+        uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR,
+            .message = (int32_t)offset});
+        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){dropped, thrown}, 2}});
+    }
+    uint32_t slot = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index, .type = TA_BOOLEAN});
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SESSION_WRITE,
+        .type = TA_VOID, .arguments = {(uint32_t[]){value, slot}, 2}});
+}
