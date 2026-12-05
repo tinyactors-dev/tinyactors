@@ -107,6 +107,7 @@ typedef struct ta_dependency {
 typedef struct {
     ta_module_step *first, *last;
     ta_dependency *dependency, *last_dependency;
+    bool awaits; /* The module's top level awaits ([[HasTLA]], ta_top_level_await). */
 } ta_module_plan;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for

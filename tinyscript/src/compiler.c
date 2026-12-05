@@ -325,6 +325,13 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
                 ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->flag - 1);
             }
         }
+        if (p->plans[top->source].awaits && depth > 1) {
+            /* Its importers run from the reaction job its fulfilled evaluation queues
+             * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
+            ta_box_value(&body, TA_VOID);
+            ta_await_value(&body);
+            ta_write_byte(&body.writer, TA_OP_DROP);
+        }
         --depth;
     }
     if (p->module_body) {
