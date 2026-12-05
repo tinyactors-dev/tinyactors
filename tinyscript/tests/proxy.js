@@ -118,5 +118,26 @@ export function main() {
   // Values and entries read each enumerable key through the get trap.
   const priced = new Proxy({ total: 4, currency: "EUR" }, { get: (t, key) => key === "total" ? t[key] * 100 : t[key] });
   if (Object.values(priced).join() !== "400,EUR" || Object.entries(priced).map((pair) => pair.join("=")).join() !== "total=400,currency=EUR") return 20;
+  // Proxy.revocable: a session handle a host revokes when the session ends; every operation after
+  // revoke throws, and revoke is idempotent, nameless (its own name is "") and of length 0.
+  const { proxy: session, revoke } = Proxy.revocable({ user: "ana" }, {});
+  const pairKeys = Object.keys(Proxy.revocable({}, {}));
+  const named = Object.getOwnPropertyDescriptor(revoke, "name");
+  if (session.user !== "ana" || revoke.name !== "" || !named || named.value !== "" || revoke.length !== 0 || pairKeys.join() !== "proxy,revoke" ||
+      "prototype" in revoke || revoke() !== undefined || revoke() !== undefined || typeof session !== "object" || Proxy.revocable.length !== 2) return 21;
+  thrown = "";
+  try { session.user; } catch (error) { thrown += error.name; }
+  try { session.user = "bo"; } catch (error) { thrown += error.name; }
+  try { "user" in session; } catch (error) { thrown += error.name; }
+  try { delete session.user; } catch (error) { thrown += error.name; }
+  try { Array.isArray(session); } catch (error) { thrown += error.name; }
+  try { Proxy.revocable(1, {}); } catch (error) { thrown += error.name; }
+  try { new revoke(); } catch (error) { thrown += error.name; }
+  const callable = Proxy.revocable(function (a) { return a * 2; }, {});
+  if (callable.proxy(4) !== 8) return 22;
+  callable.revoke();
+  try { callable.proxy(4); } catch (error) { thrown += error.name; }
+  try { new callable.proxy(); } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeError".repeat(9) || typeof callable.proxy !== "function") return 23;
   return 0;
 }

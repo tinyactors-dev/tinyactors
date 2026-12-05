@@ -2017,10 +2017,9 @@ built-ins/Object/values/order-after-define-property.js
 built-ins/Promise/get-prototype-abrupt.js
 built-ins/Promise/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 203 failing (runtime-error 203); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 181 failing (runtime-error 181); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/arguments-realm.js
 built-ins/Proxy/apply/null-handler-realm.js
-built-ins/Proxy/apply/null-handler.js
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-not-callable-realm.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
@@ -2030,7 +2029,6 @@ built-ins/Proxy/apply/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-undefined.js
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/construct/null-handler-realm.js
-built-ins/Proxy/construct/null-handler.js
 built-ins/Proxy/construct/return-not-object-throws-boolean-realm.js
 built-ins/Proxy/construct/return-not-object-throws-null-realm.js
 built-ins/Proxy/construct/return-not-object-throws-number-realm.js
@@ -2075,7 +2073,6 @@ built-ins/Proxy/defineProperty/trap-is-undefined.js
 built-ins/Proxy/defineProperty/trap-return-is-false.js
 built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-false.js
 built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-true.js
-built-ins/Proxy/deleteProperty/null-handler.js
 built-ins/Proxy/deleteProperty/return-false-strict.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/deleteProperty/targetdesc-is-not-configurable.js
@@ -2089,7 +2086,6 @@ built-ins/Proxy/get-fn-realm-recursive.js
 built-ins/Proxy/get-fn-realm.js
 built-ins/Proxy/get/accessor-get-is-undefined-throws.js
 built-ins/Proxy/get/not-same-value-configurable-false-writable-false-throws.js
-built-ins/Proxy/get/null-handler.js
 built-ins/Proxy/get/return-trap-result-accessor-property.js
 built-ins/Proxy/get/return-trap-result-configurable-false-writable-true.js
 built-ins/Proxy/get/return-trap-result-same-value-configurable-false-writable-false.js
@@ -2098,7 +2094,6 @@ built-ins/Proxy/get/trap-is-not-callable-realm.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js
 built-ins/Proxy/get/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/null-handler.js
 built-ins/Proxy/getOwnPropertyDescriptor/result-type-is-not-object-nor-undefined-realm.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-not-callable-realm.js
@@ -2127,7 +2122,6 @@ built-ins/Proxy/getPrototypeOf/trap-result-neither-object-nor-null-throws-undefi
 built-ins/Proxy/has/call-in-prototype-index.js
 built-ins/Proxy/has/call-in-prototype.js
 built-ins/Proxy/has/call-object-create.js
-built-ins/Proxy/has/null-handler.js
 built-ins/Proxy/has/return-false-target-not-extensible.js
 built-ins/Proxy/has/return-false-targetdesc-not-configurable.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
@@ -2146,7 +2140,6 @@ built-ins/Proxy/isExtensible/trap-is-not-callable.js
 built-ins/Proxy/isExtensible/trap-is-null-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined.js
-built-ins/Proxy/ownKeys/null-handler.js
 built-ins/Proxy/ownKeys/return-not-list-object-throws-realm.js
 built-ins/Proxy/ownKeys/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/ownKeys/trap-is-not-callable-realm.js
@@ -2164,21 +2157,7 @@ built-ins/Proxy/preventExtensions/trap-is-not-callable.js
 built-ins/Proxy/preventExtensions/trap-is-null-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined.js
-built-ins/Proxy/revocable/builtin.js
 built-ins/Proxy/revocable/handler-is-revoked-proxy.js
-built-ins/Proxy/revocable/length.js
-built-ins/Proxy/revocable/name.js
-built-ins/Proxy/revocable/not-a-constructor.js
-built-ins/Proxy/revocable/proxy.js
-built-ins/Proxy/revocable/revocation-function-extensible.js
-built-ins/Proxy/revocable/revocation-function-length.js
-built-ins/Proxy/revocable/revocation-function-name.js
-built-ins/Proxy/revocable/revocation-function-not-a-constructor.js
-built-ins/Proxy/revocable/revocation-function-property-order.js
-built-ins/Proxy/revocable/revocation-function-prototype.js
-built-ins/Proxy/revocable/revoke-consecutive-call-returns-undefined.js
-built-ins/Proxy/revocable/revoke-returns-undefined.js
-built-ins/Proxy/revocable/revoke.js
 built-ins/Proxy/revocable/target-is-revoked-function-proxy.js
 built-ins/Proxy/revocable/target-is-revoked-proxy.js
 built-ins/Proxy/revocable/tco-fn-realm.js
@@ -2190,7 +2169,6 @@ built-ins/Proxy/set/boolean-trap-result-is-false-undefined-return-false.js
 built-ins/Proxy/set/call-parameters-prototype-dunder-proto.js
 built-ins/Proxy/set/call-parameters-prototype-index.js
 built-ins/Proxy/set/call-parameters-prototype.js
-built-ins/Proxy/set/null-handler.js
 built-ins/Proxy/set/return-true-target-property-accessor-is-configurable-set-is-undefined.js
 built-ins/Proxy/set/return-true-target-property-accessor-is-not-configurable.js
 built-ins/Proxy/set/return-true-target-property-is-not-configurable.js

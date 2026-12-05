@@ -68,9 +68,30 @@ static bool ta_function_header(ta_tinyscript_executor *state, ta_record *record,
     return ta_hidden_field(state, record, (ta_property_entry){.key = size, .value = length}) && ta_hidden_field(state, record, (ta_property_entry){.key = label, .value = name});
 }
 
+/* A Proxy revocation function (28.2.2.1.1): a bound function over PROXY_REVOKE whose length is 0 and
+ * whose own name is "", as CreateBuiltinFunction(revokerClosure, 0, "") makes it, never "bound ". */
+static bool ta_make_revoker(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    ta_binary64 target = ta_pack_value(TA_NATIVE, TA_NATIVE_PROXY_REVOKE);
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    ta_record *record = ta_new_record_at(state, ta_pop(state));
+    record->prototype = ta_function_proto_ref();
+    if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, 0),
+            .name = ta_pack_value(TA_STRING, INT32_MIN)})) return false;
+    uint32_t count = args.count ? args.count - 1 : 0;
+    ta_bound_function *f = ta_allocate(ta_heap_arena(state), sizeof *f + count * sizeof *f->arguments, _Alignof(ta_bound_function));
+    if (!f) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *f = (ta_bound_function){target, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), record->identity, count};
+    for (uint32_t i = 0; i < count; ++i) f->arguments[i] = args.values[i + 1];
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_BOUND_FUNCTION, .value.bound = f})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_FUNCTION, ta_pop(state)));
+}
+
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args)
 {
     if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Bind requires a callable");
+    if (target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_PROXY_REVOKE).bits) /* Proxy.revocable's revoker: length 0, name "". */
+        return ta_make_revoker(state, args);
     ta_binary64 backing = target;
     if (!ta_function_properties(state, &backing)) return false;
     const ta_record *source = ta_record_at(state, ta_unpack_scalar(backing));
@@ -683,7 +704,7 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
      * one, the trap makes the object. */
     const ta_object *proxy = ta_proxy_object(state, callee);
     if (proxy && !ta_require_constructor(state, callee)) return false;
-    while (proxy && !ta_proxy_has_trap(state, proxy, "construct")) {
+    while (proxy && ta_tag_kind(proxy->value.proxy.handler.bits) != TA_NULL && !ta_proxy_has_trap(state, proxy, "construct")) {
         if (callee.bits == new_target.bits) {
             if (ta_proxy_has_trap(state, proxy, "get"))
                 return ta_unsupported(state, "constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)");

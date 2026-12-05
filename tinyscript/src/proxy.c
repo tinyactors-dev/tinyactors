@@ -104,6 +104,39 @@ static bool ta_proxy_parts(ta_tinyscript_executor *state, ta_binary64 proxy, ta_
         ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
 }
 
+/* Proxy.revocable(target, handler) (28.2.2.1): { proxy, revoke }. revoke is a bound function over the
+ * hidden native PROXY_REVOKE with the proxy as its bound argument, which ta_make_bound names "" and
+ * gives length 0 as CreateBuiltinFunction(..., 0, "") does: no guest code. The proxy and the revoker
+ * stay on the stack while the result is made. */
+bool ta_proxy_revocable(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    if (!ta_proxy_construct(state, args)) return false;
+    ta_binary64 bound[2] = {ta_pack_value(TA_VOID, 0), *ta_peek(state, 0)};
+    if (!ta_make_bound(state, ta_pack_value(TA_NATIVE, TA_NATIVE_PROXY_REVOKE), (ta_native_arguments){bound, 2})) return false;
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double handle = ta_pop(state);
+    static const char *const names[] = {"proxy", "revoke"};
+    for (unsigned i = 0; i < 2; ++i) {
+        ta_key key;
+        if (!ta_ascii_value(state, ta_text(names[i])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        ta_map_pair pair = {.key = key, .value = ta_peek(state, 1 - i)->bits};
+        if (!ta_put_data_field(state, ta_new_record_at(state, handle), &pair)) return false;
+    }
+    ta_drop(state, 2);
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+/* A revoker's call: revokes its bound proxy. Revoking keeps the target, so a revoked callable proxy
+ * stays a function and a constructor (10.5.12, 10.5.13 test the handler first); its null handler makes
+ * every operation a TypeError. A second call finds it revoked and does nothing more. */
+bool ta_proxy_revoke(ta_tinyscript_executor *state, ta_binary64 proxy)
+{
+    const ta_object *object = ta_proxy_object(state, proxy);
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ((ta_object *)object)->value.proxy.handler = ta_pack_value(TA_NULL, 0);
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
 bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (!ta_proxy_object(state, value)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
