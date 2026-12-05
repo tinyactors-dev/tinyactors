@@ -104,6 +104,9 @@ static ta_opening ta_opens(const ta_node_view *view)
 {
     ta_grammar_symbol symbol = view->symbol;
     if (symbol == TA_GRAMMAR_program) return (ta_opening){TA_SCOPE_MODULE, false};
+    /* A class as a field's value: the initializer's function, whose scope is the class's (its name and
+     * private names), as a class elsewhere declares them. */
+    if (ta_class_symbol(symbol) && ta_initializer_node(view)) return (ta_opening){TA_SCOPE_CLASS, true};
     if (ta_function_symbol(symbol) || symbol == TA_GRAMMAR_class_static_block || ta_initializer_node(view))
         return (ta_opening){TA_SCOPE_FUNCTION, true};
     if (ta_class_symbol(symbol)) return (ta_opening){TA_SCOPE_CLASS, false};

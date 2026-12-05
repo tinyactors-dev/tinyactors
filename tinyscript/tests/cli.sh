@@ -1715,3 +1715,14 @@ done
 printf '%s\n' 'function f(x) { return x; }' 'for (var a = [1 in {}], b = f(2 in {}), c = true ? 3 in {} : 0, d = `${4 in {}}`, e = (5 in {}); false;) ;' \
     'class C { #f; static has(o) { return #f in o in { true: 1 }; } }' 'console.log(f(1, 2,), C.has(new C), a[0], b, c, d, e);' > "$scratch/in-allowed.js"
 test "$("$binary" run --script "$scratch/in-allowed.js")" = '1 true false false false false false'
+# A class that is a field's value declares its private names in its own scope: they shadow the
+# outer class's, and its methods' brand is its own.
+cat > "$scratch/nested-private.js" <<'JS'
+class Order {
+    #total() { return "outer"; }
+    static Line = class { #total() { return "line"; } total() { return this.#total(); } };
+    Refund = class { #amount = 3; amount() { return this.#amount; } };
+}
+console.log(new Order.Line().total(), new (new Order().Refund)().amount());
+JS
+test "$("$binary" run --script "$scratch/nested-private.js")" = 'line 3'
