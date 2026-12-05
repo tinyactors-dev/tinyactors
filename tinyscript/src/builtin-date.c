@@ -289,8 +289,8 @@ static bool ta_date_clock(ta_date_cursor *cursor, ta_date_reading *reading, bool
             unsigned start = cursor->at;
             if (!ta_date_digits(cursor, (ta_digit_count){1, 3}, &fraction)) return false;
             for (unsigned taken = cursor->at - start; taken < 3; ++taken) fraction *= 10;
-            int64_t ignored;
-            ta_date_digits(cursor, (ta_digit_count){0, 64}, &ignored); /* Digits past milliseconds. */
+            while (cursor->at < cursor->length && cursor->characters[cursor->at] >= '0' &&
+                   cursor->characters[cursor->at] <= '9') ++cursor->at; /* Digits past milliseconds. */
         }
     } else if (seconds_required) return false;
     if (minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute || second || fraction))) return false;

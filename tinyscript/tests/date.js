@@ -71,5 +71,7 @@ export function main() {
       if (!(error instanceof TypeError)) return 20;
     }
   }
+  // Digits past the milliseconds are read and dropped, however many (21.4.3.2).
+  if (Date.parse("2020-01-01T00:00:00.123" + "9".repeat(30) + "Z") !== Date.UTC(2020, 0, 1, 0, 0, 0, 123)) return 21;
   return 0;
 }
