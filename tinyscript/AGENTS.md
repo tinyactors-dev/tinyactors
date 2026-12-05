@@ -27,6 +27,11 @@ rules and how its plan is executed.
   to the coordinator; they do not decide it in passing. Recorded
   decisions are not reopened without new evidence, which the new decision
   names.
+- **Decisions use the `tinyscript-decisions` skill**
+  (`.agents/skills/tinyscript-decisions`): the project brief, the
+  maintainer's principles in their own words, the precedents, and how an
+  escalation is decided and recorded. The coordinator loads it for every
+  question an agent escalates; an agent reads it before proposing options.
 
 ## Executing the plan in one checkout
 
