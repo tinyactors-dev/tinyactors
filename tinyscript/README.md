@@ -506,7 +506,7 @@ the plan, so update both in one commit):
 | p1-emitter-proof | done (f13d27d20bef1cdad548fa862ff9928da6b8da23) | One lowering file through the IR, the images unchanged |
 | p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
 | p1-grammar-tables | todo | Generated parsers read their grammar in place |
-| p1-grammar-upstream | todo | The grammar overrides upstreamed into tinyparse's standard grammars |
+| p1-grammar-upstream | done (0e255a73ae033088f74b0cedc1750f83426974ee) | The grammar overrides upstreamed into tinyparse's standard grammars |
 | p1-drivers | done (868b2b6b) | The protocol drivers generated from the spec |
 | p1-tables | done (d05191d9) | Switches that are tables, generated |
 | p1-lower-frame | todo | The frame the lowering families share |
