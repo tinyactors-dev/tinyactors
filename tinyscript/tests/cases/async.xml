@@ -124,4 +124,54 @@ awaited 6
   <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block.</description>
   <command args="run --script tests/await-script.js"><stdout>4</stdout></command>
   </case>
+  <case id="jobs-handler-throws">
+  <description>The native job loop: a reaction handler that throws rejects its capability's promise, and the next handler in the chain catches it, in V8's job order.</description>
+  <file name="throws.js">
+export function main() {
+    const order = { id: "o7", lines: [3, 4] };
+    Promise.resolve(order)
+        .then((o) => { throw new RangeError("declined " + o.id); })
+        .then(() => console.log("not reached"), (e) => { console.log("caught", e.name, e.message); return "retry"; })
+        .then((v) => console.log("then", v));
+    Promise.reject(new TypeError("card")).catch((e) => { console.log("catch", e.message); throw e; }).catch((e) => console.log("again", e.message));
+    return 0;
+}
+  </file>
+  <command args="run throws.js"><stdout>
+catch card
+caught RangeError declined o7
+again card
+then retry
+0
+</stdout></command>
+  </case>
+  <case id="jobs-nested-guest-calls">
+  <description>The native job loop under nested guest calls: a reaction's handler runs forEach and map with callbacks that queue more jobs, and Promise.all of them.</description>
+  <file name="nested.js">
+export function main() {
+    const totals = [];
+    Promise.resolve([[1, 2], [3]]).then((batches) => {
+        batches.forEach((lines) => {
+            totals.push(lines.reduce((a, b) => a + b, 0));
+            Promise.resolve(lines.length).then((n) => totals.push("n" + n));
+        });
+        return Promise.all(batches.map((lines) => Promise.resolve(lines.length)));
+    }).then((counts) => console.log(totals.join(), counts.join()));
+    return 0;
+}
+  </file>
+  <command args="run nested.js"><stdout>
+3,3,n2,n1 2,1
+0
+</stdout></command>
+  </case>
+  <case id="jobs-module-evaluation">
+  <description>The native job loop at a module's end: the jobs its evaluation queued run before the export is called.</description>
+  <file name="module.js">
+const seen = [];
+Promise.resolve("module").then((v) => seen.push(v));
+export function main() { seen.push("main"); return seen.join(); }
+  </file>
+  <command args="run module.js"><stdout>"module,main"</stdout></command>
+  </case>
 </cases>

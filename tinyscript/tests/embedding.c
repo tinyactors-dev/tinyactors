@@ -1965,6 +1965,69 @@ static int paused_matches(regions memory)
     return check(ok && count.blocks == 0, "matches past a run's fuel pause and resume across parks and collections");
 }
 
+/* The native job loop over many runs (docs/native-drivers.md): two sessions on one executor drain
+ * tests/job-loop.js's 200 reactions on a small fuel, collected between runs and each parked, its job
+ * loop's driver frame on its stack, while the other runs; the jobs a drain leaves queued run before
+ * the next call's own. Each reaches the outcome a run with fuel to spare reaches. */
+static ta_tinyscript_status call_export(ta_tinyscript_invocation *realm, const char *name, uint64_t fuel, ta_tinyscript_outcome *out)
+{
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
+    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, fuel, out) : status;
+}
+
+static int paced_jobs(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/job-loop.js");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+                .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
+    ta_buffer scratch = {memory.frames, RUN_BYTES, 0};
+    ta_tinyscript_collection gc;
+    ta_tinyscript_outcome out;
+    const uint64_t spare = UINT64_C(1) << 40, small = 300;
+    int ok = call_export(realms[0], "check", spare, &out) == TA_TINYSCRIPT_DONE &&
+        call_export(realms[0], "summary", spare, &out) == TA_TINYSCRIPT_DONE;
+    double expected = out.number;
+    /* Each session: check, then the jobs its drains left, until none is queued; a run of either is
+     * small, and the sessions take turns, each collected after a run its fuel stopped. */
+    uint64_t runs[2] = {0, 0};
+    bool finished[2] = {false, false}, started[2] = {false, false};
+    ta_tinyscript_status status[2] = {TA_TINYSCRIPT_YIELD, TA_TINYSCRIPT_YIELD};
+    while (ok && (!finished[0] || !finished[1])) {
+        for (int i = 0; i < 2 && ok; ++i) {
+            if (finished[i]) continue;
+            if (!started[i]) {
+                status[i] = call_export(realms[i], "check", small, &out);
+                started[i] = true;
+            } else if (status[i] == TA_TINYSCRIPT_YIELD) {
+                status[i] = ta_tinyscript_run(realms[i], small, &out);
+            } else {
+                ta_tinyscript_status jobs = ta_tinyscript_run_jobs(realms[i]);
+                if (jobs == TA_TINYSCRIPT_DONE) {
+                    finished[i] = true;
+                    continue;
+                }
+                ok = jobs == TA_TINYSCRIPT_OK;
+                status[i] = ta_tinyscript_run(realms[i], small, &out);
+            }
+            ++runs[i];
+            ok = ok && out.instructions <= small && (status[i] == TA_TINYSCRIPT_YIELD ?
+                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK : status[i] == TA_TINYSCRIPT_DONE);
+        }
+    }
+    for (int i = 0; i < 2 && ok; ++i)
+        ok = call_export(realms[i], "summary", spare, &out) == TA_TINYSCRIPT_DONE && out.number == expected;
+    ok = ok && expected > 20000000 && runs[0] > 20 && runs[1] > 20;
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return check(ok && count.blocks == 0, "the native job loop pauses between jobs, parks and collects, and reaches the same outcome");
+}
+
 /* A packed session's next parks move only its young payloads (d-pack-at-park): its ledger stays
  * pinned while entries made since refer to it and it to them, and once the pinned payloads' dead
  * bytes pass their bound, a park packs the whole heap again. */
@@ -3440,7 +3503,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !paced_jobs(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
