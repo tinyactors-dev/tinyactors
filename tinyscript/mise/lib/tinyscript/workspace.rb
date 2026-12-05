@@ -104,6 +104,25 @@ module Tinyscript
 
     def git = Git.new(@repository)
 
+    # A commit to compare the workspace with ('base', 'origin/tinyscript' or
+    # any revision), exported once beside the shared checkout into
+    # cg-<commit> (what callgrind:compare and images build in): [commit, directory].
+    def reference_export(reference)
+      require_relative 'checks'
+      Workspace.fetch(git) if reference == 'origin/tinyscript'
+      commit = case reference
+               when 'base' then @base
+               when 'origin/tinyscript' then git.commit(REMOTE_REF)
+               else git.commit(reference)
+               end
+      directory = @repository.parent.join("cg-#{commit}")
+      unless directory.join('tinyscript/Makefile').file?
+        FileUtils.mkdir_p(directory)
+        Workspace.export(git, commit, directory, Checks::PROJECTS)
+      end
+      [commit, directory]
+    end
+
     def scratch
       @directory.join(SCRATCH).tap { |directory| FileUtils.mkdir_p(directory) }
     end
