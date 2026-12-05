@@ -151,7 +151,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_GLOBAL_MAP: case TA_NATIVE_GLOBAL_SET: case TA_NATIVE_GLOBAL_WEAKMAP:
         case TA_NATIVE_GLOBAL_WEAKSET: case TA_NATIVE_GLOBAL_WEAKREF: case TA_NATIVE_GLOBAL_ITERATOR:
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor requires 'new'");
-        case TA_NATIVE_GLOBAL_DATE: return ta_unsupported(state, "Date");
+        case TA_NATIVE_GLOBAL_DATE: return ta_clock_effect(state, TA_DATE_TEXT); /* Date(): now's string. */
+        case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, id, receiver, args);
         case TA_NATIVE_THROW_TYPE_ERROR: /* %ThrowTypeError%: the callee of a strict function's arguments object. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "'callee' may not be accessed on the arguments object of a strict function");
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY: case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
@@ -237,6 +238,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
     }
     if (ta_native_methods[id].owner == TA_BIGINT) return ta_bigint_method(state, id, receiver, arg);
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, id, receiver, arg);
+    if (ta_native_methods[id].owner == TA_DATE) return ta_date_method(state, id, receiver, args);
     if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {
         ta_native_journal_begin(state);
         bool ok = ta_regexp_method(state, &(ta_regexp_call){id, receiver, arg, second});
@@ -261,6 +263,14 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
+bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
+{
+    state->effect_date_result = (uint8_t)form;
+    if (ta_effect(state, TA_INTRINSIC_CLOCK_NOW)) return true;
+    if (state->hot.status != TA_TINYSCRIPT_EFFECT) state->effect_date_result = 0;
+    return false;
+}
+
 /* Borrow the validated import operand window through the call. Helpers can
  * use the stack above it; every supplied value stays rooted. Legacy native
  * imports carry one or two arguments and have no explicit count lane. */
@@ -400,7 +410,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         state->frames[state->frame_count - 1].truth_result = truth_result;
         return true;
     }
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR) {
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR &&
+        ta_native_methods[id].owner <= TA_ASYNCITERATOR) {
         /* A promise native starts the promise driver, and resuming a generator switches frames: the run
          * loop runs the guest code (d-native-reentry). */
         if (ta_native_methods[id].owner >= TA_PROMISE)

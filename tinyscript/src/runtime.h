@@ -271,6 +271,7 @@ struct ta_tinyscript_executor {
     uint32_t pending_intrinsic;
     bool effect_truth_result;
     bool effect_undefined_result; /* An effect native's void effect: the reply leaves undefined. */
+    uint8_t effect_date_result; /* A clock effect of Date's: the reply makes its ta_date_form, or 0. */
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
@@ -367,6 +368,7 @@ struct ta_tinyscript_invocation {
     size_t parked; /* Bytes at parked_at; 0 for a session at rest. */
     uint8_t *parked_at;
     size_t record_bytes;  /* This record with its slots and globals, when the allocator's. */
+    const ta_tinyscript_time_zone *time_zone; /* The realm request's, borrowed; NULL: UTC. */
     union {
         ta_arena_spill spill; /* A heap from the allocator. */
         struct { uint8_t *heap, *start, *end; } workspace; /* A heap in the caller's workspace, at rest. */

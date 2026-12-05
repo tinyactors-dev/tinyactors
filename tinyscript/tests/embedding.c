@@ -467,6 +467,59 @@ static int effect_natives(regions memory)
     return 1;
 }
 
+/* Date's policies (d-date-policy): local time from the time-zone table the realm request lends, a
+ * local time in a gap or an overlap taking the offset before the transition, UTC without a table;
+ * new Date() and Date() read the clock as Date.now's effect, and its reply makes the object or the
+ * string. The table is Berlin's in 2024: +01:00, +02:00 from 31 March 01:00 UTC, +01:00 from
+ * 27 October 01:00 UTC. */
+static int date_policies(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("dates.js"), ta_text(
+        "export function zone(){"
+        "if(new Date(2024,2,31,2,30).getTime()!==Date.UTC(2024,2,31,1,30)) return 1;"
+        "if(new Date(2024,2,31,2,30).getHours()!==3) return 2;"
+        "if(new Date(2024,9,27,2,30).getTime()!==Date.UTC(2024,9,27,0,30)) return 3;"
+        "if(new Date(Date.UTC(2024,6,1)).getTimezoneOffset()!==-120) return 4;"
+        "if(new Date(Date.UTC(2024,0,1)).getTimezoneOffset()!==-60) return 5;"
+        "if(new Date(Date.UTC(2024,6,1)).toString()!=='Mon Jul 01 2024 02:00:00 GMT+0200') return 6;"
+        "if(Date.parse('2024-07-01T02:00')!==Date.UTC(2024,6,1)) return 7;"
+        "if(Date.parse('Mon Jul 01 2024 02:00:00 GMT+0200')!==Date.UTC(2024,6,1)) return 8;"
+        "const d=new Date(2024,9,27,1,0); d.setHours(2,30); if(d.getTime()!==Date.UTC(2024,9,27,0,30)) return 9;"
+        "return 0;}"
+        "export function utc(){return new Date(2024,6,1).getTimezoneOffset()===0&&new Date(2024,6,1).getTime()===Date.UTC(2024,6,1)?0:1;}"
+        "export function now(){return new Date().getTime()+1;}"
+        "export function text(){return Date()==='Wed Dec 04 2024 09:13:20 GMT+0100'?0:1;}")});
+    if (!module) return 0;
+    static const ta_tinyscript_zone_transition transitions[] = {{1711846800000, 7200000}, {1729990800000, 3600000}};
+    ta_tinyscript_time_zone berlin = {transitions, 2, 3600000};
+    ta_tinyscript_invocation *realm, *plain;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
+                   .workspace = {memory.frames, RUN_BYTES, 0}, .time_zone = &berlin}, &realm) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
+                   .workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK,
+               "open realms with and without a time zone")) return 0;
+    if (!check(run_export(realm, "zone", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+               "local time follows the realm's table, gaps and overlaps taking the offset before")) return 0;
+    if (!check(run_export(plain, "utc", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+               "a realm without a table keeps local time in UTC")) return 0;
+    static const char *const clocks[] = {"now", "text"};
+    static const double wanted[] = {1733300000001.0, 0};
+    for (unsigned i = 0; i < 2; ++i) {
+        ta_wire_request effect;
+        if (!check(run_export(realm, clocks[i], NULL, 0, &out) == TA_TINYSCRIPT_EFFECT &&
+                   ta_wire_read_request(out.message, &effect) && ta_equal(effect.method, ta_text("clock.now")),
+                   "new Date() and Date() read the clock as Date.now's effect")) return 0;
+        ta_tinyscript_status status = reply(realm, (ta_wire_reply){effect.id, {TA_WIRE_NUMBER, 1733300000000.0, {0}}});
+        while (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(realm, 1000000, &out);
+        if (!check(status == TA_TINYSCRIPT_DONE && out.number == wanted[i],
+                   "the clock's reply makes the Date or its string")) return 0;
+    }
+    ta_tinyscript_close_realm(realm);
+    ta_tinyscript_close_realm(plain);
+    return 1;
+}
+
 static int script_units(regions memory)
 {
     ta_tinyscript_source sources[] = {
@@ -2630,7 +2683,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
