@@ -56,6 +56,7 @@ test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
 test "$("$binary" run tests/conversions.js)" = 0
 test "$("$binary" run tests/tree-patterns.ts)" = 0
+test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
 test "$("$binary" run tests/language-core.js)" = 0

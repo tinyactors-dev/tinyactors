@@ -586,12 +586,14 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     bool lowered = ta_inventory_closures(&compilation, program) && ta_mark_arguments(program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
-    ta_tree_release(&held);
     if (!lowered ||
         (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||
-        !ta_build_visitors(&compilation, program, compiler, compilation.source_count) ||
-        (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
+        !ta_build_visitors(&unit, program) ||
+        (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
+        ta_tree_release(&held);
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+    }
+    ta_tree_release(&held);
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {

@@ -232,6 +232,7 @@ bool free_locals[TA_MAX_LOCALS];
     uint32_t binding_count;
     bool original_intrinsics, effectful;
     bool library;
+    uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
     const ta_reader *reader; /* While ta_compile_body runs: where its throw sites are (ta_mark_token). */
@@ -398,8 +399,9 @@ struct ta_tree_unit;
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);
 /* lower-tree.h: compiles the function from its tree when it covers it (also declared there). */
 bool ta_tree_function(const struct ta_tree_unit *unit, ta_reader *reader, ta_body *body);
-bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
-                              ta_tinyscript_compiler *scanner, uint32_t source);
+/* The array methods' visitors the program calls, lowered from the library's sources (source_count,
+ * reserved), each from its tree through the unit (lower-tree.h). */
+bool ta_build_visitors(const struct ta_tree_unit *unit, ta_program *p);
 
 bool ta_bitwise_operator(uint8_t opcode);
 

@@ -1,6 +1,6 @@
 # The ratchet: what land counted on the last commit that changed a count.
 # Written by land (mise/lib/tinyscript/checks.rb): a .failures count may not rise, any other may not fall.
-cli.failures 618
+cli.failures 559
 datamodel.passed 28
 embedding.passed 0
 fixtures.passed 0

@@ -18,6 +18,11 @@ function members(rows: any, t: any) {
     for ([t.first, t["sec" + "ond"], t.inner.deep, {x: t.inner["x"]}] of rows) total += t.first + t.second + t.inner.deep + t.inner.x;
     return total;
 }
+function arrayed(o: any) { let a, b; [a, b] = o; return a * 10 + b; }
+function objected(o: any) { let a; ({x: a} = o); return a; }
+function valued(o: any) { let a, b; const r = ({a, b} = o); return r; }
+function reassigned(o: any) { let a, b, c; [a, {b, c: c = 9}] = o; return a + b + c; }
+function memberwise(o: any, t: any) { [t.x, t.y.z] = o; return t; }
 function strkey(o: any) { const {"x y": v, 0: w} = o; return v + w; }
 export function main() {
     if (sum2({a: 1, b: 2}) !== 3) return 1;
@@ -43,5 +48,11 @@ export function main() {
     if (vars({a: 1, b: [2]}) !== 7) return 15;
     if (escaped({a: 1, bc: 2}) !== 3) return 16;
     if (members([[1, 2, 3, {x: 4}]], {inner: {}}) !== 10) return 17;
+    if (arrayed([1, 2]) !== 12 || objected({x: 4}) !== 4) return 18;
+    const assignedFrom = {a: 1, b: 2};
+    if (valued(assignedFrom) !== assignedFrom) return 19;
+    if (reassigned([1, {b: 2}]) !== 12) return 20;
+    const written = memberwise([3, 4], {y: {}});
+    if (written.x !== 3 || written.y.z !== 4) return 21;
     return 0;
 }

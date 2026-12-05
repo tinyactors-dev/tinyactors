@@ -272,6 +272,13 @@ typedef struct {
 } ta_tree_spread_request;
 uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request *request);
 
+/* lower-tree-library.c, the library's own names in the bodies it compiles (ta_body.library): whether
+ * a member_or_call's head is a library call, its kind kept in frame->state[0]; the call made from
+ * its call tail's arguments (frame) and that kind (row); a library name read as a value, or 0. */
+bool ta_tree_library_callee(ta_tree_lowering *lowering, ta_tree_frame *frame);
+bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t row);
+uint32_t ta_tree_library_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
 /* Lowers the subtree at node; its values are left on the stack. */
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 

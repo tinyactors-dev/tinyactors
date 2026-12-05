@@ -9,7 +9,6 @@ src/binding.c ta_inventory_field 6
 src/binding.c ta_inventory_module 4
 src/binding.c ta_inventory_nested 4
 src/compiler-internal.h ta_add_module_step 5
-src/compiler-internal.h ta_build_visitors 4
 src/compiler-internal.h ta_describe_callable 4
 src/compiler-internal.h ta_emit_matcher 4
 src/compiler-internal.h ta_intern_string 5
@@ -24,6 +23,4 @@ src/lower-expression.c ta_throw_error 4
 src/lower-function.c ta_describe_callable 4
 src/lower-literal.c ta_emit_matcher 4
 src/lower-literal.c ta_intern_string 5
-src/lower-protocol.c ta_build_visitors 4
-src/lower-protocol.c ta_compile_visitor 7
 src/source.c ta_parse_source 5

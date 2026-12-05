@@ -302,11 +302,15 @@ static bool ta_pattern_read_element(const ta_pattern_walk *walk, const tinyparse
     if (symbol == TA_GRAMMAR_pattern_element || symbol == TA_GRAMMAR_formal_parameter) {
         tinyparse_tree_cursor_storage first = *node;
         if (!ta_pattern_first_child(&first)) return false;
-        if (ta_pattern_symbol(walk, &first) == TA_GRAMMAR_rest_pattern) return ta_pattern_read_element(walk, &first, element);
+        ta_grammar_symbol head = ta_pattern_symbol(walk, &first);
+        if (head == TA_GRAMMAR_rest_pattern || head == TA_GRAMMAR_rest_parameter) return ta_pattern_read_element(walk, &first, element);
+        /* TypeScript's parameter puts decorators and modifiers before its pattern field. */
+        tinyparse_tree_cursor_storage field = *node;
+        if (symbol == TA_GRAMMAR_formal_parameter && ta_tree_child(lowering, TA_GRAMMAR_FIELD_pattern, &field)) first = field;
         element->target = first;
         element->initializer = *node;
         element->has_initializer = ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &element->initializer);
-    } else if (symbol == TA_GRAMMAR_rest_pattern) {
+    } else if (symbol == TA_GRAMMAR_rest_pattern || symbol == TA_GRAMMAR_rest_parameter) {
         element->rest = true;
         tinyparse_tree_cursor_storage child = *node;
         if (!ta_pattern_first_child(&child)) return false;
@@ -799,6 +803,7 @@ static const ta_tree_case ta_tree_pattern_rows[] = {
     {TA_GRAMMAR_pattern_element, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_pattern_property, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_rest_pattern, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_rest_parameter, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_property_key, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_computed_property_name, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_identifier_name, TA_TREE_WALKED, NULL, NULL},
