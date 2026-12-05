@@ -524,9 +524,16 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
     bool calls_number = false, names_conversion = false;
+    /* Where the program first asks for the visitors, which a visitor's refusal is reported at (the
+     * visitor is library code, no source of the program's): the token that asked, or the object a
+     * member that asked is read from. */
+    ta_tinyscript_diagnostic asked = {.source = UINT32_MAX};
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
         const ta_tokens *source = program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
+            if (program->dynamic_visitors && asked.source == UINT32_MAX && j)
+                asked = (ta_tinyscript_diagnostic){.source = i, .offset =
+                    source->tokens[j - 1 - (j >= 2 && ta_is(source->tokens[j - 1], "."))].offset};
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             ta_token token = source->tokens[j];
             if (ta_is(token, "[") || ta_is(token, "Reflect") || ta_is(token, "Object")) program->dynamic_visitors = true;
@@ -587,10 +594,17 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
     if (!lowered ||
-        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||
-        !ta_build_visitors(&unit, program) ||
-        (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
+        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1)) {
         ta_tree_release(&held);
+        return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+    }
+    uint32_t library = compilation.source_count;
+    if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
+        ta_tree_release(&held);
+        if (compilation.status != TA_TINYSCRIPT_OK && compilation.diagnostic->source >= library && asked.source != UINT32_MAX) {
+            compilation.diagnostic->source = asked.source;
+            compilation.diagnostic->offset = asked.offset;
+        }
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     }
     ta_tree_release(&held);

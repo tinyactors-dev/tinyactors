@@ -373,11 +373,20 @@ bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_c
  * order, lowered from its tree into the module steps' function (the start, or the async body a
  * top-level await runs them in); false fails the compilation. */
 bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+/* A classic Script's entry (a function marked script): its declarations instantiated in the realm
+ * (ECMA-262 16.1.7), then its statements, or its declarations only (declarations_only). Its
+ * top-level bindings are the realm's, read and written by name as module bindings are by global. */
+bool ta_tree_script(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+/* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
+bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read
  * and ta_tree_name_write take (TA_TREE_NAME_MODULE); kind TA_TREE_NAME_NONE when it is none. */
 ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
-/* Whether the resolve pass's binding is one of the module's, held in a global. */
+/* Whether the resolve pass's binding is one of the module's, held in a global, or a script's
+ * top-level binding, held in the realm. */
 bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding);
+/* Whether it is a script's top-level binding: the realm's, which checks its writes itself. */
+bool ta_tree_script_binding(const ta_tree_lowering *lowering, uint32_t binding);
 /* A module binding's read (its initialization checked) and write: an assignment's, its initialization
  * checked, or a declaration's (initialize), which marks it initialized. 0 refuses. */
 uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *name);
@@ -387,5 +396,9 @@ typedef struct {
     bool initialize;
 } ta_tree_module_store;
 uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_store *store);
+
+/* lower-tree-function.c: the closure of the nested function at node (a function expression, an
+ * arrow or a declaration); 0 refuses. */
+uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 #endif

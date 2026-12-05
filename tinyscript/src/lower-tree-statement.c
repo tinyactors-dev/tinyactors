@@ -404,6 +404,8 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
  * A return through a finally keeps its value in a local until the finally has run. */
 static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    /* A Script or a Module holds no return (ECMA-262 16.1.1, 16.2.1.1: [~Return]). */
+    if (lowering->function == TA_RESOLVE_NONE) return ta_tree_early_error(lowering, &frame->node, "return outside a function");
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count > 1) return false;

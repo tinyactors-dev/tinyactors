@@ -312,7 +312,12 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t binding = resolved->references[reference].binding;
     if (binding != TA_RESOLVE_NONE) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
-        if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE || entry->kind == TA_BIND_FUNCTION) return 0;
+        if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
+        /* A script's top-level binding is the realm's, read by its name (lower-tree-module.c). */
+        ta_tree_name module_name = ta_tree_module_name(lowering, node);
+        if (module_name.kind == TA_TREE_NAME_MODULE && !ta_module_name(lowering->program, lowering->reader->source_index, entry->name))
+            return ta_tree_name_read(lowering, &module_name);
+        if (entry->kind == TA_BIND_FUNCTION) return 0;
         const ta_module_binding *module = ta_module_name(lowering->program, lowering->reader->source_index, entry->name);
         return module ? ta_tree_module_read(ir, module, site) : 0;
     }
@@ -404,7 +409,10 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
     if (reference == TA_RESOLVE_NONE || resolved->references[reference].binding == TA_RESOLVE_NONE) return false;
-    uint8_t kind = resolved->bindings[resolved->references[reference].binding].kind;
+    uint32_t binding = resolved->references[reference].binding;
+    uint8_t kind = resolved->bindings[binding].kind;
+    /* A script's const is the realm's, whose write throws the TypeError itself. */
+    if (kind == TA_BIND_CONST && ta_tree_script_binding(lowering, binding)) return true;
     return kind != TA_BIND_CONST && kind != TA_BIND_IMPORT && kind != TA_BIND_SELF;
 }
 

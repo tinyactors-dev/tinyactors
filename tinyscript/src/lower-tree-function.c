@@ -216,7 +216,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
  * program compiles for its body. An arrow shares its parent's this, new.target and super, which
  * the tree's parents do not hold yet: such an arrow is refused, as a method (its home object is its
  * literal's). 0 refuses. */
-static uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t id = 0;
     ta_lexical *fn = ta_tree_nested(lowering, node, &id);

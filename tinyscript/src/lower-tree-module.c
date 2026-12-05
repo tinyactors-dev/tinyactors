@@ -17,6 +17,69 @@
 /* The walk's stacks, as a function's (lower-tree.c). */
 enum { TA_MODULE_FRAMES = 256, TA_MODULE_VALUES = 1024 };
 
+/* ---- A classic Script's top level (ECMA-262 16.1.7, GlobalDeclarationInstantiation). Its
+ * top-level bindings live in the realm: a var or a function is a property of the global object, a
+ * let, const or class a binding of the script environment, each read and written through the
+ * intrinsics script_environment, global_put and initialize_lexical by its name, never a frame local. */
+
+/* Whether the source is one of the request's scripts. */
+static bool ta_tree_script_source(const ta_tree_lowering *lowering)
+{
+    const ta_tinyscript_compile_request *request = lowering->compilation->request;
+    for (uint32_t i = 0; i < request->script_count; ++i)
+        if (request->scripts[i].source == lowering->reader->source_index) return true;
+    return false;
+}
+
+/* Whether the resolve pass's binding is a script's top-level binding: a global of the realm. */
+bool ta_tree_script_binding(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    if (binding == TA_RESOLVE_NONE || !ta_tree_script_source(lowering)) return false;
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE || entry->kind == TA_BIND_IMPORT) return false;
+    ta_binding session;
+    return !ta_session_binding(lowering->reader, entry->name, &session);
+}
+
+/* The binding's name as an interned string's constant; 0 when it cannot be interned. */
+static uint32_t ta_tree_script_key(ta_tree_lowering *lowering, uint32_t binding)
+{
+    uint32_t key;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
+        .text = lowering->resolved->bindings[binding].name}}, &key)) return 0;
+    return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_BOOLEAN});
+}
+
+/* script_environment(key, mode): a read, or a declaration's check or creation (TA_ENV_*). */
+static uint32_t ta_tree_script_environment(ta_tree_lowering *lowering, uint32_t binding, uint32_t mode)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t key = ta_tree_script_key(lowering, binding);
+    if (key == 0) return 0;
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT,
+        .type = TA_DYNAMIC, .arguments = {(uint32_t[]){key, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)mode,
+        .type = TA_BOOLEAN})}, 2}});
+}
+
+/* A write of value to the script's binding: global_put (an assignment, a var or a function), or
+ * initialize_lexical (a let, const or class's declaration). */
+static uint32_t ta_tree_script_write(ta_tree_lowering *lowering, const ta_tree_module_store *store)
+{
+    ta_ir *ir = &lowering->ir;
+    if (store->value == 0) return 0;
+    uint8_t type = ir->nodes[store->value].type;
+    if (type == TA_VOID || type == TA_IR_NEVER) return 0;
+    uint8_t kind = lowering->resolved->bindings[store->binding].kind;
+    bool lexical = store->initialize && (kind == TA_BIND_LET || kind == TA_BIND_CONST || kind == TA_BIND_CLASS);
+    uint32_t key = ta_tree_script_key(lowering, store->binding);
+    if (key == 0) return 0;
+    uint32_t value = type == TA_DYNAMIC ? store->value : ta_ir_box(ir, store->value, store->site);
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = lexical ? TA_INTRINSIC_INITIALIZE_LEXICAL :
+        TA_INTRINSIC_GLOBAL_PUT, .type = TA_VOID, .site = store->site, .arguments = {(uint32_t[]){value, key}, 2}});
+}
+
+
 /* The module binding of the resolve pass's binding, or NULL. */
 static const ta_module_binding *ta_tree_module_own(const ta_tree_lowering *lowering, uint32_t binding)
 {
@@ -30,7 +93,7 @@ static const ta_module_binding *ta_tree_module_own(const ta_tree_lowering *lower
 
 bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding)
 {
-    return ta_tree_module_own(lowering, binding) != NULL;
+    return ta_tree_module_own(lowering, binding) != NULL || ta_tree_script_binding(lowering, binding);
 }
 
 ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -42,7 +105,8 @@ ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tre
     if (reference == TA_RESOLVE_NONE) return (ta_tree_name){0};
     uint32_t binding = resolved->references[reference].binding;
     const ta_module_binding *module = ta_tree_module_own(lowering, binding);
-    if (module == NULL) return (ta_tree_name){0};
+    if (module == NULL) return ta_tree_script_binding(lowering, binding) ?
+        (ta_tree_name){TA_TREE_NAME_MODULE, TA_DYNAMIC, binding} : (ta_tree_name){0};
     return (ta_tree_name){TA_TREE_NAME_MODULE, module->type, binding};
 }
 
@@ -57,7 +121,8 @@ static uint32_t ta_tree_module_check(ta_ir *ir, const ta_module_binding *module,
 uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *name)
 {
     const ta_module_binding *module = ta_tree_module_own(lowering, name->index);
-    if (module == NULL) return 0;
+    if (module == NULL)
+        return ta_tree_script_binding(lowering, name->index) ? ta_tree_script_environment(lowering, name->index, TA_ENV_READ) : 0;
     ta_ir *ir = &lowering->ir;
     uint32_t read = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = module->index, .type = module->type});
     if (!module->flag) return read;
@@ -93,8 +158,24 @@ static uint32_t ta_tree_module_set(ta_tree_lowering *lowering, const ta_tree_glo
 uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_store *store)
 {
     const ta_module_binding *module = ta_tree_module_own(lowering, store->binding);
-    if (module == NULL) return 0;
+    if (module == NULL) return ta_tree_script_binding(lowering, store->binding) ? ta_tree_script_write(lowering, store) : 0;
     return ta_tree_module_set(lowering, &(ta_tree_global_store){module, store->value, store->site, store->initialize});
+}
+
+/* this at the top level: a script's is the global object (ECMA-262 9.1.1.4.11, GetThisBinding of
+ * the global environment), a module's undefined (9.1.1.5.4). In a function it is the function's,
+ * which is not lowered yet. */
+bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (lowering->function != TA_RESOLVE_NONE) { /* A function's (lower-tree-class.c). */
+        uint32_t value = ta_tree_class_this(lowering);
+        return value != 0 && ta_tree_push(lowering, value);
+    }
+    ta_ir *ir = &lowering->ir;
+    if (!ta_tree_script_source(lowering))
+        return ta_tree_push(lowering, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}));
+    return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT,
+        .type = TA_RECORD, .site = ta_tree_site(lowering, &frame->node)}));
 }
 
 /* What a top-level node is to the module steps. */
@@ -124,7 +205,106 @@ static ta_module_role ta_module_role_of(ta_grammar_symbol symbol)
 typedef struct {
     ta_tree_lowering *lowering;
     uint32_t root; /* The sequence the steps go into. */
+    bool script; /* A classic Script's top level, not a module's. */
 } ta_module_walk;
+
+/* The script's declarations, before any of its statements run (16.1.7): every top-level name
+ * checked, then created, a var's and a function's declared on the global object, then each
+ * function declaration's closure stored. Two declarations of a name where either is lexical are an
+ * early error. One statement in the walk's root. */
+static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tree_cursor_storage *program)
+{
+    ta_tree_lowering *lowering = walk->lowering;
+    ta_ir *ir = &lowering->ir;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t names[TA_MAX_LOCALS], count = 0;
+    uint8_t modes[TA_MAX_LOCALS];
+    uint32_t top = 0;
+    while (top < resolved->scope_count && resolved->scopes[top].kind != TA_SCOPE_MODULE) ++top;
+    if (top == resolved->scope_count) return true;
+    for (uint32_t binding = resolved->scopes[top].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        uint8_t mode = entry->kind == TA_BIND_VAR ? TA_ENV_CHECK_VAR : entry->kind == TA_BIND_FUNCTION ? TA_ENV_CHECK_FUNCTION :
+            entry->kind == TA_BIND_CONST ? TA_ENV_CHECK_CONST : entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CLASS ?
+            TA_ENV_CHECK_LET : 0;
+        if (mode == 0) continue;
+        ta_binding session;
+        if (ta_session_binding(lowering->reader, entry->name, &session)) {
+            if (mode != TA_ENV_CHECK_VAR) return ta_tree_unsupported(lowering, program, "declaration of a session variable");
+            continue; /* var declares nothing: the session's slot is the binding. */
+        }
+        uint32_t same = 0;
+        while (same < count && !ta_equal(resolved->bindings[names[same]].name, entry->name)) ++same;
+        if (same < count) {
+            if (mode >= TA_ENV_CHECK_LET || modes[same] >= TA_ENV_CHECK_LET)
+                return ta_tree_early_error(lowering, program, "duplicate script lexical declaration");
+            if (mode == TA_ENV_CHECK_FUNCTION) modes[same] = mode;
+            continue;
+        }
+        if (count == TA_MAX_LOCALS) return ta_tree_unsupported(lowering, program, "too many script bindings");
+        names[count] = binding;
+        modes[count++] = mode;
+    }
+    uint32_t list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    for (uint32_t pass = 0; pass < 2; ++pass)
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t mode = pass == 0 ? modes[i] : modes[i] + (TA_ENV_CREATE_VAR - TA_ENV_CHECK_VAR);
+            uint32_t operation = ta_tree_script_environment(lowering, names[i], mode);
+            if (operation == 0) return false;
+            ta_ir_attach(ir, list, ta_ir_drop(ir, (ta_ir_drop_fields){.value = operation}));
+            if (pass == 1 && modes[i] <= TA_ENV_CHECK_FUNCTION) {
+                uint32_t key = ta_tree_script_key(lowering, names[i]);
+                if (key == 0) return false;
+                ta_ir_attach(ir, list, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_DECLARE,
+                    .type = TA_VOID, .arguments = {&key, 1}}));
+            }
+        }
+    /* The function declarations' closures, in the order they are declared (16.1.7 step 17); a
+     * declare entry declares them only, the realm getting their values back. */
+    if (lowering->body->function->declarations_only) {
+        ta_ir_attach(ir, walk->root, list);
+        return !ir->failed;
+    }
+    tinyparse_tree_cursor_storage child = *program;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (tinyparse_tree_cursor_goto_first_child(cursor)) do {
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration) continue;
+        tinyparse_tree_cursor_storage name = child;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
+        uint32_t binding = ta_tree_declared(lowering, &name);
+        if (binding == TA_RESOLVE_NONE) return false;
+        uint32_t store = ta_tree_script_write(lowering, &(ta_tree_module_store){binding, ta_tree_make_closure(lowering, &child),
+            ta_tree_site(lowering, &child), false});
+        if (store == 0) return false;
+        ta_ir_attach(ir, list, store);
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    ta_ir_attach(ir, walk->root, list);
+    return !ir->failed;
+}
+
+/* An early error of what the top level may not hold, at node, the first node it does not cover:
+ * super, new.target or yield outside every function (ECMA-262 16.1.1, 16.2.1.1; 15.5.1 for yield),
+ * import.meta in a script (16.1.1). NULL when it is none. */
+static const char *ta_module_misplaced(const ta_module_walk *walk, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_tree_lowering *lowering = walk->lowering;
+    const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+    uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+    const ta_resolved_source *resolved = lowering->resolved;
+    for (uint32_t function = 0; function < resolved->function_count; ++function)
+        if (resolved->functions[function].start <= start && start < resolved->functions[function].end &&
+            (symbol == TA_GRAMMAR_yield_expression || resolved->functions[function].form != TA_FORM_ARROW)) return NULL;
+    for (uint32_t owner = 0; owner < resolved->class_count; ++owner)
+        if (resolved->classes[owner].start <= start && start < resolved->classes[owner].end) return NULL;
+    if (symbol == TA_GRAMMAR_kw_super) return "super outside a method";
+    if (symbol == TA_GRAMMAR_yield_expression) return "yield outside a generator";
+    if (symbol != TA_GRAMMAR_meta_property) return NULL;
+    ta_bytes text = ta_tree_text(lowering, node);
+    if (text.length && text.data[0] == (uint8_t)'n') return "new.target outside a function";
+    return walk->script ? "import.meta outside a module" : NULL;
+}
+
 
 /* Lowers the node and adds the statement it leaves to the steps. */
 static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_cursor_storage *node)
@@ -132,6 +312,8 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
     ta_tree_lowering *lowering = walk->lowering;
     tinyparse_tree_cursor_storage uncovered = *node;
     if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
+        const char *misplaced = ta_module_misplaced(walk, &uncovered);
+        if (misplaced) return ta_tree_early_error(lowering, &uncovered, misplaced);
         lowering->refused = uncovered;
         lowering->has_refused = true;
         return false;
@@ -188,16 +370,25 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
     return true;
 }
 
-static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program)
+/* The top level's IR: a script's declarations first, then each step in order; 0 refuses. */
+static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program, bool script)
 {
     ta_ir *ir = &lowering->ir;
-    ta_module_walk walk = {lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})};
+    ta_module_walk walk = {lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}), script};
     ir->result = TA_VOID;
+    if (script && !ta_tree_script_declarations(&walk, program)) return 0;
+    if (script && lowering->body->function->declarations_only) return walk.root;
     tinyparse_tree_cursor_storage child = *program;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return walk.root;
     do {
-        ta_module_role role = ta_module_role_of(ta_symbol(lowering->syntax, cursor));
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        /* A Script's StatementList holds no ImportDeclaration or ExportDeclaration (16.1). */
+        if (script && (symbol == TA_GRAMMAR_import_statement || symbol == TA_GRAMMAR_export_statement)) {
+            ta_tree_early_error(lowering, &child, "import and export declarations belong to modules");
+            return 0;
+        }
+        ta_module_role role = ta_module_role_of(symbol);
         bool lowered = role == TA_MODULE_SKIP ? true : role == TA_MODULE_EXPORT ? ta_module_export(&walk, &child) :
             role == TA_MODULE_LOWER ? ta_module_statement(&walk, &child) : false;
         if (!lowered) {
@@ -211,8 +402,10 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     return walk.root;
 }
 
-/* One lowering into the body, its stacks and IR from the arena's top (ta_tree_attempt's shape). */
-static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program)
+/* One lowering into the body, its stacks and IR from the arena's top (ta_tree_attempt's shape). A
+ * script is a function of its own, which ends; a module's steps are written into the start between
+ * what ta_compile_initializers writes around them. */
+static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program, bool script)
 {
     ta_body *body = lowering->body;
     ta_arena *arena = body->program->scratch;
@@ -225,8 +418,9 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_ir_begin(&lowering->ir, arena);
     const ta_reader *saved = body->reader;
     body->reader = lowering->reader;
-    uint32_t root = ta_module_build(lowering, program);
+    uint32_t root = ta_module_build(lowering, program, script);
     bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);
+    if (written && script) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     body->reader = saved;
     ta_ir_end(&lowering->ir);
@@ -234,8 +428,17 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     return written;
 }
 
-bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
+/* Where a top level is lowered to: the body, and whether it is a script's. */
+typedef struct {
+    ta_reader *reader;
+    ta_body *body;
+    bool script;
+} ta_module_target;
+
+static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *target)
 {
+    ta_reader *reader = target->reader;
+    ta_body *body = target->body;
     const ta_tokens *tokens = reader->source;
     uint32_t source = reader->source_index;
     if (tokens->tree_facts == NULL || !ta_tree_hold(unit, source))
@@ -258,7 +461,7 @@ bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
             .text = {compilation->sources[source].text.data, compilation->sources[source].text.length}, .cases = cases,
             .frame_capacity = TA_MODULE_FRAMES, .value_capacity = TA_MODULE_VALUES, .widening = &widening};
         widening.asked = false;
-        if (ta_module_attempt(&lowering, &program)) return true;
+        if (ta_module_attempt(&lowering, &program, target->script)) return true;
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.early) {
@@ -272,4 +475,15 @@ bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
         if (!widening.asked) break;
     }
     return ta_tree_unlowered_at(&error, lowering.has_refused ? &lowering.refused : &program);
+}
+
+bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
+{
+    return ta_module_lower(unit, &(ta_module_target){reader, body, false});
+}
+
+bool ta_tree_script(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
+{
+    body->function->result_type = TA_VOID;
+    return ta_module_lower(unit, &(ta_module_target){reader, body, true});
 }

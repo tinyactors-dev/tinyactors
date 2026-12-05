@@ -19,6 +19,7 @@ static const ta_tree_case ta_tree_frame_rows[] = {
     {TA_GRAMMAR_TOKEN_RIGHT_BRACE, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_COMMA, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_SEMICOLON, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_this, TA_TREE_OPAQUE, NULL, ta_tree_this}, /* lower-tree-module.c; in a function, lower-tree-class.c. */
 };
 const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_frame_rows / sizeof ta_tree_frame_rows[0]};
 
@@ -571,6 +572,8 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
      * its captures (body->lexical). */
     const ta_function *source = body->generic_source ? body->generic_source : function;
     const ta_lexical *lexical = body->lexical;
+    /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). */
+    if (source->script && !body->generic_source) return ta_tree_script(unit, reader, body);
     const ta_tokens *tokens = reader->source;
     if (tokens->tree_facts == NULL || !ta_tree_hold(unit, source->source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
@@ -580,7 +583,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     uint8_t member = ta_tree_class_member(&(ta_tree_class_unit){&held->syntax, reader, lexical}, &declaration);
     if (!member && !ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
     error.what = source->async_generator ? "async generator function" : source->async ? "async function" :
-        source->script ? "script function" : source->names_arguments ? "function naming arguments" :
+        source->script ? "script function used as a value" : source->names_arguments ? "function naming arguments" :
         function->local_count != 0 ? "function with locals before its body" :
         lexical && !member && (lexical->method || lexical->home) ? "method" :
         lexical && !member && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :

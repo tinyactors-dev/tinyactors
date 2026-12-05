@@ -372,13 +372,6 @@ uint32_t ta_tree_class_this(ta_tree_lowering *lowering)
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 2}});
 }
 
-static bool ta_class_this(ta_tree_lowering *lowering, ta_tree_frame *frame)
-{
-    (void)frame;
-    uint32_t value = ta_tree_class_this(lowering);
-    return value != 0 && ta_tree_push(lowering, value);
-}
-
 /* Whether node is trivia or one of an argument list's punctuators. */
 static bool ta_class_punctuation(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
 {
@@ -1219,7 +1212,6 @@ static bool ta_class_private_operand(ta_tree_lowering *lowering, ta_tree_frame *
 }
 
 static const ta_tree_case ta_tree_class_rows[] = {
-    {TA_GRAMMAR_kw_this, TA_TREE_WALKED, ta_class_this, NULL},
     {TA_GRAMMAR_kw_instanceof, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_declaration, TA_TREE_OPAQUE, ta_class_declaration, NULL},
     {TA_GRAMMAR_class_expression, TA_TREE_OPAQUE, ta_class_expression, NULL},
