@@ -1,6 +1,0 @@
-# Functions of Tinyscript's C (src/, datamodel/, tests/, bench/, tools/) that take
-# more than three parameters and predate the rule
-# (tools/lint/rules/at-most-three-parameters.yml): `file function count`, one a
-# line, count the parameters it takes. It only shrinks: a function whose count
-# falls has its count lowered, one that takes a struct has its line removed,
-# and tools/lint/check.rb fails on a new offender or a count that rises.

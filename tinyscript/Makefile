@@ -4,7 +4,6 @@ CC ?= cc
 AR ?= ar
 SXML ?= sxml
 AST_GREP ?= ast-grep
-RUBY ?= ruby
 CFLAGS ?= -O2 -g
 WARN := -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic
 CPPFLAGS += -Iinclude -Isrc -I$(BUILD) -I../tinyparse/include
@@ -123,10 +122,11 @@ $(BUILD)/ir-test: tests/ir.c $(BUILD)/libtinyscript.a
 $(BUILD)/estree-test: tests/estree.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-# The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/, a ratchet
-# against the offenders that predate it and their parameter counts (tools/lint/).
+# The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/: the rules'
+# tests, then a scan that fails on any function or callback with four or more parameters.
 lint:
-	$(RUBY) tools/lint/check.rb $(AST_GREP)
+	$(AST_GREP) test --skip-snapshot-tests
+	$(AST_GREP) scan
 
 test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
