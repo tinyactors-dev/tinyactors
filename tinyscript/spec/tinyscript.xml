@@ -3302,7 +3302,7 @@ return -1;</body></method>
     <operand name="variable" field="variable" c="uint8_t">The type of the variable a write stores to: what the written value is expected to be.</operand>
     <operand name="i32" field="bits" c="int32_t">An i32 constant.</operand>
     <operand name="i64" field="bits" c="uint64_t">An i64 constant: a tagged word.</operand>
-    <operand name="f64" field="bits" c="double">An f64 constant.</operand>
+    <operand name="f64" field="bits" c="double">An f64 constant.</operand><operand name="count" field="index" c="uint32_t">How many of a node's children an instruction's immediate counts: a br_table's cases before its default.</operand>
     <node name="sequence" result="given">
       <about>Its children in order, as one value: the last child's; each one before it is a statement. A function's body, and a fragment of more than one step.</about>
       <child name="body" expects="body" list="true"/>
@@ -3349,7 +3349,7 @@ return -1;</body></method>
       <about>A branch that leaves the label when its condition holds; the label carries no value.</about>
       <child name="condition" expects="boolean"/>
       <emit><child/><opcode name="br_if"/><depth operand="label"/></emit>
-    </node>
+    </node><node name="br_table" operands="count" result="never"><about>WebAssembly's br_table: leaves to the case its index names, and to the last case, the default, when the index is count or more. Its cases' labels carry no value. A dense switch over numbers is one: number_case_index gives the index.</about><child name="index" expects="boolean"/><child name="cases" expects="void" kind="case" list="true"/><emit><child/><opcode name="br_table"/><unsigned operand="count"/><children/></emit></node><node name="case" operands="label" result="void"><about>A br_table's target: the label it leaves to, its depth counted from the br_table, which opens no label.</about><emit><depth operand="label"/></emit></node>
     <node name="return" result="never">
       <about>Returns from the function, with its result when it has one.</about>
       <child name="value" expects="result" optional="true"/>
