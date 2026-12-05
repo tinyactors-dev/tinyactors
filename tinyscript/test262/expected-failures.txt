@@ -15400,7 +15400,6 @@ language/expressions/class/elements/syntax/early-errors/grammar-special-meth-cto
 language/expressions/class/elements/syntax/early-errors/grammar-static-async-gen-meth-prototype.js
 language/expressions/class/elements/syntax/early-errors/grammar-static-async-meth-prototype.js
 language/expressions/class/elements/syntax/early-errors/super-private-access-invalid.js
-language/expressions/class/gen-method-param-dflt-yield.js
 language/expressions/class/gen-method-static/dflt-params-ref-later.js
 language/expressions/class/gen-method-static/dflt-params-ref-self.js
 language/expressions/class/gen-method-static/yield-as-identifier-reference.js
@@ -15422,7 +15421,6 @@ language/expressions/class/private-static-getter-multiple-evaluations-of-class-f
 language/expressions/class/private-static-method-brand-check-multiple-evaluations-of-class-function-ctor.js
 language/expressions/class/private-static-setter-multiple-evaluations-of-class-function-ctor.js
 language/expressions/class/restricted-properties.js
-language/expressions/class/static-gen-method-param-dflt-yield.js
 language/expressions/class/subclass-builtins/subclass-ArrayBuffer.js
 language/expressions/class/subclass-builtins/subclass-BigInt64Array.js
 language/expressions/class/subclass-builtins/subclass-BigUint64Array.js
@@ -16400,10 +16398,6 @@ language/literals/string/unicode-escape-no-hex-err-double.js
 language/literals/string/unicode-escape-no-hex-err-single.js
 
 # language/module-code: 227 failing (compile-error 5, unreadable-import 3, unsupported 194, runtime-error 25); most often test: outside the supported profile: unsupported expression
-language/module-code/ambiguous-export-bindings/error-export-from-named-as.js
-language/module-code/ambiguous-export-bindings/error-export-from-named.js
-language/module-code/ambiguous-export-bindings/error-import-named-as.js
-language/module-code/ambiguous-export-bindings/error-import-named.js
 language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-source-and-export.js
 language/module-code/comment-multi-line-html-close.js
 language/module-code/comment-single-line-html-close.js
@@ -16454,41 +16448,11 @@ language/module-code/top-level-await/dynamic-import-of-waiting-module.js
 language/module-code/top-level-await/dynamic-import-rejection.js
 language/module-code/top-level-await/dynamic-import-resolution.js
 language/module-code/top-level-await/fulfillment-order.js
-language/module-code/top-level-await/module-async-import-async-resolution-ticks.js
 language/module-code/top-level-await/module-graphs-does-not-hang.js
-language/module-code/top-level-await/module-self-import-async-resolution-ticks.js
-language/module-code/top-level-await/module-sync-import-async-resolution-ticks.js
-language/module-code/top-level-await/new-await-script-code.js
 language/module-code/top-level-await/rejection-order.js
 language/module-code/top-level-await/syntax/await-expr-dyn-import.js
 language/module-code/top-level-await/syntax/early-does-not-propagate-to-fn-declaration-body.js
-language/module-code/top-level-await/syntax/early-does-not-propagate-to-fn-declaration-params.js
 language/module-code/top-level-await/syntax/early-does-not-propagate-to-fn-expr-body.js
-language/module-code/top-level-await/syntax/early-does-not-propagate-to-fn-expr-params.js
-language/module-code/top-level-await/syntax/for-await-await-expr-array-literal.js
-language/module-code/top-level-await/syntax/for-await-await-expr-func-expression.js
-language/module-code/top-level-await/syntax/for-await-await-expr-identifier.js
-language/module-code/top-level-await/syntax/for-await-await-expr-literal-number.js
-language/module-code/top-level-await/syntax/for-await-await-expr-literal-string.js
-language/module-code/top-level-await/syntax/for-await-await-expr-nested.js
-language/module-code/top-level-await/syntax/for-await-await-expr-new-expr.js
-language/module-code/top-level-await/syntax/for-await-await-expr-null.js
-language/module-code/top-level-await/syntax/for-await-await-expr-obj-literal.js
-language/module-code/top-level-await/syntax/for-await-await-expr-regexp.js
-language/module-code/top-level-await/syntax/for-await-await-expr-template-literal.js
-language/module-code/top-level-await/syntax/for-await-await-expr-this.js
-language/module-code/top-level-await/syntax/for-of-await-expr-array-literal.js
-language/module-code/top-level-await/syntax/for-of-await-expr-func-expression.js
-language/module-code/top-level-await/syntax/for-of-await-expr-identifier.js
-language/module-code/top-level-await/syntax/for-of-await-expr-literal-number.js
-language/module-code/top-level-await/syntax/for-of-await-expr-literal-string.js
-language/module-code/top-level-await/syntax/for-of-await-expr-nested.js
-language/module-code/top-level-await/syntax/for-of-await-expr-new-expr.js
-language/module-code/top-level-await/syntax/for-of-await-expr-null.js
-language/module-code/top-level-await/syntax/for-of-await-expr-obj-literal.js
-language/module-code/top-level-await/syntax/for-of-await-expr-regexp.js
-language/module-code/top-level-await/syntax/for-of-await-expr-template-literal.js
-language/module-code/top-level-await/syntax/for-of-await-expr-this.js
 language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
 
 # language/punctuators: 1 failing (unsupported 1); most often test: outside the supported profile: expected a semicolon or line break
@@ -16559,21 +16523,14 @@ language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asy
 language/statements/await-using/gets-initializer-does-not-read-Symbol.dispose-if-Symbol.asyncDispose-exists.js
 language/statements/await-using/initializer-Symbol.asyncDispose-called-at-end-of-forstatement.js
 language/statements/await-using/initializer-Symbol.asyncDispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/await-using/initializer-Symbol.asyncDispose-disposed-at-end-of-imported-module.js
-language/statements/await-using/initializer-Symbol.asyncDispose-disposed-at-end-of-module.js
 language/statements/await-using/initializer-Symbol.dispose-called-at-end-of-forstatement.js
 language/statements/await-using/initializer-Symbol.dispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/await-using/initializer-Symbol.dispose-disposed-at-end-of-imported-module.js
-language/statements/await-using/initializer-Symbol.dispose-disposed-at-end-of-module.js
-language/statements/await-using/syntax/await-using-allowed-at-top-level-of-module.js
 language/statements/await-using/syntax/await-using-invalid-assignment-next-expression-for.js
 language/statements/await-using/syntax/await-using-invalid-assignment-statement-body-for-of.js
 language/statements/await-using/syntax/await-using-invalid-switchstatement-caseclause.js
 language/statements/await-using/syntax/await-using-invalid-switchstatement-defaultclause.js
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
-language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-script.js
 language/statements/await-using/syntax/await-using-outer-inner-using-bindings.js
-language/statements/await-using/syntax/await-using.js
 language/statements/await-using/syntax/with-initializer-case-expression-statement-list.js
 language/statements/await-using/syntax/with-initializer-default-statement-list.js
 language/statements/block/tco-stmt-list.js
@@ -16775,8 +16732,6 @@ language/statements/class/subclass-builtins/subclass-Uint16Array.js
 language/statements/class/subclass-builtins/subclass-Uint32Array.js
 language/statements/class/subclass-builtins/subclass-Uint8ClampedArray.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/DataView/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/DataView/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Date/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Function/instance-length.js
 language/statements/class/subclass/builtin-objects/Function/instance-name.js
@@ -16788,8 +16743,6 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-pr
 language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js
-language/statements/class/subclass/builtin-objects/TypedArray/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/TypedArray/super-must-be-called.js
 language/statements/class/subclass/derived-class-return-override-catch-super-arrow.js
 language/statements/class/subclass/derived-class-return-override-catch-super.js
 language/statements/class/subclass/derived-class-return-override-catch.js
@@ -17033,10 +16986,7 @@ language/statements/using/cptn-value.js
 language/statements/using/global-use-before-initialization-in-declaration-statement.js
 language/statements/using/global-use-before-initialization-in-prior-statement.js
 language/statements/using/initializer-disposed-at-end-of-forstatement.js
-language/statements/using/initializer-disposed-at-end-of-imported-module.js
-language/statements/using/initializer-disposed-at-end-of-module.js
 language/statements/using/initializer-disposed-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/using/syntax/using-allowed-at-top-level-of-module.js
 language/statements/using/syntax/using-for-statement.js
 language/statements/using/syntax/using-for-using-of-of.js
 language/statements/using/syntax/using-invalid-assignment-next-expression-for.js
@@ -17044,9 +16994,7 @@ language/statements/using/syntax/using-invalid-assignment-statement-body-for-of.
 language/statements/using/syntax/using-invalid-switchstatement-caseclause.js
 language/statements/using/syntax/using-invalid-switchstatement-defaultclause.js
 language/statements/using/syntax/using-not-allowed-at-top-level-of-eval.js
-language/statements/using/syntax/using-not-allowed-at-top-level-of-script.js
 language/statements/using/syntax/using-outer-inner-using-bindings.js
-language/statements/using/syntax/using.js
 language/statements/using/syntax/with-initializer-case-expression-statement-list.js
 language/statements/using/syntax/with-initializer-default-statement-list.js
 language/statements/variable/12.2.1-10-s.js

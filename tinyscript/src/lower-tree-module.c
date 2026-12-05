@@ -522,6 +522,8 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
 }
 
 /* The top level's IR: a script's declarations first, then each step in order; 0 refuses. */
+static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tree_cursor_storage *program);
+
 static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program, bool script)
 {
     ta_ir *ir = &lowering->ir;
@@ -529,6 +531,38 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     ir->result = TA_VOID;
     if (script && !ta_tree_script_declarations(&walk, program)) return 0;
     if (script && lowering->body->function->declarations_only) return walk.root;
+    /* A module's using and await using declarations: the steps run in a scope that disposes of their
+     * resources at the end, however the steps end (lower-tree-statement.c); a Script holds none. */
+    bool awaits = false;
+    uint32_t count = ta_tree_using_count_of(lowering, program, &awaits);
+    ta_tree_frame top = {0};
+    uint32_t outer = walk.root;
+    if (count != 0) {
+        if (script) return (void)ta_tree_early_error(lowering, program, "a using declaration at a script's top level"), 0;
+        if (awaits && !(lowering->body->generator != 0 && lowering->body->function->async))
+            return (void)ta_tree_unsupported(lowering, program, "await using outside an async function"), 0;
+        uint32_t height = lowering->value_count;
+        if (!ta_tree_using_open(lowering, &top, count)) return 0;
+        for (uint32_t i = height; i < lowering->value_count; ++i) ta_ir_attach(ir, outer, lowering->values[i]);
+        lowering->value_count = height;
+        lowering->top_using = &top;
+        walk.root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    }
+    uint32_t steps = ta_module_walk_steps(&walk, program);
+    lowering->top_using = NULL;
+    if (steps == 0 || count == 0) return steps;
+    uint32_t closed = ta_tree_using_close(lowering, &(ta_tree_using_scope){&top, steps, awaits});
+    if (closed == 0) return 0;
+    ta_ir_attach(ir, outer, closed);
+    return outer;
+}
+
+/* The module's or script's statements, in order, into the walk's root; 0 refuses. */
+static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tree_cursor_storage *program)
+{
+    ta_module_walk walk = *walk_at;
+    ta_tree_lowering *lowering = walk.lowering;
+    bool script = walk.script;
     tinyparse_tree_cursor_storage child = *program;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return walk.root;

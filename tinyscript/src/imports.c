@@ -1241,8 +1241,11 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
     ta_module_binding kind = {.writable = writable, .exported = flags.exported, .hoisted = hoisted};
     ta_syntax_node target = *declarator, name = *declarator;
     ta_place place = ta_reader_place(reader, ta_node_start(declarator));
-    if (!ta_node_field(&target, TA_GRAMMAR_FIELD_name) || !ta_node_first(&target))
-        return ta_error(&place, "unexpected token in supported syntax");
+    if (!ta_node_field(&target, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "unexpected token in supported syntax");
+    /* A using declarator's name is the identifier itself, no binding target: its value is never a
+     * constant, since the step that evaluates it adds the resource the module's end disposes of. */
+    bool using = ta_node_symbol(&target) == TA_GRAMMAR_identifier;
+    if (!using && !ta_node_first(&target)) return ta_error(&place, "unexpected token in supported syntax");
     if (ta_node_symbol(&target) != TA_GRAMMAR_identifier) return ta_module_pattern(reader, declarator, &kind);
     name = target;
     ta_bytes text;
@@ -1260,7 +1263,7 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
         b->begin = ta_node_start(&value);
         b->end = ta_node_end(&value);
         ta_module_constant_result constant = {b, TA_DYNAMIC};
-        if (!ta_module_constant(reader, &value, &constant)) return false;
+        if (!using && !ta_module_constant(reader, &value, &constant)) return false;
         value_kind = constant.kind;
         if (value_kind == TA_DYNAMIC) p->evaluate_modules = true;
     } else if (!writable) return ta_error(&place, "const requires a module initializer");

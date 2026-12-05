@@ -157,6 +157,7 @@ struct ta_tree_lowering {
     uint32_t dead_reads[TA_TREE_DEAD_READS];
     uint32_t dead_read_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
+    ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern uses any more (lower-tree-pattern.c). */
     uint32_t spare_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
@@ -422,6 +423,19 @@ typedef struct {
     uint32_t site;
 } ta_tree_spread_call;
 uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_spread_call *call);
+
+/* lower-tree-statement.c, using and await using: a scope's resources, count of them, opened in
+ * frame's state with their methods' resets pushed; the declarators of a block's or a module's using
+ * declarations (*awaits set for an await using); and the scope closed around its statements, inner:
+ * disposal however they end, awaited when awaits. */
+bool ta_tree_using_open(ta_tree_lowering *lowering, ta_tree_frame *frame, uint32_t count);
+uint32_t ta_tree_using_count_of(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, bool *awaits);
+typedef struct {
+    const ta_tree_frame *frame;
+    uint32_t inner;
+    bool awaits;
+} ta_tree_using_scope;
+uint32_t ta_tree_using_close(ta_tree_lowering *lowering, const ta_tree_using_scope *scope);
 
 /* lower-tree-library.c, the library's own names in the bodies it compiles (ta_body.library): whether
  * a member_or_call's head is a library call, its kind kept in frame->state[0]; the call made from

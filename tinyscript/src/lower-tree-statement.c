@@ -1691,15 +1691,8 @@ static uint32_t ta_tree_using_add(ta_tree_lowering *lowering, ta_tree_frame *fra
 /* A block: a cleanup and its resources' locals when it has using declarations, the methods
  * undefined at its start (a turn of a loop enters it again). A for-of's body whose head declares
  * with using adds the head's value first. await using is refused outside an async function. */
-static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+bool ta_tree_using_open(ta_tree_lowering *lowering, ta_tree_frame *frame, uint32_t count)
 {
-    if (!ta_tree_block_enter(lowering, frame)) return false;
-    uint32_t head = ta_tree_using_head(lowering, frame);
-    bool awaits = head == 2;
-    uint32_t count = ta_tree_using_count(lowering, &frame->node, &awaits) + (head ? 1u : 0u);
-    if (count == 0) return true;
-    if (awaits && !ta_tree_async_body(lowering))
-        return ta_tree_unsupported(lowering, &frame->node, "await using outside an async function");
     ta_ir *ir = &lowering->ir;
     uint32_t entry = ta_tree_open_cleanup(lowering);
     if (entry == 0) return false;
@@ -1715,11 +1708,30 @@ static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     frame->state[2] = entry;
     for (uint32_t i = 0; i < count; ++i)
         if (!ta_tree_push(lowering, ta_tree_set(ir, ta_tree_using_slot(frame, i) + 1, ta_tree_undefined(ir)))) return false;
+    return true;
+}
+
+static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (!ta_tree_block_enter(lowering, frame)) return false;
+    uint32_t head = ta_tree_using_head(lowering, frame);
+    bool awaits = head == 2;
+    uint32_t count = ta_tree_using_count(lowering, &frame->node, &awaits) + (head ? 1u : 0u);
+    if (count == 0) return true;
+    if (awaits && !ta_tree_async_body(lowering))
+        return ta_tree_unsupported(lowering, &frame->node, "await using outside an async function");
+    if (!ta_tree_using_open(lowering, frame, count)) return false;
     if (head == 0) return true;
+    ta_ir *ir = &lowering->ir;
     const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
     uint32_t value = ir->nodes[loop->state[2]].index + TA_TREE_OF_VALUE;
     return ta_tree_push(lowering, ta_tree_using_add(lowering, frame, &(ta_ir_local_set_fields){
         .value = ta_tree_get(ir, value, TA_DYNAMIC), .variable = head == 2}));
+}
+
+uint32_t ta_tree_using_count_of(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, bool *awaits)
+{
+    return ta_tree_using_count(lowering, node, awaits);
 }
 
 /* using x = v and await using x = v: v the block's next resource, then x, a constant, bound to v. */
@@ -1728,8 +1740,10 @@ static bool ta_tree_using_declarator(ta_tree_lowering *lowering, ta_tree_frame *
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_tree_frame *owner = lowering->frame_count >= 3 ? &lowering->frames[lowering->frame_count - 3] : NULL;
-    if (owner == NULL || owner->symbol != TA_GRAMMAR_statement_block || owner->state[2] == 0)
-        return ta_tree_unsupported(lowering, &frame->node, "a using declaration outside a block");
+    /* A module's top level: its resources are held by the module steps' scope (lower-tree-module.c). */
+    if (lowering->frame_count == 2 && lowering->top_using != NULL) owner = lowering->top_using;
+    else if (owner == NULL || owner->symbol != TA_GRAMMAR_statement_block || owner->state[2] == 0) owner = NULL;
+    if (owner == NULL) return ta_tree_unsupported(lowering, &frame->node, "a using declaration outside a block");
     if (values.count != 1) return false;
     bool awaits = ta_tree_using_form(lowering, &lowering->frames[lowering->frame_count - 2].node) == 2;
     uint32_t site = ta_tree_site(lowering, &frame->node);
@@ -1859,27 +1873,35 @@ static uint32_t ta_tree_dispose(ta_tree_lowering *lowering, const ta_tree_frame 
 
 /* A block's statements; with using declarations, in the cleanup's guard, then the disposal, a
  * thrown value thrown again, and each exit that came through. */
-static bool ta_tree_scope(ta_tree_lowering *lowering, ta_tree_frame *frame)
+uint32_t ta_tree_using_close(ta_tree_lowering *lowering, const ta_tree_using_scope *scope)
 {
-    if (frame->state[2] == 0) return ta_tree_block(lowering, frame);
     ta_ir *ir = &lowering->ir;
-    uint32_t inner = ta_tree_statements(lowering, ta_tree_values(lowering, frame));
+    const ta_tree_frame *frame = scope->frame;
     uint32_t entry = frame->state[2], dispatch = entry + 1;
     uint32_t kind = ir->nodes[entry].index, thrown = kind + 1;
     uint32_t normal = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {(uint32_t[]){
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kind, .variable = TA_BOOLEAN, .value = ta_tree_integer(ir, TA_TREE_NORMAL)}),
         ta_ir_br(ir, (ta_ir_br_fields){.label = entry})}, 2}});
-    ta_ir_attach(ir, entry, ta_tree_set(ir, thrown, ta_tree_guard(ir, inner, normal)));
+    ta_ir_attach(ir, entry, ta_tree_set(ir, thrown, ta_tree_guard(ir, scope->inner, normal)));
     ta_ir_attach(ir, entry, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kind, .variable = TA_BOOLEAN, .value = ta_tree_integer(ir, TA_TREE_THROWN)}));
+    uint32_t disposal = ta_tree_dispose(lowering, frame, scope->awaits);
+    if (disposal == 0) return 0;
+    uint32_t rethrow = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {(uint32_t[]){ta_tree_get(ir, thrown, TA_DYNAMIC)}, 1}});
+    uint32_t again = ta_tree_when(ir, ta_tree_is(ir, kind, TA_TREE_THROWN), (ta_ir_children){&rethrow, 1});
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+        entry, disposal, again, dispatch}, 4}});
+}
+
+/* A block's statements; with using declarations, in the cleanup's guard, then the disposal, a
+ * thrown value thrown again, and each exit that came through. */
+static bool ta_tree_scope(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (frame->state[2] == 0) return ta_tree_block(lowering, frame);
     bool awaits = false;
     uint32_t head = ta_tree_using_head(lowering, frame);
     (void)ta_tree_using_count(lowering, &frame->node, &awaits);
-    uint32_t disposal = ta_tree_dispose(lowering, frame, awaits || head == 2);
-    if (disposal == 0) return false;
-    uint32_t rethrow = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {(uint32_t[]){ta_tree_get(ir, thrown, TA_DYNAMIC)}, 1}});
-    uint32_t again = ta_tree_when(ir, ta_tree_is(ir, kind, TA_TREE_THROWN), (ta_ir_children){&rethrow, 1});
-    return !ir->failed && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-        entry, disposal, again, dispatch}, 4}}));
+    return ta_tree_push(lowering, ta_tree_using_close(lowering, &(ta_tree_using_scope){frame,
+        ta_tree_statements(lowering, ta_tree_values(lowering, frame)), awaits || head == 2}));
 }
 
 static const ta_tree_case ta_tree_statement_rows[] = {

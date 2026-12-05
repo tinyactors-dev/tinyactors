@@ -542,6 +542,10 @@ test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run --raw tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
 test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
+test "$("$binary" run --raw tests/using-module.js)" = topdca
+printf 'using c = null;\n' > "$scratch/script-using.js"
+if "$binary" run --script "$scratch/script-using.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q "syntax error: a using declaration at a script's top level" "$scratch/error"
 # A case clause's let read from a later clause the switch entered directly is in its dead zone.
 cat > "$scratch/case-zone.js" <<'JS'
 function read(k) { switch (k) { case 0: let c = "set"; case 1: return c; } }
@@ -738,10 +742,9 @@ echo 'export default ( /* refund */ class {} );' > "$scratch/default-name/refund
 echo 'export default (0, function () {});' > "$scratch/default-name/total.js"
 test "$("$binary" run "$scratch/default-name/main.js")" = 'default default ""'
 test "$("$binary" run tests/define-property.js)" = 0
-# using and await using at a module's top parse and are refused by name; `using` is still a name.
-echo 'await using session = null;' > "$scratch/await-using.js"
-if "$binary" run "$scratch/await-using.js" 2> "$scratch/await-using.err"; then exit 1; fi
-grep -q 'using and await using declarations are not supported' "$scratch/await-using.err"
+# await using at a module's top runs (tests/using-module.js); `using` is still a name.
+echo 'await using session = null; export function main() { return session === null; }' > "$scratch/await-using.js"
+test "$("$binary" run "$scratch/await-using.js")" = true
 echo 'let using = 4; console.log(using);' > "$scratch/using-name.js"
 test "$("$binary" run "$scratch/using-name.js")" = 4
 test "$("$binary" run tests/object-assign.js)" = "writing first
