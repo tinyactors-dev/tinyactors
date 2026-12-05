@@ -1,0 +1,164 @@
+/* Proxy exotic objects (ECMA-262 10.5), the slice d-proxy-slice builds: a property read, write, `in`
+ * and delete in guest code run the handler's get, set, has and deleteProperty traps, in a frame of
+ * the image's dispatch function as an accessor runs, and forward to the target when the handler has
+ * no such trap. A trap whose target property is not configurable, or whose target is not
+ * extensible, is refused rather than run unchecked against the invariants; so is every other
+ * internal method, and a built-in that meets a proxy (a native calls no guest code). */
+#include "runtime.h"
+
+/* A Proxy's object, or NULL. */
+static const ta_object *ta_proxy_at(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return ta_tag_kind(value.bits) == TA_PROXY ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_PROXY) : NULL;
+}
+
+/* new Proxy(target, handler) (28.2.1.1): both objects. Targets other than ordinary objects and
+ * arrays (a function, whose proxy is callable, another proxy, a collection) are not built yet. */
+bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 target = args.count ? args.values[0] : undefined, handler = args.count > 1 ? args.values[1] : undefined;
+    if (!ta_object_type(ta_tag_kind(target.bits)) || !ta_object_type(ta_tag_kind(handler.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot create proxy with a non-object as target or handler");
+    if (ta_tag_kind(handler.bits) == TA_PROXY) return ta_unsupported(state, "a Proxy whose handler is a Proxy (not built yet)");
+    uint8_t kind = ta_tag_kind(target.bits);
+    if (kind == TA_FUNCTION || kind == TA_NATIVE) return ta_unsupported(state, "a Proxy whose target is a function (not built yet)");
+    if (kind != TA_RECORD && kind != TA_ARRAY) return ta_unsupported(state, "a Proxy whose target is not an ordinary object or an array (not built yet)");
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_PROXY, .value.proxy = {target, handler}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_PROXY, ta_pop(state)));
+}
+
+/* The handler's trap of the name: undefined when it has none (undefined or null), a TypeError when
+ * it is not callable, refused when it is an accessor (a native calls no guest code). */
+typedef struct { ta_binary64 handler; const char *name; } ta_trap_name;
+
+static bool ta_trap_of(ta_tinyscript_executor *state, ta_trap_name lookup, ta_binary64 *trap)
+{
+    ta_key key;
+    if (!ta_ascii_value(state, ta_text(lookup.name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){lookup.handler, &key}, &raw);
+    uint8_t kind = ta_tag_kind(raw);
+    if (kind == TA_ACCESSOR) return ta_unsupported(state, "a Proxy handler whose trap is an accessor (a native calls no guest code)");
+    trap->bits = kind == TA_NULL ? ta_tag_prefix(TA_VOID) : raw;
+    if (kind == TA_VOID || kind == TA_NULL || ta_callable(*trap)) return true;
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy handler's trap is not a function");
+}
+
+/* Whether a trap may run on the key: the invariants (10.5) constrain only a target that is not
+ * extensible and a property of it that is not configurable, which are refused until they are checked. */
+static bool ta_trap_allowed(ta_tinyscript_executor *state, ta_binary64 target, const ta_key *key)
+{
+    bool record = ta_tag_kind(target.bits) == TA_RECORD;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(target), record ? TA_OBJECT_RECORD : TA_OBJECT_ARRAY);
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool fixed = object->nonextensible;
+    if (record) {
+        const ta_key *own = ta_own_key(object->value.ordinary.record, key);
+        fixed = fixed || (own && own->permanent);
+    } else fixed = fixed || (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length")));
+    return !fixed || ta_unsupported(state, "a Proxy trap over a target property that is not configurable, or a target that is not extensible "
+        "(its invariants are not checked yet)");
+}
+
+/* A forwarded operation's target property must not be an accessor: its getter or setter would run
+ * with the target as this, where the proxy is the receiver. */
+static bool ta_forward_allowed(ta_tinyscript_executor *state, ta_binary64 target, const ta_key *key)
+{
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){target, key}, &raw);
+    return ta_tag_kind(raw) != TA_ACCESSOR ||
+        ta_unsupported(state, "a Proxy with no trap over an accessor of its target (the receiver would be the target)");
+}
+
+/* The property key a trap receives: a string or a symbol (ToPropertyKey of a primitive). */
+static bool ta_trap_key(ta_tinyscript_executor *state, ta_binary64 name, ta_binary64 *key)
+{
+    uint8_t kind = ta_tag_kind(name.bits);
+    if (kind == TA_STRING || kind == TA_SYMBOL) {
+        *key = name;
+        return true;
+    }
+    if (ta_object_type(kind)) return ta_unsupported(state, "a Proxy trap keyed by an object (its conversion is guest code)");
+    if (!ta_value_string(state, name)) return false;
+    *key = ta_pack_value(TA_STRING, ta_pop(state));
+    return true;
+}
+
+/* The proxy's target and handler, or a TypeError once it is revoked. */
+static bool ta_proxy_parts(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 parts[2])
+{
+    const ta_object *object = ta_proxy_at(state, proxy);
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    parts[0] = object->value.proxy.target;
+    parts[1] = object->value.proxy.handler;
+    return ta_tag_kind(parts[1].bits) != TA_NULL ||
+        ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
+}
+
+bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call)
+{
+    ta_binary64 parts[2];
+    if (!ta_proxy_parts(state, request->proxy, parts)) return false;
+    ta_binary64 target = parts[0], trap, key;
+    uint32_t intrinsic = request->intrinsic;
+    uint8_t mode = intrinsic == TA_INTRINSIC_PROPERTY_HAS ? TA_TRAP_HAS : intrinsic == TA_INTRINSIC_PROPERTY_WRITE ? TA_TRAP_SET : TA_TRAP_GET;
+    ta_key property;
+    if (!ta_property_key(state, request->name, &property) ||
+        !ta_trap_of(state, (ta_trap_name){parts[1], mode == TA_TRAP_HAS ? "has" : mode == TA_TRAP_SET ? "set" : "get"}, &trap)) return false;
+    if (ta_tag_kind(trap.bits) == TA_VOID) { /* No trap: the target's own [[Get]], [[Set]] or [[HasProperty]]. */
+        if (mode != TA_TRAP_HAS && !ta_forward_allowed(state, target, &property)) return false;
+        bool pushed = mode == TA_TRAP_HAS ? ta_push_slot(state, request->name) && ta_push_slot(state, target) :
+            ta_push_slot(state, target) && ta_push_slot(state, request->name) && (mode != TA_TRAP_SET || ta_push_slot(state, request->value));
+        return pushed && ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
+    }
+    if (!call) return ta_unsupported(state, "a Proxy trap reached from a built-in (a native calls no guest code)");
+    if (!ta_trap_allowed(state, target, &property) || !ta_trap_key(state, request->name, &key)) return false;
+    *call = (ta_accessor_call){.receiver = parts[1], .target = trap, .trap = mode,
+        .count = mode == TA_TRAP_SET ? 4 : mode == TA_TRAP_GET ? 3 : 2,
+        .arguments = {target, key, mode == TA_TRAP_SET ? request->value : request->receiver, request->receiver}};
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0)); /* The placeholder ta_complete_access drops. */
+}
+
+bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name)
+{
+    ta_binary64 parts[2], trap, key;
+    ta_key property;
+    if (!ta_proxy_parts(state, proxy, parts) || !ta_property_key(state, name, &property) ||
+        !ta_trap_of(state, (ta_trap_name){parts[1], "deleteProperty"}, &trap)) return false;
+    if (ta_tag_kind(trap.bits) == TA_VOID) return ta_delete_property(state, (ta_property_query){parts[0], name}, true);
+    if (!ta_trap_allowed(state, parts[0], &property) || !ta_trap_key(state, name, &key)) return false;
+    return ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_TRAP_DELETE, .count = 2,
+        .arguments = {parts[0], key}});
+}
+
+bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
+{
+    if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
+    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    unsigned width = fn->type->count - 3u;
+    if (call->count > width) return ta_unsupported(state, "a Proxy trap with more arguments than the program's widest call");
+    if (call->trap == TA_TRAP_SET && !ta_push_slot(state, call->arguments[2])) return false; /* The assignment's value, returned. */
+    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
+    for (unsigned i = 0; i < width; ++i)
+        if (!ta_push_slot(state, i < call->count ? call->arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+    if (!ta_push(state, call->count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_frame *frame = &state->frames[state->frame_count - 1];
+    frame->trap_check = call->trap == TA_TRAP_GET ? TA_TRAP_NONE : call->trap;
+    frame->return_saved = call->trap == TA_TRAP_SET;
+    return true;
+}
+
+bool ta_trap_result(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 *value)
+{
+    if (!ta_push_slot(state, *value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+    bool truth = ta_pop(state) != 0;
+    if (mode == TA_TRAP_HAS) {
+        *value = ta_pack_value(TA_NUMBER, truth);
+        return true;
+    }
+    if (!truth) return ta_language_error(state, TA_ERROR_TYPEERROR, mode == TA_TRAP_SET ?
+        "'set' on proxy: trap returned falsish" : "'deleteProperty' on proxy: trap returned falsish");
+    *value = ta_pack_value(TA_NUMBER, 1); /* delete's raw true; a set's result is its saved value. */
+    return true;
+}

@@ -25,6 +25,20 @@ bool ta_prototype_test(ta_tinyscript_executor *state, ta_binary64 parent, ta_bin
 {
     uint8_t child_kind = ta_tag_kind(candidate.bits), parent_kind = ta_tag_kind(parent.bits);
     if (!ta_object_type(child_kind)) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+    if (child_kind == TA_PROXY) { /* A Proxy's [[GetPrototypeOf]]: its target's, unless a trap would run (d-proxy-slice). */
+        const ta_object *proxy = ta_object_at(state, ta_unpack_scalar(candidate), TA_OBJECT_PROXY);
+        if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_binary64 handler = proxy->value.proxy.handler;
+        if (ta_tag_kind(handler.bits) == TA_NULL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'getPrototypeOf' on a proxy that has been revoked");
+        ta_key key;
+        if (!ta_ascii_value(state, ta_text("getPrototypeOf")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        uint64_t trap = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){handler, &key}, &trap);
+        if (ta_tag_kind(trap) != TA_VOID && ta_tag_kind(trap) != TA_NULL)
+            return ta_unsupported(state, "a Proxy's getPrototypeOf trap (not built yet)");
+        candidate = proxy->value.proxy.target;
+    }
     if (parent_kind == TA_NULL || parent_kind == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid prototype receiver");
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_ancestor(state, parent, ta_parent_ref(state, candidate))));

@@ -230,6 +230,7 @@ typedef struct {
     uint32_t value_base;
     bool truth_result; /* Return conversion for bound target @@hasInstance. */
     bool return_saved; /* A setter returns the assignment value saved below its frame. */
+    uint8_t trap_check; /* A Proxy trap's result conversion (TA_TRAP_HAS to TA_TRAP_DELETE), else TA_TRAP_NONE. */
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
@@ -510,6 +511,18 @@ bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count);
 
 /* property.c */
 bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call);
+/* proxy.c (d-proxy-slice) */
+/* A property read, write or `in` whose receiver is a Proxy: the operands were popped (name and
+ * value as given); the result or a placeholder is pushed and a trap planned into call, which is
+ * NULL when a built-in reaches the proxy (refused). */
+typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; } ta_proxy_request;
+bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
+/* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
+bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
+/* The frame of a planned trap (ta_complete_access). */
+bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);
+/* A trap frame's result converted by its mode, on return: false when it threw. */
+bool ta_trap_result(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 *value);
 bool ta_call_unary(ta_tinyscript_executor *state);
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
 bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read);

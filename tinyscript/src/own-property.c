@@ -516,6 +516,7 @@ bool ta_delete_property(ta_tinyscript_executor *state, ta_property_query query, 
     uint8_t kind = ta_tag_kind(query.receiver.bits);
     if (kind == TA_NULL || kind == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a property of null or undefined");
+    if (kind == TA_PROXY) return ta_unsupported(state, "a built-in deleting a property of a Proxy (a native calls no guest code)");
     ta_key key;
     bool deleted;
     if (!ta_property_key(state, query.name, &key) || !ta_delete_own(state, (ta_key_query){query.receiver, &key}, &deleted)) return false;

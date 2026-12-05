@@ -13,6 +13,7 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
     frame->generator = 0; /* Beside position: one store clears both. */
     frame->truth_result = false;
     frame->return_saved = false;
+    frame->trap_check = TA_TRAP_NONE;
     invocation->hot.value_count -= function->type->count;
     frame->value_base = invocation->hot.value_count;
     ta_copy(frame->locals, invocation->hot.values + frame->value_base, function->type->count * sizeof(double));
@@ -272,6 +273,7 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     frame->value_base = state->hot.value_count;
     frame->truth_result = call->truth_result;
     frame->return_saved = false;
+    frame->trap_check = TA_TRAP_NONE;
     frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
     if (fn->constant_count != 0)
@@ -446,6 +448,7 @@ static bool ta_leave_frame(ta_tinyscript_executor *invocation)
     bool has_result = frame->function->type->result != TA_VOID;
     ta_binary64 value = has_result ? invocation->hot.values[--invocation->hot.value_count] : (ta_binary64){0};
     invocation->hot.value_count = frame->value_base;
+    if (__builtin_expect(frame->trap_check != TA_TRAP_NONE, 0) && !ta_trap_result(invocation, frame->trap_check, &value)) return false;
     if (frame->return_saved) value = invocation->hot.values[--invocation->hot.value_count];
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
@@ -1338,6 +1341,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     bool strict = ta_pop(invocation) != 0;
                     ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
                     ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
+                    if (ta_tag_kind(receiver.bits) == TA_PROXY) return ta_proxy_delete(invocation, receiver, name);
                     return ta_delete_property(invocation, (ta_property_query){receiver, name}, strict);
                 }
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_vm_property_on(invocation, intrinsic, NULL);

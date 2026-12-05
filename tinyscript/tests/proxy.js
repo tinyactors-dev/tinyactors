@@ -1,0 +1,64 @@
+// Proxy over ordinary objects and arrays (d-proxy-slice), in the shapes the corpus uses: xstate's
+// and @xstate/store's trigger objects (a get trap answering a function per event type), zod's
+// lazy transparent proxy (get, set, has and deleteProperty forwarding through Reflect), and
+// stately-agent's handle (get and has over the latest object). Returns 0, or the number of the
+// first check that failed.
+export function main() {
+  // A trigger object: every property is a function that sends an event of its name.
+  const sent = [];
+  const trigger = new Proxy({}, { get: (_, eventType) => (payload) => sent.push({ type: eventType, payload }) });
+  trigger.inc(1);
+  trigger["reset"]();
+  if (sent.length !== 2 || sent[0].type !== "inc" || sent[0].payload !== 1 || sent[1].type !== "reset") return 1;
+  // zod's createTransparentProxy: the target is made at the first operation.
+  let made = 0;
+  function transparent(getter) {
+    let target;
+    return new Proxy({}, {
+      get(_, prop, receiver) { target ??= getter(); return Reflect.get(target, prop, receiver); },
+      set(_, prop, value, receiver) { target ??= getter(); target[prop] = value; return true; },
+      has(_, prop) { target ??= getter(); return Reflect.has(target, prop); },
+      deleteProperty(_, prop) { target ??= getter(); return Reflect.deleteProperty(target, prop); },
+    });
+  }
+  const shape = transparent(() => { made += 1; return { kind: "object", get label() { return this.kind + "!"; } }; });
+  if (made !== 0 || shape.kind !== "object" || made !== 1 || !("kind" in shape) || "other" in shape) return 2;
+  shape.extra = 5;
+  if (shape.extra !== 5 || !(delete shape.extra) || "extra" in shape || shape.label !== "object!") return 3;
+  // stately-agent's stable handle: reads go to the latest object.
+  const entry = { latest: { status: "active", ref: 1 } };
+  const handle = new Proxy({}, { get: (_, key) => entry.latest[key], has: (_, key) => key in entry.latest });
+  entry.latest = { status: "done", ref: 2 };
+  if (handle.status !== "done" || !("ref" in handle) || "nothing" in handle) return 4;
+  // Traps' arguments: the target, the key as a string or symbol, the value and the receiver.
+  const seen = [];
+  const target = { a: 1 };
+  const symbol = Symbol("s");
+  const traced = new Proxy(target, {
+    get(t, key, receiver) { seen.push(typeof key, t === target, receiver === traced); return t[key]; },
+    set(t, key, value, receiver) { seen.push(key, value, receiver === traced); t[key] = value; return true; },
+  });
+  traced[symbol]; traced[7]; traced.b = 2;
+  if (seen.join() !== "symbol,true,true,string,true,true,b,2,true" || target.b !== 2) return 5;
+  // No trap: the target's own operation.
+  const list = [1, 2, 3];
+  const forward = new Proxy(list, {});
+  list.push(4); // forward.push(4) would hand the proxy to a native, which refuses.
+  if (forward.length !== 4 || forward[3] !== 4 || !(2 in forward) || !Array.isArray(forward) || list.length !== 4) return 6;
+  if (forward.map((x) => x * 2).join() !== "2,4,6,8") return 7;
+  // Results: set and deleteProperty that answer false throw in strict code; has converts to a boolean.
+  let thrown = "";
+  try { new Proxy({}, { set: () => false }).x = 1; } catch (error) { thrown += error.name; }
+  try { delete new Proxy({ a: 1 }, { deleteProperty: () => 0 }).a; } catch (error) { thrown += error.name; }
+  try { Proxy({}, {}); } catch (error) { thrown += error.name; }
+  try { new Proxy({}, 1); } catch (error) { thrown += error.name; }
+  try { new Proxy({}, { get: 1 }).x; } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeErrorTypeErrorTypeErrorTypeErrorTypeError" || ("x" in new Proxy({}, { has: () => "yes" })) !== true) return 8;
+  // Identity, typeof, the constructor, instanceof and keys of collections.
+  class Shape {}
+  const proxied = new Proxy(new Shape(), {});
+  const map = new Map([[proxied, "found"]]);
+  if (typeof proxied !== "object" || proxied !== proxied || !(proxied instanceof Shape) || map.get(proxied) !== "found" ||
+      "prototype" in Proxy || Proxy.length !== 2 || Proxy.name !== "Proxy" || ![proxied].includes(proxied)) return 9;
+  return 0;
+}

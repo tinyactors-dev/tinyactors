@@ -6,7 +6,7 @@ export function main() {
     check(typeof Atomics === "undefined");
     check(typeof BigUint64Array === "undefined");
     check(typeof globalThis.Temporal === "undefined");
-    check(!("Proxy" in globalThis));
+    check(!("Atomics" in globalThis));
     check(Object.getOwnPropertyNames(globalThis).indexOf("BigInt64Array") < 0);
     const lengthOf = typeof BigUint64Array !== "undefined" && BigUint64Array.prototype;
     check(lengthOf === false);

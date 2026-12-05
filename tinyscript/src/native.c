@@ -179,6 +179,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_ARRAYBUFFER: case TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW: case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH:
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_PROXY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Proxy requires 'new'");
         case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
         case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
             return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
@@ -317,6 +318,41 @@ bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
 /* Borrow the validated import operand window through the call. Helpers can
  * use the stack above it; every supplied value stays rooted. Legacy native
  * imports carry one or two arguments and have no explicit count lane. */
+
+/* Whether a native call's receiver or an argument is a Proxy (d-proxy-slice). */
+static bool ta_native_meets_proxy(const ta_native_invocation *invocation)
+{
+    if (ta_tag_kind(invocation->receiver.bits) == TA_PROXY) return true;
+    for (uint32_t i = 0; i < invocation->args.count; ++i)
+        if (ta_tag_kind(invocation->args.values[i].bits) == TA_PROXY) return true;
+    return false;
+}
+
+/* A native that meets a Proxy (d-proxy-slice): one that only keeps it or compares it by identity
+ * runs as it does for any object, Array.isArray asks the target, new Proxy takes it as a target or
+ * handler, and every other native is refused, since it would read the proxy without its traps. */
+static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invocation *invocation, bool construct)
+{
+    uint32_t id = (uint32_t)invocation->method.bits;
+    ta_native_arguments args = invocation->args;
+    bool receiver = ta_tag_kind(invocation->receiver.bits) == TA_PROXY && !construct;
+    if (id == TA_NATIVE_STATIC_ARRAY_ISARRAY) {
+        const ta_object *proxy = ta_object_at(state, ta_unpack_scalar(args.values[0]), TA_OBJECT_PROXY);
+        if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(proxy->value.proxy.target.bits) == TA_ARRAY));
+    }
+    static const uint16_t keepers[] = {
+        TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
+        TA_NATIVE_ARRAY_LAST_INDEX_OF,
+    };
+    /* The collections' keyed methods (Set add to WeakSet delete, 26 to 41) keep or compare by identity. */
+    bool keeper = id >= TA_NATIVE_SET_ADD && id <= TA_NATIVE_WEAK_SET_DELETE && id != TA_NATIVE_SET_CLEAR && id != TA_NATIVE_MAP_CLEAR;
+    for (size_t i = 0; i < sizeof keepers / sizeof keepers[0]; ++i) keeper = keeper || keepers[i] == id;
+    if (!keeper || receiver) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
+    return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
+}
 
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
@@ -492,6 +528,9 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_generator_resume(state, &call);
     }
     ta_native_arguments args = {frame + 2, count};
+    if (__builtin_expect(ta_native_meets_proxy(&(ta_native_invocation){frame[0], frame[1], args}), 0) &&
+        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && ta_tag_kind(args.values[0].bits) != TA_PROXY && !construct))
+        return ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct);
     ta_accessor_call access = {0};
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN) {
         if (!count || ta_tag_kind(args.values[0].bits) == TA_VOID || ta_tag_kind(args.values[0].bits) == TA_NULL)

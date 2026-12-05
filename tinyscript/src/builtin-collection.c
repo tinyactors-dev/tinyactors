@@ -202,6 +202,7 @@ bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double
         case TA_RECORD: return ta_record_at(state, scalar) != NULL;
         case TA_WEAK_REF: return ta_object_at(state, scalar, TA_OBJECT_WEAK_REF) != NULL;
         case TA_NAMESPACE: return ta_object_at(state, scalar, TA_OBJECT_NAMESPACE) != NULL;
+        case TA_PROXY: return ta_object_at(state, scalar, TA_OBJECT_PROXY) != NULL;
         case TA_ARRAY: return ta_array_at(state, scalar) != NULL;
         default: return (ta_collection_type(kind) || ta_weak_collection_type(kind)) && ta_table_at(state, scalar, kind);
     }

@@ -316,7 +316,7 @@ typedef struct {
 
 typedef struct { ta_binary64 get, set; } ta_accessor_descriptor;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE, TA_OBJECT_NAMESPACE } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE, TA_OBJECT_NAMESPACE, TA_OBJECT_PROXY } ta_object_kind;
 
 /* A handle's slot: its kind and its payload. */
 typedef struct {
@@ -342,6 +342,7 @@ typedef struct {
         uint64_t weak_target;
         uint32_t next_free;
         uint32_t namespace_index; /* The module's namespace descriptor (d-namespace-object). */
+        struct { ta_binary64 target, handler; } proxy; /* A Proxy's [[ProxyTarget]] and [[ProxyHandler]] (null once revoked). */
     } value;
 } ta_object;
 
@@ -459,7 +460,19 @@ enum { TA_REGEX_FLAGS_IRREGULAR = 1 << TA_REGEX_FLAG_GETTERS, TA_REGEX_FLAGS_NUL
 
 /* Return through the compiler's ordinary WASM dispatcher. The receiver and
  * the assignment result survive suspension and collection in live VM lanes. */
-typedef struct { ta_binary64 receiver, target, argument, result; bool setter; } ta_accessor_call;
+/* A guest call a property access plans: an accessor (receiver, the getter or setter, the setter's
+ * argument and the assignment's result), or a Proxy's trap (trap is its mode, TA_TRAP_GET to
+ * TA_TRAP_DELETE: receiver is the handler, target the trap, and arguments its count arguments). */
+typedef struct {
+    ta_binary64 receiver, target, argument, result;
+    bool setter;
+    uint8_t trap, count;
+    ta_binary64 arguments[4];
+} ta_accessor_call;
+/* How a trap's frame converts its result on return: a get's as it is; a has's to a raw truth; a
+ * set's to a TypeError when falsy, else the assignment's value; a deleteProperty's to a TypeError
+ * when falsy, else a raw true (strict code). */
+enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE };
 
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the
@@ -923,6 +936,8 @@ bool ta_arraybuffer_prototype(ta_tinyscript_executor *state);
 bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* ArrayBuffer's methods, getters and isView, and a call of it without new. */
 bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+/* new Proxy(target, handler) (proxy.c, d-proxy-slice), pushed. */
+bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args);
 /* DataView.prototype, its handle pushed. */
 bool ta_dataview_prototype(ta_tinyscript_executor *state);
 /* new DataView(buffer, byteOffset, byteLength); the call's receiver is the new target. */

@@ -209,7 +209,7 @@ bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *c
 {
     if (!call->target.bits) return true;
     --state->hot.value_count;
-    return ta_enter_accessor(state, call);
+    return call->trap ? ta_enter_trap(state, call) : ta_enter_accessor(state, call);
 }
 
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
@@ -661,6 +661,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     ta_binary64 right = state->hot.values[--state->hot.value_count], left = state->hot.values[--state->hot.value_count];
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_binary64 original = receiver;
+    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_PROXY, 0))
+        return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver}, call);
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t owner = ta_tag_kind(receiver.bits);
     if (owner == TA_NULL || owner == TA_VOID || (has && !ta_object_type(owner)))

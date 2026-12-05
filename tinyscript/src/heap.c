@@ -150,6 +150,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             ta_mark_word(trace, object->value.accessor.get.bits);
             ta_mark_word(trace, object->value.accessor.set.bits);
             break;
+        case TA_OBJECT_PROXY:
+            ta_mark_word(trace, object->value.proxy.target.bits);
+            ta_mark_word(trace, object->value.proxy.handler.bits);
+            break;
         case TA_OBJECT_CELL: ta_mark_word(trace, object->value.cell); break;
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = object->value.closure;
@@ -303,7 +307,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
         }
         case TA_OBJECT_ITERATOR: return ta_span(p, (ta_heap_span){.data = obj->value.iterator, .bytes = sizeof(ta_iterator), .align = _Alignof(ta_iterator)});
         case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: return true;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: return true;
     }
     return false;
 }
@@ -418,7 +422,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
             }
             break;
         case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: break;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: break;
     }
 }
 
