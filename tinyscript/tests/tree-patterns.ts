@@ -13,6 +13,11 @@ function others(o: any) { const {p, ...more} = o; return more; }
 function computed(o: any, k: any) { const {[k]: v = "none"} = o; return v; }
 function vars(o: any) { var {a, b: [c, d = 4]} = o; return a + c + d; }
 function escaped(o: any) { const {\u0061: x, b\u{63}} = o; return x + bc; }
+function members(rows: any, t: any) {
+    let total = 0;
+    for ([t.first, t["sec" + "ond"], t.inner.deep, {x: t.inner["x"]}] of rows) total += t.first + t.second + t.inner.deep + t.inner.x;
+    return total;
+}
 function strkey(o: any) { const {"x y": v, 0: w} = o; return v + w; }
 export function main() {
     if (sum2({a: 1, b: 2}) !== 3) return 1;
@@ -37,5 +42,6 @@ export function main() {
     try { first(broken); return 13; } catch (e) { if (e !== 4 || opened !== 0) return 14; }
     if (vars({a: 1, b: [2]}) !== 7) return 15;
     if (escaped({a: 1, bc: 2}) !== 3) return 16;
+    if (members([[1, 2, 3, {x: 4}]], {inner: {}}) !== 10) return 17;
     return 0;
 }
