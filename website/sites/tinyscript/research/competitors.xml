@@ -835,6 +835,7 @@
   </competitor>
   <competitor id="assemblyscript" href="https://www.assemblyscript.org" kind="language">
     <name>AssemblyScript</name>
+    <logo file="logos/assemblyscript.svg" href="https://github.com/AssemblyScript/website/blob/0ba60362c5498eddfc4b1204395778415168be2e/src/.vuepress/public/images/icon.svg" alt="AssemblyScript logo">Official AssemblyScript icon SVG from AssemblyScript/website (src/.vuepress/public/images/icon.svg).</logo>
     <maker>The AssemblyScript project</maker>
     <licence>Apache-2.0</licence>
     <maturity>Latest release v0.28.21 on 2026-11-29; still 0.x.</maturity>
