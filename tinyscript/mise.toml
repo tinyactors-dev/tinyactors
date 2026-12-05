@@ -14,6 +14,8 @@
 #   mise run workspace    an agent's private workspace: an export of origin/main
 #   mise run spec:update  an XQuery Update file applied to the workspace's specification
 #   mise run land         a workspace's change merged, checked on a clean export, pushed
+#   mise run release      the release: the CLI per target and the source tarball; --dev a snapshot
+#                         in tinyactors-dev/tinyscript (from main only)
 #
 # Each task takes --build DIR (default build), so builds of one checkout run
 # side by side, and reads SXML for the sxml binary (default: sxml on PATH).

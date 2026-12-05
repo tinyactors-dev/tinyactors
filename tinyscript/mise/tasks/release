@@ -1,0 +1,254 @@
+#!/usr/bin/env ruby
+#MISE description="Release tinyscript: check, build the CLI for every native target with zig and the source tarball, verify, smoke-test, pack; with --publish, tag and release through tinyactors-dev/tinyscript; with --dev, HEAD as a development snapshot there"
+#USAGE arg "[version]" help="The version to release, MAJOR.MINOR.PATCH (none with --dev)"
+#USAGE flag "--publish" help="Commit the release notes, tag tinyscript/v<version>, push, and release in tinyactors-dev/tinyscript"
+#USAGE flag "--dev" help="HEAD as a development version (<next minor>-dev.<date>.<N>.g<sha>): built and checked like a release; with --publish pushed to tinyactors-dev/tinyscript as a snapshot and a GitHub prerelease, without a commit or tag here"
+#USAGE flag "--build-only" help="Build, verify and pack only: no checks, nothing committed or pushed"
+#USAGE flag "--skip-containers" help="No Linux container smoke tests (no Docker)"
+#USAGE flag "--skip-tests" help="Leave out the gates (the build, verification and smoke tests still run)"
+# vim:ft=ruby
+
+# mise run release -- --dev --build-only          HEAD's development version, built and packed
+# mise run release -- --dev --publish             HEAD as a snapshot in tinyactors-dev/tinyscript
+# mise run release -- 0.1.0 --publish             a release: changelog, tag, snapshot, GitHub release
+#
+# What a release ships (root docs/adr/0001-packaging-and-releases.md; the
+# specification's d-release-dev), in build/release/<version>/assets/:
+#
+#   tinyscript-<version>-<target>.tar.gz   the CLI for each native release
+#                                          target, built with zig cc,
+#                                          static where the C library allows
+#                                          (CRelease::Program)
+#   tinyscript-<version>-src.tar.gz        the library's and the CLI's C
+#                                          sources, with the files the build
+#                                          generates from the grammars and the
+#                                          specification, and tinyparse's
+#                                          engine: two compiler commands
+#                                          (BUILD.md), no sxml or tinyparse
+#   tinyscript-<version>.json              the CLI's manifest
+#   SHA256SUMS
+#
+# The release builds the source tarball here with the pinned clang and runs
+# the CLI's smoke commands with what it built, so what it ships compiles.
+# The amalgamation, the package of the imports for WebAssembly engines and
+# the engine as WebAssembly (packet p4-release) are not built yet.
+
+require 'c_release'
+require 'fileutils'
+require 'release'
+require 'shellwords'
+require_relative '../lib/tinyscript'
+
+ROOT = Tinyscript::ROOT
+PREFIX = 'tinyscript/'
+TITLE = ->(version) { "tinyscript #{version}" }
+
+def fail!(message) = abort("release: #{message}")
+
+argv = [ENV['usage_version'], *ARGV].compact.reject(&:empty?)
+flag = ->(name) { !argv.delete("--#{name}").nil? | (ENV["usage_#{name.tr('-', '_')}"] == 'true') }
+publish = flag.call('publish')
+dev = flag.call('dev')
+build_only = flag.call('build-only')
+containers = !flag.call('skip-containers')
+tests = !flag.call('skip-tests')
+argv = argv.uniq
+fail!('--build-only publishes nothing; leave out --publish') if build_only && publish
+fail!('usage: mise run release -- <version> [--publish | --build-only] | --dev [--publish | --build-only]') unless argv.size == (dev ? 0 : 1)
+version = dev ? Release.dev_version(PREFIX) : argv.first
+if !dev && Release.parse_version(version)[3]
+  fail!("#{version} is a prerelease; a release is MAJOR.MINOR.PATCH (development builds: --dev)")
+end
+tag = dev ? nil : "#{PREFIX}v#{version}"
+out = ROOT.join('build/release', version)
+assets = out.join('assets')
+build = 'build/release-host'
+
+# The C files of the CLI, as [file, flags], in the source tree `tree`
+# (the source tarball's layout). tinyparse's sources and the generated
+# parsers read tinyparse's internal.h, and tinyscript's src/ has a file of
+# that name, so their include path puts tinyparse/src first.
+SOURCES = lambda do |tree|
+  own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
+  parse = ["-I#{tree.join('tinyparse/src')}", *own]
+  freestanding = %w[-ffreestanding -fno-builtin]
+  [*Dir[tree.join('src/*.c').to_s].sort.map { |file| [file, own + freestanding] },
+   *Dir[tree.join('tinyparse/src/*.c').to_s].sort.map { |file| [file, parse + freestanding] },
+   *%w[javascript-parser.c typescript-parser.c].map { |name| [tree.join('generated', name).to_s, parse + freestanding] },
+   [tree.join('tools/main.c').to_s, own]]
+end
+
+# The source tree a release ships, staged under `dir`: tinyscript's
+# sources, what the build generates, tinyparse's engine (not its CLI).
+stage_sources = lambda do |dir|
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir.join('generated'))
+  FileUtils.cp_r(ROOT.join('include'), dir)
+  FileUtils.mkdir_p(dir.join('src'))
+  Dir[ROOT.join('src/*.{c,h}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
+  FileUtils.mkdir_p(dir.join('tools'))
+  FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
+  %w[instructions.inc array-visitors.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
+     javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
+  FileUtils.mkdir_p(dir.join('tinyparse/src'))
+  FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))
+  Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }
+                                                    .each { |file| FileUtils.cp(file, dir.join('tinyparse/src')) }
+  FileUtils.cp(Release::REPO.join('LICENSE'), dir)
+  FileUtils.cp(ROOT.join('LICENSE.fdlibm'), dir)
+  FileUtils.cp(ROOT.join('README.md'), dir)
+  dir.join('BUILD.md').write(<<~TEXT)
+    # Building tinyscript #{version} from source
+
+    The grammars' parsers and the tables the specification defines are in
+    `generated/`, so a C11 compiler is all it takes. From this directory:
+
+    ```sh
+    for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
+      case $f in src/*) first= ;; *) first=-Itinyparse/src ;; esac
+      cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \\
+         -c "$f" -o "$(echo "$f" | tr / -).o"
+    done
+    cc -std=c11 -O2 -Iinclude -Isrc -Igenerated -Itinyparse/include tools/main.c *.o -o tinyscript
+    ```
+
+    tinyparse's sources and the generated parsers include tinyparse's
+    `internal.h`, so `-Itinyparse/src` comes before `-Isrc` for them, as
+    above.
+    `include/tinyscript.h` is the library's API; the objects other than
+    `tools/main.c`'s are the library. The release's own build compiles
+    each file with the flags of tinyscript/mise/tasks/release.
+  TEXT
+  dir
+end
+
+# The smoke test: the help, a committed image disassembled and run, and
+# examples/cli compiled from source and run, straight and as an image
+# (d-release-dev: a CLI that cannot compile its own example is not
+# released).
+SMOKE_IMAGE = ROOT.join('tests/images/native-ids.wasm')
+SMOKE_FILES = { 'native-ids.wasm' => SMOKE_IMAGE.binread, 'index.ts' => ROOT.join('examples/cli/index.ts').read }.freeze
+SMOKE = [%w[help], %w[disassemble native-ids.wasm], %w[run native-ids.wasm],
+         %w[run index.ts -- hello world], %w[compile -g --out cli.wasm index.ts], %w[run cli.wasm -- hello world],
+         %w[disassemble cli.wasm]].freeze
+
+# The gates every landed commit passed (mise/lib/tinyscript/checks.rb):
+# the acronym rule over tinyscript/, make test-gates (the lint, the build,
+# the IR, regexp and operator tests, the SCXML and datamodel tests' build,
+# against core's release build) and spec.valid. The counted suites are a
+# ratchet land holds, not a gate: their counts (tests/counts.txt) go into
+# the output as they are.
+gates = lambda do
+  require 'acronym_case'
+  paths = Dir.glob('tinyscript/**/*', File::FNM_DOTMATCH, base: Release::REPO.to_s)
+             .reject { |path| path.start_with?('tinyscript/build/') }
+             .select { |path| File.file?(Release::REPO.join(path)) }
+  findings = AcronymCase.check(paths, root: Release::REPO.to_s)
+  fail!("the acronym rule:\n  #{findings.join("\n  ")}") unless findings.empty?
+  Release.run('mise', 'run', 'build', '--release', chdir: Release::REPO.join('tinyactors-core'))
+  Tinyscript.make('test-gates', 'build/release-gates/spec.valid', build: 'build/release-gates')
+  puts "release: gates passed; the counted suites stand at #{ROOT.join('tests/counts.txt').readlines.reject { |line| line.start_with?('#') }.map(&:split).map { |name, value| "#{name} #{value}" }.join(', ')}"
+end
+
+if containers && !system('sh', '-c', 'docker info', out: File::NULL, err: File::NULL)
+  fail!('docker is not running; it runs the Linux smoke tests (or pass --skip-containers)')
+end
+
+# 1. Check.
+unless build_only
+  # The CLI holds tinyparse's engine, and the release the root's library.
+  Release.check_tree!(scope: ['tinyscript', 'tinyparse', 'mise'])
+  Release.check_version!(PREFIX, version) unless dev
+  Release.check_changelog!(prefix: PREFIX, version: version) unless dev
+  gates.call if tests
+end
+
+# 2. Generate: the build's generated files, with the pinned host toolchain.
+Tinyscript.make('all', build: build)
+
+notes = out.join('notes.md')
+subject = "release(tinyscript): v#{version}"
+committed = false
+pushing = false
+begin
+  FileUtils.rm_rf(out)
+  FileUtils.mkdir_p(assets)
+  if dev
+    head = Release.git('rev-parse', 'HEAD').to_s.strip
+    notes.write(<<~TEXT)
+      # #{TITLE.call(version)}
+
+      A development build of tinyscript/ at #{head} in
+      #{Release::MONOREPO}: not a release, and no section of CHANGELOG.md.
+      The compiler is being rebuilt: programs outside what it lowers
+      today are refused with "not lowered yet".
+      The CLI's smoke test runs `help`, `disassemble` and `run` on a
+      committed image, and compiles and runs examples/cli, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'}.
+    TEXT
+  else
+    notes.write(Release.notes(prefix: PREFIX, version: version, title: TITLE.call(version)))
+    if publish
+      Release.commit_and_tag!(paths: [], subject: subject, tag: tag, notes_file: notes)
+      committed = true
+    end
+  end
+  commit = Release.git('rev-parse', 'HEAD').to_s.strip
+  epoch = Release.git('show', '-s', '--format=%ct', 'HEAD').to_s.strip
+
+  # 3. The source tarball, built here as an embedder would.
+  staging = out.join('staging')
+  base = "tinyscript-#{version}-src"
+  tree = stage_sources.call(staging.join(base))
+  packed = [CRelease.tarball(staging, base, assets.join("#{base}.tar.gz"), epoch)]
+  host = Toolchain::Target.host
+  objects = SOURCES.call(tree).each_with_index.map do |(source, flags), index|
+    host.compile(source, into: out.join('host', "#{index}-#{File.basename(source, '.c')}.o"),
+                         flags: [*%w[-std=c11 -O2], *flags]).to_s
+  end
+  binary = out.join('host/tinyscript')
+  host.program(objects, into: binary)
+  smoke = out.join('host/smoke')
+  FileUtils.mkdir_p(smoke)
+  SMOKE_FILES.each { |name, text| smoke.join(name).binwrite(text) }
+  SMOKE.each { |arguments| CRelease.capture!(binary, *arguments, chdir: smoke) }
+  puts "release: the source tarball builds with #{host.name}'s clang; #{SMOKE.size} commands ran"
+
+  # 4. The CLI per native target.
+  program = CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree),
+                                  includes: [], smoke: SMOKE, files: SMOKE_FILES)
+  packed += CRelease.release_program(program, version: version, out: out, containers: containers,
+                                              readme: ROOT.join('README.md'), assets: assets, commit: commit, epoch: epoch)
+  FileUtils.rm_rf([staging, assets.join('staging')])
+  sums = Release.write_sha256sums(packed.map(&:to_s), assets.join('SHA256SUMS'))
+  files = [*packed, Pathname.new(sums)]
+
+  unless publish
+    puts <<~DRY
+      release: #{build_only ? 'built' : 'dry run passed for'} #{TITLE.call(version)}; nothing was committed, tagged or pushed.
+        would tag:     #{tag || 'nothing here (a development snapshot)'}
+        assets:        #{files.map { |file| file.basename.to_s }.join(', ')}
+        in:            #{assets.relative_path_from(Release::REPO)}
+        notes:         #{notes.relative_path_from(Release::REPO)}
+      Publish with: mise run //tinyscript:release -- #{dev ? '--dev' : version} --publish
+    DRY
+    exit
+  end
+
+  # 5. Publish.
+  pushing = true
+  if dev
+    repository, release_tag = Release.push_dev_snapshot!(directory: 'tinyscript', version: version, notes_file: notes,
+                                                         assets: files)
+    puts "release: pushed #{TITLE.call(version)} to #{repository} (#{release_tag}, a prerelease)"
+  else
+    Release.push_and_release!(tag: tag, title: TITLE.call(version), notes_file: notes, assets: files)
+    puts "release: published #{TITLE.call(version)}, tagged #{tag}"
+  end
+rescue Toolchain::Error => e
+  fail!(e.message)
+ensure
+  if committed && !pushing
+    Release.undo_commit_and_tag!(subject: subject, tag: tag)
+    warn "release: undid the local commit and tag #{tag}; nothing was pushed"
+  end
+end
