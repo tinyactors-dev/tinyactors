@@ -924,8 +924,6 @@ built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 built-ins/AsyncGeneratorFunction/prototype/constructor.js
 
 # built-ins/AsyncGeneratorPrototype: 2 failing (unsupported 2); most often test: outside the supported profile: unsupported update target
-built-ins/AsyncGeneratorPrototype/next/request-queue-await-order.js
-built-ins/AsyncGeneratorPrototype/next/request-queue-promise-resolve-order.js
 
 # built-ins/AsyncIteratorPrototype: 9 failing (wrong-output 4, runtime-error 5); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a CatchError to be thrown asynchronously but the function threw synchronously
 built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/invokes-return.js
@@ -15829,23 +15827,14 @@ language/expressions/async-function/early-errors-expression-eval-in-formal-param
 language/expressions/async-function/early-errors-expression-not-simple-assignment-target.js
 language/expressions/async-function/escaped-async.js
 language/expressions/async-function/named-strict-error-reassign-fn-name-in-body-in-eval.js
-language/expressions/async-generator/dflt-params-ref-later.js
-language/expressions/async-generator/dflt-params-ref-self.js
 language/expressions/async-generator/early-errors-expression-arguments-in-formal-parameters.js
 language/expressions/async-generator/early-errors-expression-binding-identifier-arguments.js
 language/expressions/async-generator/early-errors-expression-binding-identifier-eval.js
 language/expressions/async-generator/early-errors-expression-eval-in-formal-parameters.js
 language/expressions/async-generator/early-errors-expression-formals-contains-await-expr.js
 language/expressions/async-generator/early-errors-expression-formals-contains-yield-expr.js
-language/expressions/async-generator/early-errors-expression-not-simple-assignment-target.js
-language/expressions/async-generator/early-errors-expression-yield-star-after-newline.js
-language/expressions/async-generator/escaped-async.js
 language/expressions/async-generator/eval-body-proto-realm.js
-language/expressions/async-generator/named-dflt-params-ref-later.js
-language/expressions/async-generator/named-dflt-params-ref-self.js
 language/expressions/async-generator/named-strict-error-reassign-fn-name-in-body-in-eval.js
-language/expressions/async-generator/named-yield-as-identifier-reference.js
-language/expressions/async-generator/yield-as-identifier-reference.js
 language/expressions/await/await-BindingIdentifier-in-global.js
 language/expressions/await/await-in-nested-function.js
 language/expressions/await/await-in-nested-generator.js
@@ -17238,11 +17227,7 @@ language/statements/async-function/early-errors-declaration-arguments-in-formal-
 language/statements/async-function/early-errors-declaration-eval-in-formal-parameters.js
 language/statements/async-function/escaped-async.js
 language/statements/async-function/syntax-declaration-no-line-terminator.js
-language/statements/async-generator/dflt-params-ref-later.js
-language/statements/async-generator/dflt-params-ref-self.js
-language/statements/async-generator/escaped-async.js
 language/statements/async-generator/return-undefined-implicit-and-explicit.js
-language/statements/async-generator/yield-as-identifier-reference.js
 language/statements/async-generator/yield-return-then-getter-ticks.js
 language/statements/async-generator/yield-star-async-from-sync-iterator-inaccessible.js
 language/statements/async-generator/yield-star-return-then-getter-ticks.js
@@ -17547,21 +17532,6 @@ language/statements/expression/S12.4_A1.js
 language/statements/expression/S12.4_A2_T1.js
 language/statements/expression/S12.4_A2_T2.js
 language/statements/for-await-of/async-from-sync-iterator-continuation-abrupt-completion-get-constructor.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-init-yield-ident-invalid.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-nested-array-invalid.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-nested-array-yield-ident-invalid.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-nested-obj-invalid.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-nested-obj-yield-ident-invalid.js
-language/statements/for-await-of/async-func-decl-dstr-array-elem-target-yield-invalid.js
-language/statements/for-await-of/async-gen-dstr-const-ary-ptrn-init-err.js
-language/statements/for-await-of/async-gen-dstr-const-obj-ptrn-init-err.js
-language/statements/for-await-of/async-gen-dstr-let-ary-ptrn-init-err.js
-language/statements/for-await-of/async-gen-dstr-let-obj-ptrn-init-err.js
-language/statements/for-await-of/async-gen-dstr-var-ary-ptrn-init-err.js
-language/statements/for-await-of/async-gen-dstr-var-obj-ptrn-init-err.js
-language/statements/for-await-of/head-const-init.js
-language/statements/for-await-of/head-let-init.js
-language/statements/for-await-of/head-var-init.js
 language/statements/for-await-of/ticks-with-sync-iter-resolved-promise-and-constructor-lookup.js
 language/statements/for-in/S12.6.4_A3.1.js
 language/statements/for-in/S12.6.4_A3.js
