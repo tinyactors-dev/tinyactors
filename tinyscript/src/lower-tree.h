@@ -207,6 +207,16 @@ typedef struct {
 bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node,
                               ta_tree_reference *reference);
 
+/* A spread's iteration (lower-tree-pattern.c): every value the iterator of value gives, appended in
+ * order to the array in the local array (TA_ARRAY), as an array literal's ...value does (13.2.4.1).
+ * One statement, or 0 when it cannot. An iterator that throws is not closed (7.4.6). */
+typedef struct {
+    uint32_t array; /* The local of the array, TA_ARRAY. */
+    uint32_t value; /* The IR node of the value spread, evaluated once. */
+    uint32_t site;
+} ta_tree_spread_request;
+uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request *request);
+
 /* Lowers the subtree at node; its values are left on the stack. */
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
