@@ -1320,6 +1320,15 @@ test "$("$binary" run "$scratch/dynamic/climb.js")" = 'ledger
 1'
 printf '%s\n' 'import { post } from "../ledger.js";' > "$scratch/dynamic/billing/above.js"
 if "$binary" run "$scratch/dynamic/billing/above.js" > "$scratch/error" 2>&1; then exit 1; fi
+# An import() of a module that does not link rejects with a SyntaxError and evaluates nothing of it;
+# later import()s still run.
+printf '%s\n' 'console.log("refund evaluated");' 'import { missing } from "./ledger.js";' 'export const amount = () => missing;' \
+    > "$scratch/dynamic/refund-link.js"
+cat > "$scratch/dynamic/link.js" <<'JS'
+import("./refund-link.js").then(() => "fulfilled", (error) => error.name)
+  .then((outcome) => import("./settings.json", { with: { type: "json" } }).then((s) => console.log(outcome, s.default.currency)));
+JS
+test "$("$binary" run "$scratch/dynamic/link.js")" = 'SyntaxError EUR'
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

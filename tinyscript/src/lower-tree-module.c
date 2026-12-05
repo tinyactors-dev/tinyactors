@@ -191,6 +191,17 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
     return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
 }
 
+/* A namespace's function exports are read from their table slots: their addresses are taken. */
+static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_plan *plan)
+{
+    for (uint32_t i = 0; i < plan->count; ++i) {
+        ta_resolution resolved = ta_resolve_export(program, plan->target, plan->names[i]);
+        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(program, resolved.function))
+            return false;
+    }
+    return true;
+}
+
 uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
@@ -200,12 +211,7 @@ uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_
     const ta_namespace_plan *plan = program->namespaces;
     while (plan && plan->module != source) plan = plan->next;
     if (plan == NULL) return 0;
-    /* Its function exports are read from their table slots: their addresses are taken. */
-    for (uint32_t i = 0; i < plan->count; ++i) {
-        ta_resolution resolved = ta_resolve_export(program, plan->target, plan->names[i]);
-        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(program, resolved.function))
-            return 0;
-    }
+    if (!ta_tree_namespace_addresses(program, plan)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
@@ -634,6 +640,27 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 
 /* ---- import()'s bodies (ta_plan_dynamic_imports). */
 
+/* The link error of a module in the graph an evaluator evaluates (the module, and what it imports that
+ * the start leaves), or NULL. */
+static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t module)
+{
+    uint32_t sources = program->source_capacity;
+    bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
+    if (!seen || !work) return NULL;
+    ta_zero(seen, sources);
+    uint32_t pending = 0;
+    work[pending++] = module;
+    seen[module] = true;
+    while (pending) {
+        const ta_module_plan *plan = &program->plans[work[--pending]];
+        if (plan->link_error) return plan->link_error;
+        for (const ta_dependency *d = plan->dependency; d; d = d->next)
+            if (!seen[d->source] && program->plans[d->source].evaluated) { seen[d->source] = true; work[pending++] = d->source; }
+    }
+    return NULL;
+}
+
 /* An evaluator: unless its flag says the module is evaluated, it marks it so (before its
  * dependencies, which closes a cycle as InnerModuleEvaluation does), runs the evaluators of the
  * dependencies the start leaves, then the module's steps. Then it returns the namespace object when
@@ -655,6 +682,16 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     ta_program *program = body->program;
     uint32_t module = source->source;
     const ta_module_plan *plan = &program->plans[module];
+    const char *failure = ta_tree_graph_link_error(program, module);
+    if (failure) {
+        /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
+         * module's descriptor still names its function exports' slots. */
+        for (const ta_namespace_plan *named = program->namespaces; named; named = named->next)
+            if (named->module == module && !ta_tree_namespace_addresses(program, named)) return false;
+        if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_SYNTAXERROR, ta_text(failure))) return false;
+        ta_write_byte(writer, TA_OP_END);
+        return !writer->failed;
+    }
     if (plan->evaluated) {
         ta_index_instruction(writer, TA_OP_GLOBAL_GET, plan->evaluated - 1);
         ta_write_byte(writer, TA_OP_I32_EQZ);
@@ -731,9 +768,11 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t options = values.count == 2 ? values.nodes[1] :
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
-    bool missing = entry->namespace == UINT32_MAX;
+    /* A module the program lacks, or a graph that does not link: its rejection evaluated nothing. */
+    bool missing = entry->namespace == UINT32_MAX || ta_tree_graph_link_error(program, entry->namespace) != NULL;
+    uint32_t evaluator = entry->namespace == UINT32_MAX ? program->import_missing : program->plans[entry->namespace].evaluator;
     uint32_t arguments[5] = {
-        ta_tree_definition_value(lowering, (missing ? program->import_missing : program->plans[entry->namespace].evaluator) - 1, site),
+        ta_tree_definition_value(lowering, evaluator - 1, site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),
         options,
         ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->json ? 1 : 0}), site),

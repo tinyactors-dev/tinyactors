@@ -803,6 +803,12 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_function *source = body->generic_source ? body->generic_source : function;
     const ta_lexical *lexical = body->lexical;
     if (source->evaluator) return ta_tree_evaluator(unit, reader, body);
+    /* A module that does not link is never evaluated, and nothing outside its import()s reaches it. */
+    if (source->source < body->program->source_capacity && body->program->plans[source->source].link_error) {
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        ta_write_byte(&body->writer, TA_OP_END);
+        return !body->writer.failed;
+    }
     /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). */
     if (source->script && !body->generic_source) return ta_tree_script(unit, reader, body);
     const ta_source_facts *facts = reader->source;

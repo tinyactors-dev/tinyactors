@@ -1301,11 +1301,13 @@ bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t s
 }
 
 /* A link error (16.2.1.6.3): a SyntaxError of the program in a module the start links; in a module
- * only an import() reaches, the rejection of that import(), which is not built: refused. */
-static bool ta_link_error(const ta_program *program, const ta_place *at, const char *message)
+ * only an import() reaches, kept on its plan (link_error): the import()s whose graph holds it reject
+ * with it, and its own code is left out (ta_tree_evaluator, ta_tree_function). */
+static bool ta_link_error(ta_program *program, const ta_place *at, const char *message)
 {
     if (ta_statically_reached(program, at->compilation->request->entry_source, at->source_index)) return ta_early_error(at, message);
-    return ta_error(at, "an import()ed module that does not link rejects its import(), which is not supported");
+    if (!program->plans[at->source_index].link_error) program->plans[at->source_index].link_error = message;
+    return true;
 }
 
 bool ta_link_exports(ta_place *reader, ta_program *program)
@@ -1317,22 +1319,22 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
         ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
-        if (resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_link_error(program, &at, "export names an ambiguous export");
-        if (resolved.kind == TA_RESOLVED_NONE) return ta_link_error(program, &at, "export does not name an exported binding");
+        if (resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "export names an ambiguous export")) return false; continue; }
+        if (resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "export does not name an exported binding")) return false; continue; }
     }
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import *item = &program->imports[index];
         ta_place at = {reader->compilation, program->sources[item->source], item->source, item->offset};
         item->resolved = ta_resolve_export(program, item->target, item->original);
-        if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) return ta_link_error(program, &at, "import names an ambiguous export");
-        if (item->resolved.kind == TA_RESOLVED_NONE) return ta_link_error(program, &at, "import does not name an exported binding");
+        if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "import names an ambiguous export")) return false; continue; }
+        if (item->resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "import does not name an exported binding")) return false; continue; }
     }
     for (ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || e->target != UINT32_MAX) continue;
         ta_place at = {reader->compilation, program->sources[e->source], e->source, e->offset};
         ta_export_request next = {UINT32_MAX, {0}};
         ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local}, &next);
-        if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) return ta_link_error(program, &at, "export does not name a binding");
+        if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) { if (!ta_link_error(program, &at, "export does not name a binding")) return false; continue; }
         if (!ta_equal(e->name, e->local)) continue;
         if (local.function != UINT32_MAX) program->functions[local.function].exported = true;
         else if (local.binding) ((ta_module_binding *)local.binding)->exported = true;
