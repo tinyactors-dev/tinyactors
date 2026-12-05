@@ -4,23 +4,3 @@
 # line, count the parameters it takes. It only shrinks: a function whose count
 # falls has its count lowered, one that takes a struct has its line removed,
 # and tools/lint/check.rb fails on a new offender or a count that rises.
-src/binding.c ta_default_export 4
-src/binding.c ta_inventory_field 6
-src/binding.c ta_inventory_module 4
-src/binding.c ta_inventory_nested 4
-src/compiler-internal.h ta_add_module_step 5
-src/compiler-internal.h ta_describe_callable 4
-src/compiler-internal.h ta_emit_matcher 4
-src/compiler-internal.h ta_intern_string 5
-src/compiler-internal.h ta_module_declaration 5
-src/compiler-internal.h ta_parameter_type 5
-src/compiler-internal.h ta_throw_error 4
-src/hints.c ta_parameter_type 5
-src/imports.c ta_add_module_step 5
-src/imports.c ta_module_declaration 5
-src/imports.c ta_resolve_local 4
-src/lower-expression.c ta_throw_error 4
-src/lower-function.c ta_describe_callable 4
-src/lower-literal.c ta_emit_matcher 4
-src/lower-literal.c ta_intern_string 5
-src/source.c ta_parse_source 5

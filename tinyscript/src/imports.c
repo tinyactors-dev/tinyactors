@@ -483,16 +483,15 @@ const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta
     return NULL;
 }
 
-bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
-                               uint32_t begin, uint32_t end)
+bool ta_add_module_step(ta_reader *r, ta_program *p, ta_module_step step)
 {
     ta_module_plan *plan = &p->plans[r->source_index];
-    ta_module_step *step = ta_allocate(p->scratch, sizeof *step, _Alignof(ta_module_step));
-    if (!step) return ta_error(r, "module initialization exceeds workspace");
-    *step = (ta_module_step){.binding = binding, .begin = begin, .end = end};
-    if (plan->last) plan->last->next = step;
-    else plan->first = step;
-    plan->last = step;
+    ta_module_step *added = ta_allocate(p->scratch, sizeof *added, _Alignof(ta_module_step));
+    if (!added) return ta_error(r, "module initialization exceeds workspace");
+    *added = step;
+    if (plan->last) plan->last->next = added;
+    else plan->first = added;
+    plan->last = added;
     return true;
 }
 
@@ -531,13 +530,14 @@ static bool ta_module_pattern(ta_reader *r, ta_program *p, const ta_module_bindi
     if (!ta_expect(r, "=")) return false;
     while (r->position < r->source->count && ta_peek(r).offset < end_offset) ++r->position;
     p->evaluate_modules = true;
-    if (!ta_add_module_step(r, p, NULL, begin, r->position)) return false;
+    if (!ta_add_module_step(r, p, (ta_module_step){.begin = begin, .end = r->position})) return false;
     p->plans[r->source_index].last->pattern = true;
     return true;
 }
 
-bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted)
+bool ta_module_declaration(ta_reader *r, ta_program *p, ta_declaration_flags flags)
 {
+    bool writable = flags.writable, exported = flags.exported, hoisted = flags.hoisted;
     do {
         if (ta_pattern_head(ta_peek(r))) {
             ta_module_binding kind = {.writable = writable, .exported = exported, .source = r->source_index, .hoisted = hoisted};
@@ -589,14 +589,14 @@ bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool expo
         if (repeated) {
             b->type = TA_DYNAMIC;
             p->evaluate_modules = true;
-            if (b->end && !ta_add_module_step(r, p, b, b->begin, b->end)) return false;
+            if (b->end && !ta_add_module_step(r, p, (ta_module_step){.binding = b, .begin = b->begin, .end = b->end})) return false;
             continue;
         }
         if (p->last_binding) p->last_binding->next = b;
         else p->bindings = b;
         p->last_binding = b;
         ++p->binding_count;
-        if ((!hoisted || b->end) && !ta_add_module_step(r, p, b, b->begin, b->end)) return false;
+        if ((!hoisted || b->end) && !ta_add_module_step(r, p, (ta_module_step){.binding = b, .begin = b->begin, .end = b->end})) return false;
     } while (ta_take(r, ","));
     return ta_end_statement(r);
 }
@@ -675,8 +675,10 @@ enum { TA_RESOLUTION_STEPS = 64 };
 
 /* What name means as a binding of source: its own binding or function, an
  * import followed on (*next), or a type. */
-static ta_resolution ta_resolve_local(const ta_program *program, uint32_t source, ta_bytes name, ta_export_request *next)
+static ta_resolution ta_resolve_local(const ta_program *program, ta_export_request local, ta_export_request *next)
 {
+    uint32_t source = local.source;
+    ta_bytes name = local.name;
     const ta_module_binding *binding = ta_own_binding(program, source, name);
     if (binding) return (ta_resolution){binding, UINT32_MAX, TA_RESOLVED_VALUE};
     uint32_t function = ta_find_function(program, source, name);
@@ -733,7 +735,7 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
         for (const ta_export_entry *e = program->exports; e && !direct; e = e->next) {
             if (e->source != request.source || !e->name.length || !ta_equal(e->name, request.name)) continue;
             if (e->type) here.kind = TA_RESOLVED_TYPE;
-            else if (e->target == UINT32_MAX) here = ta_resolve_local(program, request.source, e->local, &next);
+            else if (e->target == UINT32_MAX) here = ta_resolve_local(program, (ta_export_request){request.source, e->local}, &next);
             else next = (ta_export_request){e->target, e->local};
             direct = here.kind == TA_RESOLVED_VALUE || next.source != UINT32_MAX;
         }
@@ -803,7 +805,7 @@ bool ta_link_exports(ta_reader *reader, ta_program *program)
         if (e->type || e->target != UINT32_MAX) continue;
         ta_reader at = {reader->compilation, program->sources[e->source], e->source, 0};
         ta_export_request next = {UINT32_MAX, {0}};
-        ta_resolution local = ta_resolve_local(program, e->source, e->local, &next);
+        ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local}, &next);
         if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) return ta_error(&at, "export does not name a binding");
         if (!ta_equal(e->name, e->local)) continue;
         if (local.function != UINT32_MAX) program->functions[local.function].exported = true;

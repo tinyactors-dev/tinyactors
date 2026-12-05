@@ -87,7 +87,7 @@ static bool ta_tree_string(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_token token;
     uint32_t offset;
     if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_STRING ||
-        !ta_intern_string(lowering->reader, lowering->body, token, &offset, NULL)) return false;
+        !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = token}, &offset)) return false;
     return ta_tree_push(lowering, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}));
 }
 
@@ -255,7 +255,7 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
         if (ta_equal(name, ta_text(ta_planned_globals[i]))) return 0;
     uint32_t key;
-    if (!ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_WORD, .text = name}, &key, NULL)) return 0;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = name}}, &key)) return 0;
     if (lowering->program->script_entries || ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) ||
         ta_equal(name, ta_text("String")) || ta_equal(name, ta_text("Object")))
         return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT,
@@ -267,8 +267,8 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     ta_copy(text, name.data, name.length);
     ta_copy(text + name.length, suffix, sizeof suffix - 1);
     uint32_t message;
-    if (!ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_WORD,
-        .text = {text, name.length + sizeof suffix - 1}}, &message, NULL)) return 0;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
+        .text = {text, name.length + sizeof suffix - 1}}}, &message)) return 0;
     lowering->program->exception_tag = true;
     uint32_t object = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT,
         .type = TA_RECORD, .site = site});
@@ -1067,7 +1067,7 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         ta_bytes name = ta_tree_text(lowering, &property);
         for (size_t at = 0; at < name.length; ++at) if (name.data[at] == '\\') return false;
         uint32_t offset;
-        if (!ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_WORD, .text = name}, &offset, NULL))
+        if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = name}}, &offset))
             return false;
         frame->visit = TA_TREE_NONE;
         return ta_tree_member(lowering, frame, (ta_tree_member_key){
@@ -1266,7 +1266,7 @@ static bool ta_tree_new_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 static uint32_t ta_tree_template_text(ta_tree_lowering *lowering, ta_bytes text)
 {
     uint32_t offset;
-    if (!ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_TEMPLATE_CHUNK, .text = text}, &offset, NULL))
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_TEMPLATE_CHUNK, .text = text}}, &offset))
         return 0;
     return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }

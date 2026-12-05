@@ -2,8 +2,10 @@
  * construction and optional chains. */
 #include "compiler-internal.h"
 
-bool ta_throw_error(ta_reader *reader, ta_body *body, uint32_t kind, ta_bytes message)
+bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message)
 {
+    ta_reader *reader = at.reader;
+    ta_body *body = at.body;
     ta_integer(&body->writer, kind);
     if (!ta_emit_string(reader, body, (ta_token){.kind = TA_WORD, .text = message})) return false;
     ta_box_value(body, TA_STRING);

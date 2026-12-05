@@ -143,7 +143,7 @@ static uint32_t ta_pattern_is(ta_pattern_walk *walk, uint32_t slot, uint8_t tag)
 static uint32_t ta_pattern_string(ta_pattern_walk *walk, ta_token token)
 {
     uint32_t offset;
-    if (!ta_intern_string(walk->lowering->reader, walk->lowering->body, token, &offset, NULL)) return 0;
+    if (!ta_intern_string((ta_emitter){walk->lowering->reader, walk->lowering->body}, (ta_string_request){.literal = token}, &offset)) return 0;
     return ta_ir_i32_const(walk->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 
@@ -460,7 +460,7 @@ static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
         }
         ta_bytes text = ta_text("Cannot destructure undefined or null");
         uint32_t offset;
-        if (!ta_intern_string(walk->lowering->reader, walk->lowering->body, (ta_token){.kind = TA_WORD, .text = text}, &offset, NULL))
+        if (!ta_intern_string((ta_emitter){walk->lowering->reader, walk->lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = text}}, &offset))
             return false;
         walk->lowering->program->exception_tag = true;
         uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR,

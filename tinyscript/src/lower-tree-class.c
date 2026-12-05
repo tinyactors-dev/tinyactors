@@ -287,8 +287,7 @@ uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering)
     if (body->generic_source == NULL || body->generic_source->callable_kind < TA_JS_CLASS) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t message;
-    if (!ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_WORD, .text = ta_text("Class constructor requires new")},
-                          &message, NULL)) {
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_text("Class constructor requires new")}}, &message)) {
         ir->failed = true;
         return 0;
     }
@@ -357,8 +356,8 @@ uint32_t ta_tree_class_this(ta_tree_lowering *lowering)
     if (lowering->this_cell == 0) return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC});
     /* A derived constructor's: its cell, a ReferenceError before super() (9.1.1.3.4, GetThisBinding). */
     uint32_t kept = ta_class_temporary(lowering, TA_DYNAMIC), message;
-    if (kept == UINT32_MAX || !ta_intern_string(lowering->reader, lowering->body, (ta_token){.kind = TA_WORD,
-        .text = ta_text("Must call super constructor before accessing this")}, &message, NULL)) return 0;
+    if (kept == UINT32_MAX || !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
+        .text = ta_text("Must call super constructor before accessing this")}}, &message)) return 0;
     uint32_t handle = ta_class_this_cell(lowering);
     uint32_t read = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,

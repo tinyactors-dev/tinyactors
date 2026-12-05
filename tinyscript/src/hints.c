@@ -116,9 +116,12 @@ const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8
     return ta_annotation_shape(reader, token);
 }
 
-uint8_t ta_parameter_type(ta_reader *reader, ta_function *function, unsigned index,
-                                 uint8_t fallback, bool *arguments)
+uint8_t ta_parameter_type(ta_reader *reader, const ta_parameter_annotation *parameter)
 {
+    ta_function *function = parameter->function;
+    unsigned index = parameter->index;
+    uint8_t fallback = parameter->fallback;
+    bool *arguments = parameter->arguments;
     uint32_t colon = reader->position;
     uint8_t type = ta_annotation(reader, fallback, arguments);
     const ta_token *shape = ta_declared_shape(reader, colon, type);
@@ -170,7 +173,8 @@ bool ta_signature(ta_reader *reader, ta_function *function)
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
         if (!ta_is(ta_peek(reader), ":")) function->inferred_parameters |= 1u << index;
-        uint8_t type = ta_parameter_type(reader, function, index, TA_NUMBER, index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL);
+        uint8_t type = ta_parameter_type(reader, &(ta_parameter_annotation){function, index, TA_NUMBER,
+            index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL});
         if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         if (arguments) {
             if (index != 0 || !ta_equal(function->name, ta_text("main")) || !ta_expect(reader, ")"))

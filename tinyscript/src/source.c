@@ -686,9 +686,17 @@ static bool ta_wrapped_expression(const ta_syntax *syntax, uint32_t length)
     return false;
 }
 
-static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
-                                             bool expression, tinyparse_parser **out, ta_tinyscript_diagnostic *diagnostic)
+/* What to parse: a source, and whether it is one expression (parsed in parentheses). */
+typedef struct { const ta_tinyscript_source *source; bool expression; } ta_parse_request;
+/* Where a parse goes: the parser that holds the tree, and the diagnostic of a source that does not parse. */
+typedef struct { tinyparse_parser **parser; ta_tinyscript_diagnostic *diagnostic; } ta_parse_output;
+
+static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_parse_request request, ta_parse_output output)
 {
+    const ta_tinyscript_source *source = request.source;
+    bool expression = request.expression;
+    tinyparse_parser **out = output.parser;
+    ta_tinyscript_diagnostic *diagnostic = output.diagnostic;
     bool typescript = ta_typescript_source(source);
     tinyparse_grammar *grammar = NULL;
     const ta_grammar_table *tables = typescript ? &ta_typescript_grammar : &ta_javascript_grammar;
@@ -735,7 +743,7 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
 {
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
-    if (ta_parse_source(scanner, source, false, &parser, &diagnostic) != TA_TINYSCRIPT_OK) return NULL;
+    if (ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&parser, &diagnostic}) != TA_TINYSCRIPT_OK) return NULL;
     *grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
     return parser;
 }
@@ -754,7 +762,7 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
     bool expression = goal == TA_TINYSCRIPT_EXPRESSION_SYNTAX;
     if (source->text.length > UINT32_MAX - (expression ? 3u : 0u)) return TA_TINYSCRIPT_LIMIT;
     tinyparse_parser *parser = NULL;
-    ta_tinyscript_status status = ta_parse_source(compiler, source, expression, &parser, diagnostic);
+    ta_tinyscript_status status = ta_parse_source(compiler, (ta_parse_request){source, expression}, (ta_parse_output){&parser, diagnostic});
     if (parser) tinyparse_parser_free(parser);
     return status;
 }
@@ -798,7 +806,7 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     uint32_t index = request.source;
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
-    ta_tinyscript_status status = ta_parse_source(scanner, &compilation->sources[index], false, &parser, &diagnostic);
+    ta_tinyscript_status status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
     if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
         !ta_wrapped_parts(&(ta_syntax){tinyparse_parser_tree(parser), ta_typescript_source(&compilation->sources[index]) ?
                                        &ta_typescript_grammar : &ta_javascript_grammar}, &compilation->wrapped)) {
@@ -855,5 +863,5 @@ ta_tinyscript_status ta_parse_tree(ta_tinyscript_compiler *scanner, const ta_tin
 {
     tree->grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
     tree->parser = NULL;
-    return ta_parse_source(scanner, source, false, &tree->parser, &tree->diagnostic);
+    return ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&tree->parser, &tree->diagnostic});
 }

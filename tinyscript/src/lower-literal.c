@@ -28,8 +28,10 @@ static void ta_match_accept(ta_writer *writer, const ta_regex_table *table, uint
     ta_load(writer, TA_OP_I32_LOAD8_U);
 }
 
-bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli)
+bool ta_emit_matcher(ta_emitter at, const ta_regex_table *table, bool cli)
 {
+    ta_reader *reader = at.reader;
+    ta_body *body = at.body;
     ta_function *function = body->function;
     uint32_t position = function->parameter_count + function->local_count;
     uint32_t state = position + 1, length = position + 2, string = position + 3;
@@ -140,8 +142,12 @@ bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *tab
 
 /* An image owns its literals. Reading length or choosing a literal through
  * a branch needs no invocation heap allocation or host call. */
-bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units)
+bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset)
 {
+    ta_reader *reader = at.reader;
+    ta_body *body = at.body;
+    ta_token literal = request.literal;
+    ta_bytes *decoded_units = request.decoded_units;
     ta_buffer *data = &body->program->data;
     size_t start = data->length;
     if (data->capacity - start < 4) return ta_error(reader, "literal data workspace exhausted");
@@ -249,14 +255,14 @@ static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token litera
     ta_bytes units;
     ta_regex_request request = {.reverse = true};
     if (text) {
-        if (!ta_intern_string(reader, body, literal, &spelling, &units)) return false;
+        if (!ta_intern_string((ta_emitter){reader, body}, (ta_string_request){literal, &units}, &spelling)) return false;
         uint8_t *bytes = ta_allocate(body->program->scratch, literal.text.length, 1);
         ta_buffer raw = {bytes, literal.text.length, 0};
         if (!bytes || !ta_string_utf8(units, &raw)) return false;
         request.pattern = (ta_bytes){raw.data, raw.length};
     } else {
         if (!ta_regex_literal(literal.text, &request)) return ta_early_error(reader, "invalid regular expression flags");
-        if (!ta_intern_string(reader, body, (ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &spelling, &units)) return false;
+        if (!ta_intern_string((ta_emitter){reader, body}, (ta_string_request){(ta_token){.kind = TA_LITERAL_REGEX, .text = request.pattern}, &units}, &spelling)) return false;
     }
     ta_compiled_pattern *known = ta_pattern_at(body->program, request);
     if (known) { known->string_argument |= text; return true; }
@@ -282,7 +288,7 @@ static bool ta_collect_pattern(ta_reader *reader, ta_body *body, ta_token litera
     size_t flag_length = ta_regexp_flags_text(request.flags, flag_text);
     uint32_t flags;
     ta_token flag_token = {.kind = TA_LITERAL_REGEX, .text = {(const uint8_t *)flag_text, flag_length}};
-    if (!ta_intern_string(reader, body, flag_token, &flags, NULL)) return false;
+    if (!ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = flag_token}, &flags)) return false;
     ta_compiled_pattern *item = ta_allocate(body->program->scratch, sizeof *item, _Alignof(ta_compiled_pattern));
     if (!item) return false;
     *item = (ta_compiled_pattern){body->program->patterns, request.pattern, spelling, (uint32_t)data->length,
@@ -358,7 +364,7 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
             ta_copy(quoted + 1, name.data, name.length);
             ta_namespace_export *item = &plan->exports[i];
             *item = (ta_namespace_export){.function = UINT32_MAX, .type = TA_DYNAMIC};
-            if (!ta_intern_string(&at, &literals, (ta_token){.kind = TA_LITERAL_STRING, .text = {quoted, name.length + 2}}, &item->key, NULL))
+            if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = (ta_token){.kind = TA_LITERAL_STRING, .text = {quoted, name.length + 2}}}, &item->key))
                 return false;
             ta_resolution resolved = ta_resolve_export(program, plan->target, name);
             if (resolved.kind != TA_RESOLVED_VALUE) return ta_error(&at, "module namespace export does not resolve");
@@ -425,7 +431,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
 bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal)
 {
     uint32_t offset;
-    if (!ta_intern_string(reader, body, literal, &offset, NULL)) return false;
+    if (!ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = literal}, &offset)) return false;
     ta_integer(&body->writer, offset);
     return true;
 }

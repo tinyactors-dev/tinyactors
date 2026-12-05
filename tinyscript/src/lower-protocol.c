@@ -103,9 +103,9 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     uint32_t answer = ta_frame_local(body->function, TA_NUMBER);
     uint32_t index_key, exec_key, last_key;
     if (answer == UINT32_MAX ||
-        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("index")}, &index_key, NULL) ||
-        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("exec")}, &exec_key, NULL) ||
-        !ta_intern_string(reader, body, (ta_token){.kind=TA_WORD, .text=ta_text("lastIndex")}, &last_key, NULL)) return false;
+        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_token){.kind=TA_WORD, .text=ta_text("index")}}, &index_key) ||
+        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_token){.kind=TA_WORD, .text=ta_text("exec")}}, &exec_key) ||
+        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_token){.kind=TA_WORD, .text=ta_text("lastIndex")}}, &last_key)) return false;
     ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
     ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
     ta_write_byte(w, TA_OP_I32_OR);
@@ -117,7 +117,7 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     ta_nullish_local(body, 0);
     ta_write_byte(w, TA_OP_I32_OR);
     ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("RegExp method requires an object"))) return false;
+    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("RegExp method requires an object"))) return false;
     ta_write_byte(w, TA_OP_END);
     ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
@@ -174,7 +174,7 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
     ta_write_byte(w, TA_OP_I32_OR);
     ta_write_byte(w, TA_OP_I32_EQZ);
     ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("RegExp exec must return an object or null"))) return false;
+    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("RegExp exec must return an object or null"))) return false;
     ta_write_byte(w, TA_OP_END);
     ta_restore_search_index(body, (ta_last_index){last_key, previous});
     ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
@@ -196,7 +196,7 @@ static bool ta_emit_regexp_methods(ta_reader *reader, ta_body *body)
 
     ta_index_instruction(w, TA_OP_LOCAL_GET, text);
     ta_regex_table dynamic = {.classes = descriptor, .reverse = true};
-    if (!ta_emit_matcher(reader, body, &dynamic, false)) return false;
+    if (!ta_emit_matcher((ta_emitter){reader, body}, &dynamic, false)) return false;
     ta_index_instruction(w, TA_OP_LOCAL_SET, answer);
     ta_restore_search_index(body, (ta_last_index){last_key, previous});
     ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
@@ -226,7 +226,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     ta_empty_block(w, TA_OP_IF);
     ta_nullish_local(body, 0);
     ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error(&reader, body, TA_ERROR_TYPEERROR, ta_text("String.search requires a receiver"))) return false;
+    if (!ta_throw_error((ta_emitter){&reader, body}, TA_ERROR_TYPEERROR, ta_text("String.search requires a receiver"))) return false;
     ta_write_byte(w, TA_OP_END);
     ta_nullish_local(body, 2);
     ta_write_byte(w, TA_OP_I32_EQZ);
@@ -319,7 +319,7 @@ bool ta_build_iterable_driver(ta_program *program)
 static uint32_t ta_coercion_string(ta_reader *reader, ta_body *body, const char *text)
 {
     uint32_t offset;
-    if (!ta_intern_string(reader, body, (ta_token){.kind = TA_WORD, .text = ta_text(text)}, &offset, NULL)) return UINT32_MAX;
+    if (!ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_text(text)}}, &offset)) return UINT32_MAX;
     return offset;
 }
 
@@ -453,7 +453,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             ta_function *fn = &program->functions[i];
             ta_reader reader = {compilation, program->sources[fn->source], fn->source, fn->body};
             ta_body body = {.program = program, .function = fn};
-            if (!ta_describe_callable(&reader, &body, fn, fn)) return false;
+            if (!ta_describe_callable((ta_emitter){&reader, &body}, fn, fn)) return false;
             program->table_functions[slot] = i + 1;
             program->table_count = slot + 1;
         }
@@ -478,7 +478,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             if (slot >= program->table_count) program->table_count = slot + 1;
             ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .writer = {&program->code, false}};
             ta_reader reader = {compilation, program->sources[source->source], source->source, source->body};
-            if (!ta_describe_callable(&reader, &body, source, fn)) return false;
+            if (!ta_describe_callable((ta_emitter){&reader, &body}, source, fn)) return false;
             size_t start = program->code.length;
             if (!ta_tree_function(unit, &reader, &body)) return false;
             fn->code = (ta_bytes){program->code.data + start, program->code.length - start};

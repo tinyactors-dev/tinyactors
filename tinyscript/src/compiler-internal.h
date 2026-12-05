@@ -240,6 +240,11 @@ bool free_locals[TA_MAX_LOCALS];
     ta_writer writer;
 } ta_body;
 
+/* Where code is emitted: the source's reader (throw sites, literals) and the body being written. */
+typedef struct { ta_reader *reader; ta_body *body; } ta_emitter;
+/* A literal to intern, and where its decoded UTF-16 units go (NULL: not wanted). */
+typedef struct { ta_token literal; ta_bytes *decoded_units; } ta_string_request;
+
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
 typedef struct {
@@ -283,8 +288,10 @@ bool ta_using_declaration(const ta_reader *reader);
 
 uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments);
 const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8_t type);
-uint8_t ta_parameter_type(ta_reader *reader, ta_function *function, unsigned index,
-                                 uint8_t fallback, bool *arguments);
+/* A parameter's annotation: the function and the parameter's index, the type an absent one gives,
+ * and where a rest parameter of arguments is noted (NULL: not allowed). */
+typedef struct { ta_function *function; unsigned index; uint8_t fallback; bool *arguments; } ta_parameter_annotation;
+uint8_t ta_parameter_type(ta_reader *reader, const ta_parameter_annotation *parameter);
 bool ta_line_break(const ta_reader *reader);
 bool ta_end_statement(ta_reader *reader);
 bool ta_signature(ta_reader *reader, ta_function *function);
@@ -310,9 +317,10 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 bool ta_bigint_token(ta_token token);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);
-bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
-                               uint32_t begin, uint32_t end);
-bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted);
+bool ta_add_module_step(ta_reader *r, ta_program *p, ta_module_step step);
+/* A module declaration's kind: const or not, exported, and var (hoisted). */
+typedef struct { bool writable, exported, hoisted; } ta_declaration_flags;
+bool ta_module_declaration(ta_reader *r, ta_program *p, ta_declaration_flags flags);
 bool ta_private_names_valid(const ta_reader *r, uint32_t first);
 bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first);
 
@@ -354,14 +362,14 @@ ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 void ta_emit_type_name(ta_writer *writer, unsigned name);
 void ta_number_constant(ta_writer *writer, double value);
-bool ta_throw_error(ta_reader *reader, ta_body *body, uint32_t kind, ta_bytes message);
+bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message);
 bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 
 uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringify);
 
 /* lower-literal.c */
-bool ta_emit_matcher(ta_reader *reader, ta_body *body, const ta_regex_table *table, bool cli);
-bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32_t *offset, ta_bytes *decoded_units);
+bool ta_emit_matcher(ta_emitter at, const ta_regex_table *table, bool cli);
+bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset);
 bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
@@ -384,7 +392,7 @@ void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
-bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry);
+bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry);
 uint32_t ta_frame_local(ta_function *fn, uint8_t type);
 /* Releases the temporaries taken after the first count; ta_keep_local exempts one a binding took. */
 void ta_release_temporaries(ta_body *body, uint32_t count);

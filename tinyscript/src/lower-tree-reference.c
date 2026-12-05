@@ -13,7 +13,7 @@ uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cu
 {
     ta_token token = {.kind = TA_WORD, .text = ta_tree_text(lowering, node)};
     uint32_t offset;
-    if (token.text.length == 0 || !ta_intern_string(lowering->reader, lowering->body, token, &offset, NULL)) return 0;
+    if (token.text.length == 0 || !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = token}, &offset)) return 0;
     return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 

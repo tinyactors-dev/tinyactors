@@ -16,8 +16,13 @@ static bool ta_async_function(const ta_reader *reader)
  * the binding "default" of an expression, which names an anonymous
  * function or class "default" (ECMA-262 16.2.3.7). The expression's span
  * ends where the export statement does. */
-static bool ta_default_export(ta_reader *reader, ta_program *program, uint32_t statement_end, bool *declaration)
+/* The program an export default adds to, and the byte its statement ends at (0: the source's end). */
+typedef struct { ta_program *program; uint32_t statement_end; } ta_export_site;
+
+static bool ta_default_export(ta_reader *reader, ta_export_site site, bool *declaration)
 {
+    ta_program *program = site.program;
+    uint32_t statement_end = site.statement_end;
     const ta_token *tokens = reader->source->tokens;
     ta_token head = ta_peek(reader);
     *declaration = head.form == TA_FORM_DECLARATION || (head.class_declaration && ta_is(head, "class"));
@@ -48,14 +53,18 @@ static bool ta_default_export(ta_reader *reader, ta_program *program, uint32_t s
     program->last_binding = b;
     ++program->binding_count;
     program->evaluate_modules = true;
-    if (!ta_add_module_step(reader, program, b, b->begin, b->end)) return false;
+    if (!ta_add_module_step(reader, program, (ta_module_step){.binding = b, .begin = b->begin, .end = b->end})) return false;
     reader->position = end;
     return ta_end_statement(reader);
 }
 
-static bool ta_inventory_module(ta_compilation *compilation, ta_program *program,
-                                ta_tinyscript_compiler *scanner, uint32_t index)
+/* The scanner that reads a module, and the module's source index. */
+typedef struct { ta_tinyscript_compiler *scanner; uint32_t index; } ta_module_scan;
+
+static bool ta_inventory_module(ta_compilation *compilation, ta_program *program, ta_module_scan scan)
 {
+    ta_tinyscript_compiler *scanner = scan.scanner;
+    uint32_t index = scan.index;
     if (!ta_scan(scanner, (ta_scan_request){compilation, program->sources[index], index})) return false;
     ta_reader reader = {compilation, program->sources[index], index, 0};
     while (reader.position < reader.source->count) {
@@ -84,7 +93,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
                     continue;
                 }
                 bool declaration;
-                if (!ta_default_export(&reader, program, statement_end, &declaration)) return false;
+                if (!ta_default_export(&reader, (ta_export_site){program, statement_end}, &declaration)) return false;
                 if (!declaration) continue;
                 exported = false;
                 default_export = true;
@@ -109,7 +118,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
             else program->bindings = binding;
             program->last_binding = binding;
             program->evaluate_modules = true;
-            if (!ta_add_module_step(&reader, program, binding, begin, binding->end)) return false;
+            if (!ta_add_module_step(&reader, program, (ta_module_step){.binding = binding, .begin = begin, .end = binding->end})) return false;
             if (default_export && !ta_add_export(&reader, program, (ta_export_entry){.target = UINT32_MAX,
                     .name = ta_text("default"), .local = binding->name})) return false;
             reader.position = binding->end;
@@ -119,7 +128,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
             bool hoisted = ta_is(ta_peek(&reader), "var");
             bool writable = !ta_take(&reader, "const");
             if (writable) ++reader.position;
-            if (!ta_module_declaration(&reader, program, writable, exported, hoisted)) return false;
+            if (!ta_module_declaration(&reader, program, (ta_declaration_flags){writable, exported, hoisted})) return false;
             continue;
         }
         uint32_t end_offset = ta_peek(&reader).statement_end;
@@ -130,7 +139,7 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
                 do { ++reader.position; } while (reader.position < reader.source->count && ta_peek(&reader).offset < end_offset);
             } else if (!ta_statement_extent(&reader) || !ta_hoist_module_vars(&reader, program, first)) return false;
             program->evaluate_modules = true;
-            if (!ta_add_module_step(&reader, program, NULL, first, reader.position)) return false;
+            if (!ta_add_module_step(&reader, program, (ta_module_step){.begin = first, .end = reader.position})) return false;
             continue;
         }
         uint32_t head = reader.position;
@@ -198,7 +207,7 @@ static bool ta_link_library(ta_compilation *compilation, ta_program *program, co
     bool typescript = entry.length >= 3 && ta_equal((ta_bytes){entry.data + entry.length - 3, 3}, ta_text(".ts"));
     compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? link->typescript_name : link->javascript_name), {text, length}};
     ta_include_module(program, index);
-    return ta_inventory_module(compilation, program, link->scanner, index);
+    return ta_inventory_module(compilation, program, (ta_module_scan){link->scanner, index});
 }
 
 /* The async generator driver, a sibling library body, is linked when a source has an async
@@ -267,7 +276,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
     /* Namespace modules are written once every other module is read. */
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (!program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
+        if (!program->namespace_target[index] && !ta_inventory_module(compilation, program, (ta_module_scan){scanner, index})) return false;
     }
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
@@ -275,7 +284,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program,
     }
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
+        if (program->namespace_target[index] && !ta_inventory_module(compilation, program, (ta_module_scan){scanner, index})) return false;
     }
     ta_reader linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
@@ -380,7 +389,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
         if (!(grouped ? ta_parameter_target(reader, &fn->source, i) : ta_identifier(reader, &fn->source.parameters[i]))) return false;
         for (uint32_t j = 0; j < i && fn->source.parameters[i].length; ++j)
             if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_early_error(reader, "duplicate parameter");
-        if (!ta_parameter_type(reader, &fn->source, i, TA_DYNAMIC, NULL)) return false;
+        if (!ta_parameter_type(reader, &(ta_parameter_annotation){&fn->source, i, TA_DYNAMIC, NULL})) return false;
         if (grouped && !ta_parameter_initializer(reader, &fn->source, i)) return false;
         ++fn->source.parameter_count;
         if (!grouped || !ta_take(reader, ",")) {
@@ -453,9 +462,14 @@ static bool ta_reserve_closure(ta_program *program)
 /* A field expression runs with the newly constructed receiver. Enter it as
  * a guest closure, just like a method, while scanning computed names in the
  * surrounding class scope. The token before its body owns the nested span. */
-static bool ta_inventory_field(ta_reader *r, ta_program *p, uint32_t owner, ta_token *head,
-                               uint32_t after, ta_class_field *field)
+/* A class field: the closure that owns it, its element's head token, the token after it, and its record. */
+typedef struct { uint32_t owner; ta_token *head; uint32_t after; ta_class_field *field; } ta_field_site;
+
+static bool ta_inventory_field(ta_reader *r, ta_program *p, const ta_field_site *site)
 {
+    uint32_t owner = site->owner, after = site->after;
+    ta_token *head = site->head;
+    ta_class_field *field = site->field;
     field->kind = head->class_element_kind;
     field->after = after;
     if (!head->field_value) return true;
@@ -558,7 +572,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
             *next = field;
             next = &field->next;
             tokens[i].fields = field;
-            if (!ta_inventory_field(r, p, owner, &tokens[i], after, field)) return false;
+            if (!ta_inventory_field(r, p, &(ta_field_site){owner, &tokens[i], after, field})) return false;
             i = after;
             continue;
         }
@@ -603,8 +617,13 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
     return true;
 }
 
-static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program, uint32_t owner, const ta_function *fn)
+/* A function and the closure that owns what it holds. */
+typedef struct { uint32_t owner; const ta_function *function; } ta_owned_function;
+
+static bool ta_inventory_nested(ta_compilation *compilation, ta_program *program, ta_owned_function owned)
 {
+    uint32_t owner = owned.owner;
+    const ta_function *fn = owned.function;
     ta_tokens *source = program->sources[fn->source];
     /* Its parameters' initializers hold closures too, owned by the function: they run in its frame. */
     for (uint32_t i = fn->parameter_forms ? fn->parameter_head : fn->body; i < fn->end;) {
@@ -646,10 +665,10 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
                 uint32_t index = program->modules[i];
                 for (const ta_module_step *step = program->plans[index].first; step; step = step->next) {
                     ta_function fragment = {.source = index, .body = step->begin, .end = step->end};
-                    if (!ta_inventory_nested(compilation, program, owner, &fragment)) return false;
+                    if (!ta_inventory_nested(compilation, program, (ta_owned_function){owner, &fragment})) return false;
                 }
             }
-        } else if (!ta_inventory_nested(compilation, program, owner, fn)) return false;
+        } else if (!ta_inventory_nested(compilation, program, (ta_owned_function){owner, fn})) return false;
     }
     for (uint32_t i = 0; i < program->closure_count; ++i) {
         ta_lexical *fn = program->closures[i];

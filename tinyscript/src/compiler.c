@@ -576,7 +576,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         ta_reader at = {&compilation, program->sources[b->source], b->source, 0};
         ta_body literals = {.program = program};
         uint32_t offset;
-        if (!ta_intern_string(&at, &literals, b->literal, &offset, NULL)) return compilation.status;
+        if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = b->literal}, &offset)) return compilation.status;
         b->bits |= offset;
     }
     /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time, for

@@ -17,8 +17,10 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
 
 /* Preserve observable source facts after compiling the generic frame, whose
  * WASM signature includes the receiver, callee and actual argument count. */
-bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *source, ta_function *entry)
+bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry)
 {
+    ta_reader *reader = at.reader;
+    ta_body *body = at.body;
     entry->callable_kind = source->async_generator ? TA_JS_ASYNC_GENERATOR : source->async ? TA_JS_ASYNC : source->generator ? TA_JS_GENERATOR : source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
     entry->source_arity = (uint8_t)ta_parameter_length(source);
     entry->text_start = source->text_start;
@@ -26,7 +28,7 @@ bool ta_describe_callable(ta_reader *reader, ta_body *body, const ta_function *s
     ta_token name = {.kind = TA_WORD, .text = source->name};
     if (!name.text.length && source->inferred_name && source->inferred_name != UINT32_MAX)
         name = body->program->sources[source->source]->tokens[source->inferred_name - 1];
-    return ta_intern_string(reader, body, name, &entry->name_offset, NULL);
+    return ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = name}, &entry->name_offset);
 }
 
 uint32_t ta_frame_local(ta_function *fn, uint8_t type)
