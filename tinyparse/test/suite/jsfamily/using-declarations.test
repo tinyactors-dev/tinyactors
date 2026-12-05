@@ -1,0 +1,18 @@
+# `using` and `await using` declare names with initializers; `using` stays an
+# identifier where no name follows on the same line, and before `[`.
+<<<grammar
+std.javascript
+<<<input
+using a = f();
+await using b = g(), c = h();
+for (using d = i(); ;) {}
+using[0] = 1;
+using = 2;
+using
+e = 3;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 lexical_declaration
+out-count 4 variable_declarator
+out-count 2 kind: kw_using

@@ -216,6 +216,11 @@
 
   ; ============================================================ declarations
   ; Bindings carry an optional `: T` annotation and a definite-assignment `!`.
+  (override (rule using_declarator
+    (seq (field name: identifier)
+         (optional (field type: type_annotation))
+         "=" (field value: assignment_expression))))
+
   (override (rule variable_declarator
     (seq (field name: binding_target)
          (optional "!")

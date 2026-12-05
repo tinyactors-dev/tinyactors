@@ -1,0 +1,9 @@
+# A `using` declaration in TypeScript may annotate its names.
+<<<grammar
+std.typescript
+<<<input
+using a: Disposable = f();
+<<<assert
+exit 0
+out-absent ERROR
+out-contains type: type_annotation
