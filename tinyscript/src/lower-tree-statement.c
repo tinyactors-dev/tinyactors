@@ -416,7 +416,13 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint32_t value = values.count ? values.nodes[0] : ta_tree_undefined(ir);
     if (value == 0) return false;
     uint8_t type = ir->nodes[value].type;
-    if (type == TA_VOID || type == TA_IR_NEVER) return false;
+    /* return f() of a call that never completes (it throws): the call alone, nothing returned. */
+    if (type == TA_IR_NEVER) return ta_tree_push(lowering, value);
+    /* return f() of a call with no value: the call, then undefined. */
+    if (type == TA_VOID) {
+        value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){value, ta_tree_undefined(ir)}, 2}});
+        type = TA_DYNAMIC;
+    }
     const ta_function *function = lowering->body->function;
     /* A tagged value under an annotated result widens the result: TypeScript's annotation cannot
      * constrain what JavaScript returns (a property read, a replaced method), so the function is

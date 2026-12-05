@@ -190,6 +190,21 @@ test "$("$binary" run "$scratch/linked.js")" = '0'
 # make: its image prepares, and the call answers.
 echo 'export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }' > "$scratch/stringify.js"
 test "$("$binary" run "$scratch/stringify.js")" = '0'
+# return f() of a call that only throws, and of a call with no value (undefined).
+cat > "$scratch/return-never.ts" <<'SOURCE'
+function bad() { throw new SyntaxError('Invalid SCXML expression at byte 0'); }
+function good() { return 1; }
+export function read(id: number) { switch (id) { case 0: return good(); case 1: return bad(); } throw new TypeError('no'); }
+export function main() { try { read(1); return 1; } catch (e) { return read(0) === 1 ? 0 : 2; } }
+SOURCE
+test "$("$binary" run "$scratch/return-never.ts")" = 0
+cat > "$scratch/return-void.js" <<'SOURCE'
+let hits = 0;
+function bump() { hits++; }
+function relay(x) { if (x) return bump(); return 2; }
+export function main() { return relay(true) === undefined && relay(false) === 2 && hits === 1 ? 0 : 1; }
+SOURCE
+test "$("$binary" run "$scratch/return-void.js")" = 0
 # Array.prototype's generic visitors on values the library image converts: join and toString of
 # nested arrays and of numbers, indexOf on an array-like, sort. The library image compiles the wider
 # visitor its source names, so each prints its answer, or, while the wider visitor needs what is
