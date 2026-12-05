@@ -448,11 +448,12 @@ static bool ta_bind_name(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
     }
     ta_binding *pending = ta_local(body, name);
     bool predeclared = pending && pending->declaration == reader->position;
-    if ((pending && !predeclared) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+    bool enclosing = pending && (uint32_t)(pending - body->bindings) < bind.scope;
+    if ((pending && !predeclared && !enclosing) ||
         ta_equal(name, ta_text("console")) ||
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
-    if (predeclared) {
+    if (predeclared && !enclosing) {
         if (pending->global) {
             ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
             ta_integer(w, pending->slot);
@@ -602,7 +603,7 @@ bool ta_bind_pattern(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
         }
         if (bind.kind == TA_PATTERN_ASSIGN) {
             if (!ta_store_target(reader, body, (ta_target_store){value, &walk->target})) return false;
-        } else if (!ta_bind_name(reader, body, (ta_pattern_bind){value, bind.kind})) return false;
+        } else if (!ta_bind_name(reader, body, (ta_pattern_bind){value, bind.kind, bind.scope})) return false;
         reader->position = after;
     }
     return true;
@@ -630,7 +631,7 @@ uint8_t ta_assign_pattern(ta_reader *reader, ta_body *body)
     reader->position = pattern;
     bool assigning = body->pattern_assigning;
     body->pattern_assigning = true;
-    bool bound = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN});
+    bool bound = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN, 0});
     body->pattern_assigning = assigning;
     if (!bound) return 0;
     reader->position = after;
@@ -651,7 +652,7 @@ bool ta_assign_head(ta_reader *reader, ta_body *body, uint32_t source)
     uint32_t start = reader->position;
     bool stored = ta_prepare_target(reader, body, walk, start);
     if (stored && !walk->target.member && ta_pattern_head(reader->source->tokens[walk->target.name]))
-        stored = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN});
+        stored = ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_ASSIGN, 0});
     else if (stored)
         stored = ta_store_target(reader, body, (ta_target_store){source, &walk->target});
     body->pattern_assigning = assigning;
@@ -675,7 +676,7 @@ bool ta_declare_pattern(ta_reader *reader, ta_body *body, uint8_t kind)
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
     uint32_t after = reader->position;
     reader->position = pattern;
-    if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind})) return false;
+    if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind, 0})) return false;
     reader->position = after;
     return true;
 }
@@ -904,7 +905,7 @@ bool ta_parameter_prologue(ta_reader *reader, ta_body *body, const ta_function *
             !ta_default_value(reader, body, (ta_default_site){slot, form.initializer - 1, source->parameters[i]})) return false;
         if (form.pattern) {
             reader->position = form.pattern - 1;
-            if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slot, TA_PATTERN_LET})) return false;
+            if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slot, TA_PATTERN_LET, 0})) return false;
         }
     }
     reader->position = position;

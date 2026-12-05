@@ -184,6 +184,36 @@ static void ta_protocol_step(ta_body *body, const ta_scope *scope, ta_iterator_s
 
 }
 
+/* A lexical loop head's names are in their temporal dead zone while the head's expression runs
+ * (ECMA-262 14.7.5.6, ForIn/OfHeadEvaluation's TDZ). A name that shadows a binding of an
+ * enclosing scope would read that binding there, so a head whose expression (or a function in
+ * it) mentions such a name is refused. The reader is at the expression; names are the binding's
+ * tokens [first, after). */
+typedef struct { uint32_t first, after; } ta_head_names;
+
+static bool ta_head_shadowing(ta_reader *reader, ta_body *body, ta_head_names names)
+{
+    const ta_tokens *source = reader->source;
+    for (uint32_t name = names.first; name < names.after; ++name) {
+        ta_token token = source->tokens[name];
+        if (!token.identifier || !ta_local(body, token.text)) continue;
+        for (uint32_t i = reader->position, depth = 0; i < source->count; ++i) {
+            ta_token read = source->tokens[i];
+            if (ta_is(read, "(") || ta_is(read, "[") || ta_is(read, "{")) ++depth;
+            else if (ta_is(read, ")") || ta_is(read, "]") || ta_is(read, "}")) {
+                if (!depth) break;
+                --depth;
+            } else if (read.identifier && ta_equal(read.text, token.text) &&
+                       (i == 0 || !ta_is(source->tokens[i - 1], "."))) {
+                ta_reader at = *reader;
+                at.position = i;
+                return ta_error(&at, "a loop head that reads a name its binding shadows");
+            }
+        }
+    }
+    return true;
+}
+
 /* Built-in arrays and strings have no iterator return hook. The two
  * iterator slots can live directly in the frame and survive a yield.
  * No IteratorResult objects escape this loop. */
@@ -204,19 +234,24 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_bytes name = {0};
     ta_binding *hoisted = NULL;
     uint32_t pattern = 0; /* One past the pattern's opening token, or 0 for a single name. */
+    ta_head_names names = {reader->position, reader->position};
     if (assignment.end) {
         if (!ta_expect(reader, "of")) return false;
     } else if (ta_pattern_head(ta_peek(reader))) {
         pattern = reader->position + 1;
         reader->position = ta_pattern_close(reader->source, reader->position) + 1;
+        names.after = reader->position;
         if (!ta_expect(reader, "of")) return false;
     } else {
         if (!ta_identifier(reader, &name) || !ta_expect(reader, "of")) return false;
+        names.after = names.first + 1;
         hoisted = ta_local(body, name);
-        if ((shared ? (!hoisted || hoisted->declaration != UINT32_MAX) : hoisted != NULL) || ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
+        if ((shared && (!hoisted || hoisted->declaration != UINT32_MAX)) ||
         ta_equal(name, ta_text("console")) || (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
             return ta_error(reader, "shadowing is outside the initial profile");
     }
+    if (!shared && !ta_head_shadowing(reader, body, names)) return false;
+    uint32_t scope_base = body->binding_count;
     if (!shared && !pattern) body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
     body->initializing = (ta_bytes){0};
@@ -309,7 +344,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         uint32_t after = reader->position;
         reader->position = pattern - 1;
         uint8_t kind = shared ? TA_PATTERN_VAR : writable ? TA_PATTERN_LET : TA_PATTERN_CONST;
-        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind})) return false;
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, kind, shared ? 0 : scope_base})) return false;
         reader->position = after;
         scope->body_bindings = body->binding_count;
     } else if (shared) {
@@ -428,6 +463,7 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
     ta_binding location = {0}, *target = NULL;
     ta_head_assignment assignment = {0}; /* end is nonzero for a head that is not a declaration. */
     uint32_t pattern = 0; /* One past a declaration pattern's opening token. */
+    ta_head_names names = {0};
     if (!shared && !lexical) {
         assignment = (ta_head_assignment){reader->position, ta_head_keyword(reader, "in"), 0};
         if (assignment.end == UINT32_MAX) return ta_error(reader, "expected in");
@@ -435,17 +471,21 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
     } else if (ta_pattern_head(ta_peek(reader))) {
         pattern = reader->position + 1;
         reader->position = ta_pattern_close(reader->source, reader->position) + 1;
+        names = (ta_head_names){pattern - 1, reader->position};
     } else {
+        names = (ta_head_names){reader->position, reader->position + 1};
         if (!ta_identifier(reader, &name)) return false;
         if (ta_equal(name, ta_text("eval")) || ta_equal(name, ta_text("arguments")))
             return ta_early_error(reader, "eval and arguments cannot be bound in strict code");
         location.name = name;
         if (shared) target = ta_var_target(reader, body, &location);
         if ((shared && (!target || !target->writable || target->type != TA_DYNAMIC)) ||
-            (lexical && (ta_callable(body->program, reader->source_index, name) != UINT32_MAX || ta_equal(name, ta_text("console")))))
+            (lexical && ta_equal(name, ta_text("console"))))
             return ta_error(reader, "unsupported for-in binding");
     }
     if (!ta_expect(reader, "in")) return false;
+    if (!shared && !assignment.end && !ta_head_shadowing(reader, body, names)) return false;
+    uint32_t scope_base = body->binding_count;
     if (pattern || assignment.end) lexical = false;
     if (lexical) body->initializing = name;
     uint8_t type = ta_compile_expression(reader, body);
@@ -489,7 +529,7 @@ static bool ta_for_in(ta_reader *reader, ta_body *body, ta_scope *scope)
         uint32_t after = reader->position;
         reader->position = pattern - 1;
         uint8_t kind = shared ? TA_PATTERN_VAR : writable ? TA_PATTERN_LET : TA_PATTERN_CONST;
-        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slots.key, kind})) return false;
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){slots.key, kind, shared ? 0 : scope_base})) return false;
         reader->position = after;
     } else if (lexical) {
         if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many loop bindings");
@@ -847,7 +887,7 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
         if (type != TA_DYNAMIC) return ta_error(reader, "a numeric catch binding cannot be a pattern");
         if (source == UINT32_MAX) return ta_error(reader, "catch binding exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
-        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_LET})) return false;
+        if (!ta_bind_pattern(reader, body, (ta_pattern_bind){source, TA_PATTERN_LET, body->binding_count})) return false;
         reader->position = close + 1;
         return ta_expect(reader, ")");
     }

@@ -46,4 +46,23 @@ let kept = 0;
 if ((kept || (kept = 7)) !== 7 || (kept && (kept = 0)) !== 0 || (true ? kept = 1 : 2) !== 1) failures += 4096;
 const fixed = 1;
 try { const never = (fixed = 2); failures += 8192; } catch (error) { if (!(error instanceof TypeError)) failures += 8192; }
+// Shadowing as real code writes it: a module function, a loop head, a catch pattern, an enclosing function.
+function step(n) { return n + 1; }
+function shadows() {
+  const fns = [];
+  for (const step of [1, 2]) fns.push(() => step);
+  let total = step(fns[0]() + fns[1]());
+  { const step = 100; total += step; }
+  for (let step = 0; step < 2; step++) total += step;
+  const inner = () => { const step = (k) => k * 2; return step(3); };
+  const key = "a";
+  let keys = "";
+  for (const key in { b: 1, c: 2 }) keys += key;
+  for (const [key, other] of [[1, 2]]) keys += key + other;
+  try { throw { key: 9 }; } catch ({ key }) { keys += key; }
+  for (const later of [1]) total += later;
+  const later = 0;
+  return total + inner() + step(0) + later + keys + key;
+}
+if (shadows() !== "113bc39a") failures += 16384;
 console.log(failures);

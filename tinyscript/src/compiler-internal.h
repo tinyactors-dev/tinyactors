@@ -606,7 +606,9 @@ void ta_logical_write_end(ta_body *body, const ta_operator *write);
 /* Binding patterns (lower-pattern.c): a declaration's names, bound to the
  * parts of the value in source. */
 enum { TA_PATTERN_LET, TA_PATTERN_CONST, TA_PATTERN_VAR, TA_PATTERN_MODULE, TA_PATTERN_ASSIGN };
-typedef struct { uint32_t source; uint8_t kind; } ta_pattern_bind;
+/* scope: the first of body->bindings in the pattern's scope; a binding below it belongs to an
+ * enclosing scope and is shadowed (a loop head's or a catch clause's names). */
+typedef struct { uint32_t source; uint8_t kind; uint32_t scope; } ta_pattern_bind;
 uint32_t ta_pattern_close(const ta_tokens *source, uint32_t open);
 bool ta_pattern_head(ta_token token);
 void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
