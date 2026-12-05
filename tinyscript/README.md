@@ -465,7 +465,8 @@ The work toward a complete engine is part of the specification: the
 the gates every packet is held to (instructions against QuickJS-ng,
 memory per session, test262 in strict mode, the W3C SCXML suite, the
 corpus), the corpus with its census, and the packets of each phase.
-`make spec` checks the plan's references and renders it in
+Packets land on `main` (`mise run land`); the `tinyscript` branch keeps the
+history before 2026-12-05. `make spec` checks the plan's references and renders it in
 `build/reference.md`. `spec/plan.xq` reports where the work stands:
 
 ```sh
