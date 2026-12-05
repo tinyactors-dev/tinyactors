@@ -1459,6 +1459,32 @@
     <item path="Headers.keys" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/keys" spec="https://fetch.spec.whatwg.org/#headers-class"/>
     <item path="Headers.set" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/set" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-set①"/>
     <item path="Headers.values" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/values" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Performance" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance" spec="https://w3c.github.io/hr-time/#sec-performance https://w3c.github.io/performance-timeline/#extensions-to-the-performance-interface https://w3c.github.io/resource-timing/#sec-extensions-performance-interface https://w3c.github.io/user-timing/#extensions-performance-interface"/>
+    <item path="Performance.clearMarks" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/clearMarks" spec="https://w3c.github.io/user-timing/#dom-performance-clearmarks"/>
+    <item path="Performance.clearMeasures" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/clearMeasures" spec="https://w3c.github.io/user-timing/#dom-performance-clearmeasures"/>
+    <item path="Performance.clearResourceTimings" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/clearResourceTimings" spec="https://w3c.github.io/resource-timing/#dom-performance-clearresourcetimings"/>
+    <item path="Performance.eventCounts" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/eventCounts" spec="https://w3c.github.io/event-timing/#dom-performance-eventcounts"/>
+    <item path="Performance.getEntries" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/getEntries" spec="https://w3c.github.io/performance-timeline/#dom-performance-getentries"/>
+    <item path="Performance.getEntriesByName" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/getEntriesByName" spec="https://w3c.github.io/performance-timeline/#dom-performance-getentriesbyname"/>
+    <item path="Performance.getEntriesByType" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/getEntriesByType" spec="https://w3c.github.io/performance-timeline/#dom-performance-getentriesbytype"/>
+    <item path="Performance.interactionCount" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/interactionCount" spec="https://w3c.github.io/event-timing/#dom-performance-interactioncount"/>
+    <item path="Performance.mark" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/mark" spec="https://w3c.github.io/user-timing/#dom-performance-mark"/>
+    <item path="Performance.mark.markOptions_detail_devtools_parameter" standard="false" experimental="true"/>
+    <item path="Performance.mark.markOptions_parameter" standard="true" spec="https://w3c.github.io/user-timing/#performancemarkoptions-dictionary"/>
+    <item path="Performance.mark.returns_performancemark" standard="true" spec="https://w3c.github.io/user-timing/#dom-performance-mark"/>
+    <item path="Performance.measure" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/measure" spec="https://w3c.github.io/user-timing/#dom-performance-measure"/>
+    <item path="Performance.measure.measureOptions_detail_devtools_parameter" standard="false" experimental="true"/>
+    <item path="Performance.measure.measureOptions_parameter" standard="true" spec="https://w3c.github.io/user-timing/#performancemeasureoptions-dictionary"/>
+    <item path="Performance.measure.returns_performancemeasure" standard="true" spec="https://w3c.github.io/user-timing/#dom-performance-measure"/>
+    <item path="Performance.measureUserAgentSpecificMemory" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/measureUserAgentSpecificMemory" spec="https://wicg.github.io/performance-measure-memory/#ref-for-dom-performance-measureuseragentspecificmemory⑤"/>
+    <item path="Performance.memory" standard="false" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/memory"/>
+    <item path="Performance.navigation" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/navigation" spec="https://w3c.github.io/navigation-timing/#dom-performance-navigation"/>
+    <item path="Performance.now" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/now" spec="https://w3c.github.io/hr-time/#dom-performance-now"/>
+    <item path="Performance.resourcetimingbufferfull_event" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/resourcetimingbufferfull_event" spec="https://w3c.github.io/resource-timing/#dom-performance-onresourcetimingbufferfull"/>
+    <item path="Performance.setResourceTimingBufferSize" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/setResourceTimingBufferSize" spec="https://w3c.github.io/resource-timing/#dom-performance-setresourcetimingbuffersize"/>
+    <item path="Performance.timeOrigin" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/timeOrigin" spec="https://w3c.github.io/hr-time/#dom-performance-timeorigin"/>
+    <item path="Performance.timing" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/timing" spec="https://w3c.github.io/navigation-timing/#dom-performance-timing"/>
+    <item path="Performance.toJSON" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Performance/toJSON" spec="https://w3c.github.io/hr-time/#dom-performance-tojson"/>
     <item path="Request" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request" spec="https://fetch.spec.whatwg.org/#request-class"/>
     <item path="Request.Request" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/Request" spec="https://fetch.spec.whatwg.org/#dom-request"/>
     <item path="Request.Request.cross_origin_stripped" standard="true" spec="https://fetch.spec.whatwg.org/#dom-request"/>

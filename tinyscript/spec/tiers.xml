@@ -228,7 +228,7 @@
   <feature key="web-platform:URL" status="planned" frequency="0.1060" projects="10" everyday-projects="9" tier="everyday" keys="@URL"/>
   <feature key="web-platform:URLSearchParams" status="planned" frequency="0.0082" projects="6" everyday-projects="1" tier="complete" keys="@URLSearchParams"/>
   <feature key="web-platform:atob" status="implemented" frequency="0.0076" projects="8" everyday-projects="2" tier="complete" keys="@atob"/>
-  <feature key="web-platform:btoa" status="implemented" frequency="0.0045" projects="7" everyday-projects="0" tier="complete" keys="@btoa"/>
+  <feature key="web-platform:btoa" status="implemented" frequency="0.0045" projects="7" everyday-projects="0" tier="complete" keys="@btoa"/><feature key="web-platform:performance" status="partial" frequency="0.0061" projects="8" everyday-projects="0" tier="complete" keys="@performance"/>
   <feature key="web-platform:structuredClone" status="planned" frequency="0.0112" projects="7" everyday-projects="2" tier="complete" keys="@structuredClone"/>
   <member area="builtins" path="AggregateError" status="partial" claimed="false" frequency="0.0016" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>
   <member area="builtins" path="AggregateError.AggregateError" status="partial" claimed="true" frequency="0.0016" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>

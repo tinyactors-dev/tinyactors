@@ -35,16 +35,22 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
     return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
 }
 
+/* A namespace object's global name and its Symbol.toStringTag, which also names the owner of its
+ * static functions: the same field for JSON, Reflect and console; performance's tag is
+ * "Performance", its catalog owner. */
+typedef struct { int32_t field, tag; } ta_namespace;
+
 /* A namespace object (JSON, Reflect): an ordinary record whose members are the static functions
- * of its owner and whose Symbol.toStringTag is its name, a property of the intrinsic global, as
+ * of its owner and whose Symbol.toStringTag is its tag, a property of the intrinsic global, as
  * Math is. No well-known slot: the global holds it (d-library-values). */
-static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global, int32_t field)
+static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global, ta_namespace names)
 {
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *space = ta_new_record_at(state, ta_pop(state));
-    ta_key name = ta_fixed_key(field);
+    int32_t field = names.field;
+    ta_key name = ta_fixed_key(field), owner = ta_fixed_key(names.tag);
     for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
-        if (!ta_equals_ascii(name.tail, ta_text(ta_static_functions[i].owner))) continue;
+        if (!ta_equals_ascii(owner.tail, ta_text(ta_static_functions[i].owner))) continue;
         uint32_t id = ta_static_functions[i].id;
         if (!ta_hidden_field(state, space, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
@@ -53,9 +59,14 @@ static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global
     for (size_t i = 0; field == TA_FIELD_CONSOLE && i < sizeof console_members / sizeof console_members[0]; ++i)
         if (!ta_hidden_field(state, space, (ta_property_entry){.key = ta_native_key(console_members[i]), .value = ta_pack_value(TA_NATIVE, console_members[i])}))
             return false;
+    /* High Resolution Time's origin is the epoch, so it needs no session state: now() answers the
+     * clock's reading and timeOrigin + now() is the wall clock. */
+    if (field == TA_FIELD_PERFORMANCE &&
+        !ta_hidden_field(state, space, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_TIME_ORIGIN), .value = ta_pack_value(TA_NUMBER, 0)}))
+        return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    return ta_hidden_field(state, space, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, field)}) &&
+    return ta_hidden_field(state, space, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, names.tag)}) &&
         ta_hidden_field(state, global, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, space->identity)});
 }
 
@@ -81,8 +92,10 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
     }
     if (!ta_get_math_object(state) ||
         !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_MATH), .value = ta_pack_value(TA_RECORD, ta_pop(state))}) ||
-        !ta_namespace_object(state, global, TA_FIELD_JSON) || !ta_namespace_object(state, global, TA_FIELD_REFLECT) ||
-        !ta_namespace_object(state, global, TA_FIELD_CONSOLE) ||
+        !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_JSON, TA_FIELD_JSON}) ||
+        !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_REFLECT, TA_FIELD_REFLECT}) ||
+        !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_CONSOLE, TA_FIELD_CONSOLE}) ||
+        !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_PERFORMANCE, TA_FIELD_PERFORMANCE_TAG}) ||
         !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_GLOBAL_THIS), .value = ta_pack_value(TA_RECORD, global->identity)}))
         return false;
     ta_set_well_known(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL, global->identity);

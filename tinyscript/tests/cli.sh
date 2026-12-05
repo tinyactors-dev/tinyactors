@@ -662,6 +662,9 @@ test "$("$binary" run tests/collection-dispatch.js)" = 0
 # Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).
 "$binary" run tests/collection-iterables.js > "$scratch/collection-iterables.out"
 cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
+# performance.now() and timeOrigin, as Node gives them (tests/performance.expected).
+"$binary" run tests/performance.js > "$scratch/performance.out"
+cmp "$scratch/performance.out" tests/performance.expected
 test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0

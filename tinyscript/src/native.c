@@ -69,6 +69,14 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         /* Effect natives (d-effect-natives): each ends its call as the intrinsic at a direct call site
          * ends its, so the call suspends with that site's effect and no native sits below it. */
         case TA_NATIVE_STATIC_DATE_NOW: return ta_effect(state, TA_INTRINSIC_CLOCK_NOW);
+        case TA_NATIVE_STATIC_PERFORMANCE_NOW: {
+            /* WebIDL's brand check: the receiver is the realm's performance object. */
+            uint64_t original = 0;
+            ta_key key = ta_fixed_key(TA_FIELD_PERFORMANCE);
+            if (!ta_global_own(state, &key, &original) || receiver.bits != original)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "performance.now requires the performance object as its receiver");
+            return ta_effect(state, TA_INTRINSIC_CLOCK_NOW);
+        }
         case TA_NATIVE_CONSOLE_LOG: case TA_NATIVE_CONSOLE_WARN: case TA_NATIVE_CONSOLE_ERROR:
             /* One argument is written as it is, as a direct console.log's; no argument writes nothing;
              * several are formatted into one message. The reply leaves the call's undefined result. */

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- The census keys of spec/census.xq mapped to the specification: to a
+<?xml version="1.0" encoding="UTF-8"?><!-- The census keys of spec/census.xq mapped to the specification: to a
      feature of <features> by its key "area:name", and to a member, an item
      of the member catalog spec/mdn-surface.xml (the catalog <member-coverage>
      reviews), by its area (builtins when absent) and path. census/tiers.xq
@@ -34,8 +33,7 @@
      why a key maps to nothing on purpose: structure every file has, a part
      of a form another key counts, or type-level syntax the compiler erases
      that no feature names. A key with neither, which no rule maps, is listed
-     as unmapped in build/census/tiers.xml. -->
-<keys>
+     as unmapped in build/census/tiers.xml. --><keys>
   <rule key=".name" maps="the member items that are not static, by their last path segment"/>
   <rule key="@Name.name" maps="the builtins item Name.name; the only key of a static member item"/>
   <rule key="@Name" maps="the built-in feature Name and the builtins item Name"/>
@@ -231,8 +229,8 @@
   <key name="op!="><feature ref="operators:Inequality"/></key>
   <key name="op&lt;"><feature ref="operators:Less_than"/></key>
   <key name="op&lt;="><feature ref="operators:Less_than_or_equal"/></key>
-  <key name="op&gt;"><feature ref="operators:Greater_than"/></key>
-  <key name="op&gt;="><feature ref="operators:Greater_than_or_equal"/></key>
+  <key name="op>"><feature ref="operators:Greater_than"/></key>
+  <key name="op>="><feature ref="operators:Greater_than_or_equal"/></key>
   <key name="op!"><feature ref="operators:Logical_NOT"/></key>
   <key name="op&amp;&amp;"><feature ref="operators:Logical_AND"/></key>
   <key name="op||"><feature ref="operators:Logical_OR"/></key>
@@ -264,11 +262,11 @@
   <key name="op|="><feature ref="operators:Bitwise_OR_assignment"/></key>
   <key name="op^="><feature ref="operators:Bitwise_XOR_assignment"/></key>
   <key name="op&lt;&lt;"><feature ref="operators:Left_shift"/></key>
-  <key name="op&gt;&gt;"><feature ref="operators:Right_shift"/></key>
-  <key name="op&gt;&gt;&gt;"><feature ref="operators:Unsigned_right_shift"/></key>
+  <key name="op>>"><feature ref="operators:Right_shift"/></key>
+  <key name="op>>>"><feature ref="operators:Unsigned_right_shift"/></key>
   <key name="op&lt;&lt;="><feature ref="operators:Left_shift_assignment"/></key>
-  <key name="op&gt;&gt;="><feature ref="operators:Right_shift_assignment"/></key>
-  <key name="op&gt;&gt;&gt;="><feature ref="operators:Unsigned_right_shift_assignment"/></key>
+  <key name="op>>="><feature ref="operators:Right_shift_assignment"/></key>
+  <key name="op>>>="><feature ref="operators:Unsigned_right_shift_assignment"/></key>
   <key name="optypeof"><feature ref="operators:typeof"/></key>
   <key name="opvoid"><feature ref="operators:void"/></key>
   <key name="opdelete"><feature ref="operators:delete"/></key>
@@ -304,7 +302,7 @@
   <key name="@TextEncoder"><feature ref="web-platform:TextEncoder"/></key>
   <key name="@URL"><feature ref="web-platform:URL"/></key>
   <key name="@URLSearchParams"><feature ref="web-platform:URLSearchParams"/></key>
-  <key name="@atob"><feature ref="web-platform:atob"/></key>
+  <key name="@atob"><feature ref="web-platform:atob"/></key><key name="@performance"><feature ref="web-platform:performance"/></key>
   <key name="@btoa"><feature ref="web-platform:btoa"/></key>
   <key name="@structuredClone"><feature ref="web-platform:structuredClone"/></key>
   <ignore name="predefined_type">part of a type annotation</ignore>
