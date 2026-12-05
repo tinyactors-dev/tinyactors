@@ -321,12 +321,22 @@ bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     return ta_push(state, ta_set_delete(table, &pair.key));
 }
 
+ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    if (ta_tag_kind(receiver.bits) != TA_RECORD) return receiver;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
+    if (!object || object->value.ordinary.brand != TA_BRAND_COLLECTION) return receiver;
+    return ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+}
+
 /* Dynamic calls and compiled member calls use the same table operations.
- * Check the JavaScript receiver brand before consuming any handle. */
-bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
+ * Check the JavaScript receiver brand before consuming any handle. A method that returns its
+ * receiver (set, add) returns a subclass's instance, not the collection it boxes. */
+bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 this_value,
                                         ta_binary64 first, ta_binary64 second)
 {
     uint16_t owner = ta_native_methods[id].owner;
+    ta_binary64 receiver = ta_collection_value(state, this_value);
     if (ta_tag_kind(receiver.bits) != owner)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
     if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
@@ -342,12 +352,14 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_
     else ok = ta_weak_instruction(state, op);
     uint8_t result = ta_native_methods[id].result;
     if (!ok || result == TA_DYNAMIC) return ok;
+    if (result == owner && this_value.bits != receiver.bits) { ta_drop(state, 1); return ta_push_slot(state, this_value); }
     return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
 }
 
 /* Map.prototype.getOrInsert (key, value): the stored value of key, -0 read as +0, or value, inserted. */
 bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
 {
+    receiver = ta_collection_value(state, receiver);
     if (ta_tag_kind(receiver.bits) != TA_MAP)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
     ta_binary64 key = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
@@ -365,6 +377,7 @@ bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, t
 bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
 {
     uint8_t kind = id == TA_NATIVE_GET_MAP_SIZE ? TA_MAP : TA_SET;
+    receiver = ta_collection_value(state, receiver);
     if (ta_tag_kind(receiver.bits) != kind) return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection size receiver");
     const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(receiver), kind);
     if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

@@ -581,10 +581,26 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
     return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
 }
 
+/* A subclass's collection (OrdinaryCreateFromConstructor): the collection on the stack, boxed in a
+ * record of prototype, or of the constructor's own prototype when prototype is no object. */
+static bool ta_box_collection(ta_tinyscript_executor *state, ta_binary64 constructor, ta_binary64 prototype)
+{
+    ta_binary64 collection = ta_pop_slot(state), base;
+    if (!ta_constructor_prototype(state, constructor, &base)) return false;
+    if (ta_tag_kind(base.bits) != TA_RECORD) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_object_type(ta_tag_kind(prototype.bits))) prototype = base;
+    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(base)), collection)) return false;
+    double handle = ta_pop(state);
+    ta_object *object = ta_handle_slot(state, (uint32_t)handle);
+    object->value.ordinary.brand = TA_BRAND_COLLECTION;
+    object->value.ordinary.record->prototype = prototype;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
 /* new Map(), new Set(), new WeakMap(), new WeakSet() and new WeakRef(target) through the
  * generic construct path, for a constructor read as a value: the sources the compiler's
  * direct lowering takes (absent, an array, a collection of the same kind, a string for a
- * Set). A guest iterable, or a subclass's new.target, is unsupported here. */
+ * Set). A guest iterable is unsupported here; a subclass's new.target boxes the result. */
 static bool ta_construct_collection(ta_tinyscript_executor *state, uint32_t id, ta_binary64 first)
 {
     if (id == TA_NATIVE_GLOBAL_WEAKREF)
@@ -635,8 +651,10 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
         if (!alternate) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator cannot be constructed directly");
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
-    if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF)
-        return alternate ? ta_unsupported(state, "a collection constructor with another new.target") : ta_construct_collection(state, id, first);
+    if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF) {
+        if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
+        return ta_construct_collection(state, id, first) && (!alternate || ta_box_collection(state, method, prototype));
+    }
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

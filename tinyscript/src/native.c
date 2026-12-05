@@ -204,6 +204,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
     if (id == TA_NATIVE_PROTO_ITERATOR_ITERATOR) return ta_push_slot(state, receiver);
     if (id == TA_NATIVE_PROTO_STRING_ITERATOR || id == TA_NATIVE_PROTO_MAP_ENTRIES || id == TA_NATIVE_PROTO_SET_ENTRIES ||
         id == TA_NATIVE_PROTO_MAP_KEYS || id == TA_NATIVE_PROTO_MAP_VALUES || id == TA_NATIVE_PROTO_SET_VALUES) {
+        if (ta_native_methods[id].owner != TA_STRING) receiver = ta_collection_value(state, receiver);
         uint16_t owner = ta_native_methods[id].owner;
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (owner == TA_STRING) {

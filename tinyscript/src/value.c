@@ -86,7 +86,8 @@ const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_bi
 {
     if (ta_tag_kind(receiver.bits) != TA_RECORD) return NULL;
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
-    if (!object || !object->value.ordinary.boxed || object->value.ordinary.brand == TA_BRAND_DATE) return NULL;
+    if (!object || !object->value.ordinary.boxed || object->value.ordinary.brand == TA_BRAND_DATE ||
+        object->value.ordinary.brand == TA_BRAND_COLLECTION) return NULL;
     return &((const ta_boxed_record *)object->value.ordinary.record)->primitive;
 }
 
@@ -244,7 +245,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
                 object->value.ordinary.brand == TA_BRAND_ARGUMENTS ? "Arguments" :
                 object->value.ordinary.brand == TA_BRAND_DATE ? "Date" : "Object";
-            if (object->value.ordinary.boxed && object->value.ordinary.brand != TA_BRAND_DATE) {
+            if (object->value.ordinary.boxed && object->value.ordinary.brand == TA_BRAND_NONE) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
                 if (primitive == TA_BOOLEAN) name = "Boolean";
                 if (primitive == TA_NUMBER) name = "Number";

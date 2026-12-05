@@ -4618,25 +4618,17 @@ built-ins/RegExpStringIteratorPrototype/next/next-iteration.js
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 
-# built-ins/Set: 25 failing (unsupported 9, runtime-error 16); most often unsupported runtime operation: a collection constructor with another new.target
+# built-ins/Set: 17 failing (unsupported 9, runtime-error 8); most often test: outside the supported profile: expected a scalar expression
 built-ins/Set/proto-from-ctor-realm.js
 built-ins/Set/prototype/difference/subclass-receiver-methods.js
-built-ins/Set/prototype/difference/subclass-symbol-species.js
-built-ins/Set/prototype/difference/subclass.js
 built-ins/Set/prototype/intersection/subclass-receiver-methods.js
-built-ins/Set/prototype/intersection/subclass-symbol-species.js
-built-ins/Set/prototype/intersection/subclass.js
 built-ins/Set/prototype/isDisjointFrom/set-like-iter-return.js
 built-ins/Set/prototype/isDisjointFrom/subclass-receiver-methods.js
 built-ins/Set/prototype/isSubsetOf/subclass-receiver-methods.js
 built-ins/Set/prototype/isSupersetOf/set-like-iter-return.js
 built-ins/Set/prototype/isSupersetOf/subclass-receiver-methods.js
 built-ins/Set/prototype/symmetricDifference/subclass-receiver-methods.js
-built-ins/Set/prototype/symmetricDifference/subclass-symbol-species.js
-built-ins/Set/prototype/symmetricDifference/subclass.js
 built-ins/Set/prototype/union/subclass-receiver-methods.js
-built-ins/Set/prototype/union/subclass-symbol-species.js
-built-ins/Set/prototype/union/subclass.js
 built-ins/Set/set-get-add-method-failure.js
 built-ins/Set/set-iterable-calls-add.js
 built-ins/Set/set-iterable-throws-when-add-is-not-callable.js
@@ -11840,8 +11832,7 @@ built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-
 built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js
 built-ins/WeakMap/set-not-callable-throws.js
 
-# built-ins/WeakRef: 5 failing (runtime-error 5); most often unsupported runtime operation: a collection constructor with another new.target
-built-ins/WeakRef/newtarget-prototype-is-not-object.js
+# built-ins/WeakRef: 4 failing (runtime-error 4); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/WeakRef/proto-from-ctor-realm.js
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js
 built-ins/WeakRef/prototype-from-newtarget-custom.js
@@ -15597,7 +15588,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 2498 failing (compile-error 189, unsupported 1903, runtime-error 406); most often test: outside the supported profile: unsupported expression
+# language/expressions: 2493 failing (compile-error 189, unsupported 1903, runtime-error 401); most often test: outside the supported profile: unsupported expression
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/addition/S11.6.1_A2.4_T1.js
@@ -16733,16 +16724,11 @@ language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/class/subclass-builtins/subclass-Int16Array.js
 language/expressions/class/subclass-builtins/subclass-Int32Array.js
 language/expressions/class/subclass-builtins/subclass-Int8Array.js
-language/expressions/class/subclass-builtins/subclass-Map.js
-language/expressions/class/subclass-builtins/subclass-Set.js
 language/expressions/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/expressions/class/subclass-builtins/subclass-Uint16Array.js
 language/expressions/class/subclass-builtins/subclass-Uint32Array.js
 language/expressions/class/subclass-builtins/subclass-Uint8Array.js
 language/expressions/class/subclass-builtins/subclass-Uint8ClampedArray.js
-language/expressions/class/subclass-builtins/subclass-WeakMap.js
-language/expressions/class/subclass-builtins/subclass-WeakRef.js
-language/expressions/class/subclass-builtins/subclass-WeakSet.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/S11.14_A1.js
@@ -18726,7 +18712,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 1431 failing (wrong-output 5, compile-error 31, unsupported 968, runtime-error 427); most often test: outside the supported profile: unsupported expression
+# language/statements: 1418 failing (wrong-output 5, compile-error 31, unsupported 968, runtime-error 414); most often test: outside the supported profile: unsupported expression
 language/statements/async-function/cptn-decl.js
 language/statements/async-function/dflt-params-abrupt.js
 language/statements/async-function/early-errors-declaration-arguments-in-formal-parameters.js
@@ -19482,16 +19468,11 @@ language/statements/class/subclass-builtins/subclass-Function.js
 language/statements/class/subclass-builtins/subclass-Int16Array.js
 language/statements/class/subclass-builtins/subclass-Int32Array.js
 language/statements/class/subclass-builtins/subclass-Int8Array.js
-language/statements/class/subclass-builtins/subclass-Map.js
-language/statements/class/subclass-builtins/subclass-Set.js
 language/statements/class/subclass-builtins/subclass-SharedArrayBuffer.js
 language/statements/class/subclass-builtins/subclass-Uint16Array.js
 language/statements/class/subclass-builtins/subclass-Uint32Array.js
 language/statements/class/subclass-builtins/subclass-Uint8Array.js
 language/statements/class/subclass-builtins/subclass-Uint8ClampedArray.js
-language/statements/class/subclass-builtins/subclass-WeakMap.js
-language/statements/class/subclass-builtins/subclass-WeakRef.js
-language/statements/class/subclass-builtins/subclass-WeakSet.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/DataView/regular-subclassing.js
@@ -19506,19 +19487,11 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-na
 language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-prototype.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/Map/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/Map/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js
-language/statements/class/subclass/builtin-objects/Set/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/Set/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Symbol/new-symbol-with-super-throws.js
 language/statements/class/subclass/builtin-objects/Symbol/symbol-valid-as-extends-value.js
 language/statements/class/subclass/builtin-objects/TypedArray/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/TypedArray/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/WeakMap/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/WeakMap/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/WeakSet/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/WeakSet/super-must-be-called.js
 language/statements/class/subclass/builtins.js
 language/statements/class/subclass/class-definition-null-proto-contains-return-override.js
 language/statements/class/subclass/derived-class-return-override-catch-super-arrow.js

@@ -162,8 +162,11 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
 /* An ordinary object's brand (its builtinTag or its internal slots). */
 /* TA_BRAND_REGEXP marks a RegExp made at run time, whose regexp field names its entry. The brands
  * from TA_BRAND_GENERATOR on hold references the collector traces, but for TA_BRAND_DATE: a Date is a
- * boxed record whose primitive is its time value, a Number. */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE };
+ * boxed record whose primitive is its time value, a Number, and for TA_BRAND_COLLECTION: an instance
+ * of a subclass of Map, Set, WeakMap, WeakSet or WeakRef is a boxed record whose primitive is the
+ * collection, which the collection's methods take in its place (ta_collection_value). */
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
+       TA_BRAND_COLLECTION };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -614,6 +617,8 @@ bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second);
 bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args);
+/* The collection a subclass's instance boxes (TA_BRAND_COLLECTION), or receiver itself. */
+ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64 receiver);
 bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver);
 
 /* builtin-iterator.c */
