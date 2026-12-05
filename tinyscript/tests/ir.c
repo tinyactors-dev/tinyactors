@@ -1,25 +1,28 @@
-/* The intermediate representation (src/ir.c, build/ir.inc) against the token compiler: each case
- * writes one construct with the current lowering's functions into one body and builds the same
- * construct as an IR tree into another, emits it, and compares the bytes, the intrinsics' import
- * order, the direct call sites and the throw-site marks. Then the representation pass, the
- * printer, a branch to a label it is not inside, and the arena given back. */
+/* The intermediate representation (src/ir.c, build/ir.inc) against the code helpers that remain
+ * (code.c, protocol.c, literal.c): each case writes one construct with those helpers into one body
+ * and builds the same construct as an IR tree into another, emits it, and compares the bytes, the
+ * intrinsics' import order, the direct call sites and the throw-site marks (ta_mark_token, called
+ * by hand where the IR marks). Then the representation pass, the printer, a branch to a label it
+ * is not inside, and the arena given back. The token compiler that wrote the other constructs by
+ * hand is gone, and its cases with it: the IR is now checked by the programs it compiles (the
+ * suites, tests/ir-spec.sh and tests/operator-spec.sh). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ir.h"
 
-enum { TA_TEST_CODE = 4096, TA_TEST_SCRATCH = 1 << 18, TA_TEST_TOKENS = 16, TA_TEST_SITE = 5, TA_TEST_TEXT = 4096 };
+enum { TA_TEST_CODE = 4096, TA_TEST_SCRATCH = 1 << 18, TA_TEST_SITE = 5, TA_TEST_TEXT = 4096 };
 
-/* One body with what it writes to: code, the program's scratch arena, and a reader over a source of
- * TA_TEST_TOKENS tokens, positioned so that the token compiler marks token TA_TEST_SITE - 1. */
+/* The place of every body's throw sites: source 0. An IR node's site is one past its byte offset,
+ * so a node at TA_TEST_SITE marks byte TA_TEST_SITE - 1. */
+static const ta_place ta_test_place = {.source_index = 0};
+
+/* One body with what it writes to: code and the program's scratch arena. */
 typedef struct {
     ta_program program;
     ta_body body;
     ta_buffer code;
     ta_arena arena;
-    ta_tokens tokens;
-    ta_token token_array[TA_TEST_TOKENS];
-    ta_reader reader;
     uint8_t code_bytes[TA_TEST_CODE];
     uint8_t scratch[TA_TEST_SCRATCH];
 } ta_test_side;
@@ -34,13 +37,10 @@ static void ta_test_reset(ta_test_side *side)
     memset(side, 0, sizeof *side);
     side->arena = (ta_arena){side->scratch, sizeof side->scratch, 0, NULL};
     side->code = (ta_buffer){side->code_bytes, sizeof side->code_bytes, 0};
-    for (uint32_t i = 0; i < TA_TEST_TOKENS; ++i) side->token_array[i].offset = 10 * i;
-    side->tokens = (ta_tokens){.tokens = side->token_array, .count = TA_TEST_TOKENS};
-    side->reader = (ta_reader){NULL, &side->tokens, 0, TA_TEST_SITE};
     side->program.scratch = &side->arena;
     side->program.arity = 3;
     side->body.program = &side->program;
-    side->body.reader = &side->reader;
+    side->body.place = &ta_test_place;
     side->body.writer = (ta_writer){&side->code, false};
 }
 
@@ -92,12 +92,12 @@ static bool ta_test_same(const char *name, ta_test_pair *pair, uint32_t root)
     ta_ir_end(&pair->ir);
     const ta_buffer *hand = &pair->hand.code, *tree = &pair->tree.code;
     if (!emitted || pair->hand.body.writer.failed) {
-        fprintf(stderr, "ir-test: %s: %s\n", name, emitted ? "the token compiler failed" : "the emitter failed");
+        fprintf(stderr, "ir-test: %s: %s\n", name, emitted ? "the code helpers failed" : "the emitter failed");
         return false;
     }
     if (hand->length != tree->length || memcmp(hand->data, tree->data, hand->length) != 0) {
         fprintf(stderr, "ir-test: %s: the bytes differ\n", name);
-        ta_test_dump("token compiler", hand);
+        ta_test_dump("code helpers", hand);
         ta_test_dump("IR", tree);
         return false;
     }
@@ -129,6 +129,7 @@ static bool ta_test_box(ta_test_pair *pair)
         ta_test_begin(pair);
         ta_body *body = &pair->hand.body;
         if (types[i] != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
+        if (types[i] == TA_NUMBER) ta_mark_token(body, TA_TEST_SITE - 1); /* a number boxes by a call */
         ta_box_value(body, types[i]);
         ta_ir *ir = &pair->ir;
         uint32_t value = types[i] == TA_VOID ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})
@@ -140,41 +141,8 @@ static bool ta_test_box(ta_test_pair *pair)
     return passed;
 }
 
-/* ta_truth: a number, a string, a dynamic value and undefined as a condition. */
-static bool ta_test_truth(ta_test_pair *pair)
-{
-    static const uint8_t types[] = {TA_NUMBER, TA_STRING, TA_DYNAMIC, TA_VOID};
-    bool passed = true;
-    for (size_t i = 0; i < sizeof types; ++i) {
-        ta_test_begin(pair);
-        ta_body *body = &pair->hand.body;
-        uint8_t type = types[i];
-        if (type != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
-        ta_truth(&pair->hand.reader, body, type);
-        ta_ir *ir = &pair->ir;
-        uint32_t root;
-        if (type == TA_NUMBER) {
-            root = ta_ir_binary(ir, (ta_ir_binary_fields){
-                .opcode = TA_OP_F64_GT,
-                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_ABS, .operand = ta_test_local(ir, 3, type)}),
-                .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
-        } else if (type == TA_VOID) {
-            root = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0});
-        } else {
-            uint32_t argument = ta_test_local(ir, 3, type);
-            root = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-                .intrinsic = type == TA_STRING ? TA_INTRINSIC_STRING_LENGTH : TA_INTRINSIC_VALUE_TRUTH,
-                .type = TA_BOOLEAN, .site = TA_TEST_SITE, .arguments = {&argument, 1}});
-        }
-        char name[32];
-        snprintf(name, sizeof name, "truth of %s", ta_ir_type_names[type]);
-        passed &= ta_ir_represent(ir) && ta_test_same(name, pair, root);
-    }
-    return passed;
-}
-
-/* The fragments of lower-protocol.c: what the hand-written function writes, the fragment's builder
- * writes. */
+/* The fragments of protocol.c: what the hand-written function writes, the fragment's builder
+ * writes. The helpers mark no throw site, so the fragments are built without one (site 0). */
 static bool ta_test_fragments(ta_test_pair *pair)
 {
     bool passed = true;
@@ -188,9 +156,8 @@ static bool ta_test_fragments(ta_test_pair *pair)
 
     /* The symbol is an i32 constant; the representation pass boxes it for property_read. */
     ta_test_begin(pair);
-    pair->hand.reader.position = TA_TEST_SITE;
     ta_search_method(&pair->hand.body, 2);
-    uint32_t search = ta_ir_search_method(&pair->ir, (ta_ir_search_method_parameters){.pattern = 2, .site = TA_TEST_SITE});
+    uint32_t search = ta_ir_search_method(&pair->ir, (ta_ir_search_method_parameters){.pattern = 2});
     passed &= ta_ir_represent(&pair->ir) && ta_test_same("search_method", pair, search);
 
     static const uint8_t types[] = {TA_STRING, TA_NUMBER, TA_DYNAMIC};
@@ -198,8 +165,7 @@ static bool ta_test_fragments(ta_test_pair *pair)
         ta_test_begin(pair);
         ta_dispatch_one(&pair->hand.body, (ta_protocol_call){0, 1, 2, types[i]});
         uint32_t dispatch = ta_ir_dispatch_one(&pair->ir, (ta_ir_dispatch_one_parameters){
-            .receiver = 0, .method = 1, .argument = 2, .type = types[i], .padding = pair->hand.program.arity - 1u,
-            .site = TA_TEST_SITE});
+            .receiver = 0, .method = 1, .argument = 2, .type = types[i], .padding = pair->hand.program.arity - 1u});
         char name[32];
         snprintf(name, sizeof name, "dispatch_one of %s", ta_ir_type_names[types[i]]);
         passed &= ta_ir_represent(&pair->ir) && ta_test_same(name, pair, dispatch);
@@ -207,12 +173,13 @@ static bool ta_test_fragments(ta_test_pair *pair)
     return passed;
 }
 
-/* A direct call and a throw: their call sites and marks where the token compiler puts them. */
+/* A direct call and a throw: their call sites and marks where the IR puts them. */
 static bool ta_test_calls_and_throws(ta_test_pair *pair)
 {
     bool passed = true;
     ta_test_begin(pair);
     ta_index_instruction(&pair->hand.body.writer, TA_OP_LOCAL_GET, 0);
+    ta_mark_token(&pair->hand.body, TA_TEST_SITE - 1); /* the truth's mark, at the same byte, is not kept */
     ta_call_definition(&pair->hand.body, 5);
     ta_call_intrinsic(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
     ta_ir *ir = &pair->ir;
@@ -235,7 +202,7 @@ static bool ta_test_calls_and_throws(ta_test_pair *pair)
 }
 
 /* Labels by reference: nested blocks, a loop, an if and a try_table, each branch's depth counted
- * by the emitter where the token compiler counts body->labels. A label's node is made first and its
+ * by the emitter where ta_open_label counts body->labels. A label's node is made first and its
  * children attached after, so the branches inside can name it. */
 static uint32_t ta_test_control_tree(ta_ir *ir)
 {
@@ -425,7 +392,6 @@ int main(void)
     ta_test_pair *pair = calloc(1, sizeof *pair);
     if (pair == NULL) return 1;
     bool passed = ta_test_box(pair);
-    passed &= ta_test_truth(pair);
     passed &= ta_test_fragments(pair);
     passed &= ta_test_calls_and_throws(pair);
     passed &= ta_test_control(pair);
@@ -434,6 +400,6 @@ int main(void)
     passed &= ta_test_depth(pair);
     free(pair);
     if (!passed) return 1;
-    printf("ir-test: the IR writes what the token compiler writes\n");
+    printf("ir-test: the IR writes what the code helpers write\n");
     return 0;
 }
