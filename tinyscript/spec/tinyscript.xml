@@ -2224,7 +2224,7 @@ return -1;</body></method>
     <module path="src/wire.h" layer="runtime" needs="src/internal.h">Internal typed records for the host message codec.</module>
     <module path="src/common.c" layer="runtime" needs="src/internal.h">Supplied memory and byte handling.</module>
     <module path="src/internal.h" layer="runtime" needs="include/tinyscript.h">Private compiler and runtime declarations.</module>
-    <module path="tools/main.c" layer="host" needs="include/tinyscript.h src/wire.h src/bigint.h src/compiler.c src/wasm.c src/common.c src/bigint.c src/string.c src/wire.c src/interpreter.c src/realm.c">Directory and file resolution, CLI dispatch, platform effects.</module>
+    <module path="tools/main.c" layer="host" needs="include/tinyscript.h src/wire.h src/bigint.h src/number.h src/compiler.c src/wasm.c src/common.c src/bigint.c src/number.c src/string.c src/wire.c src/interpreter.c src/realm.c">Directory and file resolution, CLI dispatch, platform effects.</module>
     <module path="include/tinyscript.h" layer="public">Standalone C functions and caller-owned buffers.</module>
     <module path="datamodel/datamodel.h" layer="datamodel">The SCXML datamodel's public interface: tinyactors-core's datamodel vtable over Tinyscript realms, made and freed through the allocator its configuration gives.</module>
     <module path="datamodel/dom.ts" layer="datamodel">The guest side of XML content: DOM views of a document's element rows, and their packing into payloads.</module>
