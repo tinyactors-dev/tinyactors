@@ -247,10 +247,10 @@ module Tinyscript
     # The board on /wip/ (data/wip.xml, committed): the work packets of
     # the plan in the specification at the newest commit of the branch
     # tinyscript is developed on, written by every validate and by mise run
-    # wip, which the tinyscript-wip workflow runs and commits after every
-    # push that changes the specification, so a deploy that runs no task
-    # shows where the work stands too. It fetches the branch first, and uses
-    # what this clone has when it cannot.
+    # wip, whose --push the coordinating session runs after each land to
+    # commit it, so a deploy that runs no task shows where the work stands
+    # too. It fetches the branch first, and
+    # uses what this clone has when it cannot.
     def wip_file = root.join('data/wip.xml')
 
     def wip!
