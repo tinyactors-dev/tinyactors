@@ -1,5 +1,9 @@
 # Tinyscript
 
+> **Development moved to `main`** on 2026-12-05 (decision d-merge-main): this
+> branch was rebased onto `main` and pushed there, and it takes no more
+> commits. Its history up to 7b1a1f46 stays here.
+
 Compile a restricted JavaScript and erasable TypeScript profile to standard
 WebAssembly. Run it with the standalone C library or with the hosted CLI.
 
