@@ -562,12 +562,17 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     program->arity = compilation.supplied_arguments < TA_SOURCE_PARAMETERS ?
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
+    bool calls_number = false, names_conversion = false;
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
         const ta_tokens *source = program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
             ta_token token = source->tokens[j];
             if (ta_is(token, "[") || ta_is(token, "Reflect") || ta_is(token, "Object")) program->dynamic_visitors = true;
+            /* Number(x), Math.max, min and hypot convert an object argument on the wider visitor's guest frame; an object
+             * Number(x) converts with guest code has a valueOf or a toString the program names. */
+            if (ta_is(token, "Number") && ta_is(source->tokens[j + 1], "(")) calls_number = true;
+            if (ta_is(token, "valueOf") || ta_is(token, "toString")) names_conversion = true;
             /* A JSON call that can reach its guest body passes the callback's arguments (d-json-guest). */
             if (ta_is(token, "JSON") && ta_is(source->tokens[j + 1], ".") && j + 3 < source->count &&
                 (ta_is(source->tokens[j + 2], "parse") || ta_is(source->tokens[j + 2], "stringify")) &&
@@ -579,6 +584,8 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
             for (unsigned k = 0; k < TA_ARRAY_VISITORS; ++k)
                 if (ta_is(field, ta_array_visitors[k].name)) program->dynamic_visitors = true;
             if (ta_is(field, "apply") || ta_is(field, "bind")) program->arity = TA_SOURCE_PARAMETERS;
+            if (j && ta_is(source->tokens[j - 1], "Math") && (ta_is(field, "max") || ta_is(field, "min") || ta_is(field, "hypot")))
+                program->dynamic_visitors = true;
             if (!ta_is(source->tokens[j + 2], "(")) continue;
             if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
                 program->arity = TA_SOURCE_PARAMETERS;
@@ -592,6 +599,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
             }
         }
     }
+    if (calls_number && names_conversion) program->dynamic_visitors = true;
     if (program->dynamic_visitors && program->arity < 4) program->arity = 4;
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;

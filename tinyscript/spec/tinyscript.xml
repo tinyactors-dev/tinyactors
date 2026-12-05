@@ -385,14 +385,15 @@
     <member path="Number.isNaN" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
     <member path="Number.isInteger" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
     <member path="Number.isSafeInteger" status="implemented" static-length="1" evidence="tests/numbers.js">Direct and extracted calls apply the predicate without coercing the argument.</member>
-    <member path="Number.toFixed" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Format a Number with zero through 100 fractional digits, rounding the exact binary value and delegating magnitudes at or above 10^21 to decimal Number::toString.</member>
-    <member path="Number.toPrecision" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Format with one through 100 significant digits, or use the shortest decimal when precision is omitted.</member>
-    <member path="Number.toExponential" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Use scientific notation with zero through 100 fractional digits or the shortest significand when the argument is undefined.</member>
+    <member path="Number.toFixed" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Format a Number with zero through 100 fractional digits, rounding the exact binary value and delegating magnitudes at or above 10^21 to decimal Number::toString. An object argument is converted on a guest frame after the receiver is checked.</member>
+    <member path="Number.toPrecision" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Format with one through 100 significant digits, or use the shortest decimal when precision is omitted. An object argument is converted on a guest frame after the receiver is checked.</member>
+    <member path="Number.toExponential" status="implemented" prototype-length="1" evidence="tests/numeric-formatting.js">Use scientific notation with zero through 100 fractional digits or the shortest significand when the argument is undefined. An object argument is converted on a guest frame after the receiver is checked.</member>
     <member path="Number.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-formatting.js">Return the receiver’s Number data, including positive zero from the intrinsic Number prototype. Unrelated receivers throw TypeError.</member>
     <member path="Number.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Radices 2 through 36 emit a shortest round-tripping binary64 significand. Where more than one exists, choose the closest and then the even significand. Decimal notation follows the ECMAScript exponential thresholds.</member>
+    <member path="Number.toLocaleString" status="implemented" prototype-length="0" evidence="tests/number-members.js">Formats as toString with no radix does: Tinyscript has no locale data, so every locale reads the same digits.</member>
     <member path="BigInt.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Format the complete immutable integer in any radix from 2 to 36 using lowercase digits. Validate the receiver before coercing the radix.</member>
     <member path="BigInt.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-radix.js">Return the receiver's BigInt value. Unrelated receivers, including the BigInt prototype object, throw TypeError.</member>
-    <member path="Number.Number" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports ordinary calls, new, aliases and Reflect.construct with a distinct newTarget. Calling returns a primitive Number and construction creates a branded wrapper. General guest-defined ToPrimitive hooks are tracked separately.</member>
+    <member path="Number.Number" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports ordinary calls, new, aliases and Reflect.construct with a distinct newTarget. Calling returns a primitive Number and construction creates a branded wrapper. A call converts an object through Symbol.toPrimitive, valueOf and toString on guest frames; construction from an object with guest conversion methods is still open.</member>
     <member path="Object.Object" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports calls, new, aliases and Reflect.construct. Calling or constructing with an object preserves its identity. An alternate newTarget creates a fresh object with that constructor’s prototype. Booleans, Numbers, BigInts, Symbols and strings receive branded wrappers.</member>
     <member path="Boolean.Boolean" status="implemented" evidence="tests/booleans.js">Convert by truthiness without invoking user coercion hooks. Construction creates a fresh branded wrapper, including with an alternate newTarget.</member>
     <member path="Boolean.toString" prototype-length="0" status="implemented" evidence="tests/booleans.js">Read primitive or boxed Boolean data and return true or false as a string.</member>
@@ -402,8 +403,8 @@
     <member path="Math.ceil" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.floor" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.fround" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
-    <member path="Math.max" static-length="2" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
-    <member path="Math.min" static-length="2" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.max" static-length="2" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. An object among the arguments has every argument converted in order on guest frames, so its valueOf or Symbol.toPrimitive runs; primitives stay with the native.</member>
+    <member path="Math.min" static-length="2" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. An object among the arguments has every argument converted in order on guest frames, so its valueOf or Symbol.toPrimitive runs; primitives stay with the native.</member>
     <member path="Math.sqrt" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.trunc" static-length="1" status="partial" evidence="tests/math-exact.js">Direct and extracted calls use the same numeric operation. Object arguments use the shared numeric conversion.</member>
     <member path="Math.clz32" static-length="1" status="partial" evidence="tests/math-exact.js">Counts leading zero bits of the unsigned 32-bit conversion. Object arguments use the shared numeric conversion.</member>
@@ -424,7 +425,7 @@
     <member path="Math.cosh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.exp" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.expm1" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
-    <member path="Math.hypot" static-length="2" status="partial" evidence="tests/math-functions.js">Converts every argument before using any, then computes as V8 does: Infinity before NaN, and the scaled sum of squares with compensation. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.hypot" static-length="2" status="partial" evidence="tests/math-functions.js">Converts every argument before using any, then computes as V8 does: Infinity before NaN, and the scaled sum of squares with compensation. An object among the arguments has every argument converted in order on guest frames, so its valueOf or Symbol.toPrimitive runs; primitives stay with the native.</member>
     <member path="Math.log" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.log10" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.log1p" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
@@ -1237,6 +1238,15 @@ if (n &gt;= 0 &amp;&amp; ((lo &lt; 0 &amp;&amp; partials[n] &lt; 0) || (lo &gt; 
   if (y === x - hi) hi = x;
 }
 return hi;</body></method>
+    <method name="mathMax" path="Math.max" native="STATIC_MATH_MAX" result="dynamic" direct="false"><body>const numbers = [];
+for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
+return Reflect.apply(Math.max, undefined, numbers);</body></method>
+    <method name="mathMin" path="Math.min" native="STATIC_MATH_MIN" result="dynamic" direct="false"><body>const numbers = [];
+for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
+return Reflect.apply(Math.min, undefined, numbers);</body></method>
+    <method name="mathHypot" path="Math.hypot" native="STATIC_MATH_HYPOT" result="dynamic" direct="false"><body>const numbers = [];
+for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
+return Reflect.apply(Math.hypot, undefined, numbers);</body></method>
     <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>return `${list}`.charCodeAt(+callback);</body></method>
     <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>return `${list}`.charAt(+callback);</body></method>
     <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>return `${list}`.at(+callback);</body></method>
@@ -1348,6 +1358,35 @@ option = option === undefined ? undefined : +option;
 callback = callback === undefined ? undefined : `${callback}`;
 return list.split(callback, option);</body></method>
     <method name="stringValue" path="String.String" native="GLOBAL_STRING" result="dynamic" direct="false"><body>return `${list}`;</body></method>
+    <method name="numberValue" path="Number.Number" native="GLOBAL_NUMBER" result="dynamic" direct="false"><body>let value = list;
+const exotic = list[Symbol.toPrimitive];
+if (exotic !== undefined &amp;&amp; exotic !== null) {
+  requireCallable(exotic);
+  value = invokeCallback(list, exotic, "number");
+  if ((typeof value === "object" &amp;&amp; value !== null) || typeof value === "function") throw new TypeError("Cannot convert object to primitive value");
+} else {
+  let found = false;
+  const valueOf = list.valueOf;
+  if (typeof valueOf === "function") {
+    const result = invokeCallback(list, valueOf);
+    if ((typeof result !== "object" || result === null) &amp;&amp; typeof result !== "function") { value = result; found = true; }
+  }
+  if (!found) {
+    const toString = list.toString;
+    if (typeof toString === "function") {
+      const result = invokeCallback(list, toString);
+      if ((typeof result !== "object" || result === null) &amp;&amp; typeof result !== "function") { value = result; found = true; }
+    }
+  }
+  if (!found) throw new TypeError("Cannot convert object to primitive value");
+}
+return Number(value);</body></method>
+    <method name="numberToFixed" path="Number.toFixed" native="PROTO_NUMBER_TOFIXED" result="dynamic" direct="false"><body>const digits = +callback;
+return (+list).toFixed(digits);</body></method>
+    <method name="numberToPrecision" path="Number.toPrecision" native="PROTO_NUMBER_TOPRECISION" result="dynamic" direct="false"><body>const digits = +callback;
+return (+list).toPrecision(digits);</body></method>
+    <method name="numberToExponential" path="Number.toExponential" native="PROTO_NUMBER_TOEXPONENTIAL" result="dynamic" direct="false"><body>const digits = +callback;
+return (+list).toExponential(digits);</body></method>
     <method name="stringFromCharCode" path="String.fromCharCode" native="STATIC_STRING_FROMCHARCODE" result="dynamic" direct="false"><body>let out = "";
 for (let i = 0; i &lt; list.length; i++) out += String.fromCharCode(+list[i]);
 return out;</body></method>
@@ -2329,6 +2368,7 @@ return record.promise;
     <entry id="707" name="STATIC_MATH_SUMPRECISE"/>
     <entry id="708" name="STATIC_MATH_TAN"/>
     <entry id="709" name="STATIC_MATH_TANH"/>
+    <entry id="710" name="PROTO_NUMBER_TOLOCALESTRING"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

@@ -631,6 +631,12 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         }
         return true;
     }
+    /* Number(value) reaches its guest conversion only where the program names Number (lower-protocol.c). */
+    if (!body->library && token.text.length == 6 && ta_is(token, "Number") && !ta_local(body, token.text)) {
+        body->program->names_number = true;
+        if (reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "("))
+            body->program->extended_visitors = true;
+    }
     if (body->original_intrinsics && !ta_pending_construct(expression) && (ta_is(token, "Boolean") || ta_is(token, "Number") || ta_is(token, "BigInt") || ta_is(token, "String")) &&
         reader->position + 1 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], "(") &&
         !ta_local(body, token.text) && !ta_module_name(body->program, reader->source_index, token.text) &&
