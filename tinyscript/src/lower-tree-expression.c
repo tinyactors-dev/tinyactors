@@ -1682,8 +1682,8 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
             return ta_tree_member(lowering, frame, (ta_tree_member_key){ta_tree_private_name(lowering, &property), -1});
         }
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
+        /* An escaped name (o.\u{6F}) is interned decoded (ta_identifier_string), and compared decoded. */
         ta_bytes name = ta_tree_text(lowering, &property);
-        for (size_t at = 0; at < name.length; ++at) if (name.data[at] == '\\') return false;
         uint32_t offset;
         if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &offset))
             return false;

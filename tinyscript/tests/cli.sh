@@ -1007,3 +1007,10 @@ echo 'export function main() { throw "declined"; }' > "$scratch/declined.js"
 if "$binary" run "$scratch/declined.js" 2> "$scratch/uncaught"; then exit 1; fi
 test "$(cat "$scratch/uncaught")" = 'tinyscript: uncaught exception: declined
     at declined.js:1:26'
+# Member names with \u escapes are their decoded names: read, called, kept as a method (p1-lower-expressions).
+cat > "$scratch/escaped-members.js" <<'SOURCE'
+const order = { o: 1, total() { return this.o + 1; }, break: 5 };
+const items = new Set([1]);
+console.log(order.\u{6F}, order.o, order.\u{74}otal(), order.break, order?.\u{6F}, items.has(1), Math.max(1, 2));
+SOURCE
+test "$("$binary" run --script "$scratch/escaped-members.js")" = '1 1 2 5 1 true 2'
