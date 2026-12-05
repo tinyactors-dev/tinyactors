@@ -401,12 +401,15 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         --invocation->next_request;
         return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) :
             intrinsic == TA_INTRINSIC_ASYNC_START ? ta_async_start(invocation) : ta_linked_intrinsic(invocation, intrinsic);
-    } else if (intrinsic - TA_INTRINSIC_STATIC_ORIGINAL <= TA_INTRINSIC_JSON_STRINGIFY_LIBRARY - TA_INTRINSIC_STATIC_ORIGINAL) {
-        /* No effects: a guarded static's test and the library's JSON calls (d-patched-builtins), off every
-         * other intrinsic's path. */
+    } else if (intrinsic - TA_INTRINSIC_STATIC_ORIGINAL <= TA_INTRINSIC_JSON_STRINGIFY_THREE - TA_INTRINSIC_STATIC_ORIGINAL) {
+        /* No effects: a guarded static's test, the library's JSON calls and a program's JSON calls written
+         * with more than one argument (d-patched-builtins), off every other intrinsic's path. */
         --invocation->next_request;
-        return intrinsic == TA_INTRINSIC_STATIC_ORIGINAL ? ta_static_original(invocation) :
-            intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY ? ta_parse_json(invocation) : ta_stringify_json(invocation);
+        if (intrinsic == TA_INTRINSIC_STATIC_ORIGINAL) return ta_static_original(invocation);
+        bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
+        if (intrinsic >= TA_INTRINSIC_JSON_PARSE_TWO && ta_well_known_id(invocation, TA_WELL_KNOWN_GLOBAL_OBJECT))
+            return ta_json_call(invocation, (uint8_t)intrinsic);
+        return parse ? ta_parse_json(invocation) : ta_stringify_json(invocation);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */
@@ -1361,9 +1364,9 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 }
                 /* A realm with no global object has replaced no JSON member (d-patched-builtins). */
                 if (intrinsic == TA_INTRINSIC_JSON_PARSE)
-                    return ta_well_known_id(invocation, TA_WELL_KNOWN_GLOBAL_OBJECT) ? ta_json_call(invocation, true) : ta_parse_json(invocation);
+                    return ta_well_known_id(invocation, TA_WELL_KNOWN_GLOBAL_OBJECT) ? ta_json_call(invocation, TA_INTRINSIC_JSON_PARSE) : ta_parse_json(invocation);
                 if (intrinsic == TA_INTRINSIC_JSON_STRINGIFY)
-                    return ta_well_known_id(invocation, TA_WELL_KNOWN_GLOBAL_OBJECT) ? ta_json_call(invocation, false) : ta_stringify_json(invocation);
+                    return ta_well_known_id(invocation, TA_WELL_KNOWN_GLOBAL_OBJECT) ? ta_json_call(invocation, TA_INTRINSIC_JSON_STRINGIFY) : ta_stringify_json(invocation);
                 if (intrinsic == TA_INTRINSIC_STRING_COERCE) {
                     ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
                     return ta_tag_kind(value.bits) == TA_SYMBOL ?

@@ -42,9 +42,20 @@ export function main() {
   patch(JSON, "parse", parse);
   patch(JSON, "stringify", () => null);
   if (JSON.stringify({a: 1}) !== null) return 14;
-  patch(JSON, "stringify", stringify);
-  
-  // Reflect.apply.
+patch(JSON, "stringify", stringify);
+
+// The arguments as written: a spy counts them, an explicit undefined included.
+const counts = [];
+function count() { counts.push(arguments.length); return "n"; }
+patch(JSON, "stringify", count);
+patch(JSON, "parse", count);
+JSON.stringify(1); JSON.stringify(1, undefined); JSON.stringify(1, null, undefined); JSON.stringify(1, [], 2);
+JSON.parse("1"); JSON.parse("1", undefined); JSON.parse("1", (k, v) => v);
+patch(JSON, "stringify", stringify);
+patch(JSON, "parse", parse);
+if (counts.join() !== "1,2,3,3,1,2,2") return 15;
+
+// Reflect.apply.
   patch(Reflect, "apply", (f, receiver, list) => list.length);
   if (Reflect.apply(Math.max, null, [1, 5, 9]) !== 3) return 11;
   patch(Reflect, "apply", apply);

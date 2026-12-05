@@ -704,7 +704,8 @@ bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call)
 bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call)
 {
     uint8_t intrinsic = (uint8_t)call.function;
-    bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY;
+    bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO ||
+        intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY;
     uint32_t guest = TA_CALL_LOWERED + (parse ? TA_LOWERED_JSONPARSE : TA_LOWERED_JSONSTRINGIFY);
     ta_writer *writer = &body->writer;
     if (call.function & TA_JSON_GUEST) {
