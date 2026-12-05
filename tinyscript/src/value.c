@@ -164,7 +164,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, const ta_reco
             case TA_NATIVE_PROTO_NUMBER_VALUEOF: case TA_NATIVE_PROTO_BIGINT_VALUEOF: {
                 uint32_t id = (uint32_t)method;
                 if (!ta_primitive_receiver(state, ta_pack_value(TA_RECORD, record->identity),
-                                           ta_native_methods[id].owner, result)) return false;
+                                           (uint8_t)ta_native_methods[id].owner, result)) return false; /* A primitive tag kind. */
                 if (id == TA_NATIVE_PROTO_SYMBOL_TOSTRING || id == TA_NATIVE_PROTO_BOOLEAN_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_BIGINT_TOSTRING)
                     *result = ta_pack_value(TA_BOXED_PRIMITIVE_TEXT, record->identity);
                 return true;

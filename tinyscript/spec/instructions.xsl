@@ -111,7 +111,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     <xsl:text>    TA_NATIVE_COUNT };
 static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(wasm:member-name(.)), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.))))"/>
-    <xsl:text>]; uint8_t arity, intrinsic, result, owner; } ta_native_methods[TA_NATIVE_COUNT] = {
+    <xsl:text>]; uint8_t arity, intrinsic, result; uint16_t owner; } ta_native_methods[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf','propertyIsEnumerable')) then '1' else '0') || ', 0, 0, TA_RECORD },&#xA;'"/>
@@ -171,7 +171,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
       <xsl:value-of select="'    ' || string-join(sort($owned[substring-before(., ' ') = $owner] ! xs:integer(substring-after(., ' '))) ! string(.), ', ') || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-static const struct { uint8_t owner; uint16_t first, count; } ta_native_owners[] = {
+static const struct { uint16_t owner, first, count; } ta_native_owners[] = {
 </xsl:text>
     <xsl:for-each select="$owners">
       <xsl:variable name="owner" select="."/>
