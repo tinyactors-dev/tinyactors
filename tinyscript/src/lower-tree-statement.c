@@ -1992,6 +1992,7 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_expression_no_in, TA_TREE_WALKED, NULL, NULL}, /* A for-in head's initializer: an early error. */
     {TA_GRAMMAR_expression_statement, TA_TREE_WALKED, ta_tree_semicolon, ta_tree_expression_statement},
     {TA_GRAMMAR_empty_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
+    {TA_GRAMMAR_html_comment_statement, TA_TREE_OPAQUE, ta_tree_empty, NULL}, /* A Script's --> line. */
     {TA_GRAMMAR_debugger_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
     /* TypeScript's types are erased: type arguments outside a call (a call's are the expressions'), and a type
      * or an interface declared inside a function, and an overload signature there (function f(p: T): U;) of the

@@ -15,6 +15,7 @@ enum { TA_TREE_FRAMES = 4096, TA_TREE_VALUES = 4096 };
 static const ta_tree_case ta_tree_frame_rows[] = {
     {TA_GRAMMAR_line_comment, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_block_comment, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_html_comment, TA_TREE_OPAQUE, NULL, NULL}, /* A Script's; a module refuses it (binding.c). */
     {TA_GRAMMAR_Space, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS, TA_TREE_WALKED, NULL, NULL},

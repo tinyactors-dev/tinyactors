@@ -132,10 +132,7 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 5 failing (unsupported 4, runtime-error 1); most often test: outside the supported profile: not lowered yet: html_comment_statement
-annexB/language/comments/multi-line-html-close.js
-annexB/language/comments/single-line-html-close-asi.js
-annexB/language/comments/single-line-html-close-unicode-separators.js
+# annexB/language: 2 failing (0 run now: none; 2 not run)
 annexB/language/eval-code/direct/script-decl-lex-no-collision.js
 annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js
 
@@ -5186,37 +5183,7 @@ language/identifiers/start-unicode-9.0.0.js
 # language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
 language/import/dup-bound-names.js
 
-# language/literals: 54 failing (unsupported 18, runtime-error 36); most often uncaught exception: Test262: This statement should not be evaluated.
-language/literals/bigint/legacy-octal-like-invalid-00n.js
-language/literals/bigint/legacy-octal-like-invalid-01n.js
-language/literals/bigint/legacy-octal-like-invalid-07n.js
-language/literals/bigint/non-octal-like-invalid-0008n.js
-language/literals/bigint/non-octal-like-invalid-012348n.js
-language/literals/bigint/non-octal-like-invalid-08n.js
-language/literals/bigint/non-octal-like-invalid-09n.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-bil-nsl-bd-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-bil-nsl-bd-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-dd-nsl-dds-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-dd-nsl-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-dds-nsl-dds-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-dds-nsl-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-hil-nsl-hd-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-hil-nsl-hd-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-00-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-01-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-07-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-0_0-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-0_1-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-lol-0_7-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nonoctal-08-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nonoctal-09-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nonoctal-0_8-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nonoctal-0_9-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nzd-nsl-dds-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-nzd-nsl-dds-leading-zero-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-oil-nsl-od-dunder-err.js
-language/literals/bigint/numeric-separators/numeric-separator-literal-oil-nsl-od-err.js
-language/literals/numeric/7.8.3-3gs.js
+# language/literals: 24 failing (1 run now: runtime-error 1; 23 not run); most often uncaught exception: Test262: This statement should not be evaluated.
 language/literals/numeric/numeric-followed-by-ident.js
 language/literals/regexp/S7.8.5_A1.1_T2.js
 language/literals/regexp/S7.8.5_A1.4_T2.js

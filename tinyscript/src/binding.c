@@ -20,6 +20,7 @@ typedef struct {
     uint32_t owners[2];
     uint32_t owner_count;
     uint32_t default_value;
+    bool module; /* A module's source, not a Script's. */
 } ta_source_scan;
 
 static ta_syntax_node ta_root(const ta_source_tree *tree)
@@ -485,7 +486,14 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
     ta_node_walk walk;
     uint32_t count = 0;
     ta_walk_begin(&walk, &root);
+    /* HTML-like comments (<!-- and a line's -->) are Annex B's, for Script code only (B.1.1): in a
+     * module they are a SyntaxError. */
     for (bool skip = false; ta_walk_next(&walk, skip);) {
+        ta_grammar_symbol symbol = ta_node_symbol(&walk.node);
+        if (scan->module && (symbol == TA_GRAMMAR_html_comment || symbol == TA_GRAMMAR_html_comment_statement)) {
+            ta_place place = ta_tree_place(compilation, tree, ta_node_start(&walk.node));
+            return ta_early_error(&place, "an HTML-like comment in a module");
+        }
         skip = ta_leaf_node(&walk.node);
         count += skip;
     }
@@ -501,6 +509,15 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
         if (skip) leaves[count++] = (ta_leaf){ta_node_start(&walk.node), ta_node_end(&walk.node), (uint16_t)ta_node_symbol(&walk.node)};
     }
     ta_leaf_list list = {tree, leaves, count};
+    /* A legacy octal (07) or a leading-zero decimal (08) is sloppy code's; all code here is strict,
+     * where either is an early error (ECMA-262 12.9.3.1). */
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_bytes text = ta_leaf_text(&list, i);
+        if (leaves[i].symbol != TA_GRAMMAR_number || text.length < 2 || text.data[0] != '0' ||
+            text.data[1] < '0' || text.data[1] > '9') continue;
+        ta_place place = ta_tree_place(compilation, tree, leaves[i].start);
+        return ta_early_error(&place, "a number with a leading zero (07, 08) in strict code");
+    }
     ta_note_visitors(scan->program, &list, tree->facts);
     ta_note_async(&list, tree->facts);
     return ta_note_patterns(compilation, &list, tree->facts);
@@ -1234,6 +1251,9 @@ static bool ta_read_source(const ta_source_tree *tree, ta_source_scan *scan)
 static bool ta_read_module(const ta_source_tree *tree, void *context)
 {
     ta_source_scan *scan = context;
+    /* Code compiled at run time (eval, Function: its source 0) is no module, though it is read as one. */
+    const ta_wrapped_function *wrapped = &scan->compilation->wrapped;
+    scan->module = !(scan->index == 0 && (wrapped->eval || wrapped->body_close != 0));
     return ta_module_statements(tree, scan) && ta_read_source(tree, scan);
 }
 
@@ -1253,7 +1273,7 @@ typedef struct {
 
 static bool ta_inventory_module(const ta_module_inventory *module)
 {
-    ta_source_scan scan = {module->compilation, module->program, module->index, {TA_OWNER_MODULE, 0}, 1, 0};
+    ta_source_scan scan = {module->compilation, module->program, module->index, {TA_OWNER_MODULE, 0}, 1, 0, false};
     return ta_scan(module->scanner, (ta_scan_request){module->compilation, module->program->sources[module->index], module->index,
         ta_read_module, &scan});
 }
@@ -1467,7 +1487,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
         if (!ta_reserve_functions(program, program->function_count + 2)) return ta_error(&at, "script entries exceed compilation workspace");
         program->wanted[unit.source] = true;
         uint32_t entry = program->function_count;
-        ta_source_scan scan = {compilation, program, unit.source, {entry, entry + 1}, unit.declare_name.length ? 2u : 1u, 0};
+        ta_source_scan scan = {compilation, program, unit.source, {entry, entry + 1}, unit.declare_name.length ? 2u : 1u, 0, false};
         if (!ta_scan(scanner, (ta_scan_request){compilation, program->sources[unit.source], unit.source, ta_read_script, &scan}))
             return false;
         uint32_t end = (uint32_t)compilation->sources[unit.source].text.length;

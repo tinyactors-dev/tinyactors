@@ -139,21 +139,29 @@
   ; so each numeric shape is its own (seq ...). Order matters inside choice — the
   ; longer/more-specific forms (hex/bin/oct, then bigint `n`, then float) come
   ; before the bare decimal so a prefix is not mistaken for a plain integer.
+  ; Numeric literals (ECMA-262 12.9.3): a separator `_` stands only between
+  ; two digits, so 1__0, 1_, 0_1 and 1._5 end the literal before it. A legacy
+  ; octal or leading-zero decimal (07, 08, 08.5), sloppy code's, takes no
+  ; separator and no bigint suffix; strict code refuses it later.
   (token number
     (choice
       ; hex / binary / octal, optional bigint suffix
-      (seq (choice "0x" "0X") (regex "[0-9a-fA-F]") (repeat (regex "[0-9a-fA-F_]")) (optional "n"))
-      (seq (choice "0b" "0B") (regex "[01]")        (repeat (regex "[01_]"))        (optional "n"))
-      (seq (choice "0o" "0O") (regex "[0-7]")       (repeat (regex "[0-7_]"))       (optional "n"))
+      (seq (choice "0x" "0X") (regex "[0-9a-fA-F]") (repeat (seq (optional "_") (regex "[0-9a-fA-F]"))) (optional "n"))
+      (seq (choice "0b" "0B") (regex "[01]")        (repeat (seq (optional "_") (regex "[01]")))        (optional "n"))
+      (seq (choice "0o" "0O") (regex "[0-7]")       (repeat (seq (optional "_") (regex "[0-7]")))       (optional "n"))
       ; .5  .5e6
-      (seq "." (regex "[0-9]") (repeat (regex "[0-9_]"))
-           (optional (seq (regex "[eE]") (optional (regex "[+-]")) (regex "[0-9]") (repeat (regex "[0-9_]")))))
-      ; 123 123n 123.45 123.45e-6 123e6
-      (seq (regex "[0-9]") (repeat (regex "[0-9_]"))
+      (seq "." (regex "[0-9]") (repeat (seq (optional "_") (regex "[0-9]")))
+           (optional (seq (regex "[eE]") (optional (regex "[+-]")) (regex "[0-9]") (repeat (seq (optional "_") (regex "[0-9]"))))))
+      ; 07 08 08.5: a leading zero and more digits, no separator
+      (seq "0" (regex "[0-9]") (repeat (regex "[0-9]"))
+           (optional (seq "." (repeat (regex "[0-9]"))))
+           (optional (seq (regex "[eE]") (optional (regex "[+-]")) (regex "[0-9]") (repeat (regex "[0-9]")))))
+      ; 0 123 123n 123.45 123.45e-6 123e6
+      (seq (choice "0" (seq (regex "[1-9]") (repeat (seq (optional "_") (regex "[0-9]")))))
            (choice
              "n"
-             (seq (optional (seq "." (repeat (regex "[0-9_]"))))
-                  (optional (seq (regex "[eE]") (optional (regex "[+-]")) (regex "[0-9]") (repeat (regex "[0-9_]")))))))))
+             (seq (optional (seq "." (optional (seq (regex "[0-9]") (repeat (seq (optional "_") (regex "[0-9]")))))))
+                  (optional (seq (regex "[eE]") (optional (regex "[+-]")) (regex "[0-9]") (repeat (seq (optional "_") (regex "[0-9]"))))))))))
 
   ; Strings: double- and single-quoted, with backslash escapes (any escaped byte).
   (token string

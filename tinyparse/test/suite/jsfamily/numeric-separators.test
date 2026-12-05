@@ -1,0 +1,11 @@
+# Numeric separators stand only between two digits (ECMA-262 12.9.3): each literal
+# below is one number token, and a legacy octal or leading-zero decimal (07, 08.5)
+# is one too, with no separator (test262 language/literals/numeric).
+<<<grammar
+std.javascript
+<<<input
+1_000_000; 0x1_f; 0b1_0; 0o1_7; 1_0n; .5_5; 1_000.5e1_0; 5e-1_0; 0; 0n; 1.; 07; 08.5;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 13 number

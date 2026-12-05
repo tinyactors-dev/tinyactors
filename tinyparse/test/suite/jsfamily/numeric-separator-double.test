@@ -1,0 +1,8 @@
+# Numeric separators stand only between two digits (ECMA-262 12.9.3):
+# two separators in a row is a syntax error.
+<<<grammar
+std.javascript
+<<<input
+1__0;
+<<<assert
+exit 1

@@ -1,0 +1,8 @@
+# Numeric separators stand only between two digits (ECMA-262 12.9.3):
+# a separator after a leading zero (a legacy octal takes none) is a syntax error.
+<<<grammar
+std.javascript
+<<<input
+0_1;
+<<<assert
+exit 1

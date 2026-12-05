@@ -1,0 +1,8 @@
+# Numeric separators stand only between two digits (ECMA-262 12.9.3):
+# a separator after the last digit is a syntax error.
+<<<grammar
+std.javascript
+<<<input
+1_;
+<<<assert
+exit 1
