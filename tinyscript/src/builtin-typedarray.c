@@ -16,10 +16,11 @@ static const uint16_t ta_element_constructors[TA_ELEMENT_COUNT] = {
     [TA_ELEMENT_UINT16] = TA_NATIVE_GLOBAL_UINT16ARRAY, [TA_ELEMENT_INT32] = TA_NATIVE_GLOBAL_INT32ARRAY,
     [TA_ELEMENT_UINT32] = TA_NATIVE_GLOBAL_UINT32ARRAY, [TA_ELEMENT_FLOAT32] = TA_NATIVE_GLOBAL_FLOAT32ARRAY,
     [TA_ELEMENT_FLOAT64] = TA_NATIVE_GLOBAL_FLOAT64ARRAY, [TA_ELEMENT_FLOAT16] = TA_NATIVE_GLOBAL_FLOAT16ARRAY,
+    /* No typed array of BigInts yet (0: no constructor). */
 };
 static const char *const ta_element_names[TA_ELEMENT_COUNT] = {
     "Uint8Array", "Int8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array",
-    "Float32Array", "Float64Array", "Float16Array",
+    "Float32Array", "Float64Array", "Float16Array", "BigInt64Array", "BigUint64Array",
 };
 
 int ta_typedarray_type(uint32_t native)
@@ -79,15 +80,16 @@ static uint8_t *ta_element_at(const ta_byte_box *box, size_t index)
     return (uint8_t *)(uintptr_t)box->bytes.data + index * ta_element_size(box->type);
 }
 
-/* ToNumber, a guest conversion refused by the conversion itself. */
+/* ToNumber, a guest conversion refused by the conversion itself; a TypeError for a BigInt (7.1.4). */
 static bool ta_number_of(ta_tinyscript_executor *state, ta_binary64 value, double *number)
 {
     if (ta_tag_kind(value.bits) == TA_NUMBER) {
         *number = value.number;
         return true;
     }
-    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
-    *number = ta_pop(state);
+    if (!ta_to_numeric(state, &value)) return false;
+    if (ta_tag_kind(value.bits) == TA_BIGINT) return ta_numeric_type_error(state, value, "Cannot convert a BigInt to a Number");
+    *number = value.number;
     return true;
 }
 
@@ -145,6 +147,32 @@ static void ta_element_store(uint8_t *at, uint8_t type, double number)
         bits = pun.bits;
     } else if (type == TA_ELEMENT_FLOAT16) bits = ta_half_bits(number); else bits = type == TA_ELEMENT_UINT8CLAMPED ? ta_clamp(number) : ta_modular(number, size);
     for (size_t index = 0; index < size; ++index, bits >>= 8) at[index] = (uint8_t)bits;
+}
+
+/* BigInt of 64 bits (NumericToRawBytes and RawBytesToNumeric of BigInt64 and BigUint64, 25.1.3.13,
+ * 25.1.3.16): ToBigInt64 and ToBigUint64 (7.1.15, 7.1.16) keep a BigInt's low 64 bits in two's
+ * complement; a read makes a BigInt of them, signed or not. */
+static bool ta_bigint_bits_of(ta_tinyscript_executor *state, ta_binary64 value, uint64_t *bits)
+{
+    if (!ta_to_bigint(state, value)) return false;
+    const ta_bigint *integer = ta_bigint_at(state, ta_pop(state));
+    if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint64_t magnitude = (integer->count ? integer->limbs[0] : 0) | (integer->count > 1 ? (uint64_t)integer->limbs[1] << 32 : 0);
+    *bits = integer->negative ? 0 - magnitude : magnitude;
+    return true;
+}
+
+/* A BigInt of the 64 bits, read as two's complement for BigInt64, pushed. */
+static bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type)
+{
+    bool negative = type == TA_ELEMENT_BIGINT64 && bits >> 63;
+    uint64_t magnitude = negative ? 0 - bits : bits;
+    uint8_t bytes[8];
+    for (size_t index = 0; index < 8; ++index) bytes[7 - index] = (uint8_t)(magnitude >> (8 * index));
+    ta_bigint *integer = ta_bigint_decode(ta_heap_arena(state), (ta_bytes){bytes, 8}, TA_BIGINT_MAGNITUDE);
+    if (integer && integer->count) integer->negative = negative;
+    if (!ta_managed_store(state, integer)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
 }
 
 /* A value converted by ToNumber and stored as an element. */
@@ -1064,8 +1092,7 @@ bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_ca
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
-/* Each get and set method's element type, and whether it stores; the BigInt accessors are not
- * built (-1). */
+/* Each get and set method's element type, and whether it stores. */
 static int ta_view_access(uint32_t id, bool *store)
 {
     static const struct { uint16_t id; int8_t type; } access[] = {
@@ -1078,6 +1105,8 @@ static int ta_view_access(uint32_t id, bool *store)
         {TA_NATIVE_PROTO_DATAVIEW_SETINT16, TA_ELEMENT_INT16}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT16, TA_ELEMENT_UINT16},
         {TA_NATIVE_PROTO_DATAVIEW_SETINT32, TA_ELEMENT_INT32}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT32, TA_ELEMENT_UINT32},
         {TA_NATIVE_PROTO_DATAVIEW_SETFLOAT32, TA_ELEMENT_FLOAT32}, {TA_NATIVE_PROTO_DATAVIEW_SETFLOAT64, TA_ELEMENT_FLOAT64},
+        {TA_NATIVE_PROTO_DATAVIEW_GETBIGINT64, TA_ELEMENT_BIGINT64}, {TA_NATIVE_PROTO_DATAVIEW_GETBIGUINT64, TA_ELEMENT_BIGUINT64},
+        {TA_NATIVE_PROTO_DATAVIEW_SETBIGINT64, TA_ELEMENT_BIGINT64}, {TA_NATIVE_PROTO_DATAVIEW_SETBIGUINT64, TA_ELEMENT_BIGUINT64},
     };
     *store = id >= TA_NATIVE_PROTO_DATAVIEW_SETINT8;
     for (size_t index = 0; index < sizeof access / sizeof access[0]; ++index)
@@ -1105,13 +1134,15 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
 {
     bool store;
     int type = ta_view_access(call->id, &store);
-    if (type < 0) return ta_unsupported(state, "DataView's BigInt accessors (not built yet)");
+    if (type < 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
     double index, number = 0;
-    bool little;
+    uint64_t bits = 0;
+    bool little, big = type == TA_ELEMENT_BIGINT64 || type == TA_ELEMENT_BIGUINT64;
     if (!ta_index_of(state, args.count ? args.values[0] : undefined, &index)) return false;
-    if (store && !ta_number_of(state, args.count > 1 ? args.values[1] : undefined, &number)) return false;
+    ta_binary64 value = args.count > 1 ? args.values[1] : undefined;
+    if (store && !(big ? ta_bigint_bits_of(state, value, &bits) : ta_number_of(state, value, &number))) return false;
     unsigned order = store ? 2 : 1;
     if (!ta_truth_of(state, args.count > order ? args.values[order] : undefined, &little)) return false;
     const ta_data_view_box *view = ta_data_view_at(state, call->receiver);
@@ -1123,11 +1154,13 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
         view->offset + (size_t)index;
     uint8_t element[8];
     if (store) {
-        ta_element_store(element, (uint8_t)type, number);
+        if (big) for (size_t byte = 0; byte < 8; ++byte) element[byte] = (uint8_t)(bits >> (8 * byte));
+        else ta_element_store(element, (uint8_t)type, number);
         for (size_t byte = 0; byte < size; ++byte) at[byte] = element[little ? byte : size - 1 - byte];
         return ta_push_slot(state, undefined);
     }
     for (size_t byte = 0; byte < size; ++byte) element[byte] = at[little ? byte : size - 1 - byte];
+    if (big) return ta_push_bigint_bits(state, ta_element_bits(element, 8), (uint8_t)type);
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_element_number(element, (uint8_t)type)));
 }
 

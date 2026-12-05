@@ -205,16 +205,18 @@ typedef struct {
 
 /* A typed array's element type (ECMA-262 23.2, Table 71), kept in its ta_byte_box; Uint8 is 0, so a
  * box made before the others existed reads as a Uint8Array. Elements are stored little-endian.
- * BigInt64 and BigUint64 are not built: an element read gives a Number and cannot allocate. */
+ * BigInt64 and BigUint64 hold BigInts: DataView reads and writes them; no typed array has them yet,
+ * since an element read gives a Number and cannot allocate. */
 enum {
     TA_ELEMENT_UINT8, TA_ELEMENT_INT8, TA_ELEMENT_UINT8CLAMPED, TA_ELEMENT_INT16, TA_ELEMENT_UINT16,
-    TA_ELEMENT_INT32, TA_ELEMENT_UINT32, TA_ELEMENT_FLOAT32, TA_ELEMENT_FLOAT64, TA_ELEMENT_FLOAT16, TA_ELEMENT_COUNT
+    TA_ELEMENT_INT32, TA_ELEMENT_UINT32, TA_ELEMENT_FLOAT32, TA_ELEMENT_FLOAT64, TA_ELEMENT_FLOAT16,
+    TA_ELEMENT_BIGINT64, TA_ELEMENT_BIGUINT64, TA_ELEMENT_COUNT
 };
 
 /* The bytes of one element of the type. */
 static inline size_t ta_element_size(uint8_t type)
 {
-    static const uint8_t sizes[TA_ELEMENT_COUNT] = {1, 1, 1, 2, 2, 4, 4, 4, 8, 2};
+    static const uint8_t sizes[TA_ELEMENT_COUNT] = {1, 1, 1, 2, 2, 4, 4, 4, 8, 2, 8, 8};
     return sizes[type];
 }
 
@@ -713,6 +715,9 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_same_value(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right);
 bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
 bool ta_to_numeric(ta_tinyscript_executor *state, ta_binary64 *value);
+/* ToBigInt (7.1.13): the BigInt of a value, pushed; a TypeError for a Number, which the BigInt
+ * constructor converts (TA_INTRINSIC_VALUE_TO_BIGINT accepts one). */
+bool ta_to_bigint(ta_tinyscript_executor *state, ta_binary64 value);
 
 /* Built-ins: each module's block is its own. */
 

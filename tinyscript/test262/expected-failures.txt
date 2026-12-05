@@ -740,7 +740,7 @@ built-ins/BigInt/wrapper-object-ordinary-toprimitive.js
 # built-ins/Boolean: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
 built-ins/Boolean/proto-from-ctor-realm.js
 
-# built-ins/DataView: 148 failing (runtime-error 148); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/DataView: 114 failing (runtime-error 114); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/DataView/custom-proto-access-detaches-buffer.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-length.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-offset.js
@@ -753,38 +753,16 @@ built-ins/DataView/prototype/byteLength/resizable-array-buffer-auto.js
 built-ins/DataView/prototype/byteLength/resizable-array-buffer-fixed.js
 built-ins/DataView/prototype/byteOffset/resizable-array-buffer-auto.js
 built-ins/DataView/prototype/byteOffset/resizable-array-buffer-fixed.js
-built-ins/DataView/prototype/getBigInt64/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getBigInt64/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getBigInt64/detached-buffer.js
-built-ins/DataView/prototype/getBigInt64/index-is-out-of-range.js
-built-ins/DataView/prototype/getBigInt64/negative-byteoffset-throws.js
 built-ins/DataView/prototype/getBigInt64/resizable-buffer.js
-built-ins/DataView/prototype/getBigInt64/return-abrupt-from-tonumber-byteoffset-symbol.js
 built-ins/DataView/prototype/getBigInt64/return-abrupt-from-tonumber-byteoffset.js
-built-ins/DataView/prototype/getBigInt64/return-value-clean-arraybuffer.js
-built-ins/DataView/prototype/getBigInt64/return-values-custom-offset.js
-built-ins/DataView/prototype/getBigInt64/return-values.js
-built-ins/DataView/prototype/getBigInt64/to-boolean-littleendian.js
 built-ins/DataView/prototype/getBigInt64/toindex-byteoffset-errors.js
 built-ins/DataView/prototype/getBigInt64/toindex-byteoffset-toprimitive.js
 built-ins/DataView/prototype/getBigInt64/toindex-byteoffset-wrapped-values.js
-built-ins/DataView/prototype/getBigInt64/toindex-byteoffset.js
-built-ins/DataView/prototype/getBigUint64/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getBigUint64/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getBigUint64/detached-buffer.js
-built-ins/DataView/prototype/getBigUint64/index-is-out-of-range.js
-built-ins/DataView/prototype/getBigUint64/negative-byteoffset-throws.js
 built-ins/DataView/prototype/getBigUint64/resizable-buffer.js
-built-ins/DataView/prototype/getBigUint64/return-abrupt-from-tonumber-byteoffset-symbol.js
 built-ins/DataView/prototype/getBigUint64/return-abrupt-from-tonumber-byteoffset.js
-built-ins/DataView/prototype/getBigUint64/return-value-clean-arraybuffer.js
-built-ins/DataView/prototype/getBigUint64/return-values-custom-offset.js
-built-ins/DataView/prototype/getBigUint64/return-values.js
-built-ins/DataView/prototype/getBigUint64/to-boolean-littleendian.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-errors.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-toprimitive.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-wrapped-values.js
-built-ins/DataView/prototype/getBigUint64/toindex-byteoffset.js
 built-ins/DataView/prototype/getFloat16/resizable-buffer.js
 built-ins/DataView/prototype/getFloat16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getFloat16/toindex-byteoffset.js
@@ -813,22 +791,10 @@ built-ins/DataView/prototype/getUint8/resizable-buffer.js
 built-ins/DataView/prototype/getUint8/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getUint8/toindex-byteoffset.js
 built-ins/DataView/prototype/setBigInt64/detached-buffer-after-bigint-value.js
-built-ins/DataView/prototype/setBigInt64/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setBigInt64/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setBigInt64/detached-buffer.js
-built-ins/DataView/prototype/setBigInt64/index-check-before-value-conversion.js
-built-ins/DataView/prototype/setBigInt64/index-is-out-of-range.js
-built-ins/DataView/prototype/setBigInt64/negative-byteoffset-throws.js
-built-ins/DataView/prototype/setBigInt64/no-value-arg.js
 built-ins/DataView/prototype/setBigInt64/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setBigInt64/resizable-buffer.js
-built-ins/DataView/prototype/setBigInt64/return-abrupt-from-tobigint-value-symbol.js
 built-ins/DataView/prototype/setBigInt64/return-abrupt-from-tobigint-value.js
-built-ins/DataView/prototype/setBigInt64/return-abrupt-from-tonumber-byteoffset-symbol.js
 built-ins/DataView/prototype/setBigInt64/return-abrupt-from-tonumber-byteoffset.js
-built-ins/DataView/prototype/setBigInt64/set-values-little-endian-order.js
-built-ins/DataView/prototype/setBigInt64/set-values-return-undefined.js
-built-ins/DataView/prototype/setBigInt64/to-boolean-littleendian.js
 built-ins/DataView/prototype/setBigInt64/toindex-byteoffset.js
 built-ins/DataView/prototype/setBigUint64/resizable-buffer.js
 built-ins/DataView/prototype/setFloat16/detached-buffer-after-number-value.js

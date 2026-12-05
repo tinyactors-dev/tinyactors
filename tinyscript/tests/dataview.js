@@ -43,6 +43,17 @@ export function main() {
   if (view.getInt16(2, 1) !== view.getInt16(2, true) || view.getInt16(2, "") !== view.getInt16(2)) return 12;
   view.setFloat16(14, -2.5);
   if (view.getUint16(14) !== 0xc100 || view.getFloat16(14) !== -2.5 || view.getFloat16(14, true) !== new Float16Array(buffer, 14, 1)[0]) return 14;
+  // The BigInt accessors: ToBigInt, then the low 64 bits in two's complement.
+  const wide = new DataView(new ArrayBuffer(16));
+  wide.setBigInt64(0, -2n);
+  if (wide.getBigInt64(0) !== -2n || wide.getBigUint64(0) !== 2n ** 64n - 2n || wide.getUint8(0) !== 255) return 15;
+  wide.setBigUint64(8, 2n ** 64n + 5n, true);
+  if (wide.getBigUint64(8, true) !== 5n || wide.getBigInt64(8) !== 5n << 56n) return 16;
+  wide.setBigInt64(0, "12");
+  let refused = "";
+  try { wide.setBigInt64(0, 1); } catch (error) { refused += error.name; }
+  try { wide.getBigInt64(9); } catch (error) { refused += error.name; }
+  if (wide.getBigInt64(0) !== 12n || refused !== "TypeErrorRangeError") return 17;
   // A subclass.
   class Reader extends DataView {
     first() { return this.getUint8(0); }

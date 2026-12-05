@@ -637,6 +637,13 @@ bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
 }
 
 /* ToNumeric preserves a BigInt after ToPrimitive. Coerce in source order. */
+bool ta_to_bigint(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) == TA_RECORD && !ta_record_primitive(state, &value, TA_HINT_NUMBER)) return ta_primitive_refused(state);
+    if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_numeric_type_error(state, value, "Cannot convert a Number to a BigInt");
+    return ta_push_slot(state, value) && ta_value_convert(state, TA_INTRINSIC_VALUE_TO_BIGINT);
+}
+
 bool ta_to_numeric(ta_tinyscript_executor *state, ta_binary64 *value)
 {
     if (ta_tag_kind(value->bits) == TA_RECORD &&
