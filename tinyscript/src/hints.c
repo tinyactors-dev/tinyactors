@@ -100,6 +100,12 @@ static uint8_t ta_type_head(ta_type_reading *reading, const ta_syntax_node *prim
         for (size_t at = 0; at < sizeof words / sizeof words[0]; ++at)
             if (ta_type_word(reading, &head, words[at].name)) return words[at].kind;
     }
+    /* std.typescript reads bigint (and undefined) as a type name: the predefined type, unless a
+     * declaration of the source names it. */
+    if (symbol == TA_GRAMMAR_type_identifier &&
+        !ta_type_name_lookup(reading->tree->facts, ta_node_text(reading->tree, &head), ta_node_start(&head)))
+        for (size_t at = 0; at < sizeof words / sizeof words[0]; ++at)
+            if (ta_type_word(reading, &head, words[at].name)) return words[at].kind;
     if (symbol == TA_GRAMMAR_type_identifier) return ta_named_type(reading, &head, NULL);
     if (symbol == TA_GRAMMAR_generic_type) {
         ta_syntax_node name = head, arguments = head;
