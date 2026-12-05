@@ -87,3 +87,9 @@ export function trapping(seed: number): number {
     named();
     return seed;
 }
+
+// Past the end of the literal range (the test moves the cache's next base there), a compile is refused.
+export function spent(seed: number): number {
+    compile("", "return 'range spent';");
+    return seed;
+}

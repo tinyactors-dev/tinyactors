@@ -1,5 +1,6 @@
 #include "tinyscript.h"
 #include "wire.h"
+#include "runtime.h" /* runtime_compiler moves a linked cache past the end of its literal range. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1107,10 +1108,27 @@ static int runtime_compiler(regions memory)
         passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
             "closing the executor gives back its compile cache");
     }
-    /* Without compile_cache_bytes an executor compiles nothing at run time. */
-    ta_tinyscript_executor *plain;
+    /* A cache whose next base passed its range's end (an image with no data at the end would put it
+     * 8 past) refuses every compile; a compile there must not wrap the room left. Reaching the end
+     * in a test would take some 500 MB of compiled literals, so the test moves it. */
+    ta_tinyscript_executor *spent;
+    heap_count spent_count = {0};
     ta_tinyscript_invocation *realm = NULL;
     ta_tinyscript_outcome out;
+    passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&spent_count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &spent) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = spent, .module = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, "make", 0, &out) == TA_TINYSCRIPT_DONE, "an executor whose literal range is spent");
+    if (passed) spent->linked->next_base = TA_LINKED_RANGE_END + 8;
+    passed = passed && check(run_to_end(realm, "spent", 0, &out) == TA_TINYSCRIPT_UNSUPPORTED,
+        "a compile past the end of the literal range is UNSUPPORTED");
+    if (realm) ta_tinyscript_close_realm(realm);
+    if (passed) ta_tinyscript_close_executor(spent);
+    realm = NULL;
+    /* Without compile_cache_bytes an executor compiles nothing at run time. */
+    ta_tinyscript_executor *plain;
     passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = plain, .module = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
