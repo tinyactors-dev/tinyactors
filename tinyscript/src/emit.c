@@ -312,7 +312,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     if (image->families != TA_FAMILY_ALL) { /* d-intrinsic-families: the families the program can reach. */
         ta_name(&body, ta_text("tinyscript.intrinsics"));
-        ta_write_byte(&body, 2);
+        ta_write_byte(&body, TA_FAMILIES_VERSION);
         ta_write_unsigned(&body, image->families);
         ta_section(&module, 0, &body);
     }

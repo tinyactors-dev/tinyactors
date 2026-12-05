@@ -210,9 +210,12 @@ typedef struct ta_literal_site {
  * RegExp. */
 /* The families of intrinsics an image builds only when its program can reach them, as the bits of
  * tinyscript.intrinsics (d-intrinsic-families): typed (ArrayBuffer, DataView, %TypedArray%, the typed
- * arrays, TextEncoder and TextDecoder), proxy (Proxy) and collections (Map, Set, WeakMap, WeakSet and
- * WeakRef; since the section's version 2). */
-enum { TA_FAMILY_TYPED = 1u, TA_FAMILY_PROXY = 2u, TA_FAMILY_COLLECTIONS = 4u, TA_FAMILY_ALL = 7u };
+ * arrays, TextEncoder and TextDecoder), proxy (Proxy), collections (Map, Set, WeakMap, WeakSet and
+ * WeakRef; since the section's version 2) and date (Date; since version 3). TA_FAMILIES_KNOWN[v] is
+ * the bits version v knows: an image of an older version builds the families it could not name. */
+enum { TA_FAMILY_TYPED = 1u, TA_FAMILY_PROXY = 2u, TA_FAMILY_COLLECTIONS = 4u, TA_FAMILY_DATE = 8u, TA_FAMILY_ALL = 15u,
+       TA_FAMILIES_VERSION = 3 };
+static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15u};
 
 typedef struct {
     ta_ts_declaration *type_names;
