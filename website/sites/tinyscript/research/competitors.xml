@@ -517,6 +517,7 @@
   </competitor>
   <competitor id="isolates" href="https://v8.dev" kind="jit-engine">
     <name>V8 isolates</name>
+    <logo file="logos/isolates.svg" href="https://v8.dev/_img/v8.svg" alt="V8 logo">Official V8 JavaScript engine logo from v8.dev (_img/v8.svg).</logo>
     <maker>Google (V8); used by Cloudflare Workers (workerd) and isolated-vm</maker>
     <licence>BSD-3-Clause (V8); Apache-2.0 (workerd); ISC (isolated-vm)</licence>
     <maturity>V8 is production software in Chrome, Node.js and workerd. isolated-vm (v7.0.2) is explicitly in maintenance mode; Deno Deploy moved from isolate pools to Linux microVMs and sunsets in April 2027.</maturity>
