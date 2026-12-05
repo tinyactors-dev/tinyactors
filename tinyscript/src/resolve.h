@@ -122,15 +122,21 @@ typedef struct {
 /* Shape sources (d-shape-facts). */
 typedef enum { TA_SHAPE_TYPE, TA_SHAPE_LITERAL, TA_SHAPE_HOST, TA_SHAPE_CONSTRUCTOR } ta_shape_kind;
 
+/* A shape: its source, a type's or a literal's node (start and symbol; 0 for a host layout), and
+ * the shape asked for a field this one does not list: a binding's literal falls back to its
+ * annotation, a host layout to the parameter's annotation. The table is in no order: an entry is
+ * named by its one-based index. */
 typedef struct {
-    uint32_t start; /* The type's or the literal's node. */
+    uint32_t start;
     uint16_t symbol;
     uint8_t kind;
+    uint32_t fallback; /* One-based entry of shapes, or 0. */
     const ta_tinyscript_record_layout *host;
 } ta_resolved_shape;
 
 /* A member read or write by name whose receiver has a shape: the property's start, its ordinal
- * in the shape, and the shape of the field's value for the next member of the chain. */
+ * in the shape (below TA_LITERAL_FIELDS), and the shape of the field's value for the next member
+ * of the chain. Only a member whose name the shape lists has an entry, in document order. */
 typedef struct {
     uint32_t start;
     uint32_t ordinal;
