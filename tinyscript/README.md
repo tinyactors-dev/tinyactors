@@ -480,7 +480,7 @@ the plan, so update both in one commit):
 | p0-memory | done (8b6964b0) | Bytes per session beside QuickJS |
 | p0-corpus-real | todo | The real-code gate's inputs in the corpus |
 | p0-split-builtins | todo | Each built-in in files of its own |
-| p0-process | todo | Agents land from private workspaces with one tool |
+| p0-process | done (795a0e5c) | Agents land from private workspaces with one tool |
 | p1-sessions-spike | done (9f3bdc94) | What a session needs, measured before the heap is frozen |
 | p1-split | done (6f740f40) | The compiler and interpreter in reviewable modules |
 | p1-heap-api | done (21be0935) | A frozen internal heap and object interface |
