@@ -164,7 +164,7 @@
       </group>
     </group>
     <link to="glossary">Glossary</link>
-    <link to="playground">Playground</link>
+    <link to="playground">Playground</link><s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compatibility">Compatibility</s:link>
     <group label="Compare">
       <link to="compare">All engines</link>
       <link to="compare-djs">djs</link>
@@ -262,5 +262,5 @@
 
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="544f093687d2184ac7343800642202fddf9d6c44" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="0224cd436ad37fc01d3f9e9fbe73d59aa164df80" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

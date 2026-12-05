@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="0224cd436ad37fc01d3f9e9fbe73d59aa164df80" shard-count="437" index-sha256="b34c626ec872a19d">
+  <summary total="52338" pass="35163" fail="5141" skip="12034" planned="8040" stage3="787" out-of-scope="3207"/>
+  <engines>
+    <engine id="tinyscript" name="tinyscript" version="0224cd43" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
+    <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
+    <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>
+  </engines>
+  <skips>
+    <skip selector-kind="flag" selector="noStrict" reason="out-of-scope" cause="out-of-scope:noStrict" count="2532">Strict mode only: a sloppy behaviour exists only as an SCXML exception.</skip>
+    <skip selector-kind="flag" selector="raw" reason="out-of-scope" cause="out-of-scope:raw" count="32">A raw test runs without the "use strict" directive and the harness; Tinyscript runs strict code only.</skip>
+    <skip selector-kind="flag" selector="CanBlockIsTrue" reason="out-of-scope" cause="out-of-scope:CanBlockIsTrue" count="7">Blocks the main agent (Atomics.wait); one thread per session by design.</skip>
+    <skip selector-kind="feature" selector="IsHTMLDDA" reason="out-of-scope" cause="out-of-scope:IsHTMLDDA" count="35">document.all's [[IsHTMLDDA]] is a browser host hook Tinyscript does not provide.</skip>
+    <skip selector-kind="include" selector="atomicsHelper.js" reason="out-of-scope" cause="out-of-scope:atomicsHelper.js" count="112">$262.agent: workers sharing memory; one thread per session by design.</skip>
+    <skip selector-kind="feature" selector="SharedArrayBuffer" reason="out-of-scope" cause="out-of-scope:SharedArrayBuffer" count="345">Shared memory between agents; one thread per session by design.</skip>
+    <skip selector-kind="feature" selector="Atomics" reason="out-of-scope" cause="out-of-scope:Atomics" count="139">Operations on shared memory between agents; one thread per session by design.</skip>
+    <skip selector-kind="path" selector="built-ins/SharedArrayBuffer" reason="out-of-scope" cause="out-of-scope:built-ins/SharedArrayBuffer" count="0">Shared memory between agents; one thread per session by design.</skip>
+    <skip selector-kind="path" selector="built-ins/Atomics" reason="out-of-scope" cause="out-of-scope:built-ins/Atomics" count="5">Operations on shared memory between agents; one thread per session by design.</skip>
+    <skip selector-kind="feature" selector="Temporal" reason="planned" cause="planned:p4-temporal" packet="p4-temporal" count="6756">Temporal, on the clock effect and host-supplied time-zone data.</skip>
+    <skip selector-kind="path" selector="built-ins/Temporal" reason="planned" cause="planned:p4-temporal" packet="p4-temporal" count="0">Temporal, on the clock effect and host-supplied time-zone data.</skip>
+    <skip selector-kind="path" selector="intl402" reason="planned" cause="planned:p4-intl" packet="p4-intl" count="1284">ECMA-402 Intl, an intrinsic family with host-supplied locale data.</skip>
+    <skip selector-kind="feature" selector="Intl.Era-monthcode" reason="stage-3" cause="stage-3:Intl.Era-monthcode" count="0">Intl era and monthCode for Temporal calendars.</skip>
+    <skip selector-kind="feature" selector="Intl.Locale-info" reason="stage-3" cause="stage-3:Intl.Locale-info" count="0">Intl.Locale info getters.</skip>
+    <skip selector-kind="feature" selector="Intl.NumberFormat-v3" reason="stage-3" cause="stage-3:Intl.NumberFormat-v3" count="0">Intl.NumberFormat v3.</skip>
+    <skip selector-kind="feature" selector="legacy-regexp" reason="stage-3" cause="stage-3:legacy-regexp" count="26">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
+    <skip selector-kind="feature" selector="ShadowRealm" reason="stage-3" cause="stage-3:ShadowRealm" count="64">ShadowRealm.</skip>
+    <skip selector-kind="feature" selector="decorators" reason="stage-3" cause="stage-3:decorators" count="18">Decorators and auto-accessors.</skip>
+    <skip selector-kind="feature" selector="source-phase-imports" reason="stage-3" cause="stage-3:source-phase-imports" count="233">import source and import.source().</skip>
+    <skip selector-kind="feature" selector="source-phase-imports-module-source" reason="stage-3" cause="stage-3:source-phase-imports-module-source" count="0">test262's module-source specifier for source phase imports.</skip>
+    <skip selector-kind="feature" selector="import-defer" reason="stage-3" cause="stage-3:import-defer" count="240">import defer and import.defer().</skip>
+    <skip selector-kind="feature" selector="export-defer" reason="stage-3" cause="stage-3:export-defer" count="0">Deferred re-exports.</skip>
+    <skip selector-kind="feature" selector="import-text" reason="stage-3" cause="stage-3:import-text" count="6">Importing a file as text.</skip>
+    <skip selector-kind="feature" selector="immutable-arraybuffer" reason="stage-3" cause="stage-3:immutable-arraybuffer" count="58">Immutable ArrayBuffer.</skip>
+    <skip selector-kind="feature" selector="import-bytes" reason="stage-3" cause="stage-3:import-bytes" count="0">Importing a file as bytes.</skip>
+    <skip selector-kind="feature" selector="await-dictionary" reason="stage-3" cause="stage-3:await-dictionary" count="89">Promise.allKeyed and Promise.allSettledKeyed.</skip>
+    <skip selector-kind="feature" selector="error-stack-accessor" reason="stage-3" cause="stage-3:error-stack-accessor" count="35">Error.prototype.stack as an accessor.</skip>
+    <skip selector-kind="feature" selector="Iterator.prototype.join" reason="stage-3" cause="stage-3:Iterator.prototype.join" count="18">Iterator.prototype.join.</skip>
+  </skips>
+</compatibility>

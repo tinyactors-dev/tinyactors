@@ -153,11 +153,11 @@ export const engines = [
       return {
         async run(source, { runs, deadline }) {
           const encoded = encoder.encode(moduleSource(source));
-          const compiled = writeAndCall(encoded, (ptr, len) => ex.tinyscript_compile(ptr, len));
+          const compiled = writeAndCall(encoded, (ptr, len) => ex.tinyscript_compile(ptr, len, 0));
           if (compiled !== TS_OK) throw new Error(readOutputText() || `compilation failed (status ${compiled})`);
           try {
             return await timed(runs, () => {
-              const started = ex.tinyscript_start();
+              const started = ex.tinyscript_start(0);
               if (started !== TS_OK) throw new Error(readOutputText() || `call failed (status ${started})`);
               const until = performance.now() + deadline;
               for (;;) {

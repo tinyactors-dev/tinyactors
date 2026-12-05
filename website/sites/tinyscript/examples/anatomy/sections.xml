@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run images from tinyscript's C at the pinned commit: do not edit. -->
-<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="544f093687d2184ac7343800642202fddf9d6c44">
-  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit 544f0936 with tree-sitter</about>
+<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="0224cd436ad37fc01d3f9e9fbe73d59aa164df80">
+  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit 0224cd43 with tree-sitter</about>
   <image file="checkout.wasm" source="website/sites/tinyscript/examples/anatomy/checkout"/>
   <image file="bigint.wasm" source="tinyscript/examples/bigint"/>
   <image file="deadline.wasm" source="tinyscript/bench/deadline.js"/>
   <section name="header" kind="always" detail="\0asm, version 1">
     <holds>The magic bytes and version 1: every image is a standard WebAssembly module.</holds>
     <code role="write" file="src/emit.c" line="258" function="ta_emit">    ta_write(&amp;module, (ta_bytes){header, sizeof header});</code>
-    <code role="read" file="src/wasm.c" line="927" function="ta_decode_module">    static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    <code role="read" file="src/wasm.c" line="928" function="ta_decode_module">    static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     if (!ta_equal(ta_slice(input, sizeof header), (ta_bytes){header, sizeof header})) return false;
     uint8_t last_section = 0;
     bool code = false;</code>
@@ -37,7 +37,7 @@
         ta_write(body, (ta_bytes){fn-&gt;parameter_types, fn-&gt;parameter_count});
     }
 }</code>
-    <code role="read" file="src/wasm.c" line="848" function="ta_custom_section">    /* Every tinyscript.* section is required knowledge (d-image-sections): one this runtime does
+    <code role="read" file="src/wasm.c" line="849" function="ta_custom_section">    /* Every tinyscript.* section is required knowledge (d-image-sections): one this runtime does
      * not know refuses the image, named in the diagnostic. */
     static const char prefix[] = "tinyscript.";
     bool ours = name.length &gt;= sizeof prefix - 1 &amp;&amp; ta_equal((ta_bytes){name.data, sizeof prefix - 1}, ta_text(prefix));
@@ -57,7 +57,7 @@
     module-&gt;explicit_abi = true;
     module-&gt;input_memory = input != 0;
     return true;</code>
-    <code role="use" file="src/interpreter.c" line="726" function="ta_image_byte">static uint8_t ta_image_byte(const ta_tinyscript_executor *state, uint64_t address)
+    <code role="use" file="src/interpreter.c" line="744" function="ta_image_byte">static uint8_t ta_image_byte(const ta_tinyscript_executor *state, uint64_t address)
 {
     const ta_tinyscript_module *module = state-&gt;module;
     if (address &lt; module-&gt;data.length) return module-&gt;data.data[address];
@@ -92,15 +92,15 @@
     }
     return !records.failed &amp;&amp; records.position == records.bytes.length;
 }</code>
-    <code role="use" file="src/prepare.c" line="540" function="ta_finish_abi">    if (module-&gt;explicit_abi) {
+    <code role="use" file="src/prepare.c" line="543" function="ta_finish_abi">    if (module-&gt;explicit_abi) {
         if (module-&gt;abi_records.length != 0 &amp;&amp; !ta_bind_abi_records(module)) return false;
         module-&gt;scalar_abi = true;
         return !module-&gt;input_memory || (module-&gt;memory_exported &amp;&amp; module-&gt;pages == 2 &amp;&amp;
                                          module-&gt;data.length &lt;= TA_INPUT_ADDRESS);
     }</code>
-    <code role="use" file="src/prepare.c" line="553" function="ta_finish_abi">    module-&gt;input_memory = module-&gt;memory_exported &amp;&amp; module-&gt;pages == 2 &amp;&amp; module-&gt;data.length &lt;= TA_INPUT_ADDRESS;</code>
-    <code role="use" file="src/realm.c" line="519" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
-    <code role="use" file="src/realm.c" line="524" function="ta_open_state">    if (module-&gt;memory_writable) {
+    <code role="use" file="src/prepare.c" line="556" function="ta_finish_abi">    module-&gt;input_memory = module-&gt;memory_exported &amp;&amp; module-&gt;pages == 2 &amp;&amp; module-&gt;data.length &lt;= TA_INPUT_ADDRESS;</code>
+    <code role="use" file="src/realm.c" line="524" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
+    <code role="use" file="src/realm.c" line="529" function="ta_open_state">    if (module-&gt;memory_writable) {
         for (uint32_t i = 0; i &lt; module-&gt;segment_count; ++i)
             ta_linear_copy(state, module-&gt;segments[i].offset, module-&gt;segments[i].bytes);
         if (module-&gt;input_memory) {
@@ -110,7 +110,7 @@
             ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state-&gt;input);
         }
     }</code>
-    <code role="use" file="src/realm.c" line="572" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
+    <code role="use" file="src/realm.c" line="578" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
                                               ta_tinyscript_invocation **realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
@@ -119,13 +119,13 @@
         return TA_TINYSCRIPT_INVALID;
     if (!request-&gt;module-&gt;explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
     ta_buffer workspace = request-&gt;workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, realm) :
+    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
         ta_open_state(request, (ta_session_setup){.executor = request-&gt;executor,
             .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
     if (status == TA_TINYSCRIPT_OK) ++request-&gt;executor-&gt;realms;
     return status;
 }</code>
-    <code role="use" file="src/realm.c" line="875" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
+    <code role="use" file="src/realm.c" line="884" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
     ta_heap_safe_point(realm);
     if (!ta_between_calls(realm) || !request || (request-&gt;argument_count &amp;&amp; !request-&gt;slots))
@@ -180,13 +180,13 @@
         module-&gt;array_visitor = index + 1;
         return !section-&gt;failed &amp;&amp; section-&gt;position == section-&gt;bytes.length;
     }</code>
-    <code role="use" file="src/linked.c" line="773" function="ta_linked_instance_for">        module-&gt;array_visitor = code-&gt;array_visitor;</code>
-    <code role="use" file="src/linked.c" line="774" function="ta_linked_instance_for">        module-&gt;array_visitor_version = code-&gt;array_visitor_version;</code>
-    <code role="use" file="src/native.c" line="551" function="ta_call_native">        const ta_prepared_function *wide = state-&gt;module-&gt;array_visitor ?
+    <code role="use" file="src/linked.c" line="839" function="ta_linked_instance_for">        module-&gt;array_visitor = code-&gt;array_visitor;</code>
+    <code role="use" file="src/linked.c" line="840" function="ta_linked_instance_for">        module-&gt;array_visitor_version = code-&gt;array_visitor_version;</code>
+    <code role="use" file="src/native.c" line="652" function="ta_call_native">        const ta_prepared_function *wide = state-&gt;module-&gt;array_visitor ?
             &amp;state-&gt;module-&gt;functions[state-&gt;module-&gt;array_visitor - 1] : NULL;</code>
-    <code role="use" file="src/native.c" line="577" function="ta_call_native">        if (!state-&gt;module-&gt;array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);</code>
-    <code role="use" file="src/native.c" line="586" function="ta_call_native">        const ta_prepared_function *visitor = &amp;state-&gt;module-&gt;functions[state-&gt;module-&gt;array_visitor - 1];</code>
-    <code role="use" file="src/prepare.c" line="493" function="ta_finish_abi">    if (module-&gt;array_visitor) {
+    <code role="use" file="src/native.c" line="678" function="ta_call_native">        if (!state-&gt;module-&gt;array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);</code>
+    <code role="use" file="src/native.c" line="687" function="ta_call_native">        const ta_prepared_function *visitor = &amp;state-&gt;module-&gt;functions[state-&gt;module-&gt;array_visitor - 1];</code>
+    <code role="use" file="src/prepare.c" line="496" function="ta_finish_abi">    if (module-&gt;array_visitor) {
         uint32_t i = module-&gt;array_visitor - 1;
         if (i &lt; module-&gt;import_count || i &gt;= module-&gt;function_count) return false;
         const ta_type *signature = module-&gt;functions[i].type;
@@ -229,9 +229,9 @@
     }
     return NULL;
 }</code>
-    <code role="use" file="src/linked.c" line="771" function="ta_linked_instance_for">        module-&gt;promise_driver = code-&gt;promise_driver;</code>
-    <code role="use" file="src/linked.c" line="772" function="ta_linked_instance_for">        module-&gt;async_generator_driver = code-&gt;async_generator_driver;</code>
-    <code role="use" file="src/prepare.c" line="502" function="ta_finish_abi">    for (unsigned driver = 0; driver &lt; 2; ++driver) { /* (list, callback, option) -&gt; value, all three dynamic. */
+    <code role="use" file="src/linked.c" line="837" function="ta_linked_instance_for">        module-&gt;promise_driver = code-&gt;promise_driver;</code>
+    <code role="use" file="src/linked.c" line="838" function="ta_linked_instance_for">        module-&gt;async_generator_driver = code-&gt;async_generator_driver;</code>
+    <code role="use" file="src/prepare.c" line="505" function="ta_finish_abi">    for (unsigned driver = 0; driver &lt; 2; ++driver) { /* (list, callback, option) -&gt; value, all three dynamic. */
         uint32_t i = driver ? module-&gt;async_generator_driver : module-&gt;promise_driver;
         if (!i--) continue;
         if (i &lt; module-&gt;import_count || i &gt;= module-&gt;function_count) return false;
@@ -294,11 +294,11 @@
         }
         return !section-&gt;failed &amp;&amp; module-&gt;dispatch &amp;&amp; section-&gt;position == section-&gt;bytes.length;
     }</code>
-    <code role="use" file="src/linked.c" line="765" function="ta_linked_instance_for">        module-&gt;dispatch = code-&gt;dispatch;</code>
-    <code role="use" file="src/linked.c" line="766" function="ta_linked_instance_for">        module-&gt;definition_driver = code-&gt;definition_driver;</code>
-    <code role="use" file="src/linked.c" line="767" function="ta_linked_instance_for">        module-&gt;own_value_driver = code-&gt;own_value_driver;</code>
-    <code role="use" file="src/linked.c" line="768" function="ta_linked_instance_for">        module-&gt;iterable_driver = code-&gt;iterable_driver;</code>
-    <code role="use" file="src/native.c" line="646" function="ta_call_native">    if (!construct &amp;&amp; state-&gt;hot.has_guest_accessors &amp;&amp; state-&gt;module-&gt;definition_driver &amp;&amp;
+    <code role="use" file="src/linked.c" line="831" function="ta_linked_instance_for">        module-&gt;dispatch = code-&gt;dispatch;</code>
+    <code role="use" file="src/linked.c" line="832" function="ta_linked_instance_for">        module-&gt;definition_driver = code-&gt;definition_driver;</code>
+    <code role="use" file="src/linked.c" line="833" function="ta_linked_instance_for">        module-&gt;own_value_driver = code-&gt;own_value_driver;</code>
+    <code role="use" file="src/linked.c" line="834" function="ta_linked_instance_for">        module-&gt;iterable_driver = code-&gt;iterable_driver;</code>
+    <code role="use" file="src/native.c" line="747" function="ta_call_native">    if (!construct &amp;&amp; state-&gt;hot.has_guest_accessors &amp;&amp; state-&gt;module-&gt;definition_driver &amp;&amp;
         (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY)) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
         ta_binary64 desc = count &gt; 2 ? args.values[2] : undef;
@@ -315,12 +315,12 @@
         ta_frame_top(state)-&gt;truth_result = truth_result;
         return true;
     }</code>
-    <code role="use" file="src/native.c" line="656" function="ta_call_native">        if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
+    <code role="use" file="src/native.c" line="757" function="ta_call_native">        if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
             !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
             !ta_start_frame(state, &amp;state-&gt;module-&gt;functions[state-&gt;module-&gt;definition_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);</code>
-    <code role="use" file="src/native.c" line="700" function="ta_call_native">        if (!state-&gt;module-&gt;iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);</code>
-    <code role="use" file="src/native.c" line="707" function="ta_call_native">        if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||
+    <code role="use" file="src/native.c" line="801" function="ta_call_native">        if (!state-&gt;module-&gt;iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);</code>
+    <code role="use" file="src/native.c" line="808" function="ta_call_native">        if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||
             !ta_start_frame(state, &amp;state-&gt;module-&gt;functions[state-&gt;module-&gt;iterable_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);</code>
   </section>
@@ -367,13 +367,13 @@
     }
     return !records.failed &amp;&amp; records.position == records.bytes.length;
 }</code>
-    <code role="use" file="src/prepare.c" line="539" function="ta_finish_abi">    if (module-&gt;coercion_records.data &amp;&amp; !ta_bind_coercion_records(module)) return false;</code>
+    <code role="use" file="src/prepare.c" line="542" function="ta_finish_abi">    if (module-&gt;coercion_records.data &amp;&amp; !ta_bind_coercion_records(module)) return false;</code>
   </section>
   <section name="tinyscript.functions" kind="when-used" detail="custom section" when="image->table_count > TA_FIRST_GUEST_SLOT">
     <holds>Each guest function in the table: its slot, what kind of callable it is, its arity and its name.</holds>
     <code role="write" file="src/emit.c" line="299" function="ta_emit">    if (image-&gt;table_count &gt; TA_FIRST_GUEST_SLOT) {
         ta_name(&amp;body, ta_text("tinyscript.functions"));
-        ta_write_byte(&amp;body, 1);
+        ta_write_byte(&amp;body, 2); /* 2: each callable's argument reach follows its name. */
         for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot &lt; image-&gt;table_count; ++slot) {
             uint32_t ref = image-&gt;table_functions[slot];
             if (!ref) continue;
@@ -382,11 +382,13 @@
             ta_write_byte(&amp;body, fn-&gt;callable_kind);
             ta_write_unsigned(&amp;body, fn-&gt;source_arity);
             ta_write_unsigned(&amp;body, fn-&gt;name_offset - image-&gt;literal_base);
+            ta_write_byte(&amp;body, fn-&gt;argument_reach);
         }
         ta_section(&amp;module, 0, &amp;body);
     }</code>
     <code role="read" file="src/wasm.c" line="801" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.functions"))) {
-        if (module-&gt;callable_records.data || ta_byte(section) != 1) return false;
+        module-&gt;callable_version = ta_byte(section);
+        if (module-&gt;callable_records.data || module-&gt;callable_version &lt; 1 || module-&gt;callable_version &gt; 2) return false;
         module-&gt;callable_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         return !section-&gt;failed &amp;&amp; module-&gt;callable_records.length != 0;
     }</code>
@@ -397,7 +399,9 @@
         uint32_t slot = ta_unsigned(&amp;entries);
         uint8_t kind = ta_byte(&amp;entries);
         uint32_t arity = ta_unsigned(&amp;entries), offset = ta_unsigned(&amp;entries);
-        if (entries.failed || !module-&gt;table_count || slot &lt; TA_FIRST_GUEST_SLOT ||
+        /* Version 1 has no argument reach: every argument is read, so a wide spread call refuses. */
+        uint8_t reach = module-&gt;callable_version &gt;= 2 ? ta_byte(&amp;entries) : 0;
+        if (entries.failed || reach &gt; TA_SOURCE_PARAMETERS + 1 || !module-&gt;table_count || slot &lt; TA_FIRST_GUEST_SLOT ||
             slot &gt;= module-&gt;tables[0].length || (kind &lt; TA_JS_CALLABLE || kind &gt; TA_JS_DERIVED) ||
             arity &gt; TA_SOURCE_PARAMETERS || offset &gt; module-&gt;data.length || module-&gt;data.length - offset &lt; 4)
             return false;
@@ -410,19 +414,20 @@
         fn-&gt;callable_kind = kind;
         fn-&gt;source_arity = (uint8_t)arity;
         fn-&gt;name_offset = offset;
+        fn-&gt;argument_reach = reach;
     }
     return true;
 }</code>
   </section>
   <section name="tinyscript.intrinsics" kind="when-used" detail="custom section" when="image->families != TA_FAMILY_ALL">
     <holds>The bitmask of intrinsic families the program can reach, so images omit families it never uses.</holds>
-    <code role="write" file="src/emit.c" line="313" function="ta_emit">    if (image-&gt;families != TA_FAMILY_ALL) { /* d-intrinsic-families: the families the program can reach. */
+    <code role="write" file="src/emit.c" line="314" function="ta_emit">    if (image-&gt;families != TA_FAMILY_ALL) { /* d-intrinsic-families: the families the program can reach. */
         ta_name(&amp;body, ta_text("tinyscript.intrinsics"));
         ta_write_byte(&amp;body, TA_FAMILIES_VERSION);
         ta_write_unsigned(&amp;body, image-&gt;families);
         ta_section(&amp;module, 0, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="811" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.intrinsics"))) {
+    <code role="read" file="src/wasm.c" line="812" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.intrinsics"))) {
         /* The families its program can reach, as bits (d-intrinsic-families); an image without the
          * section builds every family. Each version knows the bits TA_FAMILIES_KNOWN gives it (1: typed
          * and proxy, 2: and the collections, 3: and Date, 4: and web), so an older image builds the families it
@@ -442,18 +447,18 @@
   </section>
   <section name="tinyscript.regexp" kind="when-used" detail="custom section" when="image->regexps.length">
     <holds>The regular expressions, compiled ahead of time to programs for the matcher.</holds>
-    <code role="write" file="src/emit.c" line="319" function="ta_emit">    if (image-&gt;regexps.length) {
+    <code role="write" file="src/emit.c" line="320" function="ta_emit">    if (image-&gt;regexps.length) {
         ta_name(&amp;body, ta_text("tinyscript.regexp"));
         ta_write_byte(&amp;body, 1);
         ta_write(&amp;body, image-&gt;regexps);
         ta_section(&amp;module, 0, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="806" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.regexp"))) {
+    <code role="read" file="src/wasm.c" line="807" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.regexp"))) {
         if (module-&gt;regexp_records.data || ta_byte(section) != 1) return false;
         module-&gt;regexp_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         return !section-&gt;failed;
     }</code>
-    <code role="use" file="src/prepare.c" line="597" function="ta_module_regexp">bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program)
+    <code role="use" file="src/prepare.c" line="600" function="ta_module_regexp">bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program)
 {
     const ta_tinyscript_module *module = state-&gt;module;
     if (index &gt;= module-&gt;regexp_count) return false;
@@ -463,7 +468,7 @@
   </section>
   <section name="tinyscript.session-variables" kind="when-used" detail="custom section" when="image->session_variable_count">
     <holds>The session variables and their slots, which code compiled at run time binds.</holds>
-    <code role="write" file="src/emit.c" line="325" function="ta_emit">    if (image-&gt;session_variable_count) { /* d-eval-session-variables: what code compiled at run time binds. */
+    <code role="write" file="src/emit.c" line="326" function="ta_emit">    if (image-&gt;session_variable_count) { /* d-eval-session-variables: what code compiled at run time binds. */
         ta_name(&amp;body, ta_text("tinyscript.session-variables"));
         ta_write_byte(&amp;body, 1);
         ta_write_unsigned(&amp;body, image-&gt;session_variable_count);
@@ -475,7 +480,7 @@
         }
         ta_section(&amp;module, 0, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="832" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.session-variables"))) {
+    <code role="read" file="src/wasm.c" line="833" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.session-variables"))) {
         if (module-&gt;session_variable_records.data || ta_byte(section) != 1) return false;
         module-&gt;session_variable_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         ta_input records = {module-&gt;session_variable_records, 0, false};
@@ -489,13 +494,13 @@
   </section>
   <section name="tinyscript.namespace" kind="when-used" detail="custom section" when="image->namespaces.length">
     <holds>The module namespace objects: each module’s exports, in code-unit order.</holds>
-    <code role="write" file="src/emit.c" line="337" function="ta_emit">    if (image-&gt;namespaces.length) {
+    <code role="write" file="src/emit.c" line="338" function="ta_emit">    if (image-&gt;namespaces.length) {
         ta_name(&amp;body, ta_text("tinyscript.namespace"));
         ta_write_byte(&amp;body, 1);
         ta_write(&amp;body, image-&gt;namespaces);
         ta_section(&amp;module, 0, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="843" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.namespace"))) {
+    <code role="read" file="src/wasm.c" line="844" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.namespace"))) {
         if (module-&gt;namespace_records.data || ta_byte(section) != 1) return false;
         module-&gt;namespace_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         return !section-&gt;failed &amp;&amp; module-&gt;namespace_records.length != 0;
@@ -503,7 +508,7 @@
   </section>
   <section name="type" kind="always" detail="section 1">
     <holds>The function signatures, shared by imports and the program’s own functions.</holds>
-    <code role="write" file="src/emit.c" line="344" function="ta_emit">    ta_types(&amp;body, image, &amp;types);
+    <code role="write" file="src/emit.c" line="345" function="ta_emit">    ta_types(&amp;body, image, &amp;types);
     ta_section(&amp;module, 1, &amp;body);</code>
     <code role="write" file="src/emit.c" line="45" function="ta_types">static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *types)
 {
@@ -548,7 +553,7 @@
         ta_type(writer, (ta_bytes){&amp;payload, 1}, TA_VOID);
     }
 }</code>
-    <code role="read" file="src/wasm.c" line="946" function="ta_decode_module">            case 1: if (!ta_decode_types(&amp;section, module, arena)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="947" function="ta_decode_module">            case 1: if (!ta_decode_types(&amp;section, module, arena)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="145" function="ta_decode_types">static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     module-&gt;type_count = ta_unsigned(input);
@@ -576,7 +581,7 @@
   </section>
   <section name="import" kind="when-used" detail="section 2" when="image->import_count != 0">
     <holds>The runtime’s built-ins the program calls, by name: the only way out of the module.</holds>
-    <code role="write" file="src/emit.c" line="346" function="ta_emit">    if (image-&gt;import_count != 0) {
+    <code role="write" file="src/emit.c" line="347" function="ta_emit">    if (image-&gt;import_count != 0) {
         ta_imports(&amp;body, image, &amp;types);
         ta_section(&amp;module, 2, &amp;body);
     }</code>
@@ -593,7 +598,7 @@
         ta_write_unsigned(writer, types-&gt;slots[ta_import_signature(entry)] - 1u + (image-&gt;table_count != 0));
     }
 }</code>
-    <code role="read" file="src/wasm.c" line="947" function="ta_decode_module">            case 2: if (!ta_decode_imports(&amp;section, module, arena)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="948" function="ta_decode_module">            case 2: if (!ta_decode_imports(&amp;section, module, arena)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="192" function="ta_decode_imports">static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     module-&gt;import_count = ta_unsigned(input);
@@ -637,8 +642,8 @@
   </section>
   <section name="function" kind="always" detail="section 3">
     <holds>The signature of each function the program defines.</holds>
-    <code role="write" file="src/emit.c" line="353" function="ta_emit">    ta_section(&amp;module, 3, &amp;body);</code>
-    <code role="read" file="src/wasm.c" line="948" function="ta_decode_module">            case 3: if (!ta_decode_functions(&amp;section, module, arena)) return false; break;</code>
+    <code role="write" file="src/emit.c" line="354" function="ta_emit">    ta_section(&amp;module, 3, &amp;body);</code>
+    <code role="read" file="src/wasm.c" line="949" function="ta_decode_module">            case 3: if (!ta_decode_functions(&amp;section, module, arena)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="233" function="ta_decode_functions">static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
@@ -657,14 +662,14 @@
   </section>
   <section name="table" kind="when-used" detail="section 4" when="image->table_count">
     <holds>The function table, for calls whose target is a value.</holds>
-    <code role="write" file="src/emit.c" line="354" function="ta_emit">    if (image-&gt;table_count) {
+    <code role="write" file="src/emit.c" line="355" function="ta_emit">    if (image-&gt;table_count) {
         ta_write_byte(&amp;body, 1);
         ta_write_byte(&amp;body, 0x70); /* funcref */
         ta_write_byte(&amp;body, 0);
         ta_write_unsigned(&amp;body, image-&gt;table_count);
         ta_section(&amp;module, 4, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="949" function="ta_decode_module">            case 4: if (!ta_decode_tables(&amp;section, module, arena)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="950" function="ta_decode_module">            case 4: if (!ta_decode_tables(&amp;section, module, arena)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="249" function="ta_decode_tables">static bool ta_decode_tables(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
@@ -694,14 +699,14 @@
   </section>
   <section name="memory" kind="when-used" detail="section 5" when="image->export_memory || image->data.length != 0">
     <holds>The linear memory, when the program exports it or has data to place in it.</holds>
-    <code role="write" file="src/emit.c" line="361" function="ta_emit">    if (image-&gt;export_memory || image-&gt;data.length != 0) {
+    <code role="write" file="src/emit.c" line="362" function="ta_emit">    if (image-&gt;export_memory || image-&gt;data.length != 0) {
         ta_write_byte(&amp;body, 1);
         ta_write_byte(&amp;body, 0);
         ta_write_unsigned(&amp;body, image-&gt;input_memory ? 2u :
                           (uint32_t)((image-&gt;data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
         ta_section(&amp;module, 5, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="950" function="ta_decode_module">            case 5: {
+    <code role="read" file="src/wasm.c" line="951" function="ta_decode_module">            case 5: {
                 uint32_t memories = ta_unsigned(&amp;section);
                 if (memories &gt; 1) return false;
                 if (memories == 0) break;
@@ -716,13 +721,13 @@
   </section>
   <section name="tag" kind="when-used" detail="section 13" when="image->exception_tag">
     <holds>The exception tag JavaScript’s throw raises: tinyscript.exception.</holds>
-    <code role="write" file="src/emit.c" line="368" function="ta_emit">    if (image-&gt;exception_tag) {
+    <code role="write" file="src/emit.c" line="369" function="ta_emit">    if (image-&gt;exception_tag) {
         ta_write_byte(&amp;body, 1);
         ta_write_byte(&amp;body, 0);
         ta_write_unsigned(&amp;body, image-&gt;count + types.count + (image-&gt;table_count != 0));
         ta_section(&amp;module, 13, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="962" function="ta_decode_module">            case 13: {
+    <code role="read" file="src/wasm.c" line="963" function="ta_decode_module">            case 13: {
                 uint32_t count = ta_unsigned(&amp;section);
                 if (count &gt; (section.bytes.length - section.position) / 2 ||
                     count &gt; (arena-&gt;capacity - arena-&gt;used) / sizeof *module-&gt;tags) return false;
@@ -740,7 +745,7 @@
   </section>
   <section name="global" kind="when-used" detail="section 6" when="image->binding_count">
     <holds>The program’s top-level bindings, each in its lane: a number, a 64-bit value or a handle.</holds>
-    <code role="write" file="src/emit.c" line="374" function="ta_emit">    if (image-&gt;binding_count) {
+    <code role="write" file="src/emit.c" line="375" function="ta_emit">    if (image-&gt;binding_count) {
         ta_write_unsigned(&amp;body, image-&gt;binding_count + image-&gt;flag_count);
         for (const ta_module_binding *b = image-&gt;bindings; b; b = b-&gt;next) {
             uint8_t lane = ta_wasm_type(b-&gt;type);
@@ -765,8 +770,8 @@
         }
         ta_section(&amp;module, 6, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="977" function="ta_decode_module">            case 6: if (!ta_decode_globals(&amp;section, module, arena)) return false; break;</code>
-    <code role="read" file="src/wasm.c" line="898" function="ta_decode_globals">static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+    <code role="read" file="src/wasm.c" line="978" function="ta_decode_module">            case 6: if (!ta_decode_globals(&amp;section, module, arena)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="899" function="ta_decode_globals">static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
     if (count &gt; (input-&gt;bytes.length - input-&gt;position) / 5 ||
@@ -795,7 +800,7 @@
   </section>
   <section name="export" kind="always" detail="section 7">
     <holds>The program’s exports, which the host calls by name.</holds>
-    <code role="write" file="src/emit.c" line="399" function="ta_emit">    ta_exports(&amp;body, image);
+    <code role="write" file="src/emit.c" line="400" function="ta_emit">    ta_exports(&amp;body, image);
     ta_section(&amp;module, 7, &amp;body);</code>
     <code role="write" file="src/emit.c" line="108" function="ta_exports">static void ta_exports(ta_writer *writer, const ta_image *image)
 {
@@ -822,7 +827,7 @@
         ta_write_unsigned(writer, image-&gt;import_count + index);
     }
 }</code>
-    <code role="read" file="src/wasm.c" line="978" function="ta_decode_module">            case 7: if (!ta_decode_exports(&amp;section, module)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="979" function="ta_decode_module">            case 7: if (!ta_decode_exports(&amp;section, module)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="306" function="ta_decode_exports">static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
 {
     uint32_t count = ta_unsigned(input);
@@ -856,11 +861,11 @@
   </section>
   <section name="start" kind="when-used" detail="section 8" when="image->start_function">
     <holds>The function that runs the module’s top-level code.</holds>
-    <code role="write" file="src/emit.c" line="401" function="ta_emit">    if (image-&gt;start_function) {
+    <code role="write" file="src/emit.c" line="402" function="ta_emit">    if (image-&gt;start_function) {
         ta_write_unsigned(&amp;body, image-&gt;start_function - 1 + image-&gt;import_count);
         ta_section(&amp;module, 8, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="979" function="ta_decode_module">            case 8: {
+    <code role="read" file="src/wasm.c" line="980" function="ta_decode_module">            case 8: {
                 uint32_t start = ta_unsigned(&amp;section);
                 if (start &lt; module-&gt;import_count || start &gt;= module-&gt;function_count) return false;
                 const ta_type *type = module-&gt;functions[start].type;
@@ -871,7 +876,7 @@
   </section>
   <section name="element" kind="when-used" detail="section 9" when="image->table_count">
     <holds>The functions placed in the table.</holds>
-    <code role="write" file="src/emit.c" line="405" function="ta_emit">    if (image-&gt;table_count) {
+    <code role="write" file="src/emit.c" line="406" function="ta_emit">    if (image-&gt;table_count) {
         uint32_t live = 0;
         for (uint32_t i = 0; i &lt; image-&gt;table_count; ++i)
             if (image-&gt;table_functions[i]) ++live;
@@ -887,7 +892,7 @@
         }
         ta_section(&amp;module, 9, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="987" function="ta_decode_module">            case 9: if (!ta_decode_elements(&amp;section, module)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="988" function="ta_decode_module">            case 9: if (!ta_decode_elements(&amp;section, module)) return false; break;</code>
     <code role="read" file="src/wasm.c" line="276" function="ta_decode_elements">static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
 {
     uint32_t segments = ta_unsigned(input);
@@ -920,7 +925,7 @@
   </section>
   <section name="code" kind="always" detail="section 10">
     <holds>The bodies of the functions: WebAssembly instructions the interpreter prepares once and runs.</holds>
-    <code role="write" file="src/emit.c" line="421" function="ta_emit">    ta_bodies(&amp;body, image);
+    <code role="write" file="src/emit.c" line="422" function="ta_emit">    ta_bodies(&amp;body, image);
     ta_section(&amp;module, 10, &amp;body);</code>
     <code role="write" file="src/emit.c" line="143" function="ta_bodies">static void ta_bodies(ta_writer *writer, const ta_image *image)
 {
@@ -937,7 +942,7 @@
         local_output.length = 0;
     }
 }</code>
-    <code role="read" file="src/wasm.c" line="988" function="ta_decode_module">            case 10:
+    <code role="read" file="src/wasm.c" line="989" function="ta_decode_module">            case 10:
                 if (!ta_decode_code(&amp;section, module, arena)) return false;
                 code = true;
                 break;</code>
@@ -958,15 +963,15 @@
   </section>
   <section name="data" kind="when-used" detail="section 11" when="image->data.length != 0">
     <holds>The program’s literals, copied into memory when the image is prepared.</holds>
-    <code role="write" file="src/emit.c" line="423" function="ta_emit">    if (image-&gt;data.length != 0) {
+    <code role="write" file="src/emit.c" line="424" function="ta_emit">    if (image-&gt;data.length != 0) {
         static const uint8_t data_header[] = {1, 0, 0x41, 0, 0x0b};
         ta_write(&amp;body, (ta_bytes){data_header, sizeof data_header});
         ta_write_unsigned(&amp;body, (uint32_t)image-&gt;data.length);
         ta_write(&amp;body, image-&gt;data);
         ta_section(&amp;module, 11, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="992" function="ta_decode_module">            case 11: if (!ta_decode_data(&amp;section, module, arena)) return false; break;</code>
-    <code role="read" file="src/wasm.c" line="872" function="ta_decode_data">static bool ta_decode_data(ta_input *section, ta_tinyscript_module *module, ta_arena *arena)
+    <code role="read" file="src/wasm.c" line="993" function="ta_decode_module">            case 11: if (!ta_decode_data(&amp;section, module, arena)) return false; break;</code>
+    <code role="read" file="src/wasm.c" line="873" function="ta_decode_data">static bool ta_decode_data(ta_input *section, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(section);
     if (!count) return !section-&gt;failed;
@@ -994,56 +999,33 @@
   </section>
   <section name="tinyscript.positions" kind="when-used" detail="custom section" when="image->positions.length">
     <holds>Where each instruction came from in the source, for error stacks.</holds>
-    <code role="write" file="src/emit.c" line="430" function="ta_emit">    if (image-&gt;positions.length) {
+    <code role="write" file="src/emit.c" line="431" function="ta_emit">    if (image-&gt;positions.length) {
         ta_name(&amp;body, ta_text("tinyscript.positions"));
         ta_write_byte(&amp;body, 1);
         ta_write(&amp;body, image-&gt;positions);
         ta_section(&amp;module, 0, &amp;body);
     }</code>
-    <code role="read" file="src/wasm.c" line="826" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.positions"))) {
+    <code role="read" file="src/wasm.c" line="827" function="ta_custom_section">    if (ta_equal(name, ta_text("tinyscript.positions"))) {
         if (module-&gt;position_records.data || ta_byte(section) != 1) return false;
         module-&gt;position_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         ta_throw_position probe = {.function = UINT32_MAX};
         return !section-&gt;failed &amp;&amp; ta_find_position(module-&gt;position_records, &amp;probe);
     }</code>
-    <code role="use" file="src/linked.c" line="779" function="ta_linked_instance_for">        module-&gt;position_records = code-&gt;position_records;</code>
-    <code role="use" file="src/realm.c" line="1816" function="ta_executor_read_exception">static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invocation *invocation,
-                                                       ta_buffer *storage, ta_tinyscript_exception *exception)
+    <code role="use" file="src/linked.c" line="845" function="ta_linked_instance_for">        module-&gt;position_records = code-&gt;position_records;</code>
+    <code role="use" file="src/realm.c" line="1826" function="ta_frame_position">static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
 {
-    const ta_tinyscript_executor *state = invocation-&gt;executor;
-    if (state-&gt;hot.status != TA_TINYSCRIPT_THROWN || exception == NULL || storage == NULL ||
-        (storage-&gt;capacity != 0 &amp;&amp; storage-&gt;data == NULL)) return TA_TINYSCRIPT_INVALID;
-    *exception = (ta_tinyscript_exception){0};
-    storage-&gt;length = 0;
-    ta_binary64 thrown = {.bits = state-&gt;result_bits};
-    if (state-&gt;result_type == TA_DYNAMIC &amp;&amp; state-&gt;effect.has_result) {
-        ta_bytes name = ta_exception_text(state, thrown, TA_FIELD_NAME);
-        ta_bytes message = ta_exception_text(state, thrown, TA_FIELD_MESSAGE);
-        storage-&gt;length = name.length + message.length;
-        if (storage-&gt;length &gt; storage-&gt;capacity) return TA_TINYSCRIPT_LIMIT;
-        if (name.length) ta_copy(storage-&gt;data, name.data, name.length);
-        if (message.length) ta_copy(storage-&gt;data + name.length, message.data, message.length);
-        exception-&gt;name = (ta_bytes){storage-&gt;data, name.length};
-        exception-&gt;message = (ta_bytes){storage-&gt;data + name.length, message.length};
-    }
     const ta_tinyscript_module *module = state-&gt;module;
-    if (state-&gt;thrown.owner != invocation || state-&gt;thrown.bits != state-&gt;result_bits || state-&gt;thrown.function == NULL)
-        return TA_TINYSCRIPT_OK;
-    ta_throw_position position = {.instruction = state-&gt;thrown.instruction};
-    if (state-&gt;thrown.function &gt;= module-&gt;functions &amp;&amp; state-&gt;thrown.function &lt; module-&gt;functions + module-&gt;function_count) {
-        position.function = (uint32_t)(state-&gt;thrown.function - module-&gt;functions);
-        if (!module-&gt;position_records.length || !ta_find_position(module-&gt;position_records, &amp;position)) return TA_TINYSCRIPT_OK;
-    } else if (!ta_linked_position(state, state-&gt;thrown.function, &amp;position)) return TA_TINYSCRIPT_OK;
-    if (position.line == 0) return TA_TINYSCRIPT_OK;
-    exception-&gt;file = position.file;
-    exception-&gt;line = position.line;
-    exception-&gt;column = position.column;
-    return TA_TINYSCRIPT_OK;
+    if (function == NULL) return false;
+    if (function &gt;= module-&gt;functions &amp;&amp; function &lt; module-&gt;functions + module-&gt;function_count) {
+        position-&gt;function = (uint32_t)(function - module-&gt;functions);
+        if (!module-&gt;position_records.length || !ta_find_position(module-&gt;position_records, position)) return false;
+    } else if (!ta_linked_position(state, function, position)) return false;
+    return position-&gt;line != 0;
 }</code>
   </section>
   <section name="tinyscript.layouts" kind="when-used" detail="custom section" when="image->layouts">
     <holds>The shapes of the program’s records, which property reads try first.</holds>
-    <code role="write" file="src/emit.c" line="436" function="ta_emit">    if (image-&gt;layouts) {
+    <code role="write" file="src/emit.c" line="437" function="ta_emit">    if (image-&gt;layouts) {
         ta_name(&amp;body, ta_text("tinyscript.layouts"));
         ta_write_byte(&amp;body, 1);
         ta_write_unsigned(&amp;body, image-&gt;layouts-&gt;index + 1);
@@ -1060,7 +1042,7 @@
         module-&gt;layout_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         return !section-&gt;failed &amp;&amp; module-&gt;layout_records.length != 0;
     }</code>
-    <code role="use" file="src/prepare.c" line="560" function="ta_prepare_layouts">bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
+    <code role="use" file="src/prepare.c" line="563" function="ta_prepare_layouts">bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
 {
     if (!module-&gt;layout_records.data) return true;
     ta_input input = {.bytes = module-&gt;layout_records};
@@ -1094,7 +1076,7 @@
   </section>
   <section name="tinyscript.sources" kind="always" detail="custom section">
     <holds>The source text of the program’s functions, for Function.prototype.toString and debugging.</holds>
-    <code role="write" file="src/emit.c" line="448" function="ta_emit">    ta_debug_sources(&amp;module, &amp;body, image);</code>
+    <code role="write" file="src/emit.c" line="449" function="ta_emit">    ta_debug_sources(&amp;module, &amp;body, image);</code>
     <code role="write" file="src/emit.c" line="220" function="ta_debug_sources">static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image *image)
 {
     if (image-&gt;table_count &lt;= TA_FIRST_GUEST_SLOT) return;
@@ -1127,7 +1109,7 @@
         module-&gt;source_records = ta_slice(section, section-&gt;bytes.length - section-&gt;position);
         return !section-&gt;failed;
     }</code>
-    <code role="use" file="src/prepare.c" line="465" function="ta_bind_source_text">bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
+    <code role="use" file="src/prepare.c" line="468" function="ta_bind_source_text">bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
 {
     if (!module-&gt;source_records.length) return true;
     if (!module-&gt;table_count) return false;
@@ -1155,7 +1137,7 @@
   </section>
   <section name="name" kind="debug" detail="custom section" when="image->debug">
     <holds>The standard name section: each function’s name, for tools that read WebAssembly.</holds>
-    <code role="write" file="src/emit.c" line="449" function="ta_emit">    if (image-&gt;debug) {
+    <code role="write" file="src/emit.c" line="450" function="ta_emit">    if (image-&gt;debug) {
         uint8_t *names = ta_allocate(arena, capacity, 1);
         if (names == NULL) return false;
         ta_buffer scratch = {names, capacity, 0};

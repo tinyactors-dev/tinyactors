@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Index the pinned test262 checkout with skips.xml (sxml) and expected-failures.txt into static directory shards and research/compatibility.xml"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.test262_index_write!

@@ -392,13 +392,14 @@ const DECODERS = {
     return { columns: ['built-in', 'converts its arguments in'], rows };
   },
   'tinyscript.functions'(r, ctx) {
-    r.byte('version');
+    const version = r.byte('version');
     const rows = [];
     while (!r.done) {
       const slot = r.u('table slot');
       const kind = r.byte(`slot ${slot}: kind`, (v) => CALLABLES[v] ?? v);
       const arity = r.u(`slot ${slot}: length`);
       const name = r.u(`slot ${slot}: name`, (v) => `@${v}: ${dataString(ctx, v)}`);
+      if (version >= 2) r.byte(`slot ${slot}: argument reach`);
       const index = ctx.slots.get(slot);
       rows.push([slot, index === undefined ? '' : functionName(ctx, index), CALLABLES[kind] ?? kind, arity, dataString(ctx, name)]);
     }

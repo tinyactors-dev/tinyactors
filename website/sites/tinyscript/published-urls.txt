@@ -15,6 +15,7 @@
 /reference/web-platform/
 /reference/typescript/
 /playground/
+/compatibility/
 /why/
 /compare/
 /compare/djs/

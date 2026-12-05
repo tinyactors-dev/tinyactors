@@ -263,7 +263,8 @@ module Tinyscript
       end
       exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_start tinyscript_step
                    tinyscript_reply tinyscript_close tinyscript_output_data tinyscript_output_length
-                   tinyscript_output_kind]
+                   tinyscript_output_kind tinyscript_clear_files tinyscript_add_file
+                   tinyscript_set_file_body]
       target.wasm_module(objects, into: playground_wasm_file, exports: exports,
                                   flags: %w[-Wl,--gc-sections -Wl,--strip-all])
       imports, = CRelease.wasm_interface(playground_wasm_file)
@@ -293,6 +294,35 @@ module Tinyscript
         map[id] = { bytes: bytes.bytesize, sha256: Digest::SHA256.hexdigest(bytes)[0, 16] }
       end
       out.join('examples/playground/assets.json').write("#{JSON.generate(manifest)}\n")
+
+      # Module Web Workers do not inherit the document's <script type="importmap">.
+      # Rewrite psychoscript's bare "acorn" imports to the vendored site path so
+      # the same vendored module runs in both the document and dedicated workers.
+      out.glob('vendor/psychoscript/dist/**/*.js').each do |file|
+        text = file.read
+        next unless text.include?('"acorn"') || text.include?("'acorn'")
+
+        file.write(text.gsub(/from\s+["']acorn["']/, 'from "/vendor/acorn/dist/acorn.mjs"'))
+      end
+
+      # Compatibility catalogue: its browser modules and static test262 shards
+      # (tree.json, search.json, harness.json, shards/*.json) of the pinned commit.
+      compat_src = examples.join('compatibility')
+      if compat_src.directory?
+        compat_out = out.join('examples/compatibility')
+        FileUtils.mkdir_p(compat_out)
+        compat_src.glob('*.mjs').each { |file| FileUtils.cp(file, compat_out.join(file.basename)) }
+        index_dir = test262_index!
+        data_out = compat_out.join('data')
+        FileUtils.rm_rf(data_out)
+        FileUtils.mkdir_p(data_out.join('shards'))
+        %w[tree.json search.json harness.json].each do |name|
+          FileUtils.cp(index_dir.join(name), data_out.join(name))
+        end
+        index_dir.glob('shards/*.json').each do |shard|
+          FileUtils.cp(shard, data_out.join('shards', shard.basename))
+        end
+      end
     end
 
     # Cache vendored playground engines aggressively while keeping Cloudflare's
@@ -316,6 +346,8 @@ module Tinyscript
           Cache-Control: public, max-age=86400, stale-while-revalidate=604800
         /examples/playground/tinyscript.wasm
           Cache-Control: public, max-age=300, stale-while-revalidate=86400
+        /examples/compatibility/data/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
       HEADERS
     end
 
@@ -452,11 +484,40 @@ module Tinyscript
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
     TEST262_SKIPPED = %w[noStrict raw CanBlockIsTrue].freeze
+    TEST262_INDEX_FORMAT = 2
 
-    def test262
+    # Query skips.xml with sxml as structured JSON so both test262 progress
+    # and the Compatibility catalogue apply the exact skip rules run-one.sh does.
+    SKIPS_JSON_QUERY = <<~XQUERY
+      array {
+        for $skip in /skips/skip
+        let $selector := ($skip/@feature, $skip/@flag, $skip/@include, $skip/@path)
+        let $reason := string($skip/@reason)
+        let $cause := switch ($reason)
+          case 'planned' return 'planned:' || string($skip/@packet)
+          case 'stage-3' return 'stage-3:' || string($skip/@feature)
+          default return $reason || ':' || string($selector)
+        return map {
+          'kind': local-name($selector),
+          'name': string($selector),
+          'reason': $reason,
+          'packet': string($skip/@packet),
+          'cause': $cause,
+          'detail': normalize-space(string($skip))
+        }
+      }
+    XQUERY
+
+    def test262_pin
       commit = spec['commit']
-      show = ->(path) { capture('git', 'show', "#{commit}:tinyscript/#{path}", chdir: Kit::REPO).then { |text, ok| ok ? text : fail!("#{path} is not in #{commit}:\n#{text}") } }
-      pin = show.call('test262/pin.txt').lines.to_h { |line| line.split(' ', 2).map(&:strip) }
+      text, ok = capture('git', 'show', "#{commit}:tinyscript/test262/pin.txt", chdir: Kit::REPO)
+      fail!("test262/pin.txt is not in #{commit}:\n#{text}") unless ok
+      text.lines.reject { |line| line.strip.empty? || line.strip.start_with?('#') }
+          .to_h { |line| line.split(' ', 2).map(&:strip) }
+    end
+
+    def test262_checkout!
+      pin = test262_pin
       checkout = build.join('test262')
       head, ok = capture('git', 'rev-parse', 'HEAD', chdir: checkout) if checkout.join('.git').directory?
       unless ok && head.strip == pin['commit']
@@ -466,18 +527,473 @@ module Tinyscript
         run('git', 'fetch', '-q', '--depth', '1', 'origin', pin['commit'], chdir: checkout)
         run('git', 'checkout', '-q', '--force', 'FETCH_HEAD', chdir: checkout)
       end
+      [checkout, pin]
+    end
+
+    def test262_skips
+      commit = spec['commit']
+      skips_xml, ok_xml = capture('git', 'show', "#{commit}:tinyscript/test262/skips.xml", chdir: Kit::REPO)
+      fail!("test262/skips.xml is not in #{commit}:\n#{skips_xml}") unless ok_xml
+      skips_xsd, ok_xsd = capture('git', 'show', "#{commit}:tinyscript/test262/skips.xsd", chdir: Kit::REPO)
+      fail!("test262/skips.xsd is not in #{commit}:\n#{skips_xsd}") unless ok_xsd
+      FileUtils.mkdir_p(build)
+      xml_path = build.join('test262-skips.xml')
+      xsd_path = build.join('test262-skips.xsd')
+      xml_path.write(skips_xml) unless xml_path.file? && xml_path.read == skips_xml
+      xsd_path.write(skips_xsd) unless xsd_path.file? && xsd_path.read == skips_xsd
+      out, valid = capture('sxml', 'validate', "--schema=#{xsd_path}", xml_path.to_s)
+      fail!("test262/skips.xml is not valid against skips.xsd:\n#{out}") unless valid
+      json_out, ok = capture('sxml', 'xquery', "--context-item=#{xml_path}", '--method=json', "--expression=#{SKIPS_JSON_QUERY}")
+      fail!("reading test262/skips.xml with sxml failed:\n#{json_out}") unless ok
+      JSON.parse(json_out)
+    end
+
+    def match_test262_skip(skips, path, flags, features, includes)
+      skips.find do |rule|
+        case rule['kind']
+        when 'path' then path == rule['name'] || path.start_with?("#{rule['name']}/")
+        when 'flag' then flags.include?(rule['name'])
+        when 'feature' then features.include?(rule['name'])
+        when 'include' then includes.include?(rule['name'])
+        else false
+        end
+      end
+    end
+
+    def parse_test262_frontmatter(source)
+      front = source[%r{/\*---(.*?)---\*/}m, 1]
+      return { description: '', flags: [], features: [], includes: [], negative: nil } unless front
+
+      flags = []
+      features = []
+      includes = []
+      description = +''
+      negative_phase = nil
+      negative_type = nil
+      key = nil
+      desc_block = false
+
+      parse_inline_list = lambda do |text|
+        cleaned = text.sub(/#.*\z/, '').strip
+        return [] if cleaned.empty?
+
+        cleaned = cleaned.sub(/\A\[/, '').sub(/\]\z/, '')
+        cleaned.split(',').map { |item| item.strip.gsub(/\A['"]|['"]\z/, '') }.reject(&:empty?)
+      end
+
+      front.each_line do |raw_line|
+        line = raw_line.chomp
+        if desc_block
+          if line.match?(/\A[ \t]+/) || line.strip.empty?
+            part = line.strip
+            description << (description.empty? ? part : " #{part}") unless part.empty?
+            next
+          else
+            desc_block = false
+          end
+        end
+
+        if (m = line.match(/\A([A-Za-z_]+):(.*)\z/))
+          key = m[1]
+          rest = m[2].strip
+          case key
+          when 'description'
+            if rest == '>' || rest == '|' || rest == '>-' || rest == '|-' || rest.empty?
+              desc_block = true
+            else
+              description = rest.gsub(/\A['"]|['"]\z/, '')
+            end
+          when 'flags' then flags.concat(parse_inline_list.call(rest))
+          when 'features' then features.concat(parse_inline_list.call(rest))
+          when 'includes' then includes.concat(parse_inline_list.call(rest))
+          when 'negative' then nil
+          else key = nil
+          end
+        elsif key == 'negative' && (m = line.match(/\A\s+(phase|type):\s*(.+?)\s*\z/))
+          val = m[2].sub(/#.*\z/, '').strip.gsub(/\A['"]|['"]\z/, '')
+          if m[1] == 'phase' then negative_phase = val
+          else negative_type = val
+          end
+        elsif %w[flags features includes].include?(key) && (m = line.match(/\A\s*-\s*(.+?)\s*\z/))
+          val = m[1].sub(/#.*\z/, '').strip.gsub(/\A['"]|['"]\z/, '')
+          unless val.empty?
+            case key
+            when 'flags' then flags << val
+            when 'features' then features << val
+            when 'includes' then includes << val
+            end
+          end
+        elsif !line.empty? && !line.start_with?(' ', "\t")
+          key = nil
+        end
+      end
+
+      negative = negative_phase ? { 'phase' => negative_phase, 'type' => negative_type || 'Error' } : nil
+      {
+        description: description.strip,
+        flags: flags.uniq,
+        features: features.uniq,
+        includes: includes.uniq,
+        negative: negative
+      }
+    end
+
+    def test262
+      commit = spec['commit']
+      checkout, pin = test262_checkout!
+      skips = test262_skips
+      show = ->(path) { capture('git', 'show', "#{commit}:tinyscript/#{path}", chdir: Kit::REPO).then { |text, ok| ok ? text : fail!("#{path} is not in #{commit}:\n#{text}") } }
       failing = show.call('test262/expected-failures.txt').lines.map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.to_set
       tests = Dir.chdir(checkout.join('test')) { Dir.glob('{annexB,built-ins,harness,intl402,language}/**/*.js').reject { |path| path.end_with?('_FIXTURE.js') } }
-      run = tests.reject do |path|
-        front = checkout.join('test', path).read(encoding: 'UTF-8', invalid: :replace)[%r{/\*---(.*?)---\*/}m, 1].to_s
-        flags = front[/^flags:\s*\[([^\]]*)\]/, 1].to_s.split(',').map(&:strip)
-        flags.intersect?(TEST262_SKIPPED)
+      outcomes = tests.filter_map do |path|
+        meta = parse_test262_frontmatter(checkout.join('test', path).read(encoding: 'UTF-8', invalid: :replace))
+        next if meta[:flags].intersect?(TEST262_SKIPPED)
+
+        skipped = !match_test262_skip(skips, path, meta[:flags], meta[:features], meta[:includes]).nil?
+        [path, !skipped && !failing.include?(path)]
       end
       rows = TEST262_AREAS.map do |id, label, area|
-        here = area ? run.select { |path| path.start_with?("#{area}/") } : run
-        { id: id, label: label, done: here.count { |path| !failing.include?(path) }, of: here.size }
+        here = area ? outcomes.select { |path, _| path.start_with?("#{area}/") } : outcomes
+        { id: id, label: label, done: here.count { |_, ok| ok }, of: here.size }
       end
       { test262: pin['commit'], tinyscript: commit, rows: rows }
+    end
+
+    # The browsable test262 catalogue (Compatibility section, /compatibility/):
+    # static shards per directory built from the pinned test262 checkout,
+    # skips.xml (validated and queried with sxml), and expected-failures.txt,
+    # cached in build/test262-index/<digest>/ and summarised in
+    # research/compatibility.xml (validated by schema/compatibility.xsd).
+    def compatibility_file = root.join('research/compatibility.xml')
+    def compatibility_schema = root.join('schema/compatibility.xsd')
+
+    def compatibility_engines
+      pkg = JSON.parse(examples.join('playground/package.json').read)
+      deps = pkg.fetch('dependencies', {})
+      [
+        {
+          id: 'tinyscript', name: 'tinyscript', version: spec['commit'][0, 8],
+          runtime: 'wasm32-freestanding', separates_compile: true,
+          summary: 'Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.'
+        },
+        {
+          id: 'djs', name: 'djs', version: deps.fetch('@earendil-works/djs'),
+          runtime: 'wasm32 (no_std Rust)', separates_compile: false,
+          summary: 'Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.'
+        },
+        {
+          id: 'quickjs-wasi', name: 'quickjs-wasi', version: deps.fetch('quickjs-wasi'),
+          runtime: 'wasm32-wasi', separates_compile: true,
+          summary: 'Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.'
+        },
+        {
+          id: 'psychoscript', name: 'Psychoscript', version: deps.fetch('psychoscript'),
+          runtime: 'TypeScript VM (no browser wasm32 build)', separates_compile: true,
+          summary: 'Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser\'s JavaScript engine inside a dedicated Web Worker.'
+        }
+      ]
+    end
+
+    def test262_index_digest
+      commit = spec['commit']
+      pin = test262_pin
+      show = ->(path) { capture('git', 'show', "#{commit}:tinyscript/#{path}", chdir: Kit::REPO).first }
+      parts = [
+        TEST262_INDEX_FORMAT.to_s,
+        pin['commit'],
+        commit,
+        show.call('test262/skips.xml'),
+        show.call('test262/expected-failures.txt'),
+        show.call('test262/host-262.js'),
+        JSON.generate(compatibility_engines)
+      ]
+      Digest::SHA256.hexdigest(parts.join("\0"))[0, 16]
+    end
+
+    def test262_index!
+      digest = test262_index_digest
+      dir = build.join('test262-index', digest)
+      return dir if dir.join('meta.json').file? && dir.join('tree.json').file? && dir.join('search.json').file? && dir.join('harness.json').file?
+
+      commit = spec['commit']
+      checkout, pin = test262_checkout!
+      skips = test262_skips
+      show = ->(path) { capture('git', 'show', "#{commit}:tinyscript/#{path}", chdir: Kit::REPO).then { |text, ok| ok ? text : fail!("#{path} is not in #{commit}:\n#{text}") } }
+      failing = show.call('test262/expected-failures.txt').lines.map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.to_set
+      host262 = show.call('test262/host-262.js')
+
+      test_root = checkout.join('test')
+      all_files = Dir.chdir(test_root) { Dir.glob('{annexB,built-ins,harness,intl402,language}/**/*.{js,json}').sort }
+      fixtures_by_dir = Hash.new { |h, k| h[k] = {} }
+      test_paths = []
+      all_files.each do |rel|
+        if rel.end_with?('_FIXTURE.js', '_FIXTURE.json')
+          fixtures_by_dir[File.dirname(rel)][File.basename(rel)] = test_root.join(rel).read(encoding: 'UTF-8', invalid: :replace)
+        elsif rel.end_with?('.js')
+          test_paths << rel
+        end
+      end
+
+      skip_counts = Array.new(skips.size, 0)
+      feature_counts = Hash.new(0)
+      summary = { total: 0, pass: 0, fail: 0, skip: 0, planned: 0, stage3: 0, out_of_scope: 0 }
+
+      # Group tests by initial bucket (depth 2, e.g. built-ins/Array or language/expressions)
+      # and adaptively split large buckets so every static shard stays under ~1.2 MB and 350 tests.
+      entries_by_dir = Hash.new { |h, k| h[k] = [] }
+      test_paths.each do |rel|
+        raw = test_root.join(rel).read(encoding: 'UTF-8', invalid: :replace)
+        meta = parse_test262_frontmatter(raw)
+        skip_index = skips.index do |rule|
+          case rule['kind']
+          when 'path' then rel == rule['name'] || rel.start_with?("#{rule['name']}/")
+          when 'flag' then meta[:flags].include?(rule['name'])
+          when 'feature' then meta[:features].include?(rule['name'])
+          when 'include' then meta[:includes].include?(rule['name'])
+          else false
+          end
+        end
+        skip_rule = skip_index ? skips[skip_index] : nil
+        status = if skip_rule
+                   skip_counts[skip_index] += 1
+                   'skip'
+                 elsif failing.include?(rel)
+                   'fail'
+                 else
+                   'pass'
+                 end
+        summary[:total] += 1
+        summary[status.to_sym] += 1
+        if skip_rule
+          case skip_rule['reason']
+          when 'planned' then summary[:planned] += 1
+          when 'stage-3' then summary[:stage3] += 1
+          else summary[:out_of_scope] += 1
+          end
+        end
+        meta[:features].each { |f| feature_counts[f] += 1 }
+
+        entry = {
+          p: rel,
+          d: meta[:description],
+          f: meta[:features],
+          fl: meta[:flags],
+          i: meta[:includes],
+          n: meta[:negative],
+          sk: skip_rule ? { r: skip_rule['reason'], c: skip_rule['cause'], p: skip_rule['packet'], d: skip_rule['detail'] } : nil,
+          ex: status,
+          src: raw
+        }
+        entries_by_dir[File.dirname(rel)] << entry
+      end
+
+      # Build adaptive shards: start at depth 2, split to depth 3 or chunk when > 1.0 MB or > 350 tests.
+      max_shard_bytes = 1_000_000
+      max_shard_tests = 350
+      buckets = Hash.new { |h, k| h[k] = [] }
+      entries_by_dir.each do |dir_key, list|
+        parts = dir_key.split('/')
+        top2 = parts.length >= 2 ? parts[0, 2].join('/') : parts[0]
+        buckets[top2].concat(list)
+      end
+
+      shards = {}
+      buckets.keys.sort.each do |top2|
+        list = buckets[top2]
+        bytes = list.sum { |e| e[:src].bytesize + 200 }
+        if bytes <= max_shard_bytes && list.size <= max_shard_tests
+          shards[top2.gsub('/', '__')] = list
+        else
+          sub_buckets = Hash.new { |h, k| h[k] = [] }
+          list.each do |entry|
+            parts = File.dirname(entry[:p]).split('/')
+            sub_key = parts.length >= 3 ? parts[0, 3].join('/') : top2
+            sub_buckets[sub_key] << entry
+          end
+          sub_buckets.keys.sort.each do |sub_key|
+            sub_list = sub_buckets[sub_key]
+            sub_bytes = sub_list.sum { |e| e[:src].bytesize + 200 }
+            if sub_bytes <= max_shard_bytes && sub_list.size <= max_shard_tests
+              shards[sub_key.gsub('/', '__')] = sub_list
+            else
+              chunk = []
+              chunk_bytes = 0
+              chunk_idx = 1
+              sub_list.each do |entry|
+                eb = entry[:src].bytesize + 200
+                if !chunk.empty? && (chunk_bytes + eb > max_shard_bytes || chunk.size >= max_shard_tests)
+                  shards["#{sub_key.gsub('/', '__')}__#{format('%02d', chunk_idx)}"] = chunk
+                  chunk = []
+                  chunk_bytes = 0
+                  chunk_idx += 1
+                end
+                chunk << entry
+                chunk_bytes += eb
+              end
+              shards["#{sub_key.gsub('/', '__')}__#{format('%02d', chunk_idx)}"] = chunk unless chunk.empty?
+            end
+          end
+        end
+      end
+
+      # Assign each test its shard id and build the directory tree + compact search index.
+      shard_of_test = {}
+      shards.each { |shard_id, list| list.each { |e| shard_of_test[e[:p]] = shard_id } }
+
+      tree_root = { name: 'test', path: '', counts: [0, 0, 0, 0], children: {}, shards: Set.new }
+      search_paths = []
+      search_shards = []
+      search_statuses = [] # 0=pass, 1=fail, 2=skip
+      feature_list = feature_counts.keys.sort
+      feature_index = feature_list.each_with_index.to_h
+      search_features = []
+      shard_list = shards.keys.sort
+      shard_index = shard_list.each_with_index.to_h
+
+      status_code = { 'pass' => 0, 'fail' => 1, 'skip' => 2 }.freeze
+      all_entries = shards.values.flatten.sort_by { |e| e[:p] }
+      all_entries.each do |entry|
+        rel = entry[:p]
+        sid = shard_of_test[rel]
+        st = status_code[entry[:ex]]
+        search_paths << rel
+        search_shards << shard_index[sid]
+        search_statuses << st
+        search_features << entry[:f].map { |f| feature_index[f] }
+
+        dirs = File.dirname(rel).split('/')
+        node = tree_root
+        node[:counts][0] += 1
+        node[:counts][st + 1] += 1
+        prefix = +''
+        dirs.each do |segment|
+          prefix = prefix.empty? ? segment : "#{prefix}/#{segment}"
+          child = (node[:children][segment] ||= { name: segment, path: prefix, counts: [0, 0, 0, 0], children: {}, shards: Set.new })
+          child[:counts][0] += 1
+          child[:counts][st + 1] += 1
+          child[:shards] << sid
+          node = child
+        end
+      end
+
+      serialize_node = lambda do |node|
+        out_node = {
+          n: node[:name],
+          p: node[:path],
+          c: node[:counts] # [total, pass, fail, skip]
+        }
+        out_node[:s] = node[:shards].to_a.sort if node[:children].empty? || node[:shards].size <= 8
+        out_node[:ch] = node[:children].keys.sort.map { |k| serialize_node.call(node[:children][k]) } unless node[:children].empty?
+        out_node
+      end
+
+      # Harness files (test262/harness/*.js + tinyscript's host-262.js)
+      harness_map = {}
+      checkout.join('harness').glob('*.js').sort.each do |file|
+        harness_map[file.basename.to_s] = file.read(encoding: 'UTF-8', invalid: :replace)
+      end
+      harness_map['__host-262.js'] = host262
+
+      skip_summary = skips.each_with_index.map do |rule, idx|
+        rule.merge('count' => skip_counts[idx])
+      end
+
+      tmp = build.join('test262-index', "#{digest}.tmp")
+      FileUtils.rm_rf(tmp)
+      FileUtils.mkdir_p(tmp.join('shards'))
+
+      shards.each do |shard_id, list|
+        shard_fixtures = {}
+        compact = list.map do |e|
+          dir_key = File.dirname(e[:p])
+          fx = fixtures_by_dir[dir_key]
+          shard_fixtures[dir_key] = fx if !fx.empty? && !shard_fixtures.key?(dir_key)
+          obj = { p: e[:p], d: e[:d], ex: e[:ex], src: e[:src] }
+          obj[:f] = e[:f] unless e[:f].empty?
+          obj[:fl] = e[:fl] unless e[:fl].empty?
+          obj[:i] = e[:i] unless e[:i].empty?
+          obj[:n] = e[:n] if e[:n]
+          obj[:sk] = e[:sk] if e[:sk]
+          obj
+        end
+        payload = shard_fixtures.empty? ? { tests: compact } : { tests: compact, fixtures: shard_fixtures }
+        tmp.join('shards', "#{shard_id}.json").write(JSON.generate(payload))
+      end
+
+      tree_payload = {
+        test262: { repository: pin['repository'], commit: pin['commit'] },
+        tinyscript: { commit: commit },
+        indexSha256: digest,
+        summary: summary,
+        engines: compatibility_engines,
+        skips: skip_summary,
+        features: feature_list.map { |f| [f, feature_counts[f]] },
+        tree: serialize_node.call(tree_root)
+      }
+      tmp.join('tree.json').write(JSON.generate(tree_payload))
+
+      search_payload = {
+        shards: shard_list,
+        features: feature_list,
+        paths: search_paths,
+        s: search_shards,
+        st: search_statuses,
+        f: search_features
+      }
+      tmp.join('search.json').write(JSON.generate(search_payload))
+      tmp.join('harness.json').write(JSON.generate(harness_map))
+
+      meta_payload = {
+        test262_repository: pin['repository'],
+        test262_commit: pin['commit'],
+        tinyscript_commit: commit,
+        shard_count: shards.size,
+        index_sha256: digest,
+        summary: summary,
+        engines: compatibility_engines,
+        skips: skip_summary
+      }
+      tmp.join('meta.json').write("#{JSON.pretty_generate(meta_payload)}\n")
+
+      FileUtils.rm_rf(dir)
+      FileUtils.mv(tmp, dir)
+      puts "tinyscript: indexed #{summary[:total]} test262 tests into #{shards.size} shards (#{dir.relative_path_from(root)})"
+      dir
+    end
+
+    def compatibility_xml
+      dir = test262_index!
+      meta = JSON.parse(dir.join('meta.json').read)
+      s = meta['summary']
+      engines_xml = meta['engines'].map do |eng|
+        %(    <engine id=#{eng['id'].encode(xml: :attr)} name=#{eng['name'].encode(xml: :attr)} version=#{eng['version'].encode(xml: :attr)} runtime=#{eng['runtime'].encode(xml: :attr)} separates-compile="#{eng['separates_compile']}">#{eng['summary'].encode(xml: :text)}</engine>\n)
+      end.join
+      skips_xml = meta['skips'].map do |sk|
+        pkt = sk['packet'].to_s.empty? ? '' : %( packet=#{sk['packet'].encode(xml: :attr)})
+        %(    <skip selector-kind=#{sk['kind'].encode(xml: :attr)} selector=#{sk['name'].encode(xml: :attr)} reason=#{sk['reason'].encode(xml: :attr)} cause=#{sk['cause'].encode(xml: :attr)}#{pkt} count="#{sk['count']}">#{sk['detail'].encode(xml: :text)}</skip>\n)
+      end.join
+      <<~XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
+        <compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository=#{meta['test262_repository'].encode(xml: :attr)} test262-commit=#{meta['test262_commit'].encode(xml: :attr)} tinyscript-commit=#{meta['tinyscript_commit'].encode(xml: :attr)} shard-count="#{meta['shard_count']}" index-sha256=#{meta['index_sha256'].encode(xml: :attr)}>
+          <summary total="#{s['total']}" pass="#{s['pass']}" fail="#{s['fail']}" skip="#{s['skip']}" planned="#{s['planned']}" stage3="#{s['stage3']}" out-of-scope="#{s['out_of_scope']}"/>
+          <engines>
+        #{engines_xml.chomp}
+          </engines>
+          <skips>
+        #{skips_xml.chomp}
+          </skips>
+        </compatibility>
+      XML
+    end
+
+    def test262_index_write!
+      xml = compatibility_xml
+      compatibility_file.dirname.mkpath
+      compatibility_file.write(xml)
+      out, ok = capture('sxml', 'validate', "--schema=#{compatibility_schema}", compatibility_file.to_s)
+      fail!("compatibility.xml is not valid against compatibility.xsd:\n#{out}") unless ok
+      puts "tinyscript: wrote #{compatibility_file.relative_path_from(root)}"
     end
 
     # How much of the real-code gate passes (data/real-code.xml): each
@@ -521,6 +1037,7 @@ module Tinyscript
         spec_schema => [spec_file],
         research_schema => [research_file],
         psychoscript_support_schema => [psychoscript_support_file],
+        compatibility_schema => [compatibility_file],
         sections_schema => [sections_file],
         protocol_schema => [protocol_file, protocol_v2_file]
       )
@@ -549,13 +1066,14 @@ module Tinyscript
         "--param=spec=file://#{spec_file.expand_path}",
         "--param=research=file://#{research_file.expand_path}",
         "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}",
+        "--param=compatibility=file://#{compatibility_file.expand_path}",
         "--param=protocol=file://#{protocol_file.expand_path}",
         "--param=protocol-v2=file://#{protocol_v2_file.expand_path}"
       ]
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, protocol_file, protocol_v2_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/.

@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+#MISE description="Run the Chromium browser test for /compatibility/ (passing + failing test across all 4 Web Workers, reduced motion, zero errors)"
+#MISE depends=["build"]
+# vim:ft=ruby
+
+require_relative '../site'
+
+site = Tinyscript.site
+site.run('node', site.root.join('test/compatibility-browser.mjs'))

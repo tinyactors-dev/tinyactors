@@ -21,6 +21,10 @@ enum {
     REALM_LIMIT_BYTES = 64u * 1024u * 1024u,
     RESULT_BYTES = 512u * 1024u,
     SCRATCH_BYTES = 512u * 1024u,
+    MAX_FIXTURE_FILES = 32u,
+    MODE_PLAYGROUND = 0u,
+    MODE_SCRIPT = 1u,
+    MODE_MODULE = 2u,
     OUTPUT_NONE = 0u,
     OUTPUT_CBOR = 1u,
     OUTPUT_TEXT = 2u
@@ -111,6 +115,58 @@ static ta_tinyscript_invocation *active_realm;
 static ta_tinyscript_outcome last_outcome;
 static size_t output_length;
 static uint32_t output_kind;
+static ta_tinyscript_source fixture_files[MAX_FIXTURE_FILES];
+static uint32_t fixture_count;
+
+static uint8_t *duplicate_bytes(const uint8_t *source, size_t length)
+{
+    size_t size = length > 0u ? length : 1u;
+    uint8_t *copy = wasm_alloc(size, 8u);
+    if (copy == NULL) return NULL;
+    for (size_t index = 0; index < length; ++index) copy[index] = source[index];
+    return copy;
+}
+
+void tinyscript_clear_files(void)
+{
+    for (uint32_t index = 0; index < fixture_count; ++index) {
+        if (fixture_files[index].name.data != NULL) {
+            size_t name_size = fixture_files[index].name.length > 0u ? fixture_files[index].name.length : 1u;
+            wasm_free((void *)(uintptr_t)fixture_files[index].name.data, name_size, 8u);
+        }
+        if (fixture_files[index].text.data != NULL) {
+            size_t text_size = fixture_files[index].text.length > 0u ? fixture_files[index].text.length : 1u;
+            wasm_free((void *)(uintptr_t)fixture_files[index].text.data, text_size, 8u);
+        }
+        fixture_files[index] = (ta_tinyscript_source){0};
+    }
+    fixture_count = 0u;
+}
+
+uint32_t tinyscript_add_file(const uint8_t *name, size_t name_length)
+{
+    if (fixture_count >= MAX_FIXTURE_FILES) return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    uint8_t *copy = duplicate_bytes(name, name_length);
+    if (copy == NULL) return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    fixture_files[fixture_count].name = (ta_tinyscript_bytes){copy, name_length};
+    fixture_files[fixture_count].text = (ta_tinyscript_bytes){NULL, 0u};
+    fixture_count++;
+    return (uint32_t)TA_TINYSCRIPT_OK;
+}
+
+uint32_t tinyscript_set_file_body(const uint8_t *body, size_t body_length)
+{
+    if (fixture_count == 0u) return (uint32_t)TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_source *slot = &fixture_files[fixture_count - 1u];
+    uint8_t *copy = duplicate_bytes(body, body_length);
+    if (copy == NULL) return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    if (slot->text.data != NULL) {
+        size_t previous_size = slot->text.length > 0u ? slot->text.length : 1u;
+        wasm_free((void *)(uintptr_t)slot->text.data, previous_size, 8u);
+    }
+    slot->text = (ta_tinyscript_bytes){copy, body_length};
+    return (uint32_t)TA_TINYSCRIPT_OK;
+}
 
 static int ensure_buffers(void)
 {
@@ -216,22 +272,63 @@ void tinyscript_close(void)
     active_module = NULL;
 }
 
-uint32_t tinyscript_compile(const uint8_t *source, size_t length)
+static uint32_t open_realm_for_module(void)
+{
+    if (active_realm != NULL) {
+        ta_tinyscript_close_realm(active_realm);
+        active_realm = NULL;
+    }
+    ta_tinyscript_realm_request open = {
+        .module = active_module,
+        .workspace = {NULL, REALM_LIMIT_BYTES, 0},
+        .slot_count = 0,
+        .executor = shared_executor,
+    };
+    ta_tinyscript_status status = ta_tinyscript_open_realm(&open, &active_realm);
+    if (status != TA_TINYSCRIPT_OK) {
+        set_text("failed to open realm");
+        return (uint32_t)status;
+    }
+    status = ta_tinyscript_set_host_buffers(active_realm,
+        (ta_tinyscript_buffer){host_packet, HOST_BUFFER_BYTES, 0},
+        (ta_tinyscript_buffer){host_scratch, HOST_BUFFER_BYTES, 0});
+    if (status != TA_TINYSCRIPT_OK) {
+        ta_tinyscript_close_realm(active_realm);
+        active_realm = NULL;
+        set_text("failed to configure host buffers");
+        return (uint32_t)status;
+    }
+    return (uint32_t)TA_TINYSCRIPT_OK;
+}
+
+uint32_t tinyscript_compile(const uint8_t *source, size_t length, uint32_t mode)
 {
     if (!ensure_buffers()) {
         set_text("out of WebAssembly memory");
         return (uint32_t)TA_TINYSCRIPT_LIMIT;
     }
     tinyscript_close();
-    static const uint8_t filename[] = "workload.ts";
+    static const uint8_t playground_name[] = "workload.ts";
+    static const uint8_t test_name[] = "test.js";
+    static const uint8_t main_name[] = "main";
+    const uint8_t *name_bytes = mode == MODE_PLAYGROUND ? playground_name : test_name;
+    size_t name_length = mode == MODE_PLAYGROUND ? (sizeof playground_name - 1u) : (sizeof test_name - 1u);
     ta_tinyscript_source input = {
-        .name = {filename, sizeof filename - 1u},
+        .name = {name_bytes, name_length},
         .text = {source, length},
+    };
+    ta_tinyscript_script script_entry = {
+        .source = 0u,
+        .export_name = {main_name, sizeof main_name - 1u},
     };
     ta_tinyscript_compile_request request = {
         .sources = &input,
         .source_count = 1u,
         .workspace = {compile_scratch, COMPILE_SCRATCH_BYTES, 0},
+        .files = fixture_count > 0u ? fixture_files : NULL,
+        .file_count = fixture_count,
+        .scripts = mode == MODE_SCRIPT ? &script_entry : NULL,
+        .script_count = mode == MODE_SCRIPT ? 1u : 0u,
     };
     ta_tinyscript_compile_result compiled = {
         .image = {image_storage, IMAGE_BYTES, 0},
@@ -252,45 +349,65 @@ uint32_t tinyscript_compile(const uint8_t *source, size_t length)
         return (uint32_t)status;
     }
     active_module = prepared.module;
-    ta_tinyscript_realm_request open = {
-        .module = active_module,
-        .workspace = {NULL, REALM_LIMIT_BYTES, 0},
-        .slot_count = 0,
-        .executor = shared_executor,
-    };
-    status = ta_tinyscript_open_realm(&open, &active_realm);
-    if (status != TA_TINYSCRIPT_OK) {
-        set_text("failed to open realm");
-        return (uint32_t)status;
-    }
-    status = ta_tinyscript_set_host_buffers(active_realm,
-        (ta_tinyscript_buffer){host_packet, HOST_BUFFER_BYTES, 0},
-        (ta_tinyscript_buffer){host_scratch, HOST_BUFFER_BYTES, 0});
-    if (status != TA_TINYSCRIPT_OK) {
-        tinyscript_close();
-        set_text("failed to configure host buffers");
-        return (uint32_t)status;
+    if (mode == MODE_PLAYGROUND) {
+        uint32_t opened = open_realm_for_module();
+        if (opened != (uint32_t)TA_TINYSCRIPT_OK) {
+            active_module = NULL;
+            return opened;
+        }
     }
     output_length = 0;
     output_kind = OUTPUT_NONE;
     return (uint32_t)TA_TINYSCRIPT_OK;
 }
 
-uint32_t tinyscript_start(void)
+uint32_t tinyscript_start(uint32_t mode)
 {
-    if (active_realm == NULL) {
-        set_text("no open realm");
+    static const uint8_t main_name[] = "main";
+    if (mode == MODE_PLAYGROUND) {
+        if (active_realm == NULL) {
+            set_text("no open realm");
+            return (uint32_t)TA_TINYSCRIPT_INVALID;
+        }
+        ta_tinyscript_call_request call = {
+            .name = {main_name, sizeof main_name - 1u},
+        };
+        ta_tinyscript_status status = ta_tinyscript_call(active_realm, &call);
+        if (status != TA_TINYSCRIPT_OK) {
+            set_text("export main() not found or invalid");
+            return (uint32_t)status;
+        }
+        return (uint32_t)TA_TINYSCRIPT_OK;
+    }
+    if (active_module == NULL) {
+        set_text("no prepared module");
         return (uint32_t)TA_TINYSCRIPT_INVALID;
     }
-    static const uint8_t main_name[] = "main";
-    ta_tinyscript_call_request call = {
+    if (active_realm != NULL) {
+        ta_tinyscript_close_realm(active_realm);
+        active_realm = NULL;
+    }
+    ta_tinyscript_invoke_request invoke = {
         .name = {main_name, sizeof main_name - 1u},
+        .workspace = {NULL, REALM_LIMIT_BYTES, 0},
+        .executor = shared_executor,
     };
-    ta_tinyscript_status status = ta_tinyscript_call(active_realm, &call);
+    ta_tinyscript_status status = ta_tinyscript_start_program(active_module, &invoke, &active_realm);
     if (status != TA_TINYSCRIPT_OK) {
-        set_text("export main() not found or invalid");
+        set_text("failed to start program");
         return (uint32_t)status;
     }
+    status = ta_tinyscript_set_host_buffers(active_realm,
+        (ta_tinyscript_buffer){host_packet, HOST_BUFFER_BYTES, 0},
+        (ta_tinyscript_buffer){host_scratch, HOST_BUFFER_BYTES, 0});
+    if (status != TA_TINYSCRIPT_OK) {
+        ta_tinyscript_close_realm(active_realm);
+        active_realm = NULL;
+        set_text("failed to configure host buffers");
+        return (uint32_t)status;
+    }
+    output_length = 0;
+    output_kind = OUTPUT_NONE;
     return (uint32_t)TA_TINYSCRIPT_OK;
 }
 
