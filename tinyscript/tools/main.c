@@ -218,12 +218,15 @@ static int source_input(const command *options, source_set *set, const char **en
     return set->root != NULL && load_source(set, text(*entry), &source) == TA_TINYSCRIPT_OK;
 }
 
-/* The machine's memory: the default cap of a compile's retries. */
+/* The machine's memory: the default cap of a compile's retries. _SC_PHYS_PAGES is not
+ * POSIX, and macOS hides it under _XOPEN_SOURCE, so without it the cap is 4 GiB. */
 static size_t machine_memory(void)
 {
+#ifdef _SC_PHYS_PAGES
     long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
-    if (pages <= 0 || size <= 0) return (size_t)1 << 32;
-    return (size_t)pages * (size_t)size;
+    if (pages > 0 && size > 0) return (size_t)pages * (size_t)size;
+#endif
+    return (size_t)1 << 32;
 }
 
 /* A compile's two buffers: the workspace and the image's; held is the workspace of the last
