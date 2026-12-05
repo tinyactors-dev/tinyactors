@@ -24,16 +24,23 @@
   <section id="native" answers="embedder.instructions">
     <heading>Native times, from the benchmark report</heading>
     <p>tinyscript runs in this page once its WebAssembly build ships; until then, its times come from the benchmark report, which runs every workload on all three engines on one machine.</p>
-    <p>Today's build is slower than native quickjs-ng on most workloads. The instruction counts below come from an earlier commit, which the report will catch up with.</p>
     <comparison src="../../data/speed.xml">
-      <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
+      <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
     </comparison>
     <claims>
       <claim>
         <statement>Fewer instructions on 17 of 18</statement>
         <p>At commit <code>18ad163d</code>, tinyscript retired fewer instructions than upstream QuickJS on 17 of 18 workloads, counted by Callgrind.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
       </claim>
     </claims>
+  </section>
+
+  <section id="profiles">
+    <heading>How a host runs code</heading>
+    <p>One program, an order book that parses events, builds records and races promises, run three ways: loaded and run once, the same code 50 times, and 100 sessions fed 10,000 events in a random order.</p>
+    <comparison src="../../data/profiles.xml">
+      <caption>Median whole run of each profile, its load included, on the engines that ran all three, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/report.xml">tinyscript's benchmark report</link>; the <link href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/profiles/README.md">profiles' README</link> says what each run does.</caption>
+    </comparison>
   </section>
 </page>

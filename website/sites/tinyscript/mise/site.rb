@@ -134,8 +134,11 @@ module Tinyscript
     # render/speed.xsl.
     def speed_file = root.join('data/speed.xml')
 
-    def speed_xml
-      out, ok = capture('sxml', 'transform', "--param=pin=#{spec['commit']}", 'render/speed.xsl', report!.to_s)
+    # The execution profiles' comparison (data/profiles.xml), the same way.
+    def profiles_file = root.join('data/profiles.xml')
+
+    def speed_xml(of = 'workload')
+      out, ok = capture('sxml', 'transform', "--param=pin=#{spec['commit']}", "--param=of=#{of}", 'render/speed.xsl', report!.to_s)
       fail!("render/speed.xsl failed:\n#{out}") unless ok
       out
     end
@@ -196,6 +199,8 @@ module Tinyscript
       puts "tinyscript: their counts in #{instructions_file.relative_path_from(root)}"
       speed_file.write(speed_xml)
       puts "tinyscript: their times in #{speed_file.relative_path_from(root)}"
+      profiles_file.write(speed_xml('profile'))
+      puts "tinyscript: the execution profiles' times in #{profiles_file.relative_path_from(root)}"
     end
 
     # How much of test262 tinyscript passes (data/test262.xml, the kit's
