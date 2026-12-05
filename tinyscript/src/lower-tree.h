@@ -113,7 +113,8 @@ struct ta_tree_lowering {
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
     tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */
     bool has_refused;
-    const char *early; /* An early error a case found (ta_tree_early_error), reported at refused. */
+    const char *early; /* A message a case refused with (ta_tree_early_error, ta_tree_unsupported), reported at refused, */
+    ta_tinyscript_status early_status; /* with this status. */
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
@@ -145,6 +146,9 @@ bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name);
 /* Refuses with an early error (a SyntaxError, ECMA-262's early errors) at node: returns false, and
  * the compilation fails with message there instead of "not lowered yet". message is static text. */
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
+/* Refuses with a reason (TA_TINYSCRIPT_UNSUPPORTED) at node, in place of "not lowered yet": for a
+ * construct the compiler declines on purpose, whatever the types. message is static text. */
+bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
 
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
  * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */
