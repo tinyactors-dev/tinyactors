@@ -60,7 +60,10 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     ta_function *function = &program->functions[program->function_count];
     *function = (ta_function){.source = reader->tree->source, .text_start = ta_node_start(node), .exported = kind.exported,
         .generator = generator};
-    if (async && generator && kind.exported) return ta_error(&place, "an exported async generator has no host form");
+    /* The entry module's exports are the embedder's to call; an async generator has no host form there.
+     * Another module's is a value its importers take, as any function. */
+    if (async && generator && kind.exported && reader->tree->source == reader->compilation->request->entry_source)
+        return ta_error(&place, "an exported async generator has no host form");
     function->async_generator = async && generator;
     function->async = async;
     function->generator = generator || async;

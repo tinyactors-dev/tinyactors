@@ -1513,6 +1513,9 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local}, &next);
         if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) { if (!ta_link_error(program, &at, "export does not name a binding")) return false; continue; }
         if (!ta_equal(e->name, e->local)) continue;
+        if (local.function != UINT32_MAX && program->functions[local.function].async_generator &&
+            e->source == reader->compilation->request->entry_source && !ta_error(&at, "an exported async generator has no host form"))
+            return false;
         if (local.function != UINT32_MAX) program->functions[local.function].exported = true;
         else if (local.binding) ((ta_module_binding *)local.binding)->exported = true;
     }
