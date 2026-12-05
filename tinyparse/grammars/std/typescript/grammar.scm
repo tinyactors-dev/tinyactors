@@ -600,10 +600,12 @@
   ; (`A extends B ? C : D`). union binds looser than intersection. The right
   ; side may be `readonly [...]` or `readonly T[]`, as in
   ; `P extends readonly [infer H, ...infer R] ? H : never`.
+  ; It may also be `infer U`, with a constraint: in
+  ; `T extends infer U extends string ? U : 2` the `extends string` is U's.
   (rule conditional_or_type
     (seq (field left: union_type)
          (optional (seq kw_extends
-                        (field right: (choice function_type flow_maybe_type readonly_type union_type))
+                        (field right: (choice function_type flow_maybe_type readonly_type infer_type union_type))
                         "?" (field consequence: type)
                         ":" (field alternative: type)))))
 

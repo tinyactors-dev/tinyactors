@@ -1,0 +1,15 @@
+# A conditional type's right side may be `infer U`, with or without a
+# constraint; the constraint does not take the conditional's `?`.
+<<<grammar
+std.typescript
+<<<input
+type A<T> = T extends infer U ? U : 2;
+type B<T> = T extends infer U extends string ? U : 2;
+type D<T> = T extends infer U
+  ? U
+  : 2;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 right: infer_type
+out-count 3 consequence: type
