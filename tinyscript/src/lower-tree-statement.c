@@ -249,6 +249,8 @@ static uint32_t ta_tree_cleanup_entry(const ta_tree_lowering *lowering, uint32_t
     if (at->symbol == TA_GRAMMAR_try_statement) return above == TA_GRAMMAR_finally_clause ? 0 : at->state[0];
     if (at->symbol == TA_GRAMMAR_for_statement) return above == TA_GRAMMAR_for_in_of ? 0 : at->state[2];
     if (at->symbol == TA_GRAMMAR_statement_block) return at->state[2];
+    /* An open array pattern's marker (lower-tree-pattern.c): a return closes its iterator. */
+    if (at->symbol == TA_GRAMMAR_array_pattern) return at->state[2];
     return 0;
 }
 
@@ -257,8 +259,7 @@ static bool ta_tree_cleanup(const ta_tree_lowering *lowering, uint32_t frame)
     return ta_tree_cleanup_entry(lowering, frame) != 0;
 }
 
-/* A cleanup's entry block and dispatch, made together; the kind local's slot in the entry. */
-static uint32_t ta_tree_open_cleanup(ta_tree_lowering *lowering)
+uint32_t ta_tree_open_cleanup(ta_tree_lowering *lowering)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t kind = ta_tree_temporary(lowering, TA_BOOLEAN);

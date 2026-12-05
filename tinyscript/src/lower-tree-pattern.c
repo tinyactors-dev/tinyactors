@@ -21,6 +21,7 @@ typedef struct {
     uint32_t first_key, key_count; /* An object pattern's keys, kept for its rest. */
     bool array, has_child, filled; /* filled: an array slot since the last comma. */
     bool rest_keys; /* An object pattern with a rest keeps its keys. */
+    uint32_t cleanup; /* An array pattern's cleanup entry (ta_tree_open_cleanup) once an expression in it yields, or 0. */
 } ta_pattern_frame;
 
 typedef struct {
@@ -166,24 +167,36 @@ static bool ta_pattern_yields(const ta_pattern_walk *walk, const tinyparse_tree_
     }
 }
 
-/* A yield inside an open array pattern: a generator's return there would leave without closing
- * the pattern's iterator (IteratorClose), which only a throw does here. Refused; true otherwise. */
-static bool ta_pattern_yield_allowed(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node)
+/* Before an expression that yields inside open array patterns: a cleanup for each (made once) and
+ * a marker frame for each, the outermost first, so that a generator's return at the yield closes
+ * their iterators, the innermost first (ta_tree_jump, ta_pattern_cleanup). *pushed: the markers. */
+static bool ta_pattern_mark(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node, uint32_t *pushed)
 {
-    bool open = false;
-    for (uint32_t frame = 0; frame < walk->depth; ++frame) open = open || walk->frames[frame].array;
-    if (!open || !ta_pattern_yields(walk, node)) return true;
-    return ta_tree_unsupported(walk->lowering, node, "yield inside an array pattern: a return there does not close its iterator yet");
+    *pushed = 0;
+    if (!ta_pattern_yields(walk, node)) return true;
+    ta_tree_lowering *lowering = walk->lowering;
+    for (uint32_t i = 0; i < walk->depth; ++i) {
+        ta_pattern_frame *frame = &walk->frames[i];
+        if (!frame->array) continue;
+        if (frame->cleanup == 0 && (frame->cleanup = ta_tree_open_cleanup(lowering)) == 0) return false;
+        if (lowering->frame_count == lowering->frame_capacity) return false;
+        lowering->frames[lowering->frame_count++] = (ta_tree_frame){.node = *node, .values = lowering->value_count,
+            .state = {0, 0, frame->cleanup}, .symbol = TA_GRAMMAR_array_pattern, .leaving = true};
+        ++*pushed;
+    }
+    return true;
 }
 
 /* Lowers an expression's subtree: its one value, or 0. */
 static uint32_t ta_pattern_expression(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node)
 {
     ta_tree_lowering *lowering = walk->lowering;
-    if (!ta_pattern_yield_allowed(walk, node)) return 0;
+    uint32_t pushed;
+    if (!ta_pattern_mark(walk, node, &pushed)) return 0;
     uint32_t height = lowering->value_count;
-    if (!ta_tree_lower(lowering, node) || lowering->value_count != height + 1) return 0;
-    return lowering->values[--lowering->value_count];
+    bool lowered = ta_tree_lower(lowering, node) && lowering->value_count == height + 1;
+    lowering->frame_count -= pushed;
+    return lowered ? lowering->values[--lowering->value_count] : 0;
 }
 
 /* The binding the identifier at node declares or refers to, or TA_RESOLVE_NONE. */
@@ -345,7 +358,11 @@ static bool ta_pattern_prepare(ta_pattern_walk *walk, const tinyparse_tree_curso
     }
     if (walk->kind != TA_TREE_BIND_ASSIGN || ta_pattern_symbol(walk, target) != TA_GRAMMAR_member_or_call) return true;
     ta_tree_reference member;
-    if (!ta_pattern_yield_allowed(walk, target) || !ta_tree_member_reference(walk->lowering, target, &member)) return false;
+    uint32_t pushed;
+    if (!ta_pattern_mark(walk, target, &pushed)) return false;
+    bool referenced = ta_tree_member_reference(walk->lowering, target, &member);
+    walk->lowering->frame_count -= pushed;
+    if (!referenced) return false;
     reference->object = ta_pattern_local(walk, TA_DYNAMIC);
     reference->key = ta_pattern_local(walk, TA_DYNAMIC);
     if (reference->object == UINT32_MAX || reference->key == UINT32_MAX) return false;
@@ -706,6 +723,28 @@ static uint32_t ta_pattern_guard(ta_pattern_walk *walk, const ta_pattern_frame *
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 2}});
 }
 
+/* An array pattern a generator's return can leave from (ta_pattern_mark): its guarded code in the
+ * cleanup's entry, the kind normal before it; after it, an exit closes the iterator when it is not
+ * done (IteratorClose of a return completion: what the close throws, or a result that is not an
+ * object, is thrown) and goes on through the dispatch. */
+static uint32_t ta_pattern_cleanup(ta_pattern_walk *walk, const ta_pattern_frame *frame, uint32_t guarded)
+{
+    ta_ir *ir = walk->ir;
+    uint32_t entry = frame->cleanup, kind = ir->nodes[entry].index;
+    uint32_t method = ta_pattern_local(walk, TA_DYNAMIC);
+    if (method == UINT32_MAX) return 0;
+    uint32_t closing = ta_pattern_return(walk, frame, method);
+    if (closing == 0) return 0;
+    ta_ir_attach(ir, entry, guarded);
+    uint32_t statements[] = {
+        ta_pattern_set(walk, (ta_pattern_store){kind, TA_BOOLEAN, ta_pattern_boolean(walk, 0)}),
+        entry,
+        ta_pattern_when(walk, ta_pattern_get(walk, kind, TA_BOOLEAN), (ta_ir_children){&closing, 1}),
+        entry + 1,
+    };
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 4}});
+}
+
 /* An object pattern's property key: a constant, or a computed key's ToPropertyKey; kept in a
  * local when the pattern has a rest. */
 static uint32_t ta_pattern_key(ta_pattern_walk *walk, ta_pattern_frame *frame, const tinyparse_tree_cursor_storage *key)
@@ -796,6 +835,7 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
     if (!frame->has_child) {
         uint32_t finished = frame->list;
         if (frame->array) finished = ta_pattern_guard(walk, frame);
+        if (finished != 0 && frame->array && frame->cleanup != 0) finished = ta_pattern_cleanup(walk, frame, finished);
         if (finished == 0) return false;
         walk->key_count = frame->first_key;
         --walk->depth;

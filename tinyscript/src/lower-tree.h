@@ -220,6 +220,12 @@ uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value);
 /* A return of value from where the lowering is, through the finally blocks it crosses
  * (lower-tree-statement.c); 0 when it cannot be made. */
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+/* A cleanup's entry block and its dispatch, the node made right after it; the entry's index is the
+ * completion kind's local (0 when it completed normally; each exit through it sets its own code
+ * and branches to the entry), the next local is free for a thrown value. 0 when the frame is full.
+ * A frame of symbol array_pattern whose state[2] is an entry is a cleanup too (lower-tree-pattern.c
+ * pushes one per open array pattern around an expression that yields). */
+uint32_t ta_tree_open_cleanup(ta_tree_lowering *lowering);
 /* A block's function declarations, made as the block is entered (14.2.3); false when one fails. */
 bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame);
 /* The own body of a function that names arguments: its generic entry called through dispatch. */

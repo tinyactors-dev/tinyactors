@@ -447,10 +447,7 @@ early_error 'export function main() { const o = {}; [o?.total] = [1]; return 0; 
 early_error 'export function main() { const { static: rate, yield } = {}; return rate; }' '.'
 early_error 'export function main() { ({ let } = {}); return 0; }' '.'
 test "$("$binary" run --script tests/script-pattern-const.js)" = ok
-# A yield inside an open array pattern is refused: a generator's return there would not close the iterator.
-printf '%s\n' 'export function* lines(orders) { let first; [first = yield 1] = orders; return first; }' > "$scratch/pattern-yield.js"
-if "$binary" compile --out "$scratch/build/" "$scratch/pattern-yield.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'yield inside an array pattern' "$scratch/error"
+test "$("$binary" run tests/pattern-generator-return.js)" = 0
 test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0
