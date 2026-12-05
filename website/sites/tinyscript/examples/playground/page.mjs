@@ -12,6 +12,7 @@ const RUNS = 20;
 const DEADLINE = 10000;
 const CACHE_NAME = 'tinyscript-playground-wasm-v1';
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const made = new Map();
 
 const ASSETS = {
   tinyscript: {
@@ -362,7 +363,6 @@ export async function mount(root) {
     .then((response) => (response.ok ? response.json() : {}))
     .catch(() => ({}));
 
-  const made = new Map();
   function loadEngine(spec, loaderRow) {
     if (made.has(spec.id)) return made.get(spec.id);
     const asset = ASSETS[spec.id] ?? { label: 'engine', url: null, key: null };
@@ -424,13 +424,18 @@ export async function mount(root) {
   const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '16' });
   const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, `Run all ${engines.length} engines (${RUNS} runs)`);
   const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
-  const note = element('span', { class: 'bench__note' },
-    `${engines.map((spec) => spec.name).join(' · ')} · ${RUNS} runs each`);
+  const note = element('span', { class: 'bench__note' });
   const results = element('tbody');
   const status = element('p', { class: 'bench__status', role: 'status' });
   const loaders = element('div', { class: 'bench__loaders', 'aria-live': 'polite' });
   const preview = element('div', { class: 'bench__preview' });
   const live = element('div', { class: 'bench__live' });
+
+  function updateNote() {
+    note.textContent = made.size === engines.length
+      ? `All ${engines.length} engines loaded in memory · ${RUNS} runs each`
+      : `${engines.map((spec) => spec.name).join(' · ')} · ${RUNS} runs each`;
+  }
 
   function row(spec, outcome) {
     const cells = outcome.error
@@ -455,6 +460,7 @@ export async function mount(root) {
     preview.replaceChildren();
     live.replaceChildren();
     status.textContent = '';
+    updateNote();
   }
 
   reset.addEventListener('click', () => {
@@ -470,6 +476,7 @@ export async function mount(root) {
     preview.replaceChildren();
     live.replaceChildren();
 
+    const loadErrors = new Map();
     const toLoad = engines.filter((spec) => !made.has(spec.id));
     loaders.replaceChildren();
     if (toLoad.length > 0) {
@@ -482,8 +489,12 @@ export async function mount(root) {
       }
       status.textContent = `Loading ${toLoad.length} engines…`;
       await nextFrame();
-      await Promise.allSettled(toLoad.map((spec) => loadEngine(spec, loaderRows.get(spec.id))));
+      const settled = await Promise.allSettled(toLoad.map((spec) => loadEngine(spec, loaderRows.get(spec.id))));
+      settled.forEach((entry, index) => {
+        if (entry.status === 'rejected') loadErrors.set(toLoad[index].id, entry.reason);
+      });
     }
+    updateNote();
 
     const outcomes = [];
     let firstImage = null;
@@ -493,10 +504,15 @@ export async function mount(root) {
       status.textContent = `Running ${RUNS}× in ${spec.name}…`;
       await nextFrame();
       let outcome;
-      try {
-        outcome = await (await loadEngine(spec)).run(source, { runs: RUNS, deadline: DEADLINE });
-      } catch (error) {
-        outcome = { error: error.message };
+      if (loadErrors.has(spec.id)) {
+        const error = loadErrors.get(spec.id);
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      } else {
+        try {
+          outcome = await (await loadEngine(spec)).run(source, { runs: RUNS, deadline: DEADLINE });
+        } catch (error) {
+          outcome = { error: error.message };
+        }
       }
       outcomes.push({ spec, outcome });
       results.append(row(spec, outcome));

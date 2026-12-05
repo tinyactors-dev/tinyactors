@@ -262,10 +262,11 @@ export const engines = [
     about: 'quickjs-ng compiled to a WASI reactor with wasi-sdk, by Vercel Labs',
     async make({ wasi }) {
       const [{ QuickJS: QuickJSWASI }, bytes] = await Promise.all([import('quickjs-wasi'), wasi]);
+      const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
       return {
         async run(source, { runs, deadline }) {
           let until = Infinity;
-          const vm = await QuickJSWASI.create({ wasm: bytes, memoryLimit: 64 * 1024 * 1024, interruptHandler: () => performance.now() > until });
+          const vm = await QuickJSWASI.create({ wasm: module, memoryLimit: 64 * 1024 * 1024, interruptHandler: () => performance.now() > until });
           try {
             until = performance.now() + deadline;
             vm.evalCode(`'use strict';\n${script(source)}`, 'workload.js').dispose();
