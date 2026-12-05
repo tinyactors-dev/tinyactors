@@ -504,7 +504,8 @@ static bool ta_tree_strict_directive(ta_bytes text, size_t at, size_t end)
 bool ta_tree_sloppy_this(const ta_tree_lowering *lowering)
 {
     const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
-    if (!wrapped->body_close || wrapped->eval || lowering->place->source_index != 0) return false;
+    /* Only what Function and its kin make: tinyscript:compiler's compile is strict, as ahead of time. */
+    if (!wrapped->sloppy_this || lowering->place->source_index != 0) return false;
     uint32_t function = lowering->function;
     while (function != TA_RESOLVE_NONE && lowering->resolved->functions[function].form == TA_FORM_ARROW)
         function = lowering->resolved->functions[function].parent;

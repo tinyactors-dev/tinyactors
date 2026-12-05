@@ -21,6 +21,7 @@ enum {
     TA_LINKED_KIND_ASYNC_GENERATOR = 5, /* AsyncGeneratorFunction(...): an async generator function. */
     TA_LINKED_KIND_EVAL = 6, /* Indirect eval: strict global code, whose completion value main returns. */
     TA_LINKED_KIND_DIRECT_EVAL = 7, /* Direct eval: eval code main returns as a closure over its caller's names. */
+    TA_LINKED_KIND_CREATED = 8, /* Function(...): an ordinary function as compile makes it, but this bound non-strict. */
     TA_LINKED_KIND_DEBUG = 0x80, /* Beside a program that keeps its functions' source text (a debug image). */
     TA_LINKED_VERSION = 1,
     TA_LINKED_FIRST_LINKS = 8,
@@ -575,7 +576,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const f = " - 1, (uint32_t)text.length - 3,
-                (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true};
+                (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -590,7 +591,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true, false};
+                (uint32_t)text.length - 1, 0, true, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -636,7 +637,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
                 .session_variables = variables, .session_variable_count = variable_count},
-            .result = &compiled, .literal_base = cache->next_base, .arity = source->arity, .linked = true, .wrapped = wrapped});
+            .result = &compiled, .literal_base = cache->next_base, .arity = source->arity, .linked = true,
+            .wrapped = (wrapped.sloppy_this = source->kind == TA_LINKED_KIND_CREATED || other_kind, wrapped)});
         if (status == TA_TINYSCRIPT_LIMIT) {
             ta_linked_release(state, scratch, bytes);
             continue;
@@ -918,7 +920,7 @@ bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call
 
 uint32_t ta_dynamic_kind(uint32_t native)
 {
-    return native == TA_NATIVE_GLOBAL_FUNCTION ? TA_LINKED_KIND_FUNCTION : native == TA_NATIVE_ASYNC_FUNCTION ? TA_LINKED_KIND_ASYNC :
+    return native == TA_NATIVE_GLOBAL_FUNCTION ? TA_LINKED_KIND_CREATED : native == TA_NATIVE_ASYNC_FUNCTION ? TA_LINKED_KIND_ASYNC :
         native == TA_NATIVE_GENERATOR_FUNCTION ? TA_LINKED_KIND_GENERATOR :
         native == TA_NATIVE_ASYNC_GENERATOR_FUNCTION ? TA_LINKED_KIND_ASYNC_GENERATOR : 0;
 }
