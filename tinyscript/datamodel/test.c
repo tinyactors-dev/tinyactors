@@ -295,6 +295,37 @@ static void test_jobs(void) {
     fixture_close(&f, "the ledger chart leaves nothing allocated");
 }
 
+/* A session's global is state as a whole: a script that overwrites a built-in, defines a
+ * non-enumerable property or deletes a global finds the same global after a wake. */
+static void test_global_changes(void) {
+    static const char chart[] =
+        "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\">"
+        "<state id=\"open\">"
+        "<transition event=\"tune\"><script>globalThis.parseFloat = 'priced';"
+        " Object.defineProperty(globalThis, 'currency', {value: 'EUR', enumerable: false, writable: true, configurable: true});"
+        " delete globalThis.escape;</script></transition>"
+        "<transition event=\"show\"><log label=\"tuned\" expr=\"parseFloat + ' ' + currency + ' ' +"
+        " Object.keys(globalThis).includes('currency') + ' ' + ('escape' in globalThis)\"/></transition>"
+        "</state></scxml>";
+    fixture f;
+    bool open = fixture_open(&f, chart) && fixture_run(&f);
+    check(open, "the tuned chart runs");
+    if (open) {
+        check(fixture_send(&f, "tune", 0) && fixture_send(&f, "show", 0) && !strcmp(f.log, "priced EUR false false"),
+              "a script changes the global");
+        uint8_t blob[8192];
+        ta_buffer out = {blob, sizeof blob, 0};
+        ta_status hibernated = ta_actor_hibernate(f.system, f.actor, &out);
+        check(hibernated == TA_OK, "the tuned session hibernates");
+        bool woke = hibernated == TA_OK && ta_actor_wake(f.system, f.actor, (ta_bytes){blob, out.length}) == TA_OK;
+        check(woke, "the tuned session wakes");
+        bool shown = woke && fixture_send(&f, "show", 0);
+        if (shown && strcmp(f.log, "priced EUR false false")) fprintf(stderr, "  woke as [%s]\n", f.log);
+        check(shown && !strcmp(f.log, "priced EUR false false"), "the changed global survives a wake");
+    }
+    fixture_close(&f, "the tuned chart leaves nothing allocated");
+}
+
 int main(void) {
     test_config();
     test_hibernation();
@@ -303,6 +334,7 @@ int main(void) {
     test_refusal();
     test_runaway();
     test_jobs();
+    test_global_changes();
     printf("%s datamodel-test\n", failures ? "FAIL" : "PASS");
     return failures != 0;
 }

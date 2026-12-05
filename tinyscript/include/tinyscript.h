@@ -286,10 +286,15 @@ ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_invocation *real
                                                  ta_tinyscript_buffer *output);
 ta_tinyscript_status ta_tinyscript_save_result(ta_tinyscript_invocation *realm, uint32_t slot);
 /* Between calls, a session's global state as values: a CBOR map {"g": {name: value} the global
- * object's own enumerable data properties, "l": {name: [kind] or [kind, value]} the script
- * environment's lexical bindings, kind "let" or "const", the value absent while uninitialized},
- * each value written as ta_tinyscript_read_cbor_slot writes one. Built-ins and host-owned globals
- * are not state, nor a global a script's function declaration made while it holds a function: the
+ * object's own data properties the image's global lacks, enumerable, writable and configurable (or
+ * declared by the script), "l": {name: [kind] or [kind, value]} the script environment's lexical
+ * bindings, kind "let" or "const", the value absent while uninitialized, "a": {name: [attributes,
+ * value]} every other own data property that differs from the image's global, a built-in the
+ * session overwrote or a property it defined, attributes 1 enumerable | 2 writable | 4
+ * configurable, "d": [name] the image global's properties the session deleted}, "a" and "d" only
+ * when not empty, each value written as ta_tinyscript_read_cbor_slot writes one; write_globals takes
+ * the same map. Built-ins as the image has them and host-owned globals are not state, nor a global
+ * a script's function declaration made while it holds a function: the
  * script's declare entry makes it again (if the guest gave the name another function, the declared
  * one comes back). Any other value outside the value table answers UNSUPPORTED, with the binding's
  * UTF-8 name in refused when it fits (its length the name's either way). A short output or scratch

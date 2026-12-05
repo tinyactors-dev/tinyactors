@@ -1248,16 +1248,24 @@ static ta_tinyscript_status ta_executor_read_cbor_slot(ta_tinyscript_executor *r
     return status;
 }
 
-/* ---- a session's globals as values (d-session-values) -------------------------------------------
- * {"g": the global object's own enumerable data properties, "l": the script environment's lexical
- * bindings as [kind] or [kind, value]}. A global that a function declaration made, still holding a
- * function, is left out: the script's declare entry makes it again. */
+/* ---- a session's globals as values (d-session-values, d-session-globals) ----------------------
+ * {"g": the global object's own properties a session made, enumerable, writable and configurable (or
+ * declared), "l": the script environment's lexical bindings as [kind] or [kind, value], "a": any other
+ * own data property that differs from the image's global, as [attributes, value], "d": the image
+ * global's properties the session deleted}; "a" and "d" only when not empty, so a blob keeps only
+ * what differs from the image. A global that a function declaration made, still holding a function,
+ * is left out: the script's declare entry makes it again. */
 
-typedef enum { TA_GLOBALS_PROPERTIES, TA_GLOBALS_LEXICALS, TA_GLOBALS_PARTS } ta_globals_part;
+typedef enum { TA_GLOBALS_PROPERTIES, TA_GLOBALS_LEXICALS, TA_GLOBALS_ATTRIBUTED, TA_GLOBALS_DELETED, TA_GLOBALS_PARTS } ta_globals_part;
+static const char ta_globals_names[TA_GLOBALS_PARTS] = {'g', 'l', 'a', 'd'};
 
-/* The records a session's globals live in: the global object, the script environment. */
+/* An "a" entry's attributes, a property's flags as bits. */
+enum { TA_GLOBAL_ENUMERABLE = 1, TA_GLOBAL_WRITABLE = 2, TA_GLOBAL_CONFIGURABLE = 4, TA_GLOBAL_ATTRIBUTES = 7 };
+
+/* The records a session's globals live in: the global object, the script environment, and the
+ * image's global as prepare built it (NULL when the global is not the image's). */
 typedef struct {
-    const ta_record *global, *environment;
+    const ta_record *global, *environment, *image;
 } ta_globals_records;
 
 typedef struct {
@@ -1284,19 +1292,65 @@ static ta_globals_records ta_session_globals(const ta_tinyscript_executor *realm
     uint32_t global = ta_well_known_id(realm, TA_WELL_KNOWN_GLOBAL_OBJECT);
     uint32_t environment = ta_well_known_id(realm, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT);
     return (ta_globals_records){global ? ta_record_at(realm, global) : NULL,
-                                environment ? ta_record_at(realm, environment) : NULL};
+                                environment ? ta_record_at(realm, environment) : NULL,
+                                global ? ta_image_original_record(realm, global) : NULL};
 }
 
-/* A pair of the part's record that is a session's state; false for a built-in, a host-owned
- * global, a var's or a function's marker, and a function a function declaration made. */
+static unsigned ta_global_attributes(const ta_key *key)
+{
+    return (key->hidden ? 0u : TA_GLOBAL_ENUMERABLE) | (key->read_only ? 0u : TA_GLOBAL_WRITABLE) |
+        (key->permanent ? 0u : TA_GLOBAL_CONFIGURABLE);
+}
+
+/* The part a property of the global object belongs to, TA_GLOBALS_PARTS for none: a built-in the
+ * session left as the image has it, a host-owned global, a function a function declaration made. */
+static ta_globals_part ta_global_part(const ta_globals_records *records, const ta_map_pair *pair)
+{
+    if (!pair->key.type || pair->key.host_owned || pair->key.private_name) return TA_GLOBALS_PARTS;
+    uint64_t marker;
+    bool declared = records->environment && ta_record_own(records->environment, &pair->key, &marker);
+    if (declared && marker == ta_function_marker() && ta_callable((ta_binary64){.bits = pair->value})) return TA_GLOBALS_PARTS;
+    if (!records->image) return pair->key.hidden ? TA_GLOBALS_PARTS : TA_GLOBALS_PROPERTIES;
+    const ta_key *original = ta_own_key(records->image, &pair->key);
+    uint64_t value;
+    if (original && ta_record_own(records->image, &pair->key, &value) && value == pair->value &&
+        ta_global_attributes(original) == ta_global_attributes(&pair->key)) return TA_GLOBALS_PARTS;
+    if (!original && !pair->key.hidden && !pair->key.read_only && (!pair->key.permanent || declared)) return TA_GLOBALS_PROPERTIES;
+    return TA_GLOBALS_ATTRIBUTED;
+}
+
+/* A pair of the part's record (ta_globals_record) that the part holds. */
 static bool ta_global_state(const ta_globals_records *records, ta_globals_part part, const ta_map_pair *pair)
 {
     if (!pair->key.type) return false;
     if (part == TA_GLOBALS_LEXICALS) return ta_environment_lexical(pair->value);
-    if (pair->key.hidden || pair->key.host_owned) return false;
-    uint64_t marker;
-    return !(records->environment && ta_callable((ta_binary64){.bits = pair->value}) &&
-             ta_record_own(records->environment, &pair->key, &marker) && marker == ta_function_marker());
+    if (part == TA_GLOBALS_DELETED)
+        return !pair->key.host_owned && !pair->key.private_name && !ta_own_key(records->global, &pair->key);
+    return ta_global_part(records, pair) == part;
+}
+
+/* The record a part's pairs come from: the image's global for the deleted ones, once the session
+ * has a global of its own. */
+static const ta_record *ta_globals_record(const ta_globals_records *records, ta_globals_part part)
+{
+    if (part == TA_GLOBALS_LEXICALS) return records->environment;
+    if (part == TA_GLOBALS_DELETED) return records->image && records->global && records->image != records->global ? records->image : NULL;
+    return records->global;
+}
+
+/* How many pairs a part holds. */
+static uint32_t ta_globals_count(const ta_globals_records *records, ta_globals_part part)
+{
+    const ta_record *record = ta_globals_record(records, part);
+    if (!record) return 0;
+    ta_own_source fields = {0};
+    ta_record_own_source(record, &fields);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < fields.named + fields.slots; ++i) {
+        ta_map_pair pair = ta_own_slot(&fields, i);
+        count += ta_global_state(records, part, &pair);
+    }
+    return count;
 }
 
 /* The UTF-8 name of a binding that cannot be stored when it fits, and its length either way. */
@@ -1346,28 +1400,25 @@ static ta_tinyscript_status ta_global_value(ta_tinyscript_executor *realm, ta_wr
     return status;
 }
 
-/* One part's map: a pass that counts its pairs, then one that writes them. */
+/* One part: its name, then a map of its pairs ("d": an array of names). */
 static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm, const ta_globals_records *records,
                                                   ta_globals_output *out)
 {
-    const ta_record *record = out->part == TA_GLOBALS_LEXICALS ? records->environment : records->global;
+    const ta_record *record = ta_globals_record(records, out->part);
     ta_own_source fields = {0};
-    uint32_t slots = 0, count = 0;
-    if (record) {
-        if (!ta_own_source_for(realm, ta_record_ref(record), &fields)) return TA_TINYSCRIPT_INVALID;
-        slots = fields.named + fields.slots;
-    }
-    for (uint32_t i = 0; i < slots; ++i) {
-        ta_map_pair pair = ta_own_slot(&fields, i);
-        count += ta_global_state(records, out->part, &pair);
-    }
+    if (record) ta_record_own_source(record, &fields);
+    uint32_t slots = fields.named + fields.slots;
     ta_cbor_head(out->writer, TA_CBOR_TEXT, 1);
-    ta_write(out->writer, (ta_bytes){(const uint8_t *)(out->part == TA_GLOBALS_LEXICALS ? "l" : "g"), 1});
-    ta_cbor_head(out->writer, TA_CBOR_MAP, count);
+    ta_write(out->writer, (ta_bytes){(const uint8_t *)&ta_globals_names[out->part], 1});
+    ta_cbor_head(out->writer, out->part == TA_GLOBALS_DELETED ? TA_CBOR_ARRAY : TA_CBOR_MAP, ta_globals_count(records, out->part));
     for (uint32_t i = 0; i < slots && !out->writer->failed; ++i) {
         ta_map_pair pair = ta_own_slot(&fields, i);
         if (!ta_global_state(records, out->part, &pair)) continue;
         ta_tinyscript_status status = ta_global_name(realm, out->writer, &pair.key);
+        if (out->part == TA_GLOBALS_DELETED) {
+            if (status != TA_TINYSCRIPT_OK) return status;
+            continue;
+        }
         if (status == TA_TINYSCRIPT_OK && out->part == TA_GLOBALS_LEXICALS) {
             bool bound = pair.value != ta_tag_prefix(0);
             bool constant = pair.key.immutable_binding;
@@ -1375,6 +1426,10 @@ static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm,
             ta_cbor_head(out->writer, TA_CBOR_TEXT, constant ? 5 : 3);
             ta_write(out->writer, (ta_bytes){(const uint8_t *)(constant ? "const" : "let"), constant ? 5 : 3});
             if (!bound) continue;
+        }
+        if (status == TA_TINYSCRIPT_OK && out->part == TA_GLOBALS_ATTRIBUTED) {
+            ta_cbor_head(out->writer, TA_CBOR_ARRAY, 2);
+            ta_cbor_head(out->writer, TA_CBOR_UNSIGNED, ta_global_attributes(&pair.key));
         }
         if (status == TA_TINYSCRIPT_OK && !out->writer->failed)
             status = ta_global_value(realm, out->writer, (ta_globals_value){{.bits = pair.value}, out->scratch});
@@ -1391,10 +1446,17 @@ static ta_tinyscript_status ta_executor_read_globals(ta_tinyscript_executor *rea
         (request->scratch.capacity && !request->scratch.data) ||
         (request->refused && request->refused->capacity && !request->refused->data)) return TA_TINYSCRIPT_INVALID;
     ta_globals_records records = ta_session_globals(realm);
+    bool written[TA_GLOBALS_PARTS];
+    unsigned parts = 0;
+    for (unsigned part = 0; part < TA_GLOBALS_PARTS; ++part) {
+        written[part] = part <= TA_GLOBALS_LEXICALS || ta_globals_count(&records, (ta_globals_part)part);
+        parts += written[part];
+    }
     ta_buffer encoded = {output->data, output->capacity, 0};
     ta_writer writer = {&encoded, false};
-    ta_cbor_head(&writer, TA_CBOR_MAP, TA_GLOBALS_PARTS);
+    ta_cbor_head(&writer, TA_CBOR_MAP, parts);
     for (unsigned part = 0; part < TA_GLOBALS_PARTS; ++part) {
+        if (!written[part]) continue;
         ta_tinyscript_status status = ta_write_globals_part(realm, &records,
             &(ta_globals_output){(ta_globals_part)part, &writer, request->scratch, request->refused});
         if (status != TA_TINYSCRIPT_OK) return status;
@@ -1471,6 +1533,51 @@ static ta_tinyscript_status ta_write_global_property(ta_tinyscript_executor *rea
     return TA_TINYSCRIPT_OK;
 }
 
+/* A global property with its attributes ("a"), defined as Object.defineProperty would on a global
+ * a fresh realm gives: a host-owned one, or a non-configurable one with other attributes, refused. */
+static ta_tinyscript_status ta_write_global_attributed(ta_tinyscript_executor *realm, ta_globals_input *in)
+{
+    ta_map_pair field = {0};
+    ta_tinyscript_status status = ta_read_global_name(realm, in->message, &field.key);
+    uint64_t parts, attributes;
+    if (status != TA_TINYSCRIPT_OK) return status;
+    if (!ta_cbor_read_head(in->message, TA_CBOR_ARRAY, &parts) || parts != 2 ||
+        !ta_cbor_read_head(in->message, TA_CBOR_UNSIGNED, &attributes) || attributes > TA_GLOBAL_ATTRIBUTES) return TA_TINYSCRIPT_INVALID;
+    ta_binary64 value;
+    status = ta_read_global_value(realm, in, &value);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    field.value = value.bits;
+    field.key.hidden = !(attributes & TA_GLOBAL_ENUMERABLE);
+    field.key.read_only = !(attributes & TA_GLOBAL_WRITABLE);
+    field.key.permanent = !(attributes & TA_GLOBAL_CONFIGURABLE);
+    if (!ta_global_object(realm)) return realm->hot.status;
+    const ta_record *global = ta_record_at(realm, ta_pop(realm));
+    const ta_key *stored = ta_own_key(global, &field.key);
+    if (stored ? stored->host_owned || (stored->permanent && ta_global_attributes(stored) != attributes) : global->nonextensible)
+        return TA_TINYSCRIPT_INVALID;
+    ta_record *writable = ta_writable_record(realm, global);
+    if (!writable || !ta_record_store(writable, &field, &realm->hot.managed, true)) return TA_TINYSCRIPT_LIMIT;
+    ta_invalidate_fields(realm);
+    return TA_TINYSCRIPT_OK;
+}
+
+/* A global the session deleted ("d"): gone from the global again; one a fresh realm cannot delete
+ * (non-configurable, host-owned) refused. */
+static ta_tinyscript_status ta_write_global_deleted(ta_tinyscript_executor *realm, ta_globals_input *in)
+{
+    ta_key key = {0};
+    ta_tinyscript_status status = ta_read_global_name(realm, in->message, &key);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    if (!ta_global_object(realm)) return realm->hot.status;
+    ta_binary64 global = ta_pack_value(TA_RECORD, ta_pop(realm));
+    const ta_key *stored = ta_own_key(ta_record_at(realm, ta_unpack_scalar(global)), &key);
+    if (!stored) return TA_TINYSCRIPT_OK;
+    if (stored->host_owned) return TA_TINYSCRIPT_INVALID;
+    bool deleted = false;
+    if (!ta_delete_own(realm, global, &key, &deleted)) return realm->hot.status == TA_TINYSCRIPT_LIMIT ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
+    return deleted ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
+}
+
 /* A lexical binding's value: the binding, of that kind, made by the script's declare entry. */
 static ta_tinyscript_status ta_write_global_lexical(ta_tinyscript_executor *realm, ta_globals_input *in)
 {
@@ -1514,13 +1621,18 @@ static ta_tinyscript_status ta_executor_write_globals(ta_tinyscript_executor *re
     for (uint64_t part = 0; part < parts && status == TA_TINYSCRIPT_OK; ++part) {
         ta_bytes name;
         uint64_t count;
-        if (!ta_cbor_read_span(&message, TA_CBOR_TEXT, &name) || name.length != 1 || (name.data[0] != 'g' && name.data[0] != 'l') ||
-            !ta_cbor_read_head(&message, TA_CBOR_MAP, &count) || count > message.length) {
+        unsigned kind = TA_GLOBALS_PARTS;
+        if (ta_cbor_read_span(&message, TA_CBOR_TEXT, &name) && name.length == 1)
+            for (unsigned k = 0; k < TA_GLOBALS_PARTS; ++k) kind = name.data[0] == ta_globals_names[k] ? k : kind;
+        if (kind == TA_GLOBALS_PARTS ||
+            !ta_cbor_read_head(&message, kind == TA_GLOBALS_DELETED ? TA_CBOR_ARRAY : TA_CBOR_MAP, &count) || count > message.length) {
             status = TA_TINYSCRIPT_INVALID;
             break;
         }
         for (uint64_t i = 0; i < count && status == TA_TINYSCRIPT_OK; ++i)
-            status = name.data[0] == 'g' ? ta_write_global_property(realm, &in) : ta_write_global_lexical(realm, &in);
+            status = kind == TA_GLOBALS_PROPERTIES ? ta_write_global_property(realm, &in) :
+                kind == TA_GLOBALS_LEXICALS ? ta_write_global_lexical(realm, &in) :
+                kind == TA_GLOBALS_ATTRIBUTED ? ta_write_global_attributed(realm, &in) : ta_write_global_deleted(realm, &in);
     }
     if (status == TA_TINYSCRIPT_OK && message.length) status = TA_TINYSCRIPT_INVALID;
     realm->hot.value_count = 0;

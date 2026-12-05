@@ -7,6 +7,22 @@ static ta_map_pair ta_fixed_property(int32_t name, uint64_t value)
     return (ta_map_pair){.key = {.type = TA_STRING, .value = name, .hidden = name == TA_FIELD_LENGTH || name == TA_FIELD_NAME}, .value = value};
 }
 
+/* A record's named properties, its fields, shape or table, into a zeroed source (ta_own_source_for
+ * sets slots again, with the indices of a boxed string). */
+void ta_record_own_source(const ta_record *record, ta_own_source *source)
+{
+    if (record->field_count == TA_RECORD_SHAPED) {
+        source->compact = record;
+        source->slots = record->compact.shape->count;
+    } else if (record->field_count == TA_RECORD_TABLE) {
+        source->table = &record->properties;
+        source->slots = record->properties.used;
+    } else {
+        source->named = record->field_count;
+        ta_copy(source->fixed, record->fields, source->named * sizeof *source->fixed);
+    }
+}
+
 bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source)
 {
     if (!ta_function_properties(state, &receiver)) return false;
@@ -24,14 +40,7 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
                 source->indices = (uint32_t)source->string.units.length;
                 source->byte_indices = true;
             }
-            if (record->field_count == TA_RECORD_SHAPED) {
-                source->compact = record;
-                source->slots = record->compact.shape->count;
-            } else if (record->field_count == TA_RECORD_TABLE) source->table = &record->properties;
-            else {
-                source->named = record->field_count;
-                ta_copy(source->fixed, record->fields, source->named * sizeof *source->fixed);
-            }
+            ta_record_own_source(record, source);
             break;
         }
         case TA_ARRAY: {
