@@ -1147,6 +1147,15 @@ printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
 # An AwaitExpression's early errors are syntax errors, not profile gaps.
+# yield and await are early errors in a generator's or async function's parameters; an async
+# arrow nested in a default awaits in its own body.
+for source in '(async function* (total = await 1) {});' '(function* (total = yield) {});' 'async (total = await 1) => total;'; do
+    printf '%s\n' "$source" > "$scratch/suspended-parameter.js"
+    if "$binary" run --script "$scratch/suspended-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters" "$scratch/error"
+done
+printf '%s\n' '(async function (charge = async () => await 1) {}); console.log("ok");' > "$scratch/nested-await.js"
+test "$("$binary" run --script "$scratch/nested-await.js")" = ok
 # Strict code binds neither eval nor arguments, even in a function that never runs.
 for source in '(async function* eval() {});' '(function (arguments) {});' 'class eval {}' 'try {} catch (eval) {}'; do
     printf '%s\n' "$source" > "$scratch/strict-names.js"

@@ -1205,10 +1205,42 @@ static bool ta_super_property(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+/* A yield or an await expression in a function's parameters (15.5.1, 15.6.1, 15.8.1, 15.9.1:
+ * FormalParameters Contains YieldExpression or AwaitExpression): an early error. Contains does not
+ * look into a function nested in them, an arrow's body included (an arrow's own parameters are its
+ * formal parameters, met first). */
+static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE) return false;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    bool await = false;
+    if (view->symbol == TA_GRAMMAR_prefixed_unary_expression) {
+        tinyparse_tree_cursor_storage operator = walk->storage;
+        await = tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&operator) &&
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&operator) == TA_GRAMMAR_kw_await;
+    }
+    if (view->symbol != TA_GRAMMAR_yield_expression && !await) return false;
+    while (tinyparse_tree_cursor_goto_parent(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_formal_parameters) {
+            ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+                await ? "await in a function's parameters" : "yield in a function's parameters", walk->request->source, view->start});
+            return true;
+        }
+        if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
+            symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function ||
+            symbol == TA_GRAMMAR_class_static_block || symbol == TA_GRAMMAR_field_definition) break;
+    }
+    return false;
+}
+
 static bool ta_enter(ta_resolve_walk *walk)
 {
     ta_node_view view = ta_view(walk);
     if (ta_module_await(walk, &view)) return false;
+    if (ta_parameter_suspension(walk, &view)) return false;
     if (ta_super_property(walk, &view)) return false;
     if (ta_rest_comma(walk, &view)) return false;
     ta_enter_context(walk, &view);
