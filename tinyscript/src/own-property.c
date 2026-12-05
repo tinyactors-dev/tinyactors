@@ -146,6 +146,10 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         return ta_begin_own_visits(state, (ta_own_visit){value, TA_INTRINSIC_OBJECT_SPREAD, target->identity}, (ta_binary64){.number = target->identity});
     }
     if (kind == TA_NAMESPACE) return ta_spread_namespace(state, value, state->hot.values[state->hot.value_count - 1].number);
+    /* A Proxy's own keys come from its ownKeys and getOwnPropertyDescriptor traps, guest calls this
+     * copy cannot make. */
+    if (ta_proxy_object(state, value))
+        return ta_unsupported(state, "an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
     ta_own_source source = {0};
     if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_record *writable = ta_writable_record(state, target);

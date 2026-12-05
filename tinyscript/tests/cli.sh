@@ -702,6 +702,10 @@ cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
 # performance.now() and timeOrigin, as Node gives them (tests/performance.expected).
 "$binary" run tests/performance.js > "$scratch/performance.out"
 cmp "$scratch/performance.out" tests/performance.expected
+# An object spread or rest of a Proxy is refused, not trapped: its ownKeys and getOwnPropertyDescriptor traps are guest calls.
+echo 'const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);' > "$scratch/proxy-rest.js"
+if "$binary" run "$scratch/proxy-rest.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)' "$scratch/error"
 test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0

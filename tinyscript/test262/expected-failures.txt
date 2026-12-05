@@ -167,7 +167,7 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 41 failing (wrong-output 1, compile-error 2, unsupported 13, runtime-error 25); most often uncaught exception: ReferenceError: Identifier is not defined
+# annexB/language: 36 failing (4 run now: runtime-error 4; 32 not run); most often uncaught exception: ReferenceError: Identifier is not defined
 annexB/language/comments/multi-line-html-close.js
 annexB/language/comments/single-line-html-close-asi.js
 annexB/language/comments/single-line-html-close-unicode-separators.js
@@ -16193,7 +16193,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 629 failing (5 run now: runtime-error 5; 624 not run); most often unsupported runtime operation: Proxy
+# language/statements: 479 failing (0 run now: none; 479 not run)
 language/statements/async-function/cptn-decl.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-null.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-undefined.js
@@ -16455,13 +16455,6 @@ language/statements/for-in/cptn-expr-abrupt-empty.js
 language/statements/for-in/cptn-expr-itr.js
 language/statements/for-in/cptn-expr-skip-itr.js
 language/statements/for-in/cptn-expr-zero-itr.js
-language/statements/for-in/dstr/array-elem-nested-array-invalid.js
-language/statements/for-in/dstr/array-elem-nested-obj-invalid.js
-language/statements/for-in/dstr/array-rest-init.js
-language/statements/for-in/dstr/array-rest-nested-array-invalid.js
-language/statements/for-in/dstr/array-rest-nested-obj-invalid.js
-language/statements/for-in/dstr/obj-prop-nested-array-invalid.js
-language/statements/for-in/dstr/obj-prop-nested-obj-invalid.js
 language/statements/for-in/labelled-fn-stmt-const.js
 language/statements/for-in/labelled-fn-stmt-let.js
 language/statements/for-in/labelled-fn-stmt-lhs.js
@@ -16479,40 +16472,6 @@ language/statements/for-of/cptn-decl-no-itr.js
 language/statements/for-of/cptn-expr-abrupt-empty.js
 language/statements/for-of/cptn-expr-itr.js
 language/statements/for-of/cptn-expr-no-itr.js
-language/statements/for-of/dstr/array-elem-iter-rtrn-close-err.js
-language/statements/for-of/dstr/array-elem-iter-rtrn-close-null.js
-language/statements/for-of/dstr/array-elem-iter-rtrn-close.js
-language/statements/for-of/dstr/array-elem-iter-thrw-close-err.js
-language/statements/for-of/dstr/array-elem-iter-thrw-close.js
-language/statements/for-of/dstr/array-elem-nested-array-invalid.js
-language/statements/for-of/dstr/array-elem-nested-obj-invalid.js
-language/statements/for-of/dstr/array-elem-trlg-iter-list-rtrn-close-err.js
-language/statements/for-of/dstr/array-elem-trlg-iter-list-rtrn-close-null.js
-language/statements/for-of/dstr/array-elem-trlg-iter-list-rtrn-close.js
-language/statements/for-of/dstr/array-elem-trlg-iter-list-thrw-close-err.js
-language/statements/for-of/dstr/array-elem-trlg-iter-list-thrw-close.js
-language/statements/for-of/dstr/array-elem-trlg-iter-rest-rtrn-close-err.js
-language/statements/for-of/dstr/array-elem-trlg-iter-rest-rtrn-close-null.js
-language/statements/for-of/dstr/array-elem-trlg-iter-rest-rtrn-close.js
-language/statements/for-of/dstr/array-elem-trlg-iter-rest-thrw-close-err.js
-language/statements/for-of/dstr/array-elem-trlg-iter-rest-thrw-close.js
-language/statements/for-of/dstr/array-rest-init.js
-language/statements/for-of/dstr/array-rest-iter-rtrn-close-err.js
-language/statements/for-of/dstr/array-rest-iter-rtrn-close-null.js
-language/statements/for-of/dstr/array-rest-iter-rtrn-close.js
-language/statements/for-of/dstr/array-rest-iter-thrw-close-err.js
-language/statements/for-of/dstr/array-rest-iter-thrw-close.js
-language/statements/for-of/dstr/array-rest-lref-err.js
-language/statements/for-of/dstr/array-rest-nested-array-invalid.js
-language/statements/for-of/dstr/array-rest-nested-obj-invalid.js
-language/statements/for-of/dstr/const-ary-ptrn-init-err.js
-language/statements/for-of/dstr/const-obj-ptrn-init-err.js
-language/statements/for-of/dstr/let-ary-ptrn-init-err.js
-language/statements/for-of/dstr/let-obj-ptrn-init-err.js
-language/statements/for-of/dstr/obj-prop-nested-array-invalid.js
-language/statements/for-of/dstr/obj-prop-nested-obj-invalid.js
-language/statements/for-of/dstr/var-ary-ptrn-init-err.js
-language/statements/for-of/dstr/var-obj-ptrn-init-err.js
 language/statements/for-of/float32array-mutate.js
 language/statements/for-of/float32array.js
 language/statements/for-of/float64array-mutate.js
@@ -16700,8 +16659,6 @@ language/statements/variable/arguments-fn-strict-list-repeated.js
 language/statements/variable/arguments-fn-strict-single-init.js
 language/statements/variable/arguments-fn-strict-single.js
 language/statements/variable/cptn-value.js
-language/statements/variable/dstr/ary-ptrn-elem-id-static-init-await-valid.js
-language/statements/variable/dstr/obj-ptrn-elem-id-static-init-await-valid.js
 language/statements/variable/static-init-await-binding-valid.js
 language/statements/while/S12.6.2_A3.js
 language/statements/while/S12.6.2_A5.js
