@@ -141,7 +141,6 @@ src/lower-pattern.c ta_pattern_element 4
 src/lower-pattern.c ta_prepare_target 4
 src/lower-pattern.c ta_push_pattern 4
 src/lower-protocol.c ta_build_visitors 4
-src/lower-protocol.c ta_coercion_result 4
 src/lower-protocol.c ta_compile_visitor 7
 src/native.c ta_call_native 5
 src/native.c ta_invoke_native 4
