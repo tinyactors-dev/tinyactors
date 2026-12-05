@@ -592,6 +592,28 @@ static bool ta_lowered_named(const ta_program *p, const char *member)
     return false;
 }
 
+void ta_note_wide_names(ta_program *p, const ta_token_window *at)
+{
+    const ta_tokens *source = at->source;
+    uint32_t j = at->index;
+    ta_token token = source->tokens[j];
+    bool after_dot = j > 0 && ta_is(source->tokens[j - 1], ".");
+    bool called = j + 1 < source->count && ta_is(source->tokens[j + 1], "(");
+    if (!after_dot && ta_is(token, "String")) p->names_string = true;
+    if (!after_dot && ta_is(token, "Number")) p->names_number = true;
+    if (!after_dot || token.text.length >= 32 || !(TA_WIDE_VISITOR_LENGTHS >> token.text.length & 1u)) {
+        if (!after_dot || j < 2 || !ta_is(source->tokens[j - 2], "JSON") || called) return;
+    }
+    /* A JSON native read as a value links its guest half under its method's name. */
+    const char *json = !called && j >= 2 && ta_is(source->tokens[j - 2], "JSON") ?
+        (ta_is(token, "parse") ? "jsonParse" : ta_is(token, "stringify") ? "jsonStringify" : NULL) : NULL;
+    for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
+        if (ta_is(token, ta_wide_visitor_names[k]) || (json && ta_equal(ta_text(json), ta_text(ta_wide_visitor_names[k])))) {
+            p->extended_visitors = true;
+            p->wide_named |= UINT64_C(1) << k;
+        }
+}
+
 static void ta_library_text(ta_buffer *units, const char *text)
 {
     for (; *text; ++text, units->length += 2)

@@ -411,6 +411,15 @@ bool ta_tree_function(const struct ta_tree_unit *unit, ta_reader *reader, ta_bod
 /* The array methods' visitors the program calls, lowered from the library's sources (source_count,
  * reserved), each from its tree through the unit (lower-tree.h). */
 bool ta_build_visitors(const struct ta_tree_unit *unit, ta_program *p);
+/* A token of a source and its index there. */
+typedef struct {
+    const ta_tokens *source;
+    uint32_t index;
+} ta_token_window;
+/* What the token at the window names of the wider visitor (lower-protocol.c), noted on the program:
+ * a member of it (o.from, Object.groupBy), JSON.parse or JSON.stringify read as values, the String
+ * and Number globals. The scan before lowering notes them for a source compiled at run time. */
+void ta_note_wide_names(ta_program *p, const ta_token_window *at);
 
 bool ta_bitwise_operator(uint8_t opcode);
 

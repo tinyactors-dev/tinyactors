@@ -567,6 +567,8 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
              * Number(x) converts with guest code has a valueOf or a toString the program names. */
             if (ta_is(token, "Number") && ta_is(source->tokens[j + 1], "(")) calls_number = true;
             if (ta_is(token, "valueOf") || ta_is(token, "toString")) names_conversion = true;
+            /* A source compiled at run time (the library image among them) links the wider visitor its names ask for. */
+            if (program->linked) ta_note_wide_names(program, &(ta_token_window){source, j});
             /* A JSON call that can reach its guest body passes the callback's arguments (d-json-guest). */
             if (ta_is(token, "JSON") && ta_is(source->tokens[j + 1], ".") && j + 3 < source->count &&
                 (ta_is(source->tokens[j + 2], "parse") || ta_is(source->tokens[j + 2], "stringify")) &&

@@ -187,6 +187,21 @@ test "$("$binary" run "$scratch/linked.js")" = '0'
 # make: its image prepares, and the call answers.
 echo 'export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }' > "$scratch/stringify.js"
 test "$("$binary" run "$scratch/stringify.js")" = '0'
+# Array.prototype's generic visitors on values the library image converts: join and toString of
+# nested arrays and of numbers, indexOf on an array-like, sort. The library image compiles the wider
+# visitor its source names, so each prints its answer, or, while the wider visitor needs what is
+# not lowered yet, is refused at run time; neither traps.
+for case in 'String([1,[2,[3]]])|1,2,3' 'String([1.5,-0,1e300])|1.5,0,1e+300' 'String([1,2])|1,2' \
+    'Array.prototype.indexOf.call(((o) => { o.length = 3; o[0] = "x"; o[2] = "y"; return o; })(new Object()), "y")|2' \
+    '((a) => { a.sort(); return a.join(","); })([3,1,2])|1,2,3'; do
+    echo "export function main() { console.log(${case%|*}); return 0; }" > "$scratch/generic.js"
+    if "$binary" run "$scratch/generic.js" > "$scratch/output" 2> "$scratch/error"; then
+        test "$(cat "$scratch/output")" = "${case#*|}
+0"
+    else
+        grep -q 'unsupported runtime operation\|supported profile' "$scratch/error"
+    fi
+done
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
 test "$("$binary" run tests/date.js)" = 0
 test "$("$binary" run tests/uint8array.js)" = 0

@@ -886,6 +886,7 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_formal_parameter, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_function, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_type_annotation, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_type_arguments, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_return_type_annotation, TA_TREE_OPAQUE, NULL, NULL},
     /* TypeScript's type parameters (f<T>(x: T)) erase. */
     {TA_GRAMMAR_type_parameters, TA_TREE_OPAQUE, NULL, NULL},
