@@ -121,7 +121,7 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
         /* Its cell was made by the prologue: a var's is written, a lexical one's leaves its dead zone. */
         return ta_tree_cell_store(lowering, &(ta_tree_store){local->slot, value,
                                   entry->kind == TA_BIND_VAR ? TA_INTRINSIC_CELL_WRITE : TA_INTRINSIC_CELL_INIT});
-    if (local != NULL) return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot}, value);
+    if (local != NULL) return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0}, value);
     if (entry->captured) {
         if (lowering->resolved->scopes[entry->scope].function != lowering->function) return 0;
         uint32_t slot = ta_tree_add_local(lowering, binding, true);
@@ -132,7 +132,7 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
     /* The local may be wider than the value: a widened binding, a name declared again. */
     if (ta_tree_declare_binding(lowering, binding, lowering->ir.nodes[value].type) == UINT32_MAX) return 0;
     local = ta_tree_local_of(lowering, binding);
-    return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot}, value);
+    return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0}, value);
 }
 
 /* new.target (13.3.12, 9.4.5 GetNewTarget): a generic entry's new.target lane, which a class

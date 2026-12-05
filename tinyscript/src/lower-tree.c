@@ -131,16 +131,16 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
     if (binding == TA_RESOLVE_NONE)
         /* A function's own arguments object (10.4.4), unless a binding of that name shadows it. */
         return lowering->arguments && ta_equal(ta_tree_text(lowering, node), ta_text("arguments")) ?
-            (ta_tree_name){TA_TREE_NAME_LOCAL, TA_DYNAMIC, lowering->arguments - 1} : (ta_tree_name){0};
+            (ta_tree_name){TA_TREE_NAME_LOCAL, TA_DYNAMIC, lowering->arguments - 1, 0} : (ta_tree_name){0};
     for (uint32_t i = 0; i < lowering->local_count; ++i)
         if (lowering->locals[i].binding == binding)
             return (ta_tree_name){lowering->locals[i].cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, lowering->locals[i].type,
-                                  lowering->locals[i].slot};
+                                  lowering->locals[i].slot, 0};
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
     uint32_t function = ta_callable(lowering->program, lowering->place->source_index, entry->name);
-    return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function};
+    return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
 }
 
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)

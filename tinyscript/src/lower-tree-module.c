@@ -106,8 +106,8 @@ ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tre
     uint32_t binding = resolved->references[reference].binding;
     const ta_module_binding *module = ta_tree_module_own(lowering, binding);
     if (module == NULL) return ta_tree_script_binding(lowering, binding) ?
-        (ta_tree_name){TA_TREE_NAME_MODULE, TA_DYNAMIC, binding} : (ta_tree_name){0};
-    return (ta_tree_name){TA_TREE_NAME_MODULE, module->type, binding};
+        (ta_tree_name){TA_TREE_NAME_MODULE, TA_DYNAMIC, binding, 0} : (ta_tree_name){0};
+    return (ta_tree_name){TA_TREE_NAME_MODULE, module->type, binding, 0};
 }
 
 /* The check that a binding with a flag is initialized (a ReferenceError in its dead zone). */
@@ -179,7 +179,7 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = text}}, &key))
         return (ta_tree_name){0};
-    return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key};
+    return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
 }
 
 /* script_environment(key, mode) of an interned name. */
@@ -213,7 +213,8 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *na
         .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
             .operand = ta_tree_truth(lowering, ta_tree_global_environment(lowering, name->index, TA_ENV_PRESENT), 0)}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_throw_error(ir,
-            (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message})}, 1}})});
+            (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message,
+            .site = name->site})}, 1}})});
     uint32_t put = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_PUT, .type = TA_VOID,
         .arguments = {(uint32_t[]){value, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index,
         .type = TA_BOOLEAN})}, 2}});

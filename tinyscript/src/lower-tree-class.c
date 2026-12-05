@@ -638,7 +638,7 @@ static uint32_t ta_class_private_key(ta_tree_lowering *lowering, const tinyparse
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         const ta_tree_local *local = &lowering->locals[i];
         if (local->binding != binding) continue;
-        ta_tree_name name = {local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type, local->slot};
+        ta_tree_name name = {local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
         return ta_tree_name_read(lowering, &name);
     }
     return 0;

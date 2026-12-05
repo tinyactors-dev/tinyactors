@@ -130,7 +130,7 @@ ta_tree_name ta_tree_session_name(const ta_tree_lowering *lowering, ta_bytes tex
 {
     ta_binding session;
     if (!ta_session_binding(lowering->place, text, &session)) return (ta_tree_name){0};
-    return (ta_tree_name){TA_TREE_NAME_SESSION, TA_DYNAMIC, session.slot};
+    return (ta_tree_name){TA_TREE_NAME_SESSION, TA_DYNAMIC, session.slot, 0};
 }
 
 uint32_t ta_tree_session_read(ta_tree_lowering *lowering, const ta_tree_name *name)

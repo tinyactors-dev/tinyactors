@@ -953,6 +953,10 @@ for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { 
     if "$binary" run "$scratch/await-binding.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q '^tinyscript: await-binding.js:1:[0-9]*: syntax error: ' "$scratch/error"
 done
+# A write to an undeclared name throws its ReferenceError at the name, not at an earlier site.
+printf '%s\n' 'function f() {' '  console.log(1);' '  undeclared = 3;' '}' 'f();' > "$scratch/global-write.js"
+if "$binary" run --script "$scratch/global-write.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^    at global-write.js:3:3$' "$scratch/error"
 printf '%s\n' 'export default null;' > "$scratch/script-export.js"
 if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"

@@ -91,6 +91,7 @@ typedef struct {
     uint8_t kind; /* ta_tree_name_kind */
     uint8_t type; /* A local's type code. */
     uint32_t index; /* A local's slot, or a function's definition. */
+    uint32_t site; /* A global's: its identifier's site, where a write's ReferenceError is reported; 0 for others. */
 } ta_tree_name;
 
 /* A binding of the function held in a frame local: the resolve pass's binding, the slot and its
