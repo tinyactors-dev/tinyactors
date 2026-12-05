@@ -1350,7 +1350,9 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
     }
     if (!ta_tree_writable(lowering, &argument, &name)) return false;
     if (name.kind == TA_TREE_NAME_CELL) name.type = TA_DYNAMIC; /* A captured binding's cell holds it tagged. */
-    if ((name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    /* A local of another kind (a boolean, a string) is lowered again as dynamic: ++ makes it numeric. */
+    if (name.type != TA_NUMBER && name.type != TA_DYNAMIC) return ta_tree_widen_name(lowering, &name);
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     frame->visit = TA_TREE_NONE;
     bool prefix = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
     child = frame->node;
