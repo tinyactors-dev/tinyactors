@@ -943,6 +943,27 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="board">
+    <xs:annotation><xs:documentation>
+      Pieces of work as small cards, grouped in larger boxes (phases,
+      milestones), each card in the design system's colour of its status,
+      with a legend that counts them. Tapping a card opens it to a row of
+      its own with its details, and tapping it again closes it, both
+      animated (components/board.mjs); without scripts every card shows
+      its details. The cards are data: `src` names an XML file, relative
+      to this document, that a site's task writes from its sources (a
+      `board` of kit/schema/board.xsd). The `caption` says what the board
+      shows and links the source.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caption" type="inline"/>
+      </xs:sequence>
+      <xs:attribute name="src" type="path" use="required"/>
+      <xs:assert test="ends-with(@src, '.xml')"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="exchange">
     <xs:annotation><xs:documentation>
       Messages between two parties, in the order they are sent, as the
@@ -1135,6 +1156,7 @@
       <xs:element ref="progress"/>
       <xs:element ref="comparison"/>
       <xs:element ref="layout"/>
+      <xs:element ref="board"/>
       <xs:element ref="exchange"/>
       <xs:element ref="glossary"/>
       <xs:element ref="commands"/>

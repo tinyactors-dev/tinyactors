@@ -106,3 +106,4 @@
 /news/toward-a-standard-environment/
 /ns/bars
 /ns/layout
+/ns/board

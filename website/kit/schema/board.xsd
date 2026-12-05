@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The data a page's <board> draws (website/kit/schema/site.xsd): pieces of
+  work as cards, grouped (by phase, by milestone), each in the colour of
+  its status, and what a reader sees when a card opens. A site's
+  data/*.xml, which its tasks write from their sources; mise run validate
+  checks every data/*.xml of a site against the kit's schemas.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/board"
+           targetNamespace="https://www.tinyactors.dev/ns/board"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="board">
+    <xs:annotation><xs:documentation>
+      `about` says what the board shows, from which source and at which
+      version. Each `status` is a legend entry, drawn in one of the design
+      system's states (`tone`), in the order the legend lists them. Then
+      the groups, in order, each with its cards in order. Every card's
+      status is declared, and every id is spelled once.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="text"/>
+        <xs:element name="status" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="id" type="xs:NCName" use="required"/>
+                <xs:attribute name="tone" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:token">
+                      <xs:enumeration value="done"/>
+                      <xs:enumeration value="running"/>
+                      <xs:enumeration value="waiting"/>
+                      <xs:enumeration value="stopped"/>
+                      <xs:enumeration value="error"/>
+                      <xs:enumeration value="idle"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element ref="group" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:assert test="(: each status once :) count(status) = count(distinct-values(status/@id))"/>
+      <xs:assert test="(: every card's status is declared :) every $c in group/card satisfies $c/@status = status/@id"/>
+      <xs:assert test="(: every id once :) count((group/@id, group/card/@id)) = count(distinct-values((group/@id, group/card/@id)))"/>
+      <xs:assert test="(: a card's links to other cards land on one :) every $r in group/card/ref satisfies $r/@card = group/card/@id"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="group">
+    <xs:annotation><xs:documentation>
+      A group of cards: its `id` and `title`, then its cards in order.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="card" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:NCName" use="required"/>
+      <xs:attribute name="title" type="text" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="card">
+    <xs:annotation><xs:documentation>
+      A piece of work: its `id`, its `status`, and its title, which the
+      closed card shows. An open card shows the rest, in order: `field`s
+      (a label and a paragraph), `list`s (a label and items), `ref`s to
+      other cards (a label and the card), and `link`s out (a label, an
+      address and their text).
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="text"/>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element name="field">
+            <xs:complexType>
+              <xs:simpleContent>
+                <xs:extension base="text">
+                  <xs:attribute name="label" type="text" use="required"/>
+                </xs:extension>
+              </xs:simpleContent>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="list">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="item" type="text" maxOccurs="unbounded"/>
+              </xs:sequence>
+              <xs:attribute name="label" type="text" use="required"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="ref">
+            <xs:complexType>
+              <xs:attribute name="label" type="text" use="required"/>
+              <xs:attribute name="card" type="xs:NCName" use="required"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="link">
+            <xs:complexType>
+              <xs:simpleContent>
+                <xs:extension base="text">
+                  <xs:attribute name="label" type="text" use="required"/>
+                  <xs:attribute name="href" type="xs:anyURI" use="required"/>
+                </xs:extension>
+              </xs:simpleContent>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:NCName" use="required"/>
+      <xs:attribute name="status" type="xs:NCName" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

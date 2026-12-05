@@ -167,6 +167,7 @@
       <link to="compare-assemblyscript">AssemblyScript</link>
     </group>
     <link to="news">News</link>
+    <link to="wip">WIP</link>
   </nav>
 
   <pages>
@@ -185,6 +186,7 @@
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
     <page src="pages/news.xml"/>
+    <page src="pages/wip.xml"/>
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>

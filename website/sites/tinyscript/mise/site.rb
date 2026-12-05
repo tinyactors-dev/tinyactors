@@ -18,7 +18,7 @@ module Tinyscript
     declare namespace s = "https://www.tinyactors.dev/ns/site";
     let $spec := /s:site/s:spec
     return map { 'commit': string($spec/@commit), 'branch': string($spec/@branch),
-                 'src': string($spec/@src), 'schema': string($spec/@schema) }
+                 'src': string($spec/@src), 'schema': string($spec/@schema), 'repository': string($spec/@repository) }
   XQUERY
 
   class Site < Kit::Site
@@ -244,6 +244,34 @@ module Tinyscript
       puts "tinyscript: #{IMAGES.size} images and what reads their sections in #{anatomy_dir.relative_path_from(root)}"
     end
 
+    # The board on /wip/ (data/wip.xml, which git ignores): the work
+    # packets of the plan in the specification at the newest commit of the
+    # branch tinyscript is developed on, written by every validate, so
+    # every build and every deploy shows where the work stands. It fetches
+    # the branch first, and uses what this clone has when it cannot.
+    def wip_file = root.join('data/wip.xml')
+
+    def wip!
+      branch = spec['branch']
+      _, fetched = capture('git', 'fetch', '--quiet', 'origin', branch, chdir: Kit::REPO)
+      warn "tinyscript: could not fetch origin/#{branch}; /wip/ shows this clone's" unless fetched
+      commit, ok = capture('git', 'rev-parse', "origin/#{branch}", chdir: Kit::REPO)
+      fail!("no origin/#{branch} in this clone:\n#{commit}") unless ok
+      commit = commit.strip
+      date, = capture('git', 'show', '-s', '--format=%cs', commit, chdir: Kit::REPO)
+      text, ok = capture('git', 'show', "#{commit}:#{spec['src']}", chdir: Kit::REPO)
+      fail!("#{spec['src']} is not in #{commit}:\n#{text}") unless ok
+      FileUtils.mkdir_p(build)
+      source = build.join('wip-spec.xml')
+      source.write(text)
+      out, ok = capture('sxml', 'xquery', '--allow-file-access', "--param=spec=#{source.expand_path}", "--param=commit=#{commit}",
+                        "--param=date=#{date.strip}", "--param=repository=#{spec['repository']}", 'render/wip.xq')
+      fail!("render/wip.xq failed:\n#{out}") unless ok
+      wip_file.dirname.mkpath
+      wip_file.write(%(<?xml version="1.0" encoding="UTF-8"?>\n<!-- Written by mise run validate from tinyscript's plan at the branch's newest commit: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*\?>\s*/, '')}))
+      puts "tinyscript: the work packets at #{commit[0, 8]} in #{wip_file.relative_path_from(root)}"
+    end
+
     # A data file of the kit's bars.xsd: what it is, then its rows, with
     # the task that writes it.
     def bars_xml(element, attributes, about, body, task)
@@ -357,6 +385,7 @@ module Tinyscript
     # theirs (the kit's), and the specification against its own schema.
     def sources
       spec!
+      @wip ||= wip! || true
       super.merge(spec_schema => [spec_file], research_schema => [research_file], sections_schema => [sections_file])
     end
 

@@ -24,9 +24,10 @@
                 xmlns:s="https://www.tinyactors.dev/ns/site"
                 xmlns:b="https://www.tinyactors.dev/ns/bars"
                 xmlns:l="https://www.tinyactors.dev/ns/layout"
+                xmlns:bd="https://www.tinyactors.dev/ns/board"
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
                 xmlns:map="http://www.w3.org/2005/xpath-functions/map"
-                exclude-result-prefixes="xs s f map b l"
+                exclude-result-prefixes="xs s f map b l bd"
                 expand-text="yes">
 
   <xsl:include href="markdown.xsl"/>
@@ -295,6 +296,9 @@
         </xsl:if>
         <xsl:if test=".//s:latest-post">
           <script type="module" src="/assets/components/when.mjs?v={$version}"></script>
+        </xsl:if>
+        <xsl:if test=".//s:board">
+          <script type="module" src="/assets/components/board.mjs?v={$version}"></script>
         </xsl:if>
         <xsl:if test=".//s:playground">
           <script type="module" src="/assets/components/playground.mjs?v={$version}"></script>
@@ -845,6 +849,67 @@
         </xsl:for-each>
       </ol>
       <figcaption class="layout__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+    </figure>
+  </xsl:template>
+
+  <!-- A board (style/board.css): cards grouped in boxes, each in its
+       status's state colour, with a legend that counts them. A card is a
+       button that opens its details to a row of its own
+       (components/board.mjs, which animates it); without scripts the
+       details show under every card. -->
+  <xsl:template match="s:board">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:variable name="tone" select="map:merge($data/bd:status ! map { string(@id): string(@tone) })"/>
+    <xsl:variable name="label" select="map:merge($data/bd:status ! map { string(@id): string(.) })"/>
+    <figure class="board">
+      <ul class="board__legend" role="list">
+        <xsl:for-each select="$data/bd:status">
+          <li class="board__key board__key--{@tone}">{.} <span class="board__n">{count($data/bd:group/bd:card[@status = current()/@id])}</span></li>
+        </xsl:for-each>
+      </ul>
+      <div class="board__groups">
+        <xsl:for-each select="$data/bd:group">
+          <xsl:variable name="cards" select="bd:card"/>
+          <section class="board__group" aria-labelledby="board-{@id}">
+            <h3 class="board__group-title" id="board-{@id}">
+              <span class="board__group-id">{@id}</span> {@title}
+              <span class="board__tally">{string-join(for $s in $data/bd:status[@id = $cards/@status] return count($cards[@status = $s/@id]) || ' ' || lower-case($s), ' · ')}</span>
+            </h3>
+            <ol class="board__cards" role="list">
+              <xsl:for-each select="$cards">
+                <li class="board__card board__card--{$tone(@status)}" id="{@id}">
+                  <button type="button" class="board__toggle" aria-expanded="false" aria-controls="{@id}-detail">
+                    <span class="board__id">{@id}</span>
+                    <span class="board__title">{bd:title}</span>
+                    <span class="board__status">{$label(@status)}</span>
+                  </button>
+                  <dl class="board__detail" id="{@id}-detail">
+                    <xsl:for-each-group select="* except bd:title" group-adjacent="local-name() || ' ' || @label">
+                      <div class="board__row">
+                        <dt>{@label}</dt>
+                        <dd>
+                          <xsl:choose>
+                            <xsl:when test="self::bd:list"><ul><xsl:for-each select="bd:item"><li>{.}</li></xsl:for-each></ul></xsl:when>
+                            <xsl:when test="self::bd:ref">
+                              <xsl:for-each select="current-group()">
+                                <xsl:if test="position() gt 1">, </xsl:if>
+                                <a href="#{@card}" class="board__ref">{@card}</a>
+                              </xsl:for-each>
+                            </xsl:when>
+                            <xsl:when test="self::bd:link"><xsl:for-each select="current-group()"><xsl:if test="position() gt 1">, </xsl:if><a href="{@href}">{.}</a></xsl:for-each></xsl:when>
+                            <xsl:otherwise><xsl:for-each select="current-group()"><p>{.}</p></xsl:for-each></xsl:otherwise>
+                          </xsl:choose>
+                        </dd>
+                      </div>
+                    </xsl:for-each-group>
+                  </dl>
+                </li>
+              </xsl:for-each>
+            </ol>
+          </section>
+        </xsl:for-each>
+      </div>
+      <figcaption class="board__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
     </figure>
   </xsl:template>
 

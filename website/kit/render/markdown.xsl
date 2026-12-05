@@ -23,8 +23,9 @@
                 xmlns:s="https://www.tinyactors.dev/ns/site"
                 xmlns:b="https://www.tinyactors.dev/ns/bars"
                 xmlns:l="https://www.tinyactors.dev/ns/layout"
+                xmlns:bd="https://www.tinyactors.dev/ns/board"
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
-                exclude-result-prefixes="xs s f b l"
+                exclude-result-prefixes="xs s f b l bd"
                 expand-text="yes">
 
   <xsl:variable name="nl" as="xs:string" select="'&#10;'"/>
@@ -240,6 +241,13 @@
   <!-- A layout: each region in order, what identifies it, when it is present and what it holds, then the caption. -->
   <xsl:template match="s:layout" mode="md" as="xs:string">
     <xsl:sequence select="string-join((f:bar-data(.)/l:region ! (position() || '. `' || @name || '` (' || @detail || (if (@when) then ', when `' || @when || '`' else '') || '): ' || string(.)), '', f:md-inline(s:caption)), $nl)"/>
+  </xsl:template>
+
+  <!-- A board: each group as a bold line, its cards under it with their status, then the caption. -->
+  <xsl:template match="s:board" mode="md" as="xs:string">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:sequence select="string-join(($data/bd:group ! ('**' || @id || ': ' || @title || '**' || $nl
+                            || string-join(bd:card ! ('- `' || @id || '` (' || string($data/bd:status[@id = current()/@status]) || '): ' || bd:title), $nl)), f:md-inline(s:caption)), $blank)"/>
   </xsl:template>
 
   <!-- An exchange: each message in order, its sender, label and code, then what it does. -->
