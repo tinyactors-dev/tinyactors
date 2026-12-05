@@ -2,11 +2,12 @@
 <!--
   The content model of tinyscript's competitor research
   (research/competitors.xml): the axes every engine is judged on, and for
-  each competitor its sourced facts, an assessment per axis against
-  tinyscript, and when to choose it. A technical writer turns one
-  competitor into a comparison guide (content/pages/compare-*.xml) from it
-  alone, so it says what the competitor excels at as plainly as where
-  tinyscript does. mise run validate checks it.
+  each engine its goals and non-goals, the architectural tradeoffs it
+  makes, its sourced facts, an assessment per axis against tinyscript, and
+  when to choose it. A technical writer turns one competitor into a
+  comparison guide (content/pages/compare-*.xml) from it alone, so it says
+  what the competitor excels at and what it optimizes for as plainly as
+  where tinyscript does. mise run validate checks it.
 -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns="https://www.tinyactors.dev/ns/research"
@@ -35,6 +36,9 @@
       <xs:assert test="(: positions and assessments name declared axes :) every $r in (subject/position/@axis, competitor/assessment/@axis) satisfies $r = axes/axis/@id"/>
       <xs:assert test="(: a verdict either way stands on a fact: the competitor's, or tinyscript's on that axis :) every $a in competitor/assessment[not(@verdict = ('unknown', 'even'))] satisfies exists($a/fact) or exists(subject/position[@axis = $a/@axis]/fact)"/>
       <xs:assert test="(: a fact's source is declared by its competitor or the subject :) every $f in .//fact satisfies $f/@source = ($f/ancestor::*[self::competitor or self::subject][1]/sources/source/@id)"/>
+      <xs:assert test="(: a goal's or tradeoff's source is declared by its competitor or the subject :) every $n in (.//goal, .//tradeoff) satisfies $n/@source = ($n/ancestor::*[self::competitor or self::subject][1]/sources/source/@id)"/>
+      <xs:assert test="(: every tradeoff references goals declared by the same engine :) every $t in .//tradeoff, $g in tokenize(normalize-space(string($t/@goals)), ' ') satisfies $g = ($t/ancestor::*[self::competitor or self::subject][1]/goals/goal/@id)"/>
+      <xs:assert test="(: every tradeoff's axes name declared axes :) every $t in .//tradeoff, $a in tokenize(normalize-space(string($t/@axes)), ' ') satisfies $a = axes/axis/@id"/>
     </xs:complexType>
   </xs:element>
 
@@ -62,7 +66,8 @@
 
   <xs:element name="subject">
     <xs:annotation><xs:documentation>
-      tinyscript: its sources, and its position on each axis, as designed
+      tinyscript: its sources, its goals and non-goals, the architectural
+      tradeoffs it makes, and its position on each axis, as designed
       (`design`) and as today's build measures (`today`), so a comparison
       can write the design with confidence and show the progress honestly.
     </xs:documentation></xs:annotation>
@@ -70,6 +75,8 @@
       <xs:sequence>
         <xs:element name="name" type="text"/>
         <xs:element ref="sources"/>
+        <xs:element ref="goals"/>
+        <xs:element ref="tradeoffs"/>
         <xs:element name="position" maxOccurs="unbounded">
           <xs:complexType>
             <xs:sequence>
@@ -88,12 +95,14 @@
     <xs:annotation><xs:documentation>
       One engine compared. `id` is the comparison page's suffix
       (compare-ID); `kind` what it is. Its `summary` says what it is in its
-      own project's terms; `excels` what it does better than tinyscript;
-      `assessment`, one per axis, the facts and a verdict; `use-when`, the
-      recommendations, for it and for tinyscript; `guidance`, what the
-      writer must keep in mind (a claim easy to overstate, a source that is
-      old). `status` "unrelated" marks a project researched and found not
-      to be a JavaScript engine: it gets no page.
+      own project's terms; `goals` what it optimizes for and rules out;
+      `tradeoffs` the consequential bets it makes and what they buy and
+      cost; `excels` what it does better than tinyscript; `assessment`, one
+      per axis, the facts and a verdict; `use-when`, the recommendations,
+      for it and for tinyscript; `guidance`, what the writer must keep in
+      mind (a claim easy to overstate, a source that is old). `status`
+      "unrelated" marks a project researched and found not to be a
+      JavaScript engine: it gets no page.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
@@ -103,6 +112,8 @@
         <xs:element name="maturity" type="prose"/>
         <xs:element name="summary" type="prose"/>
         <xs:element ref="sources"/>
+        <xs:element ref="goals" minOccurs="0"/>
+        <xs:element ref="tradeoffs" minOccurs="0"/>
         <xs:element name="excels" type="prose"/>
         <xs:element ref="assessment" minOccurs="0" maxOccurs="unbounded"/>
         <xs:element name="use-when" maxOccurs="unbounded">
@@ -145,8 +156,72 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:assert test="(: a compared engine declares its goals and tradeoffs :) @status = 'unrelated' or (exists(goals) and exists(tradeoffs))"/>
       <xs:assert test="(: a compared engine says when to choose it and when tinyscript :) @status = 'unrelated' or (use-when[@choose = 'competitor'] and use-when[@choose = 'tinyscript'])"/>
-      <xs:assert test="(: an unrelated project has no assessments :) not(@status = 'unrelated') or empty(assessment)"/>
+      <xs:assert test="(: an unrelated project has no goals, tradeoffs or assessments :) not(@status = 'unrelated') or (empty(goals) and empty(tradeoffs) and empty(assessment))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="goals">
+    <xs:annotation><xs:documentation>
+      What an engine is built to achieve (`kind="goal"`) and what it
+      explicitly rules out (`kind="non-goal"`). Each entry has a scoped `id`
+      that tradeoffs reference and stands on a declared `source`.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="goal" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="text"/>
+              <xs:element name="text" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+            <xs:attribute name="kind" default="goal">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="goal"/>
+                  <xs:enumeration value="non-goal"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="source" type="xs:NCName" use="required"/>
+            <xs:attribute name="verified" type="xs:boolean" default="true"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: every engine states at least one positive goal :) exists(goal[not(@kind = 'non-goal')])"/>
+      <xs:assert test="(: goal ids are unique within an engine :) count(goal/@id) = count(distinct-values(goal/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="tradeoffs">
+    <xs:annotation><xs:documentation>
+      The consequential architectural bets an engine makes to reach its
+      goals: a short `name`, the mechanism chosen (`choice`), what it buys
+      (`gains`) and what it gives up (`gives-up`). Each tradeoff links to
+      the engine's `goals` it serves or enforces, the comparison `axes` it
+      couples, and the declared `source` that documents it.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="tradeoff" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="text"/>
+              <xs:element name="choice" type="prose"/>
+              <xs:element name="gains" type="prose"/>
+              <xs:element name="gives-up" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+            <xs:attribute name="goals" type="id-list" use="required"/>
+            <xs:attribute name="axes" type="xs:IDREFS" use="required"/>
+            <xs:attribute name="source" type="xs:NCName" use="required"/>
+            <xs:attribute name="verified" type="xs:boolean" default="true"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: tradeoff ids are unique within an engine :) count(tradeoff/@id) = count(distinct-values(tradeoff/@id))"/>
     </xs:complexType>
   </xs:element>
 
@@ -210,6 +285,14 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:simpleType name="id-list">
+    <xs:restriction>
+      <xs:simpleType>
+        <xs:list itemType="xs:NCName"/>
+      </xs:simpleType>
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:simpleType name="text">
     <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
   </xs:simpleType>
