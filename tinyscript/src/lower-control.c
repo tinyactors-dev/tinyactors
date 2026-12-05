@@ -1079,6 +1079,7 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_close_label(body);
         body->loop = scope->loop.parent;
     }
+    if (scope->kind == TA_SCOPE_BLOCK && scope->loop.label_only) body->loop = scope->loop.parent;
     ta_close_label(body);
     if (scope->closes && !ta_close_protocol(reader, body, scope)) return false;
     scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
@@ -1088,6 +1089,66 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 }
 
 typedef struct { ta_scope *scopes; uint32_t end; } ta_statement_span;
+
+/* Whether a target's label set names the identifier at token. */
+static bool ta_names_label(const ta_reader *reader, const ta_loop *loop, ta_token name)
+{
+    for (uint32_t i = 0; i < loop->label_count; ++i)
+        if (ta_equal(reader->source->tokens[loop->label_first + 2 * i].text, name.text)) return true;
+    return false;
+}
+
+/* break or continue, with the reader after the keyword (14.8, 14.9). A label names the
+ * enclosing statement it reaches; continue reaches only a loop. A labelled branch that leaves a
+ * finally or a for-of that closes its iterator on its way is refused: their cleanup forwards a
+ * branch to the innermost loop only. */
+static bool ta_branch(ta_reader *reader, ta_body *body, bool stop)
+{
+    ta_loop *target = NULL;
+    ta_token name = ta_peek(reader);
+    if (!ta_line_break(reader) && name.identifier && !ta_is(name, ";") && !ta_is(name, "}")) {
+        ++reader->position;
+        bool crosses = false;
+        for (ta_loop *loop = body->loop; loop && !target; loop = loop->parent) {
+            if (ta_names_label(reader, loop, name)) target = loop;
+            else crosses = crosses || loop->closes;
+        }
+        if (!target) return ta_early_error(reader, "the label is not an enclosing statement's");
+        if (!stop && !target->iterates) return ta_early_error(reader, "continue names a label that is not a loop's");
+        if (target != ta_unlabelled_target(body, stop) &&
+            (crosses || (body->cleanup && body->cleanup->label > (stop ? target->stop : target->next))))
+            return ta_error(reader, "a labelled branch out of a finally or an iterator loop");
+    } else {
+        target = ta_unlabelled_target(body, stop);
+        if (!target) return ta_early_error(reader, "branch has no enclosing target");
+    }
+    ta_exit_loop(body, target, stop);
+    return ta_end_statement(reader);
+}
+
+/* The labels before a statement (14.13): identifier-colon pairs; a label an enclosing statement
+ * has already, or the same twice, is an early error. */
+static bool ta_statement_labels(ta_reader *reader, ta_body *body, ta_loop *labels)
+{
+    const ta_tokens *source = reader->source;
+    labels->label_first = reader->position;
+    labels->label_count = 0;
+    while (reader->position + 1 < source->count && ta_peek(reader).identifier && !ta_peek(reader).case_colon &&
+           ta_is(source->tokens[reader->position + 1], ":")) {
+        ta_token name = ta_peek(reader);
+        ta_reader word = *reader;
+        ta_bytes ignored;
+        /* A label is a LabelIdentifier: yield is reserved in strict code, await in a module and an async body. */
+        if (ta_is(name, "await") ? !ta_script_source(body->program, reader->source_index) || ta_awaits(body)
+                                 : !ta_identifier(&word, &ignored)) return ta_early_error(reader, "a reserved word cannot be a label");
+        if (ta_names_label(reader, labels, name)) return ta_early_error(reader, "duplicate label");
+        for (const ta_loop *loop = body->loop; loop; loop = loop->parent)
+            if (ta_names_label(reader, loop, name)) return ta_early_error(reader, "duplicate label");
+        ++labels->label_count;
+        reader->position += 2;
+    }
+    return true;
+}
 
 /* Compile statements until the span's end, each nested statement a scope
  * of its own; the outermost scope is the function's or the step's. */
@@ -1117,15 +1178,20 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
                                          ta_peek(reader).form == TA_FORM_DECLARATION || ta_peek(reader).class_declaration ||
                                          ta_using_declaration(reader)))
             return ta_early_error(reader, "lexical declarations require a block here");
-        if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
-            bool stop = ta_is(ta_peek(reader), "break");
-            if (!body->loop || (!stop && !body->loop->next)) return ta_early_error(reader, "branch has no enclosing target");
-            ++reader->position;
-            ta_exit_loop(body, stop);
-            if (!ta_end_statement(reader)) return false;
-            continue;
-        }
-        ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
+if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
+    bool stop = ta_is(ta_peek(reader), "break");
+    ++reader->position;
+    if (!ta_branch(reader, body, stop)) return false;
+    continue;
+}
+ta_loop labels = {0};
+if (!ta_statement_labels(reader, body, &labels)) return false;
+if (labels.label_count) {
+    ta_token labelled = ta_peek(reader);
+    if (!ta_is(labelled, "{") && !ta_is(labelled, "for") && !ta_is(labelled, "while") && !ta_is(labelled, "do"))
+        return ta_error(reader, "a label on this kind of statement");
+}
+ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
         if (!ta_block_start(reader, body, &scope)) return false;
         if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
         if (scope.kind == TA_SCOPE_FUNCTION) {
@@ -1142,9 +1208,15 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
             if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
                 uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
-                scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels};
-                body->loop = &scopes[depth].loop;
-            }
+    scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels,
+        .iterates = true, .closes = scope.closes, .label_first = labels.label_first, .label_count = labels.label_count};
+    body->loop = &scopes[depth].loop;
+} else if (labels.label_count) {
+    /* A labelled block: break L leaves the block's own label; continue passes through to the loop. */
+    scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels, .next = body->loop ? body->loop->next : 0,
+        .label_only = true, .label_first = labels.label_first, .label_count = labels.label_count};
+    body->loop = &scopes[depth].loop;
+}
             ++depth;
         }
     }

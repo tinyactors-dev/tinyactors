@@ -85,4 +85,22 @@ function commas() {
   return out + x + tag({}).k + pick() + kept.x;
 }
 if (commas() !== "01234567stthrown7uTtrue3121") failures += 32768;
+// Labelled statements: break and continue to a label, through a switch, out of a block.
+function labels() {
+  let out = "";
+  outer: for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      if (j === 1) continue outer;
+      if (i === 2) break outer;
+      out += i + "" + j;
+    }
+  }
+  top: do { out += "d"; if (out.length > 2) break top; out += "x"; } while (false);
+  found: { for (const k of [1, 2, 3]) if (k === 2) { out += "f"; break found; } out += "!"; }
+  scan: for (let i = 0; i < 3; i++) switch (i) { case 0: continue; case 1: continue scan; default: break scan; }
+  a: b: for (let i = 0; i < 2; i++) { for (;;) { if (i) break a; continue b; } }
+  loop: while (true) { out += "w"; break loop; }
+  return out;
+}
+if (labels() !== "0010dfw") failures += 65536;
 console.log(failures);

@@ -255,11 +255,18 @@ typedef struct ta_cleanup {
     bool continues;
 } ta_cleanup;
 
+/* A target of break and continue: a loop, a switch, or a labelled block (label_only). The labels
+ * written before it are label_count identifier-colon pairs from the token label_first. */
 typedef struct ta_loop {
     struct ta_loop *parent;
     uint32_t stop;
     uint32_t next;
     bool breaks;
+    bool iterates; /* A loop: continue may name it. */
+    bool label_only; /* A labelled block: only a break that names it reaches it. */
+    bool closes; /* A for-of that may close its iterator on the way out. */
+    uint32_t label_first;
+    uint32_t label_count;
 } ta_loop;
 
 typedef struct {
@@ -654,7 +661,10 @@ bool ta_module_statement(ta_reader *reader, ta_body *body);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 void ta_open_label(ta_body *body, uint8_t opcode);
 void ta_close_label(ta_body *body);
-void ta_exit_loop(ta_body *body, bool stop);
+void ta_exit_loop(ta_body *body, const ta_loop *target, bool stop);
+ta_loop *ta_unlabelled_target(ta_body *body, bool stop);
+/* Whether a source is a Script (its top level a global environment), not a module. */
+bool ta_script_source(const ta_program *program, uint32_t source);
 void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop);
 bool ta_condition(ta_reader *reader, ta_body *body);
 
