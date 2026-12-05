@@ -16,12 +16,59 @@ static bool ta_tree_literal(ta_tree_lowering *lowering, const ta_tree_frame *fra
     return token->offset == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
 }
 
+/* A BigInt literal (ECMA-262, 12.9.3 and 12.9.3.1: a decimal, 0x, 0o or 0b literal, with numeric
+ * separators, before its n): its magnitude in the image's data, big-endian with no leading zero
+ * byte, as bigint_literal reads it. The digits are multiplied in place at the end of the data, least
+ * significant byte first, then the bytes are reversed: no workspace but the data's own. */
+static bool ta_tree_bigint(ta_tree_lowering *lowering, ta_bytes text)
+{
+    ta_buffer *data = &lowering->program->data;
+    uint8_t *bytes = data->data + data->length;
+    size_t room = data->capacity - data->length, count = 0, at = 0;
+    if (room > TA_BIGINT_BYTES) room = TA_BIGINT_BYTES;
+    uint32_t radix = 10;
+    if (text.length > 2 && text.data[0] == '0') {
+        uint8_t prefix = (uint8_t)(text.data[1] | 0x20);
+        radix = prefix == 'x' ? 16 : prefix == 'o' ? 8 : prefix == 'b' ? 2 : 10;
+        if (radix != 10) at = 2;
+    }
+    for (; at + 1 < text.length; ++at) {
+        uint8_t letter = text.data[at];
+        if (letter == '_') continue;
+        uint32_t carry = letter <= '9' ? (uint32_t)(letter - '0') : (uint32_t)((letter | 0x20) - 'a') + 10;
+        if (carry >= radix) return false;
+        for (size_t index = 0; index < count; ++index) {
+            uint32_t wide = bytes[index] * radix + carry;
+            bytes[index] = (uint8_t)wide;
+            carry = wide >> 8;
+        }
+        for (; carry != 0; carry >>= 8) {
+            if (count == room) return false;
+            bytes[count++] = (uint8_t)carry;
+        }
+    }
+    for (size_t low = 0, high = count; low + 1 < high; ++low, --high) {
+        uint8_t byte = bytes[low];
+        bytes[low] = bytes[high - 1];
+        bytes[high - 1] = byte;
+    }
+    uint32_t offset = (uint32_t)data->length;
+    data->length += count;
+    lowering->program->export_memory = true;
+    ta_ir *ir = &lowering->ir;
+    uint32_t arguments[2] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_BOOLEAN}),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)count, .type = TA_BOOLEAN})};
+    return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_BIGINT_LITERAL,
+        .type = TA_BIGINT, .arguments = {arguments, 2}}));
+}
+
 static bool ta_tree_number(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_token token;
     double value;
-    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_NUMBER || ta_bigint_token(token) ||
-        !ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return false;
+    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_NUMBER) return false;
+    if (ta_bigint_token(token)) return ta_tree_bigint(lowering, token.text);
+    if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return false;
     return ta_tree_push(lowering, ta_ir_f64_const(&lowering->ir, (ta_ir_f64_const_fields){.f64 = value}));
 }
 
@@ -79,7 +126,16 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
     uint32_t left = input->left, right = input->right, site = input->site;
     if (left == 0 || right == 0) return 0;
     uint8_t opcode = input->opcode, lt = ir->nodes[left].type, rt = ir->nodes[right].type;
-    if (!ta_tree_scalar(lt) || !ta_tree_scalar(rt)) return 0;
+    /* Any other operand (a BigInt, an object of a known kind, undefined) is boxed: the tagged
+     * operations take every value. */
+    if (!ta_tree_scalar(lt)) {
+        if (!ta_tree_operand(lt) || (left = ta_ir_box(ir, left, site)) == 0) return 0;
+        lt = TA_DYNAMIC;
+    }
+    if (!ta_tree_scalar(rt)) {
+        if (!ta_tree_operand(rt) || (right = ta_ir_box(ir, right, site)) == 0) return 0;
+        rt = TA_DYNAMIC;
+    }
     bool numbers = lt == TA_NUMBER && rt == TA_NUMBER, dynamic = lt == TA_DYNAMIC || rt == TA_DYNAMIC;
     if (ta_bitwise_operator(opcode)) {
         if (numbers) {
@@ -535,7 +591,11 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
     }
     default: break;
     }
-    if (!ta_tree_scalar(type)) return 0;
+    /* Any other operand (a BigInt, an object of a known kind) is boxed, as for a binary operator. */
+    if (!ta_tree_scalar(type)) {
+        if (!ta_tree_operand(type) || (value = ta_ir_box(ir, value, site)) == 0) return 0;
+        type = TA_DYNAMIC;
+    }
     switch (frame->state[0]) {
     case TA_GRAMMAR_unary_minus:
         if (type == TA_NUMBER) return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_NEG, .type = TA_NUMBER, .operand = value});
@@ -724,26 +784,74 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_tree_name name = ta_tree_resolve(lowering, &head);
     if (name.kind != TA_TREE_NAME_FUNCTION) return false;
     const ta_function *callee = &lowering->program->functions[name.index];
-    if (callee == lowering->body->function || (callee->infer_result && callee->code.data == NULL) ||
-        !ta_plain_parameters(callee)) return false;
+    if (callee == lowering->body->function) return false;
     frame->state[0] = name.index;
     return true;
 }
 
+/* What a call through the dispatch driver calls: a method with its receiver, a function with
+ * undefined. */
+typedef struct {
+    uint32_t receiver, callee;
+} ta_tree_dispatch_target;
+
+/* A call through the dispatch driver: the receiver, the callee, the arguments boxed and undefined up
+ * to the image's frame width, and the count. 0 refuses: more arguments than the frame holds. */
+static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame *frame, ta_tree_dispatch_target target)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    uint32_t arity = lowering->program->arity, site = ta_tree_site(lowering, &frame->node);
+    if (target.receiver == 0 || target.callee == 0 || values.count > arity || arity + 3 > TA_MAX_LOCALS) return 0;
+    uint32_t arguments[TA_MAX_LOCALS + 3];
+    arguments[0] = target.receiver;
+    arguments[1] = target.callee;
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint32_t value = values.nodes[index];
+        uint8_t type = ir->nodes[value].type;
+        if (!ta_tree_operand(type)) return 0;
+        arguments[2 + index] = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
+    }
+    for (uint32_t index = values.count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
+    arguments[2 + arity] = ta_tree_word(ir, (int32_t)values.count);
+    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .site = site, .arguments = {arguments, arity + 3}});
+}
+
+/* Whether a direct call of callee takes these arguments: as many as its parameters, each of the
+ * parameter's type or boxed into a dynamic one, and its code or its signature settled (a callee
+ * whose result is still inferred, as in mutual recursion, has neither). */
+static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *callee, ta_ir_children values)
+{
+    if (values.count != callee->parameter_count || !ta_plain_parameters(callee) ||
+        (callee->infer_result && callee->code.data == NULL)) return false;
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint8_t type = lowering->ir.nodes[values.nodes[index]].type, want = callee->parameter_types[index];
+        if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return false;
+    }
+    return true;
+}
+
+/* A call of a top-level function by its name: direct when the arguments fit its signature, else its
+ * general entry through the dispatch driver, with undefined as the receiver: other argument types,
+ * other counts, defaults or rest, a callee not compiled yet. */
 static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t definition)
 {
-    const ta_function *callee = &lowering->program->functions[definition];
+    ta_program *program = lowering->program;
+    const ta_function *callee = &program->functions[definition];
     ta_ir_children values = ta_tree_values(lowering, frame);
-    if (values.count != callee->parameter_count) return false;
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
+    if (!ta_tree_direct(lowering, callee, values)) {
+        if (!ta_address_definition(program, definition)) return false;
+        uint32_t function = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
+            .i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_FUNCTION}), site);
+        return ta_tree_push(lowering, ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function}));
+    }
     uint32_t arguments[TA_MAX_LOCALS];
     for (uint32_t index = 0; index < values.count; ++index) {
         uint32_t value = values.nodes[index];
-        uint8_t type = ir->nodes[value].type, want = callee->parameter_types[index];
-        if (type == want) arguments[index] = value;
-        else if (want == TA_DYNAMIC && ta_tree_operand(type)) arguments[index] = ta_ir_box(ir, value, site);
-        else return false;
+        arguments[index] = ir->nodes[value].type == callee->parameter_types[index] ? value : ta_ir_box(ir, value, site);
     }
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = definition,
         .type = callee->result_type, .site = site, .arguments = {arguments, values.count}}));
@@ -848,41 +956,27 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 }
 
 /* A call of the chain's value: a method with its receiver, or a function with undefined, through the
- * dispatch driver: the receiver, the callee, the arguments boxed and undefined up to the image's
- * frame width, and the count. */
+ * dispatch driver. */
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    ta_ir_children values = ta_tree_values(lowering, frame);
-    uint32_t arity = lowering->program->arity, site = ta_tree_site(lowering, &frame->node);
-    if (values.count > arity || arity + 3 > TA_MAX_LOCALS) return 0;
-    uint32_t arguments[TA_MAX_LOCALS + 3], receiver, callee;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    ta_tree_dispatch_target target;
     if (chain->state[0] != 0) {
         uint32_t kept = ta_tree_temporary(lowering, TA_DYNAMIC);
         if (kept == UINT32_MAX) return 0;
-        receiver = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
+        target.receiver = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
             .value = lowering->values[chain->values]});
         lowering->values[chain->values] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC});
-        callee = ta_tree_member_read(lowering, chain, site);
+        target.callee = ta_tree_member_read(lowering, chain, site);
         chain->state[0] = 0;
     } else {
-        receiver = ta_tree_undefined(ir);
-        callee = lowering->values[chain->values];
-        if (!ta_tree_operand(ir->nodes[callee].type)) return 0;
-        if (ir->nodes[callee].type != TA_DYNAMIC) callee = ta_ir_box(ir, callee, site);
+        target.receiver = ta_tree_undefined(ir);
+        target.callee = lowering->values[chain->values];
+        if (!ta_tree_operand(ir->nodes[target.callee].type)) return 0;
+        if (ir->nodes[target.callee].type != TA_DYNAMIC) target.callee = ta_ir_box(ir, target.callee, site);
     }
-    arguments[0] = receiver;
-    arguments[1] = callee;
-    for (uint32_t index = 0; index < values.count; ++index) {
-        uint32_t value = values.nodes[index];
-        uint8_t type = ir->nodes[value].type;
-        if (!ta_tree_operand(type)) return 0;
-        arguments[2 + index] = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
-    }
-    for (uint32_t index = values.count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
-    arguments[2 + arity] = ta_tree_word(ir, (int32_t)values.count);
-    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = site, .arguments = {arguments, arity + 3}});
+    return ta_tree_dispatch(lowering, frame, target);
 }
 
 static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
