@@ -1,0 +1,34 @@
+// Destructuring patterns lowered from the tree through the IR (src/lower-tree-pattern.c): object and
+// array patterns, defaults, elisions, rests, nesting and computed keys in let and const
+// declarations. The parameters are annotated: a parameter the token scanner infers as a number
+// sends a caller with an object to the token compiler's dynamic copy instead.
+function thrower() { throw 3; }
+function boom(xs: any) { const [x = thrower()] = xs; return x; }
+function sum2(o: any) { const {a, b} = o; return a + b; }
+function first(xs: any) { const [x] = xs; return x; }
+function pair(xs: any) { const [x, , y = 10] = xs; return x + y; }
+function rest(xs: any) { const [h, ...t] = xs; return t; }
+function nested(o: any) { const {p: [q, {r = 5}], ...others} = o; return q + r; }
+function others(o: any) { const {p, ...more} = o; return more; }
+function computed(o: any, k: any) { const {[k]: v = "none"} = o; return v; }
+function strkey(o: any) { const {"x y": v, 0: w} = o; return v + w; }
+export function main() {
+    if (sum2({a: 1, b: 2}) !== 3) return 1;
+    if (first([7, 8]) !== 7) return 2;
+    if (pair([1, 2]) !== 11 || pair([1, 2, 3]) !== 4) return 3;
+    const t = rest([1, 2, 3]);
+    if (t.length !== 2 || t[0] !== 2) return 4;
+    if (nested({p: [1, {}]}) !== 6 || nested({p: [1, {r: 2}]}) !== 3) return 5;
+    const m = others({p: 1, q: 2, r: 3});
+    if (m.p !== undefined || m.q !== 2 || m.r !== 3) return 6;
+    if (computed({z: 4}, "z") !== 4 || computed({}, "z") !== "none") return 7;
+    if (strkey({"x y": "a", 0: "b"}) !== "ab") return 8;
+    let closed = 0;
+    const it = { [Symbol.iterator]() { return { next() { return {value: 1, done: false}; }, return() { closed++; return {}; } }; } };
+    if (first(it) !== 1 || closed !== 1) return 9;
+    try { sum2(null); return 10; } catch (e) { if (!(e instanceof TypeError)) return 11; }
+    let thrown = 0;
+    const bad = { [Symbol.iterator]() { return { next() { return {value: undefined, done: false}; }, return() { thrown++; return {}; } }; } };
+    try { boom(bad); } catch (e) { if (e !== 3 || thrown !== 1) return 12; }
+    return 0;
+}

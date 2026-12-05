@@ -119,6 +119,29 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
 
+/* What a binding does with the names of its target (lower-tree-pattern.c): declares them, as var,
+ * let, const, a parameter or a catch parameter, or assigns to targets that exist, as an assignment
+ * or a for-in or for-of head without a declaration does. */
+typedef enum {
+    TA_TREE_BIND_VAR, TA_TREE_BIND_LET, TA_TREE_BIND_CONST, TA_TREE_BIND_PARAMETER, TA_TREE_BIND_CATCH,
+    TA_TREE_BIND_ASSIGN
+} ta_tree_binding_kind;
+
+typedef struct {
+    /* binding_target, identifier, array_pattern or object_pattern; pattern_element or
+     * formal_parameter, whose initializer is applied; rest_pattern. With ASSIGN, the left side as
+     * the expression grammar parsed it: array, object, a name, a member, parenthesized. */
+    tinyparse_tree_cursor_storage target;
+    uint32_t value; /* The IR node of the value bound, evaluated once; 0 for undefined. */
+    uint8_t kind; /* ta_tree_binding_kind */
+} ta_tree_bind_request;
+
+/* Binds the value to the target, destructuring it: leaves one statement (ta_tree_push); false
+ * refuses, and the function goes to the token compiler. A single name that a let or const declares
+ * gets a local of the value's type; every other name a dynamic one. A var's name is written to the
+ * local its binding has when one was declared before (the function's entry declares them). */
+bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding);
+
 /* Lowers the subtree at node; its values are left on the stack. */
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
