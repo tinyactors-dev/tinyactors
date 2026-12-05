@@ -502,7 +502,7 @@ the plan, so update both in one commit):
 | p1-strict | done (2b8dbdfd) | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | done (fca4af4a) | An uncaught exception says what and where |
 | p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
-| p1-ir | todo | The intermediate representation, declared in the spec and generated |
+| p1-ir | done (a9900e132e0335b88401739cf8ce238c0b60e5b7) | The intermediate representation, declared in the spec and generated |
 | p1-emitter-proof | todo | One lowering file through the IR, the images unchanged |
 | p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
 | p1-drivers | todo | The protocol drivers generated from the spec |
