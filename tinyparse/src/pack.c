@@ -617,7 +617,8 @@ static tinyparse_result tp_load_image(
         grammar->tokens[i].symbol = tp_get_u32(&cursor);
         grammar->tokens[i].pattern = tp_read_ir(engine->arena, &cursor);
         if (grammar->tokens[i].pattern == 0 || cursor.error)
-            return tp_pack_fail(engine, "corrupt packed grammar (token IR)");
+            return tp_pack_fail(engine, cursor.error ? "corrupt packed grammar (token IR)"
+                                                     : "out of memory loading grammar");
     }
 
     /* Rule table. */
@@ -637,7 +638,8 @@ static tinyparse_result tp_load_image(
         grammar->rules[i].slot_count = tp_get_u32(&cursor);
         grammar->rules[i].body = tp_read_ir(engine->arena, &cursor);
         if (grammar->rules[i].body == 0 || cursor.error)
-            return tp_pack_fail(engine, "corrupt packed grammar (rule IR)");
+            return tp_pack_fail(engine, cursor.error ? "corrupt packed grammar (rule IR)"
+                                                     : "out of memory loading grammar");
     }
 
     /* Extras table. */

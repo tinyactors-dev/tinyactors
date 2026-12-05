@@ -737,8 +737,10 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     if (expression && offset) --offset;
     if (offset > source->text.length) offset = (uint32_t)source->text.length;
     tinyparse_string fault = tinyparse_fault(scanner->engine);
-    bool limit = status == TINYPARSE_OUT_OF_MEMORY || (status == TINYPARSE_INVALID &&
-        ta_equal((ta_bytes){fault.pointer, fault.length}, ta_text("out of memory")));
+    /* tinyparse's fault for a grammar it has no room to load is "out of memory loading grammar". */
+    ta_bytes memory = ta_text("out of memory");
+    bool limit = status == TINYPARSE_OUT_OF_MEMORY || (status == TINYPARSE_INVALID && fault.length >= memory.length &&
+        ta_equal((ta_bytes){fault.pointer, memory.length}, memory));
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" :
         syntax ? "unsupported token or invalid source" : "generated parser failed", 0, offset};

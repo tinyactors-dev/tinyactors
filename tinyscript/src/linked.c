@@ -24,8 +24,9 @@ enum {
  * thousand more a byte of its key, a hit about seven a key byte. A key above the cap is refused. */
 static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 1300;
 static const size_t TA_LINKED_SOURCE_LIMIT = (size_t)256 << 10;
-/* A compilation's workspace, from the allocator for the call: the grammars alone take most of the
- * first (tinyparse reports a grammar it has no room to load as corrupt, so smaller is no retry). */
+/* A compilation's workspace, from the allocator for the call. A source that links the wider visitor
+ * (the library image's does) needs about 14.4 MiB to compile, most of it the visitor's parse; the
+ * image gets a 32nd of the workspace, which a larger image outgrows into the second. */
 static const size_t ta_linked_workspaces[] = {(size_t)16 << 20, (size_t)64 << 20};
 static const char ta_linked_head[] = "export function main(){return function anonymous(";
 static const char ta_linked_middle[] = "\n) {\n";
@@ -345,8 +346,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         text.length += sizeof ta_linked_tail - 1;
         uint8_t *at = scratch + ((text_bytes + 7u) & ~(size_t)7u);
         size_t rest = bytes - (size_t)(at - scratch);
-        ta_buffer image = {at, rest / 8, 0};
-        ta_carve(&at, rest / 8);
+        ta_buffer image = {at, rest / 32, 0};
+        ta_carve(&at, rest / 32);
         ta_bytes workspace = {at, bytes - (size_t)(at - scratch)};
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};
         ta_tinyscript_compile_result compiled = {.image = image};

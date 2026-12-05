@@ -1085,6 +1085,20 @@ static int runtime_compiler(regions memory)
     return passed;
 }
 
+/* A compile workspace too small for the grammar is LIMIT, a retry with more room, not a parser that
+ * failed: tinyparse names a grammar it has no room to load out of memory. */
+static int small_compile_workspace(regions memory)
+{
+    static const uint8_t filename[] = "order.js", source[] = "export function total(): number { return 3; }";
+    ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    static const char exhausted[] = "parser workspace exhausted";
+    return check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
+            .workspace = {memory.compilation, 300u << 10, 0}}, &compiled) == TA_TINYSCRIPT_LIMIT &&
+        compiled.diagnostic.message && strcmp(compiled.diagnostic.message, exhausted) == 0,
+        "a compile workspace with no room for the grammar is LIMIT");
+}
+
 /* Built-ins reached through a computed key in a program that links no wider visitor run in the
  * library image's (d-linked-images): compiled at the executor's first such call, kept in its cache,
  * and not compiled for a call whose arguments are primitives. Without a compile cache the native
@@ -1108,6 +1122,8 @@ static int library_image(regions memory)
         "a computed member with primitive arguments compiles no library image");
     passed = passed && check(run_to_end(realm, "concatenated", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
         count.taken > (1u << 20), "a computed String member converts an object argument in the library image");
+    passed = passed && check(count.most < (18u << 20) && count.taken < (19u << 20),
+        "the library image compiles in one workspace of 16 MiB");
     size_t blocks = count.blocks, taken = count.taken;
     passed = passed && check(run_to_end(realm, "searched", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
         count.taken - taken < 65536 && count.blocks >= blocks, "a second member runs in the cached library image");
@@ -2755,7 +2771,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
