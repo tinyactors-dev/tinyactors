@@ -208,13 +208,25 @@ bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name)
     return false;
 }
 
+/* The first message a case refused with stands: kept for ta_tree_function; true when it is this one. */
+static bool ta_tree_message(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
+{
+    if (lowering->early != NULL) return false;
+    lowering->refused = *node;
+    lowering->has_refused = true;
+    lowering->early = message;
+    return true;
+}
+
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
 {
-    if (lowering->early == NULL) {
-        lowering->refused = *node;
-        lowering->has_refused = true;
-        lowering->early = message;
-    }
+    if (ta_tree_message(lowering, node, message)) lowering->early_status = TA_TINYSCRIPT_INVALID;
+    return false;
+}
+
+bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
+{
+    if (ta_tree_message(lowering, node, message)) lowering->early_status = TA_TINYSCRIPT_UNSUPPORTED;
     return false;
 }
 
@@ -497,11 +509,11 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
         if (ta_tree_attempt(&lowering, &declaration)) return true;
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
-        if (lowering.early) { /* An early error stands whatever the types. */
+        if (lowering.early) { /* An early error, or a refusal with its reason, stands whatever the types. */
             compilation->status = TA_TINYSCRIPT_OK;
             reader->position = 0;
             reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
-            return ta_early_error(reader, lowering.early);
+            return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
         }
         function->result_type = result;
         function->local_count = 0;
