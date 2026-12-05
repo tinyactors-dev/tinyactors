@@ -13,6 +13,7 @@
 #include "tinyscript.h"
 #include "transcripts/replay-data.h"
 
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,15 +41,16 @@ static ta_tinyscript_bytes engine_bytes(replay_bytes bytes)
     return (ta_tinyscript_bytes){bytes.data, bytes.length};
 }
 
+static ta_tinyscript_status resolve_source(void *context, ta_tinyscript_bytes name, ta_tinyscript_bytes *source);
+
 static void diagnose(const driver *state, ta_tinyscript_diagnostic diagnostic, const char *stage)
 {
-    /* The source by its name: the index also counts sources the compiler added itself. */
-    const replay_source *source = NULL;
-    for (uint32_t index = 0; diagnostic.message != NULL && diagnostic.name.data != NULL && index < state->replay->source_count; ++index)
-        if (state->replay->sources[index].name.length == diagnostic.name.length &&
-            memcmp(state->replay->sources[index].name.data, diagnostic.name.data, diagnostic.name.length) == 0)
-            source = &state->replay->sources[index];
-    if (source == NULL) {
+    /* The source by its name, from the replay or the checkout as the compiler read it: the index also
+     * counts sources the compiler added itself. */
+    ta_tinyscript_bytes text = {0};
+    bool found = diagnostic.message != NULL && diagnostic.name.data != NULL &&
+        resolve_source((void *)state->replay, diagnostic.name, &text) == TA_TINYSCRIPT_OK;
+    if (!found) {
         /* Whatever the diagnostic holds, so a failure without a place still says what failed. */
         fprintf(stderr, "%s failed: %s (source %u %.*s, byte %u)\n", stage, diagnostic.message ? diagnostic.message : "no message",
                 diagnostic.source, (int)diagnostic.name.length, diagnostic.name.data ? (const char *)diagnostic.name.data : "",
@@ -56,22 +58,47 @@ static void diagnose(const driver *state, ta_tinyscript_diagnostic diagnostic, c
         return;
     }
     size_t line = 1, column = 1;
-    for (size_t index = 0; index < diagnostic.offset && index < source->text.length; ++index) {
-        if (source->text.data[index] == '\n') { ++line; column = 1; }
+    for (size_t index = 0; index < diagnostic.offset && index < text.length; ++index) {
+        if (text.data[index] == '\n') { ++line; column = 1; }
         else ++column;
     }
-    fprintf(stderr, "%s: %.*s:%zu:%zu: %s (%.*s)\n", stage, (int)source->name.length,
-            (const char *)source->name.data, line, column, diagnostic.message,
-            (int)source->path.length, (const char *)source->path.data);
+    fprintf(stderr, "%s: %.*s:%zu:%zu: %s\n", stage, (int)diagnostic.name.length,
+            (const char *)diagnostic.name.data, line, column, diagnostic.message);
+}
+
+/* A source the compiler asks for (corpus/README.md, "Transcripts"): one of the replay's by its path below
+ * tinyscript/ (a test program, its harness's specifiers rewritten), else the file at that path in the
+ * checkout, read as the CLI reads it, so packages resolve through corpus/node_modules by the
+ * compiler's own rules. The bytes stay until the driver exits. */
+static ta_tinyscript_status resolve_source(void *context, ta_tinyscript_bytes name, ta_tinyscript_bytes *source)
+{
+    const replay *data = context;
+    for (size_t index = 0; index < data->source_count; ++index)
+        if (data->sources[index].path.length == name.length &&
+            memcmp(data->sources[index].path.data, name.data, name.length) == 0) {
+            *source = engine_bytes(data->sources[index].text);
+            return TA_TINYSCRIPT_OK;
+        }
+    char *path = replay_allocate(name.length + 1);
+    memcpy(path, name.data, name.length);
+    path[name.length] = 0;
+    struct stat status;
+    FILE *file = stat(path, &status) == 0 && S_ISREG(status.st_mode) ? fopen(path, "rb") : NULL;
+    free(path);
+    if (file == NULL) return TA_TINYSCRIPT_INVALID;
+    uint8_t *bytes = replay_allocate((size_t)status.st_size + 1);
+    size_t length = fread(bytes, 1, (size_t)status.st_size, file);
+    fclose(file);
+    *source = (ta_tinyscript_bytes){bytes, length};
+    return TA_TINYSCRIPT_OK;
 }
 
 static ta_tinyscript_module *prepare(driver *state)
 {
     const replay *data = state->replay;
-    state->sources = replay_allocate(data->source_count * sizeof(ta_tinyscript_source));
-    for (size_t index = 0; index < data->source_count; ++index)
-        state->sources[index] = (ta_tinyscript_source){engine_bytes(data->sources[index].name),
-                                                         engine_bytes(data->sources[index].text)};
+    /* The entry alone, by its path: the compiler resolves the rest (resolve_source). */
+    state->sources = replay_allocate(sizeof(ta_tinyscript_source));
+    state->sources[0] = (ta_tinyscript_source){engine_bytes(data->sources[0].path), engine_bytes(data->sources[0].text)};
     /* A workspace or an image buffer that ran out is doubled and the compile run again, as the CLI
      * does, up to 1 GiB each; any other result stands. */
     size_t workspace = COMPILE_BYTES, image = IMAGE_BYTES;
@@ -79,7 +106,8 @@ static ta_tinyscript_module *prepare(driver *state)
     ta_tinyscript_compile_result compiled;
     for (;;) {
         request = (ta_tinyscript_compile_request){
-            .sources = state->sources, .source_count = (uint32_t)data->source_count, .entry_source = 0,
+            .sources = state->sources, .source_count = 1, .entry_source = 0,
+            .resolve = resolve_source, .resolve_context = (void *)data,
             .workspace = {replay_allocate(workspace), workspace, 0},
         };
         compiled = (ta_tinyscript_compile_result){.image = {replay_allocate(image), image, 0}};

@@ -15,11 +15,13 @@
 
    Run from the tinyscript directory: the schema and the default import map
    are found relative to it. The transcript is validated first; then its
-   program's module graph is read, every module named flat (m0-main.ts,
-   m1-vitest.js, ...) with its import specifiers rewritten to those names,
-   so both engines load the same graph from the replay data alone. Each
-   module carries its text for Tinyscript and, for QuickJS-ng, the same text
-   with TypeScript's types erased (blanked, so lines and columns stay).
+   program's module graph is read. QuickJS-ng gets every module named flat
+   (m0-main.ts, m1-vitest.js, ...), its import specifiers rewritten to those
+   names and TypeScript's types erased (blanked, so lines and columns stay).
+   Tinyscript gets each module's path below the tinyscript directory and its
+   text as written, only a test program's import-map redirects rewritten to
+   relative paths; it compiles the entry and resolves the rest itself
+   (corpus/README.md, "Transcripts").
 
    The replay data is one CBOR map:
      name     text
@@ -143,6 +145,60 @@ declare function local:name($path as xs:string) as xs:string {
   let $index := index-of($modules, $path)[1] - 1
   return 'm' || $index || '-' ||
     (if ($path = $runner) then 'runner.js' else replace($path, '^.*/', ''))
+};
+
+(: --- Tinyscript's sources: each module by its path below the tinyscript directory, its text as
+   written. Only a test program's specifier the import map redirects (the harness's vitest and node:
+   shims, a source redirected to its library's build) is rewritten, to a relative path; a vendored
+   package's text is never touched. Tinyscript gets the entry alone and resolves the rest itself, as
+   the CLI does: packages through corpus/node_modules (replay.c's resolver). :)
+
+declare function local:path($module as xs:string) as xs:string {
+  if ($module = $runner) then 'runner.js'
+  else if (starts-with($module, static-base-uri())) then substring-after($module, static-base-uri())
+  else $module
+};
+
+declare function local:common($from as xs:string*, $to as xs:string*, $count as xs:integer) as xs:integer {
+  if ($count < count($from) and $count < count($to) - 1 and $from[$count + 1] = $to[$count + 1])
+  then local:common($from, $to, $count + 1) else $count
+};
+
+(: The specifier that names path $to from the module at path $from. :)
+declare function local:relative($from as xs:string, $to as xs:string) as xs:string {
+  let $folders := tokenize($from, '/')[position() lt last()]
+  let $parts := tokenize($to, '/')
+  let $shared := local:common($folders, $parts, 0)
+  let $up := (($shared + 1) to count($folders)) ! '..'
+  return (if (empty($up)) then './' else string-join($up, '/') || '/') ||
+    string-join($parts[position() gt $shared], '/')
+};
+
+declare function local:redirected($specifier as xs:string, $from as xs:string) as xs:boolean {
+  $from = $runner or
+  (not($specifier = 'tinyscript:host' and $from = $host-library) and
+   (map:contains($imports, $specifier) or
+    ((starts-with($specifier, './') or starts-with($specifier, '../')) and
+     map:contains($imports, string(local:file(resolve-uri($specifier, $from)))))))
+};
+
+declare function local:retext($node as node(), $from as xs:string) as xs:string {
+  typeswitch ($node)
+    case element() return
+      if (local-name($node) = 'string' and $node/@field = 'source' and
+          $node/parent::*[local-name() = ('import_statement', 'export_statement')] and
+          local:redirected(local:specifier($node), $from)) then
+        let $target := local:resolve(local:specifier($node), $from)
+        return if (empty($target)) then string($node)
+               else '"' || local:relative(local:path($from), local:path($target)) || '"'
+      else string-join($node/node() ! local:retext(., $from))
+    default return string($node)
+};
+
+declare function local:tinyscript-text($module as xs:string, $tree as element()) as xs:string {
+  if (starts-with(local:path($module), 'corpus/vendor/') or starts-with(local:path($module), 'corpus/node_modules/'))
+  then local:text($module)
+  else local:retext($tree, $module)
 };
 
 (: --- Emission: the text with specifiers rewritten, types erased in JS mode --- :)
@@ -412,8 +468,8 @@ let $transcript-element := $document/transcript
 let $sources := $modules ! (
   let $tree := local:tree(.)
   return local:array((local:text-item(local:name(.)),
-    local:text-item(if (starts-with(., static-base-uri())) then substring-after(., static-base-uri()) else .),
-    local:text-item(local:emit($tree, ., false())),
+    local:text-item(local:path(.)),
+    local:text-item(local:tinyscript-text(., $tree)),
     local:text-item(local:emit($tree, ., local:language(.) = 'typescript')))))
 let $export := if ($program/@runner = 'vitest') then 'main' else string($program/@export)
 let $clock := $transcript-element/clock
