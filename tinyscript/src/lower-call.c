@@ -496,6 +496,22 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
         }
         if (!unary_call && marker.kind != TA_BUILTIN_CALL)
             for (unsigned i = argc; i < marker.opcode; ++i) ta_box_value(body, TA_VOID);
+        /* A guarded static call (d-patched-builtins): the arguments wait in locals while the guard
+         * picks the lowered arm or a generic call of the live property. */
+        uint8_t spilled[4];
+        unsigned passed = argc < marker.opcode ? argc : marker.opcode;
+        if (marker.static_guard) {
+            if (marker.opcode > sizeof spilled || passed > body->program->arity)
+                return ta_error(reader, "argument count exceeds image frame width");
+            if (!ta_argument_locals(reader, body, marker.opcode)) return false;
+            for (unsigned i = 0; i < marker.opcode; ++i) spilled[i] = body->argument_slots[i];
+            for (unsigned i = marker.opcode; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, spilled[i - 1]);
+            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, marker.static_guard - 1);
+            ta_write_byte(&body->writer, TA_OP_IF);
+            ta_write_byte(&body->writer, TA_I64);
+            ++body->labels;
+            for (unsigned i = 0; i < marker.opcode; ++i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, spilled[i]);
+        }
         if (unary_call) {
             ta_call_intrinsic(body, TA_INTRINSIC_CALL_UNARY);
         } else if (marker.kind == TA_APPLY_CALL) {
@@ -520,6 +536,11 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
         } else {
             if (marker.function == TA_INTRINSIC_OBJECT_CREATE && argc >= 2) body->program->needs_descriptors = true;
             ta_call_intrinsic(body, (uint8_t)marker.function);
+        }
+        if (marker.static_guard) {
+            ta_box_value(body, marker.value_type);
+            ta_static_fallback(body, (ta_static_arguments){spilled, passed, marker.static_guard});
+            marker.value_type = TA_DYNAMIC;
         }
         expression->types[expression->depth++] = marker.value_type;
         --expression->count;

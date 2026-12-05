@@ -171,6 +171,27 @@ bool ta_call_unary(ta_tinyscript_executor *state)
     return ta_push(state, 1) && (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
+/* A JSON.parse or JSON.stringify intrinsic whose member was replaced (d-patched-builtins): the live
+ * property is called instead, with JSON as its receiver and the intrinsic's arguments, trailing
+ * undefined ones left out, through the image's dispatch, as ta_call_unary calls. An accessor stops. */
+bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call)
+{
+    if (ta_tag_kind(call.live[1]) == TA_ACCESSOR)
+        return ta_unsupported(state, "a JSON member replaced by an accessor");
+    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
+    ta_binary64 arguments[3];
+    unsigned count = call.count < 3 ? call.count : 3, width = fn->type->count - 3;
+    for (unsigned i = count; i > 0; --i) arguments[i - 1] = state->hot.values[--state->hot.value_count];
+    while (count && arguments[count - 1].bits == ta_pack_value(TA_VOID, 0).bits) --count;
+    if (count > width) count = width;
+    if (!ta_push_slot(state, (ta_binary64){.bits = call.live[0]}) || !ta_push_slot(state, (ta_binary64){.bits = call.live[1]})) return false;
+    for (unsigned i = 0; i < width; ++i)
+        if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+    return ta_push(state, count) && (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+}
+
 bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_binary64 receiver,
                         ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome)
 {

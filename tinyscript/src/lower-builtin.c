@@ -54,9 +54,88 @@ bool ta_lowered_builtin(const ta_reader *reader)
     return ta_is(tokens[0], "Date") && ta_is(tokens[2], "now");
 }
 
+/* The live value of Owner.member at the reader's position, read as a generic member read reads it
+ * (the owner through its binding, then its property), with the owner kept in a local when receiver
+ * is not zero (d-patched-builtins). */
+static bool ta_live_member(ta_reader *reader, ta_body *body, uint32_t receiver)
+{
+    ta_tokens owner = *reader->source;
+    owner.count = reader->position + 1;
+    ta_reader at = *reader;
+    at.source = &owner;
+    uint8_t type = ta_compile_expression(&at, body);
+    if (!type) return false;
+    ta_box_value(body, type);
+    if (receiver) ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, receiver);
+    if (!ta_emit_string(reader, body, reader->source->tokens[reader->position + 2])) return false;
+    ta_box_value(body, TA_STRING);
+    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    return true;
+}
+
+/* Whether a read of the static function ta_static_functions[index] is guarded: Date's, JSON's and
+ * Reflect's members, outside the library and the original-intrinsics kernels, whose bodies are
+ * guarded whole. */
+static bool ta_guarded_static(const ta_body *body, size_t index)
+{
+    const char *owner = ta_static_functions[index].owner;
+    return !body->library && !body->original_intrinsics &&
+        (ta_equal(ta_text(owner), ta_text("Date")) || ta_equal(ta_text(owner), ta_text("JSON")) ||
+         ta_equal(ta_text(owner), ta_text("Reflect")));
+}
+
+/* A lowered static call keeps its intrinsic only while its owner's live property is the original
+ * native (d-patched-builtins). The guard runs where the member is read, before the arguments: it
+ * sets an i32 local and, when it fails, reads the owner and its property into the two i64 locals
+ * after it, so a patched call reads its callee in the order a generic call does. Returns the
+ * guard local + 1, 0 for an unguarded read, UINT32_MAX after an error. */
+static uint32_t ta_static_guard(ta_reader *reader, ta_body *body, size_t index)
+{
+    if (!ta_guarded_static(body, index)) return 0;
+    ta_function *fn = body->function;
+    uint32_t guard = fn->parameter_count + fn->local_count;
+    if (guard + 3 > TA_MAX_LOCALS) {
+        ta_error(reader, "a guarded built-in call exceeds the local limit");
+        return UINT32_MAX;
+    }
+    fn->local_types[fn->local_count++] = TA_BOOLEAN;
+    fn->local_types[fn->local_count++] = TA_DYNAMIC;
+    fn->local_types[fn->local_count++] = TA_DYNAMIC;
+    ta_integer(&body->writer, (uint32_t)index);
+    ta_call_intrinsic(body, TA_INTRINSIC_STATIC_ORIGINAL);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, guard);
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_write_byte(&body->writer, TA_I64);
+    ++body->labels;
+    ta_box_value(body, TA_VOID);
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    if (!ta_live_member(reader, body, guard + 1)) return UINT32_MAX;
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, guard + 2);
+    return guard + 1;
+}
+
+/* The patched arm of a guarded static call, after its lowered arm: the live callee called with the
+ * live owner as its receiver and the spilled arguments, as a generic call is. Closes the guard's if. */
+void ta_static_fallback(ta_body *body, ta_static_arguments arguments)
+{
+    uint32_t guard = arguments.guard - 1;
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, guard + 1);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, guard + 2);
+    for (uint32_t i = 0; i < arguments.count; ++i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, arguments.slots[i]);
+    for (uint32_t i = arguments.count; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
+    ta_integer(&body->writer, arguments.count);
+    ta_call_definition(body, TA_CALL_DISPATCH);
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+}
+
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token builtin = ta_peek(reader);
+    size_t lowered_index = 0;
     if (reader->position + 2 < reader->source->count && ta_is(reader->source->tokens[reader->position + 1], ".")) {
         ta_token member = reader->source->tokens[reader->position + 2];
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
@@ -72,7 +151,10 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
             bool lowered = ta_static_functions[i].direct_lowering || (ta_is(builtin, "Date") && ta_is(member, "now")) ||
                 (ta_is(builtin, "Reflect") && ta_is(member, "apply")) || json;
             if (lowered && !ta_pending_construct(expression) && reader->position + 3 < reader->source->count &&
-                ta_is(reader->source->tokens[reader->position + 3], "(")) break;
+                ta_is(reader->source->tokens[reader->position + 3], "(")) {
+                lowered_index = i;
+                break;
+            }
             /* A JSON native read as a value links its guest half (a reviver, a replacer, a toJSON) into the
              * wider visitor, where the native routes such a call; the visitor names it by its method. */
             for (unsigned k = 0; json && k < TA_WIDE_VISITOR_NAMES; ++k)
@@ -80,15 +162,40 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
                     body->program->extended_visitors = true;
                     body->program->wide_named |= UINT64_C(1) << k;
                 }
+            /* Read as a value, the member is the original native only while its owner's live property
+             * is (d-patched-builtins); otherwise it is that property. */
+            bool guarded = ta_guarded_static(body, i);
+            if (guarded) {
+                ta_integer(&body->writer, (uint32_t)i);
+                ta_call_intrinsic(body, TA_INTRINSIC_STATIC_ORIGINAL);
+                ta_write_byte(&body->writer, TA_OP_IF);
+                ta_write_byte(&body->writer, TA_I64);
+                ++body->labels;
+            }
             ta_token path = {.kind = TA_WORD, .text = ta_text(ta_static_functions[i].path)};
             if (!ta_emit_string(reader, body, path)) return false;
             ta_call_intrinsic(body, TA_INTRINSIC_BUILTIN_FUNCTION);
+            if (guarded) {
+                ta_write_byte(&body->writer, TA_OP_ELSE);
+                if (!ta_live_member(reader, body, 0)) return false;
+                ta_write_byte(&body->writer, TA_OP_END);
+                --body->labels;
+            }
             reader->position += 3;
             expression->types[expression->depth++] = TA_DYNAMIC;
             expression->wants_operand = false;
             return true;
         }
     }
+    /* A program's JSON call that reaches the intrinsic reads the live member there (interpreter.c);
+     * one whose reviver or replacer calls the guest body directly is guarded here, as Date.now() and
+     * Reflect.apply( are (d-patched-builtins). */
+    bool json_call = ta_is(builtin, "JSON");
+    uint32_t guard = 0;
+    if (lowered_index && (!json_call || (!body->library &&
+        (ta_json_route(reader->source, reader->position + 4, ta_is(reader->source->tokens[reader->position + 2], "stringify")) & TA_JSON_GUEST))))
+        guard = ta_static_guard(reader, body, lowered_index);
+    if (guard == UINT32_MAX) return false;
     if (ta_take(reader, "JSON")) {
         if (!ta_expect(reader, ".")) return false;
         bool stringify = ta_take(reader, "stringify");
@@ -97,8 +204,9 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
         uint32_t route = body->library ? 0 : ta_json_route(reader->source, reader->position, stringify);
         expression->operators[expression->count++] = (ta_operator){
             .kind = TA_OBJECT_CALL, .base = expression->depth,
-            .function = (stringify ? TA_INTRINSIC_JSON_STRINGIFY : TA_INTRINSIC_JSON_PARSE) | route, .opcode = stringify ? 3 : 2,
-            .value_type = TA_DYNAMIC};
+            .function = (body->library ? (stringify ? TA_INTRINSIC_JSON_STRINGIFY_LIBRARY : TA_INTRINSIC_JSON_PARSE_LIBRARY) :
+                stringify ? TA_INTRINSIC_JSON_STRINGIFY : TA_INTRINSIC_JSON_PARSE) | route, .opcode = stringify ? 3 : 2,
+            .value_type = TA_DYNAMIC, .static_guard = guard};
         return true;
     }
     bool reflect = ta_take(reader, "Reflect");
@@ -121,7 +229,8 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
             }
             if (!ta_expect(reader, "(")) return false;
             expression->operators[expression->count++] = (ta_operator){
-                .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .function = construct, .value_type = TA_DYNAMIC};
+                .kind = TA_APPLY_CALL, .base = expression->depth, .opcode = 3, .function = construct, .value_type = TA_DYNAMIC,
+                .static_guard = construct ? 0 : guard};
             return true;
         }
         if (reflect) {
@@ -189,8 +298,18 @@ bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression
     }
     if (!ta_expect(reader, "Date") || !ta_expect(reader, ".") || !ta_expect(reader, "now") ||
         !ta_expect(reader, "(") || !ta_expect(reader, ")")) return false;
+    if (guard) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, guard - 1);
+        ta_write_byte(&body->writer, TA_OP_IF);
+        ta_write_byte(&body->writer, TA_I64);
+        ++body->labels;
+    }
     ta_call_intrinsic(body, TA_INTRINSIC_CLOCK_NOW);
-    expression->types[expression->depth++] = TA_NUMBER;
+    if (guard) {
+        ta_box_value(body, TA_NUMBER);
+        ta_static_fallback(body, (ta_static_arguments){.guard = guard});
+    }
+    expression->types[expression->depth++] = guard ? TA_DYNAMIC : TA_NUMBER;
     expression->wants_operand = false;
     return true;
 }
@@ -585,7 +704,8 @@ bool ta_call_checked_builtin(ta_reader *reader, ta_body *body, ta_operator call)
 bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call)
 {
     uint8_t intrinsic = (uint8_t)call.function;
-    uint32_t guest = TA_CALL_LOWERED + (intrinsic == TA_INTRINSIC_JSON_PARSE ? TA_LOWERED_JSONPARSE : TA_LOWERED_JSONSTRINGIFY);
+    bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY;
+    uint32_t guest = TA_CALL_LOWERED + (parse ? TA_LOWERED_JSONPARSE : TA_LOWERED_JSONSTRINGIFY);
     ta_writer *writer = &body->writer;
     if (call.function & TA_JSON_GUEST) {
         if (call.opcode < 3) ta_box_value(body, TA_VOID); /* JSON.parse has no option. */
@@ -599,7 +719,7 @@ bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call)
     ta_call_intrinsic(body, intrinsic);
     ta_index_instruction(writer, TA_OP_LOCAL_TEE, slots[3]);
     ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, ta_tag_prefix(TA_NULL));
+    ta_write_signed64(writer, ta_tag_prefix(TA_NULL) | 1); /* The serializer's "guest code" answer, not a guest's null. */
     ta_write_byte(writer, TA_OP_I64_EQ);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_I64);

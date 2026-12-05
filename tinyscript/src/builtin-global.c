@@ -195,6 +195,48 @@ bool ta_constructor_original(ta_tinyscript_executor *state)
     return ta_push(state, 0);
 }
 
+
+/* Whether a static function of Date, JSON or Reflect (its owner's first letter and its native id) is
+ * still its owner's live property, a data property holding the original native (d-patched-builtins).
+ * When it is not, live gets the owner and the property's value (an accessor as its pair, TA_VOID when
+ * the owner has no own property). No user call. A realm with no global object and no Date record
+ * answers yes without a lookup. */
+bool ta_static_live(const ta_tinyscript_executor *state, ta_static_member member, uint64_t live[2])
+{
+    bool date = member.owner == 'D';
+    uint64_t native = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE).bits, owner = native;
+    if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) {
+        ta_key key = date ? ta_native_key(TA_NATIVE_GLOBAL_DATE) : ta_fixed_key(member.owner == 'J' ? TA_FIELD_JSON : TA_FIELD_REFLECT);
+        const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));
+        bool lexical = env && ta_record_own(env, &key, &owner) && ta_environment_lexical(owner);
+        if (lexical || !ta_global_own(state, &key, &owner)) owner = ta_pack_value(TA_VOID, 0).bits;
+    } else if (!date) return true;
+    const ta_record *record = NULL;
+    if (owner == native) {
+        unsigned slot = 1;
+        while (slot < TA_CTOR_COUNT && ta_constructors[slot].id != TA_NATIVE_GLOBAL_DATE) ++slot;
+        if (slot == TA_CTOR_COUNT || !ta_well_known_id(state, TA_WELL_KNOWN_CONSTRUCTOR + slot)) return true;
+        record = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_CONSTRUCTOR + slot));
+    } else if (ta_tag_kind(owner) == TA_RECORD) record = ta_record_at(state, (int32_t)(uint32_t)owner);
+    ta_key key = ta_native_key(member.id);
+    uint64_t value = ta_pack_value(TA_VOID, 0).bits;
+    if (record && ta_record_own(record, &key, &value) && value == ta_pack_value(TA_NATIVE, member.id).bits) return true;
+    live[0] = owner;
+    live[1] = value;
+    return false;
+}
+
+/* The compiled guard of a lowered static call or value read (TA_INTRINSIC_STATIC_ORIGINAL): its
+ * index in ta_static_functions in, whether it is still the original native out. */
+bool ta_static_original(ta_tinyscript_executor *state)
+{
+    uint32_t index = (uint32_t)ta_pop(state);
+    if (index == 0 || index >= sizeof ta_static_functions / sizeof ta_static_functions[0])
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint64_t live[2];
+    return ta_push(state, ta_static_live(state, (ta_static_member){ta_static_functions[index].owner[0], ta_static_functions[index].id}, live));
+}
+
 bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 name = ta_pack_value(TA_STRING, ta_pop(state));

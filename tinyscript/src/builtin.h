@@ -899,6 +899,20 @@ static inline bool ta_environment_lexical(uint64_t entry)
 bool ta_script_environment(ta_tinyscript_executor *state);
 bool ta_read_intrinsic_binding(ta_tinyscript_executor *state);
 bool ta_constructor_original(ta_tinyscript_executor *state);
+bool ta_static_original(ta_tinyscript_executor *state);
+/* A static function of Date, JSON or Reflect: its owner's first letter and its native id (d-patched-builtins). */
+typedef struct {
+    char owner;
+    uint32_t id;
+} ta_static_member;
+bool ta_static_live(const ta_tinyscript_executor *state, ta_static_member member, uint64_t live[2]);
+/* A replaced static's call: the live owner and value, and the intrinsic's argument count. */
+typedef struct {
+    uint64_t live[2];
+    unsigned count;
+} ta_static_call;
+bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call);
+bool ta_json_call(ta_tinyscript_executor *state, bool parse);
 bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
