@@ -1,5 +1,5 @@
 /* Promises (ECMA-262 27.2). A promise is an ordinary record of brand TA_BRAND_PROMISE whose
- * internal slots are a guest array: [state, result, handled, reaction...], state 0 pending,
+ * internal slots are a guest array: [state, result, handled, (record, fulfilled, rejected)...], state 0 pending,
  * 1 fulfilled, 2 rejected. The constructor, the prototype methods, the statics and the jobs run as
  * one guest library body, the promise driver (the tinyscript.promise section names it), which a
  * native starts as a frame and returns to the run loop (d-native-reentry); the body reaches the
@@ -11,15 +11,20 @@
 enum ta_promise_operation {
     TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
     TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD,
-    TA_PROMISE_DRIVER = 16 /* 16 + mode: the promise driver in that mode, as a call (the async generator driver's). */
+    TA_PROMISE_DRIVER = 16, /* 16 + mode: the promise driver in that mode, as a call. */
+    TA_PROMISE_GENERATOR_DRIVER = 32 /* 32 + mode: the async generator driver in that mode, as a call. */
 };
 
 enum ta_promise_mode {
     TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
     TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
     TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE,
-    TA_PROMISE_AWAIT_MODE, TA_PROMISE_MODES
+    TA_PROMISE_AWAIT_MODE, TA_PROMISE_SETTLE_MODE, TA_PROMISE_MODES
 };
+
+/* The async generator driver's modes: a request (next, throw or return, as the resumer's kinds), and
+ * the continuation of what it awaited. */
+enum { TA_ASYNC_GENERATOR_CONTINUE = 3, TA_ASYNC_GENERATOR_MODES };
 
 /* The driver's mode for each native from PROMISE_THEN on, in native-abi order. */
 static const uint8_t ta_promise_modes[] = {
@@ -156,6 +161,8 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
     ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
     unsigned mode = (unsigned)operation.number - TA_PROMISE_DRIVER;
     if (mode < TA_PROMISE_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, false});
+    mode = (unsigned)operation.number - TA_PROMISE_GENERATOR_DRIVER;
+    if (mode < TA_ASYNC_GENERATOR_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, true});
     switch ((unsigned)operation.number) {
         case TA_PROMISE_TAKE: return ta_promise_take(state);
         case TA_PROMISE_QUEUE: return ta_promise_queue(state, first);

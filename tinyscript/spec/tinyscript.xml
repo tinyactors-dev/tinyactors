@@ -10,7 +10,7 @@
     <section title="Heap and identity">An invocation owns an arena. Object handles grow down from its upper end and typed payloads grow up from its lower end. A tracing collector keeps stable identities while it compacts payloads and recycles dead handle slots. It traces guest frames, the operand stack, closures, registered symbols, collections and the realm prototype. Shared string backing buffers move once. Collection can run at a host boundary or under allocation pressure before an image import. The pending effect message remains borrowed until reply. For a live WeakMap, values wait on their keys during tracing. Discovery of a reachable key releases its waiting values into the same mark queue. Sweep removes dead keys before reusing handles. WeakRef targets stay alive through the current JavaScript job. The embedder can end a job after a yield or completion. Finalization callbacks still require cleanup jobs.</section>
     <section title="Ordinary records">An ordinary object stores its prototype independently of its own-property layout. The first two properties stay inline. Records with the same sequence of three to 32 image-backed string keys share a hidden layout in a realm. Each instance holds its first six slot values inline. Wider layouts use a contiguous overflow vector. Computed keys with other representations and later additions can promote the instance to an ordered dictionary. Own keys retain insertion order, and a missing own property follows the object's current prototype. Nested declared fields and nested object literals can suggest successive slots along a member chain. Each receiver is guarded independently. A shape_read or shape_write prediction verifies the live own key at the suggested slot. A write also verifies an ordinary writable data property. A miss takes ordinary JavaScript lookup or assignment, including inherited properties and primitive receivers. Compaction traces the slots and their shared layout. Survivors rebuild the weak layout-transition index, so later instances can keep using a live layout after collection. Layouts are private to the engine.</section>
     <section title="Iteration and suspension">A suspended frame retains the continuation and the values live across yields. The current numeric yield parks the invocation at a WASM import. Within numeric generators, return, throw, break and continue pass through the enclosing finalizers. A pair of WASM locals preserves the pending completion for each protected region. A throw enters the nearest matching catch. Iterator objects, iterator closing and delegation remain planned. Suspension is represented separately from a host effect reply.</section>
-    <section title="Promise jobs">A program that names Promise links one guest library body, the promise driver, and its image records the body's index in a tinyscript.promise custom section. A program that also has an async generator links a second body beside it, the async generator driver, and the section then has version 2 and names both indexes, the promise driver's first; version 1 names the promise driver alone, and a runtime reads both versions. An async generator's requests (next, return and throw) queue in a guest array its generator record holds, which the async generator driver runs one at a time: it resumes the body, awaits what a yield gives or a return completes with, and settles the request's promise. A promise is an ordinary record whose brand marks it and whose internal slots (state, result, whether a handler was attached, and the pending reactions) are a guest array. Settling a promise queues a reaction job for each reaction, and a thenable's resolution queues a job that calls its then; the queue is a guest array the session's executor holds while it is not empty. A module's evaluation ends by running the jobs its code queued, before the export the host called runs, as a host empties the job queue once no code runs. When the export an invocation called returns or throws with jobs queued, the run loop keeps its outcome on the value stack and runs the driver, which takes and runs jobs until the queue is empty; then the outcome is the export's. A job that makes a host request parks the invocation, queue included, as any other frame does, so a session at rest never holds a job.</section>
+    <section title="Promise jobs">A program that names Promise links one guest library body, the promise driver, and its image records the body's index in a tinyscript.promise custom section. A program that also has an async generator links a second body beside it, the async generator driver, and the section then has version 2 and names both indexes, the promise driver's first; version 1 names the promise driver alone, and a runtime reads both versions. An async generator's requests (next, return and throw) queue in a guest array its generator record holds, which the async generator driver runs one at a time: it resumes the body, awaits what a yield gives or a return completes with, and settles the request's promise. A suspended async function holds its result promise and two continuations that resume its body; a suspended async generator holds its request array, two continuations made with its first request, and a promise per request: neither holds the drivers' helper functions, which a driver makes again on each call. A promise is an ordinary record whose brand marks it and whose internal slots (state, result, whether a handler was attached, and the pending reactions, three slots each: the capability the reaction settles, if any, and its two handlers) are a guest array. Settling a promise queues a reaction job for each reaction, and a thenable's resolution queues a job that calls its then; the queue is a guest array the session's executor holds while it is not empty. A module's evaluation ends by running the jobs its code queued, before the export the host called runs, as a host empties the job queue once no code runs. When the export an invocation called returns or throws with jobs queued, the run loop keeps its outcome on the value stack and runs the driver, which takes and runs jobs until the queue is empty; then the outcome is the export's. A job that makes a host request parks the invocation, queue included, as any other frame does, so a session at rest never holds a job.</section>
     <section title="Debug source text">With -g, tinyscript.sources version 1 stores each source file that contributes a guest callable once. Each length-prefixed UTF-8 source is followed by a positive unsigned LEB128 count and triples of guest table slot, inclusive start byte, and exclusive end byte. The loader validates slot identity, range, uniqueness and UTF-8 boundaries. The guest sees its exact source span when it asks for Function.prototype.toString. The section is optional and ordinary execution needs no source text.</section>
     <section title="Throw-site positions">Every image carries tinyscript.positions version 1: an unsigned LEB128 count of source names, each length-prefixed UTF-8, then an unsigned count of entries in function and instruction order, each the delta of its WASM function index, its instruction ordinal (a delta within the function, absolute when the function changes), its source index, and its one-based line and byte column. An entry covers its instruction and those after it in the function, to the next entry. The compiler writes one at each call and throw whose token differs from the previous one. When an exception unwinds, the executor records the top frame's instruction once per thrown value, so a rethrow from a catch or finally keeps the first site. ta_tinyscript_read_exception reports it with the error's name and message; the CLI prints them.</section>
     <section title="Static record construction">A JavaScript or TypeScript literal with one to 32 distinct ordinary named data fields emits one shape_literal call. Its WASM type is (i32 layout, i64 value...) to i32 with one tagged lane per field. Each right-hand side runs in source order before construction, with pending values on the guest operand stack across a throw, yield or host request. The tinyscript.layouts custom section starts with version byte 1 and an unsigned LEB128 descriptor count. Layouts follow in reverse ordinal order. Each gives its unsigned field count and its ordered unsigned references to length-prefixed UTF-16 strings in image data. Preparation verifies the complete table, unique keys, bounds and spelling. Prepared layouts are immutable across all realms using the image. A dynamically supplied invalid ordinal or a disagreement between descriptor size and import arity traps. Numeric-looking names, computed keys, spreads, methods, repeated names and literal prototype setters use normal incremental definitions.</section>
@@ -1510,7 +1510,40 @@ for (let k = 0; k &lt; count; k++) {
   }
 }
 return next &gt;= size ? out : out + text.slice(next);</body></method>
-    <method name="promiseJob" path="Promise.then" lowered="true" result="dynamic" direct="false"><body>const intrinsic = promiseOperation(5, undefined, undefined);
+    <method name="promiseJob" path="Promise.then" lowered="true" result="dynamic" direct="false"><body>if (option === 14) {
+  const C = promiseOperation(5, undefined, undefined);
+  let p = list;
+  if (promiseOperation(3, list, undefined) === undefined || list.constructor !== C) {
+    p = promiseOperation(4, C, undefined);
+    promiseOperation(31, p, [list, false]);
+  }
+  const slots = promiseOperation(3, p, undefined);
+  if (slots[0] === 0) {
+    Object.defineProperty(slots, slots.length, {value: undefined, writable: true, enumerable: true, configurable: true});
+    Object.defineProperty(slots, slots.length, {value: callback[0], writable: true, enumerable: true, configurable: true});
+    Object.defineProperty(slots, slots.length, {value: callback[1], writable: true, enumerable: true, configurable: true});
+  } else promiseOperation(2, [0, undefined, callback[0], callback[1], slots[1], slots[0] === 2], undefined);
+  slots[2] = true;
+  return undefined;
+}
+if (option === 13) {
+  const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefined);
+  const step = (kind, value) =&gt; {
+    let r = undefined;
+    try { r = invokeCallback(list, promiseOperation(7, kind, undefined), value); }
+    catch (error) { promiseOperation(31, p, [error, true]); return undefined; }
+    try {
+      if (r.done) promiseOperation(31, p, [r.value, false]);
+      else promiseOperation(30, r.value, [fulfilled, rejected]);
+    } catch (error) { step(1, error); }
+    return undefined;
+  };
+  const fulfilled = (v) =&gt; step(0, v);
+  const rejected = (e) =&gt; step(1, e);
+  step(0, undefined);
+  return p;
+}
+const intrinsic = promiseOperation(5, undefined, undefined);
 const append = (list, value) =&gt; {
   Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
   return undefined;
@@ -1518,7 +1551,7 @@ const append = (list, value) =&gt; {
 const settle = (p, value, state) =&gt; {
   const slots = promiseOperation(3, p, undefined);
   slots[0] = state; slots[1] = value;
-  for (let k = 3; k &lt; slots.length; k++) promiseOperation(2, [0, slots[k], value, state === 2], undefined);
+  for (let k = 3; k &lt; slots.length; k += 3) promiseOperation(2, [0, slots[k], slots[k + 1], slots[k + 2], value, state === 2], undefined);
   slots.length = 3;
   return undefined;
 };
@@ -1572,9 +1605,10 @@ const species = (o) =&gt; {
 };
 const perform = (p, fulfilled, rejected, record) =&gt; {
   const slots = promiseOperation(3, p, undefined);
-  const reaction = [record, typeof fulfilled === "function" ? fulfilled : undefined, typeof rejected === "function" ? rejected : undefined];
-  if (slots[0] === 0) append(slots, reaction);
-  else promiseOperation(2, [0, reaction, slots[1], slots[0] === 2], undefined);
+  const onFulfilled = typeof fulfilled === "function" ? fulfilled : undefined;
+  const onRejected = typeof rejected === "function" ? rejected : undefined;
+  if (slots[0] === 0) { append(slots, record); append(slots, onFulfilled); append(slots, onRejected); }
+  else promiseOperation(2, [0, record, onFulfilled, onRejected, slots[1], slots[0] === 2], undefined);
   slots[2] = true;
   return record === undefined ? undefined : record[0];
 };
@@ -1598,15 +1632,14 @@ if (option === 0) {
       catch (error) { try { invokeCallback(undefined, functions[1], error); } catch (ignored) {} }
       continue;
     }
-    const reaction = job[1];
-    const handler = job[3] ? reaction[2] : reaction[1];
-    let result = job[2];
-    let failed = job[3];
+    const handler = job[5] ? job[3] : job[2];
+    let result = job[4];
+    let failed = job[5];
     if (handler !== undefined) {
-      try { result = invokeCallback(undefined, handler, job[2]); failed = false; }
+      try { result = invokeCallback(undefined, handler, job[4]); failed = false; }
       catch (error) { result = error; failed = true; }
     }
-    const record = reaction[0];
+    const record = job[1];
     if (record !== undefined) {
       try { invokeCallback(undefined, failed ? record[2] : record[1], result); } catch (ignored) {}
     }
@@ -1663,18 +1696,10 @@ if (option === 8) {
   }
   return coerce(list, result);
 }
-if (option === 14) return perform(coerce(intrinsic, list), callback[0], callback[1], undefined);
-if (option === 13) {
-  const p = promiseOperation(4, intrinsic, undefined);
-  const step = (kind, value) =&gt; {
-    let r = undefined;
-    try { r = invokeCallback(list, promiseOperation(7, kind, undefined), value); r = r.done ? resolveWith(p, r.value) : coerce(intrinsic, r.value); }
-    catch (error) { if (r === undefined) settle(p, error, 2); else step(1, error); return undefined; }
-    if (r !== undefined) perform(r, (v) =&gt; step(0, v), (e) =&gt; step(1, e), undefined);
-    return undefined;
-  };
-  step(0, undefined);
-  return p;
+if (option === 15) {
+  if (callback[1]) settle(list, callback[0], 2);
+  else resolveWith(list, callback[0]);
+  return undefined;
 }
 const record = capability(list);
 try {
@@ -1731,20 +1756,14 @@ try {
 } catch (error) { invokeCallback(undefined, record[2], error); }
 return record[0];
 </body></method>
-    <method name="asyncGeneratorJob" path="AsyncGenerator.next" lowered="true" result="dynamic" direct="false"><body>const intrinsic = promiseOperation(5, undefined, undefined);
-const state = promiseOperation(8, list, undefined);
-const record = promiseOperation(23, intrinsic, undefined);
+    <method name="asyncGeneratorJob" path="AsyncGenerator.next" lowered="true" result="dynamic" direct="false"><body>const state = promiseOperation(8, list, undefined);
 if (state === undefined) {
-  invokeCallback(undefined, record.reject, new TypeError("AsyncGenerator method called on an incompatible receiver"));
-  return record.promise;
+  const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefined);
+  promiseOperation(31, p, [new TypeError("AsyncGenerator method called on an incompatible receiver"), true]);
+  return p;
 }
 const append = (list, value) =&gt; {
   Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
-  return undefined;
-};
-const wait = (value, fulfilled, rejected) =&gt; {
-  try { promiseOperation(30, value, [fulfilled, rejected]); }
-  catch (error) { rejected(error); }
   return undefined;
 };
 const settle = (fulfilled, value, done) =&gt; {
@@ -1752,8 +1771,14 @@ const settle = (fulfilled, value, done) =&gt; {
   state[state[2]] = undefined;
   state[2] = state[2] + 1;
   state[0] = false;
-  invokeCallback(undefined, fulfilled ? request[2].resolve : request[2].reject, fulfilled ? {value: value, done: done} : value);
+  promiseOperation(31, request[2], [fulfilled ? {value: value, done: done} : value, !fulfilled]);
   resume();
+  return undefined;
+};
+const wait = (value, purpose) =&gt; {
+  state[4] = purpose;
+  try { promiseOperation(30, value, [state[5], state[6]]); }
+  catch (error) { react(false, error); }
   return undefined;
 };
 const step = (kind, value) =&gt; {
@@ -1762,9 +1787,17 @@ const step = (kind, value) =&gt; {
   let result = undefined;
   try { result = invokeCallback(list, promiseOperation(7, kind, undefined), value); }
   catch (error) { state[1] = true; settle(false, error, true); return undefined; }
-  if (promiseOperation(9, result, undefined)) wait(result[0], (v) =&gt; settle(true, v, false), (e) =&gt; step(1, e));
-  else if (result.done) { state[1] = true; wait(result.value, (v) =&gt; settle(true, v, true), (e) =&gt; settle(false, e, true)); }
-  else wait(result.value, (v) =&gt; step(0, v), (e) =&gt; step(1, e));
+  if (promiseOperation(9, result, undefined)) wait(result[0], 1);
+  else if (result.done) { state[1] = true; wait(result.value, 2); }
+  else wait(result.value, 0);
+  return undefined;
+};
+const react = (fulfilled, value) =&gt; {
+  const purpose = state[4];
+  if (purpose === 0) step(fulfilled ? 0 : 1, value);
+  else if (purpose === 1) { if (fulfilled) settle(true, value, false); else step(1, value); }
+  else if (purpose === 2) settle(fulfilled, value, true);
+  else step(fulfilled ? 2 : 1, value);
   return undefined;
 };
 const resume = () =&gt; {
@@ -1773,17 +1806,25 @@ const resume = () =&gt; {
   if (!state[3] &amp;&amp; request[0] !== 0) state[1] = true;
   if (!state[1]) {
     if (request[0] !== 2) step(request[0], request[1]);
-    else { state[0] = true; wait(request[1], (v) =&gt; step(2, v), (e) =&gt; step(1, e)); }
+    else { state[0] = true; wait(request[1], 3); }
   } else if (request[0] === 0) settle(true, undefined, true);
   else if (request[0] === 1) settle(false, request[1], true);
-  else { state[0] = true; wait(request[1], (v) =&gt; settle(true, v, true), (e) =&gt; settle(false, e, true)); }
+  else { state[0] = true; wait(request[1], 2); }
   return undefined;
 };
-if (state.length === 0) { append(state, false); append(state, false); append(state, 4); append(state, false); }
-append(state, [option, callback, record]);
+if (option === 3) {
+  react(callback[0], callback[1]);
+  return undefined;
+}
+if (state.length === 0) {
+  append(state, false); append(state, false); append(state, 7); append(state, false); append(state, 0);
+  append(state, (v) =&gt; promiseOperation(35, list, [true, v]));
+  append(state, (e) =&gt; promiseOperation(35, list, [false, e]));
+}
+const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefined);
+append(state, [option, callback, p]);
 resume();
-return record.promise;
-</body></method>
+return p;</body></method>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>

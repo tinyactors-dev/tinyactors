@@ -165,7 +165,7 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
- * (state, result, whether a handler was attached, then its pending reactions). */
+ * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
 typedef struct {
     ta_record ordinary;
     uint32_t slots;
