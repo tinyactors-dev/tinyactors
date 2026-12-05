@@ -1126,6 +1126,36 @@ static int library_image(regions memory)
     return passed;
 }
 
+/* A member the program links the wider visitor for but does not name runs through its stub in the
+ * library image's visitor (d-linked-images); without a compile cache the stub throws a TypeError. */
+static int library_stub(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/library-stub.ts");
+    if (!module) return 0;
+    const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
+    int passed = 1;
+    for (unsigned cached = 0; cached < 2; ++cached) {
+        heap_count count = {0};
+        ta_tinyscript_executor *executor;
+        ta_tinyscript_invocation *realm = NULL;
+        ta_tinyscript_outcome out;
+        if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+                .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = cached ? 16u << 20 : 0}, &executor) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for a linked stub")) return 0;
+        passed = passed && check(run_to_end(realm, "named", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 && count.taken == 0,
+            "a member the program names runs its own body");
+        passed = passed && check(cached ? run_to_end(realm, "bridged", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
+                count.taken > (1u << 20) : run_to_end(realm, "refused", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+            cached ? "a stub runs its member in the library image" : "without a compile cache a stub throws a TypeError");
+        ta_tinyscript_close_realm(realm);
+        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0,
+            "closing the executor gives back the library image a stub compiled");
+    }
+    return passed;
+}
+
 /* A session whose live size alternates between two sizes, collected after each change, settles on
  * one main block: the keep rule of d-heap-sizing does not move it at every collection. The host
  * writes a string of one size or the other into a slot, so nothing runs and no garbage spills: each
@@ -2725,7 +2755,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

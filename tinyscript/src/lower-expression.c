@@ -486,6 +486,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .opcode = 1, .function = TA_INTRINSIC_ARRAY_DEFAULT_SPECIES, .value_type = TA_BOOLEAN};
         return true;
     }
+    if (body->library && ta_is(token, "libraryVisit")) { /* A stub's call of the library image's visitor. */
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 4, .function = TA_INTRINSIC_LIBRARY_VISIT, .value_type = TA_DYNAMIC};
+        return true;
+    }
     if (library && ta_is(token, "promiseOperation")) {
         ++reader->position;
         if (!ta_expect(reader, "(")) return false;

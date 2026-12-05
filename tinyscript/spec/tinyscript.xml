@@ -2973,6 +2973,7 @@ return -1;</body></method>
     <intrinsic id="242" name="linked_function" type="pair-to-i32" extension="closure"/>
     <intrinsic id="243" name="compile_source" type="value-pair" extension="object"/>
     <intrinsic id="244" name="linked_call_frame" type="counted-frame" extension="object"/>
+    <intrinsic id="245" name="library_visit" type="four-values" extension="object"/>
   </wasm-intrinsics>
   <instructions>
     <instruction code="0" name="unreachable" operand="none"/>

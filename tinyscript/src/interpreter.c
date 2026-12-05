@@ -399,7 +399,7 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
-    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LINKED_CALL_FRAME - TA_INTRINSIC_PROMISE_OPERATION) {
+    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LIBRARY_VISIT - TA_INTRINSIC_PROMISE_OPERATION) {
         --invocation->next_request;
         return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) :
             intrinsic == TA_INTRINSIC_ASYNC_START ? ta_async_start(invocation) : ta_linked_intrinsic(invocation, intrinsic);
