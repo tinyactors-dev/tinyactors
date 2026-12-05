@@ -3063,7 +3063,7 @@ return record[0];
         <work>
           <step>List the behaviours the W3C suite needs in sloppy form and add the entries.</step>
           <step>Make strict mode the only mode outside those entries.</step><step>Run test262's non-module tests as script entries through a script mode of the CLI (d-test262-scripts).</step>
-        <step>Report a with statement as the early error strict mode makes it, not as outside the profile; and give an import the CLI cannot read a diagnostic of its own instead of a syntax error (p1-errors left both).</step></work>
+        <step>Report a with statement as the early error strict mode makes it, not as outside the profile; and give an import the CLI cannot read a diagnostic of its own instead of a syntax error (p1-errors left both).</step><step>At a script's top level this is the global object, in strict mode too (ECMA-262 16.1.6, ScriptEvaluation's global environment); it reads undefined today, which fails the prop-desc tests of Math, Number and other built-ins (p2-library found it).</step></work>
         <done-when>
           <check kind="suite">g-w3c holds, and test262's strict results do not regress.</check>
         </done-when>
