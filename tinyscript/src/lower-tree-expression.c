@@ -2755,7 +2755,11 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (frame->state[0] == 1) { /* A computed key: a scalar, or a symbol boxed (o[Symbol.species]). */
         if (values.count != 1) return false;
         uint32_t key = values.nodes[0];
-        if (lowering->ir.nodes[key].type == TA_SYMBOL) key = ta_ir_box(&lowering->ir, key, ta_tree_site(lowering, &frame->node));
+        uint8_t type = lowering->ir.nodes[key].type;
+        /* A symbol, and an object (o[key], ToPropertyKey: its conversion runs on the read's guest frame),
+         * read as a tagged key. */
+        if (!ta_tree_scalar(type) && type != TA_VOID && type != TA_IR_NEVER)
+            key = ta_ir_box(&lowering->ir, key, ta_tree_site(lowering, &frame->node));
         return ta_tree_scalar(lowering->ir.nodes[key].type) && ta_tree_member(lowering, frame, (ta_tree_member_key){key, -1});
     }
     uint32_t call = (chain->state[0] & TA_TREE_COLLECTION_METHOD) != 0 ? ta_tree_collection_call(lowering, chain, frame) :
