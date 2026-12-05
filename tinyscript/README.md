@@ -485,7 +485,7 @@ the plan, so update both in one commit):
 | p1-sessions | done (6b232c8d) | Many sessions in one instance's memory |
 | p1-instructions | done (88fa0d93) | recent and reduction ahead of QuickJS-ng |
 | p1-state | done (9676958a) | A session is stored as its values |
-| p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
+| p1-strict | done (2b8dbdfd) | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | done (fca4af4a) | An uncaught exception says what and where |
 | p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |

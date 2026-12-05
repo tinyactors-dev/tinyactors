@@ -3424,7 +3424,7 @@ return -1;</body></method>
           <check kind="test">Hibernation, migration and snapshot scenarios of tinyactors-test pass on the adapter.</check>
         </done-when>
       </packet>
-      <packet id="p1-strict" status="todo" after="p0-test262" gates="g-w3c g-test262" decisions="d-strict d-test262-scripts">
+      <packet id="p1-strict" status="done" after="p0-test262" gates="g-w3c g-test262" decisions="d-strict d-test262-scripts d-no-sloppy" landed="2b8dbdfd">
         <title>Strict semantics everywhere, SCXML's exceptions named</title>
         <covers feature="language:SCXML datamodel"/>
         <covers case="lexical-goals-and-early-errors"/>
