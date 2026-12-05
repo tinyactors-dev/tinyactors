@@ -140,6 +140,27 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
     return ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = value});
 }
 
+/* new.target (13.3.12, 9.4.5 GetNewTarget): a generic entry's new.target lane, which a class
+ * constructor's construction fills with the class new named (its subclass's through super()), and
+ * a call leaves undefined; undefined in a class field's initializer or a static block, and in a body
+ * called by its name, which is never constructed. An arrow's is its parent's, through the cell its
+ * closure captured (ta_tree_capture). 0: an arrow without one. */
+static uint32_t ta_tree_new_target(ta_tree_lowering *lowering)
+{
+    ta_ir *ir = &lowering->ir;
+    if (lowering->new_target_cell != 0) {
+        uint32_t handle = ta_tree_cell_handle(lowering, lowering->new_target_cell - 1);
+        return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
+            .arguments = {&handle, 1}});
+    }
+    const ta_body *body = lowering->body;
+    const ta_lexical *lexical = body->lexical;
+    if (lexical != NULL && lexical->arrow) return 0;
+    if (body->generic_source == NULL || (lexical != NULL && (lexical->initializer || lexical->static_block)))
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->program->arity + 2, .type = TA_DYNAMIC});
+}
+
 /* The first reference at or after start. */
 static uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint32_t start)
 {
@@ -193,6 +214,26 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
+    /* An arrow's this and new.target are its parent's (10.2.1.2 OrdinaryCallBindThis, 9.4.5
+     * GetNewTarget: lexical), shared through cells captured last under those names: the parent's own
+     * when it keeps one (a derived constructor's this, whose dead zone the arrow then sees; an
+     * arrow's), else a new cell holding the parent's value, which nothing rebinds. */
+    static const char *const frame_names[2] = {"this", "new.target"};
+    for (uint32_t which = 0; fn->arrow && which < 2; ++which) {
+        if (!ta_lexical_uses(lowering->program, fn, ta_text(frame_names[which]))) continue;
+        if (count == capacity || fn->captures == NULL) return 0;
+        uint32_t kept = which == 0 ? lowering->this_cell : lowering->new_target_cell, cell = 0;
+        if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
+        else {
+            uint32_t value = which == 0 ? ta_tree_class_this(lowering) : ta_tree_new_target(lowering);
+            if (value == 0) return 0;
+            cell = ta_tree_cell_new(lowering, value);
+        }
+        fn->captures[count++] = (ta_capture){.name = ta_text(frame_names[which])};
+        uint32_t arguments[2] = {closure, cell};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {arguments, 2}});
+    }
     fn->capture_count = count;
     return closure;
 }
@@ -215,8 +256,8 @@ static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tr
 static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_member_site *site);
 
 /* The closure of the nested function at node: a new function object over the definition the
- * program compiles for its body. An arrow shares its parent's this, new.target and super, which
- * the tree's parents do not hold yet: such an arrow is refused, as a method (its home object is its
+ * program compiles for its body. An arrow shares its parent's this and new.target (ta_tree_capture)
+ * and super; one that reads super is refused, as a method (its home object is its
  * literal's). 0 refuses. */
 uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
@@ -224,7 +265,7 @@ uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_lexical *fn = ta_tree_nested(lowering, node, &id);
     if (fn == NULL || fn->home || fn->method || fn->fields) return 0;
     ta_program *program = lowering->program;
-    static const char *const frame_names[] = {"this", "new.target", "super.callee", "super.home", "class.fields"};
+    static const char *const frame_names[] = {"super.callee", "super.home", "class.fields"};
     for (size_t i = 0; i < sizeof frame_names / sizeof frame_names[0]; ++i)
         if (ta_lexical_uses(program, fn, ta_text(frame_names[i]))) return 0;
     return ta_tree_closure_new(lowering, &(ta_tree_member_site){node, id});
@@ -538,10 +579,16 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
      * bound to the enclosing function's binding its body refers to by that name. */
     const ta_lexical *lexical = body_of->lexical;
     for (uint32_t i = 0; lexical && i < lexical->capture_count; ++i) {
-        uint32_t binding = ta_tree_outer_binding(lowering, lexical->captures[i].name);
-        if (binding == TA_RESOLVE_NONE) continue;
-        uint32_t slot = ta_tree_add_local(lowering, binding, true);
+        ta_bytes name = lexical->captures[i].name;
+        uint32_t *frame_cell = !lexical->arrow ? NULL : ta_equal(name, ta_text("this")) ? &lowering->this_cell :
+            ta_equal(name, ta_text("new.target")) ? &lowering->new_target_cell : NULL;
+        uint32_t binding = frame_cell ? TA_RESOLVE_NONE : ta_tree_outer_binding(lowering, name);
+        if (binding == TA_RESOLVE_NONE && !frame_cell) continue;
+        /* An arrow's this or new.target: the cell ta_tree_class_this (lower-tree-class.c) or
+         * ta_tree_new_target reads. */
+        uint32_t slot = frame_cell ? ta_tree_frame_slot(lowering, TA_BOOLEAN) : ta_tree_add_local(lowering, binding, true);
         if (slot == UINT32_MAX) return false;
+        if (frame_cell) *frame_cell = slot + 1;
         uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC}),
                                  ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)i, .type = TA_BOOLEAN})};
         ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN,
@@ -880,6 +927,18 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&returned, 1}});
 }
 
+/* new.target as an expression; import.meta is the modules family's. */
+static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_kw_new) return false;
+    uint32_t value = ta_tree_new_target(lowering);
+    if (value == 0) return ta_tree_unsupported(lowering, &frame->node, "new.target here is not lowered yet");
+    frame->visit = TA_TREE_NONE;
+    return ta_tree_push(lowering, value);
+}
+
 static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_function_declaration, TA_TREE_OPAQUE, ta_tree_nested_declaration, NULL},
     {TA_GRAMMAR_formal_parameters, TA_TREE_WALKED, NULL, NULL},
@@ -896,6 +955,8 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_TOKEN_EQUALS_GREATER, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_yield_expression, TA_TREE_WALKED, ta_tree_yield_enter, ta_tree_yield},
     {TA_GRAMMAR_kw_yield, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_meta_property, TA_TREE_WALKED, ta_tree_meta_property, NULL},
+    {TA_GRAMMAR_kw_target, TA_TREE_WALKED, NULL, NULL},
 };
 const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_tree_function_rows / sizeof ta_tree_function_rows[0]};
 

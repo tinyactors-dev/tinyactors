@@ -132,7 +132,8 @@ struct ta_tree_lowering {
      * frames[reference_frame] is lowered to its object and key, its last tail not read, while
      * reference_end, its end byte, is not 0 (ta_tree_member_reference). */
     uint32_t reference_end, reference_frame;
-    uint32_t this_cell; /* A derived constructor's this: its cell's local + 1, or 0 (lower-tree-class.c). */
+    uint32_t this_cell; /* A derived constructor's or an arrow's this cell: its local + 1, or 0 (lower-tree-class.c). */
+    uint32_t new_target_cell; /* An arrow's new.target: its cell's local + 1, or 0 (lower-tree-function.c). */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it

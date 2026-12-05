@@ -348,15 +348,18 @@ uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering)
 }
 
 /* this (ECMA-262 9.4.4, ResolveThisBinding): a generic entry's receiver; undefined in a direct
- * definition, a module's strict function called without one. An arrow's is its parent's. */
+ * definition, a module's strict function called without one. An arrow's is its parent's, read
+ * through the cell its closure captured (ta_tree_capture, lower-tree-function.c). */
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering)
 {
     const ta_body *body = lowering->body;
-    if (body->lexical != NULL && body->lexical->arrow) return 0;
+    bool arrow = body->lexical != NULL && body->lexical->arrow;
+    if (arrow && lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
-    if (body->generic_source == NULL) return ta_class_undefined(ir);
+    if (body->generic_source == NULL && !arrow) return ta_class_undefined(ir);
     if (lowering->this_cell == 0) return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC});
-    /* A derived constructor's: its cell, a ReferenceError before super() (9.1.1.3.4, GetThisBinding). */
+    /* A derived constructor's, or an arrow's: its cell, a ReferenceError before super() (9.1.1.3.4,
+     * GetThisBinding). */
     uint32_t kept = ta_class_temporary(lowering, TA_DYNAMIC), message;
     if (kept == UINT32_MAX || !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
         .text = ta_text("Must call super constructor before accessing this")}}, &message)) return 0;
@@ -531,7 +534,7 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 bool ta_tree_class_returns(ta_tree_lowering *lowering)
 {
-    if (lowering->this_cell == 0) return true;
+    if (lowering->this_cell == 0 || (lowering->body->lexical != NULL && lowering->body->lexical->arrow)) return true;
     ta_ir *ir = &lowering->ir;
     /* Every return of the body, made before the root as well as the one after its last statement
      * (the IR is the constructor's alone; index 0 is no node). */
