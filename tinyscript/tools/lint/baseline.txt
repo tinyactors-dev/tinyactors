@@ -146,10 +146,3 @@ src/value.c ta_error_field 4
 src/value.c ta_primitive_receiver 4
 src/value.c ta_record_primitive 4
 src/value.c ta_value_bits 4
-tests/embedding.c run_export 5
-tests/embedding.c run_to_end 4
-tests/replay-quickjs.c clock_now 4
-tests/replay-quickjs.c console_log 4
-tests/replay-quickjs.c host_request 4
-tests/replay-quickjs.c normalize 4
-tests/replay-quickjs.c random_next 4
