@@ -473,7 +473,7 @@ and `spec/validate.xq` checks each declaration first.
 | the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value, iterable and coercion drivers, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
 | the static calls the lowering inlines (`Object.keys`, `BigInt.asIntN`, ...) and the instructions an inlined branch body may hold (`build/instructions.inc`) | the specification's members and instructions | `spec/instructions.xsl` |
-| the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
+| the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c`; `mise run estree` compares it with acorn over test262 |
 
 Code whose choices depend on the source program stays C. A template that
 could express those choices would be C written in XML.
@@ -530,6 +530,45 @@ A function may have at most 256 locals, which covers its parameters, its
 variables and the compiler's own temporaries. Temporaries go back to a
 free list when the statement that used them ends.
 
+### Lifetimes in the new compiler
+
+A compilation works in one block of memory, its *arena*. The arena is
+used from both ends, like two stacks that grow toward each other: the
+*bottom* grows upward and the *top* grows downward. Memory is given
+back only in the reverse of the order it was taken, so each thing the
+compiler keeps must live at the end that matches how long it lives.
+
+| Lifetime | What lives there | Where |
+|---|---|---|
+| the compilation | the tokens, the resolve pass's tables and facts | the bottom, taken before any function compiles, each table at its final size after a counting pass |
+| a source | its syntax tree | outside the arena, in tinyparse's own memory; one source's tree is kept at a time |
+| a function | the walk's stacks and the function's IR | the top, released when the function is done |
+| a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, released before it |
+
+**The bottom.** The resolve pass runs while a source is scanned, while its
+tree is still alive, and only for a source that has a function the new
+lowering covers. After the scan nothing else takes the bottom except
+the code the old compiler writes, which grows there while one of its
+functions compiles. Taking the bottom in the middle of a function breaks
+that function.
+
+**The tree.** The scan frees each tree when it is done. When lowering
+reaches the first function of a source that the new lowering covers, it
+parses that source again and keeps the tree until a function of another
+source needs one, or until the compilation ends. The tree is never
+copied into the arena.
+
+**The top.** A function takes its memory from the top and gives it back
+when it ends; a pass inside it does the same, above it. This only works
+if nothing else grows at the top while a function holds it. A
+program-wide table that may grow during a function (the functions, the
+literals, the shapes) is therefore reserved before the function starts,
+or grows only after its IR is released. Where that cannot be arranged,
+the function's memory stays taken until the compilation ends: at most
+one IR per function, never a wrong result. Code that lowers from the tree
+keeps everything it needs for one function in the lowering's own state
+and does not allocate at the bottom.
+
 ### What a tree costs
 
 Measured on 2026-12-05, on an Intel Xeon at 2.30 GHz with 4 CPUs and 15
@@ -568,10 +607,36 @@ The compiler outside the parser touched 9.9 MB of the workspace. zod's
 and pi-durable's files parse, but their compiles stop at an import the
 command-line tool cannot supply, so only their trees are measured.
 
-Compiling at run time opens a new parser each time and loads the grammar
-again: 956,112 bytes of the workspace and 0.25 to 0.45 ms, against 0.08
-ms to parse the source. The whole `ta_compile_linked` call takes 1.0 to
-1.4 ms.
+Compiling at run time opens a new parser each time. The generated parsers
+carry their grammars as static const tables in tinyparse's own layout,
+every cache the engine would build at the first parse already filled, so
+javascript_load and typescript_load only hand out an address: the grammar
+takes nothing from the workspace and no time. Until 2026-12-05 the
+generated parser held a packed image that tinyparse decoded into the
+workspace at every compile. Measured that day on the machine above, a
+build of each side, other work running:
+
+| | Packed image, decoded per compile | Static tables |
+|---|---|---|
+| Workspace a run-time compile touches (the wrapper ta_linked_build makes for compile("a, b", "return a * 10 + b;"), 16 MiB workspace) | 968,899 B | 39,425 B |
+| That compile, median of 41 | 0.87 ms | 0.19 ms |
+| tinyscript run of a module making 1 run-time compile: CPU, median of 101 | 11.35 ms | 2.77 ms |
+| the same, Callgrind | 95,894,855 instructions | 6,496,408 |
+| 200 run-time compiles: wall, median of 11 | 191 to 196 ms | 40.4 to 40.5 ms |
+| the same, Callgrind | 2,043,096,924 instructions | 421,469,850 |
+| The command-line tool's start (run of an empty module): CPU, median of 101 | 2.90 ms | 2.29 ms |
+| the same, Callgrind | 9,516,869 instructions | 2,466,555 |
+| Minor page faults at that start | 702 | 966 |
+| The tool's .data.rel.ro / .rodata / .text | 1,361,136 / 788,564 / 1,480,849 B | 3,352,032 / 470,468 / 1,469,649 B |
+
+The first compile in a process cost about 9 ms before: decoding the image
+was the smaller part; the engine then built its caches (each node's first
+bytes, each token's matcher program, the start rule's program) in the
+workspace, again for every compile. Now they are built when the parser is
+generated. The tables hold pointers, so they live in .data.rel.ro: about
+2 MB more of it, relocated once when the program loads (49,000 more
+relocations, 264 more pages touched at start), shared by every compile
+and every instance in the process. Images are unchanged.
 
 What this means for keeping a source's tree while it compiles:
 
@@ -583,20 +648,29 @@ What this means for keeping a source's tree while it compiles:
 - **Time.** Keeping trees costs nothing measurable: 2 % here, within the
   spread of the runs.
 - **Size.** A source needs about 100 times its size in parser memory. The
-  command-line tool's 16 MiB (8 MiB for the parser) fits a source of
+  command-line tool's 16 MiB (8 MiB for the parser, all of it for the parse now that the grammar takes none) fits a source of
   about 75 KB; xstate's file needs 56 MiB. A smaller tree pays off
   wherever large sources compile, kept or not.
-- **Run-time compiles.** Loading the grammar costs more than parsing a
-  small source. The generated parser holds its grammar as a packed image
-  that tinyparse decodes into memory on every load; packet
-  `p1-grammar-tables` has the generator write the decoded tables as
-  constant data that the parser reads in place, so nothing is loaded at
-  run time.
+- **Run-time compiles.** The grammar costs a run-time compile nothing: it is
+  constant data the parser reads in place (above). What a small compile
+  touches, about 39 KB, is the parse and the compiler's own work.
 
 ## Status
 
-The design above is where the compiler is going. In December 2026 the
-compiler does not yet work this way:
+The design above is where the compiler is going, and it is half there.
+Since 5 December 2026 two compilers are in the build:
+
+- **The new lowering** covers a growing set of grammar symbols. A
+  function whose whole body it covers is lowered from its tree through the
+  IR (`src/lower-tree.c` and one file per family of constructs,
+  `src/lower-tree-*.c`), using the resolve pass's facts (`src/resolve.c`).
+  At first that is only the simplest functions: parameters, `let` and
+  `const`, literals, arithmetic, comparison, `return` and direct calls.
+  `mise run oracle` compiles every test source both ways and compares what
+  it prints and throws. Building with `-DTA_TOKEN_LOWERING_ONLY` turns the
+  new lowering off.
+- **The old token compiler** lowers every other function, and works as
+  follows.
 
 - **It does not lower from the tree.** `ta_scan_one` (src/source.c) walks
   each tree into an array of tokens, keeping some of its structure as
@@ -623,7 +697,8 @@ compiler does not yet work this way:
     what the failed attempt wrote.
 - **It finds callees by scanning tokens** for a name followed by `(`.
 - **It keeps no tree.** Each source's tree is freed as soon as it has
-  been walked into tokens ("Memory while compiling").
+  been walked into tokens; the new lowering parses a source again when it
+  reaches one of its functions ("Lifetimes in the new compiler").
 
 Because each construct is read from text one form at a time, some
 constructs worked in some forms and not in others.
