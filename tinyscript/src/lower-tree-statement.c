@@ -476,6 +476,12 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (values.count > 1) return false;
     uint32_t value = values.count ? values.nodes[0] : ta_tree_undefined(ir);
     if (value == 0) return false;
+    /* An async generator's return with an expression awaits it before the generator completes
+     * (15.6.2's ReturnStatement evaluation, step 3: Await in an async generator); a bare return does not. */
+    const ta_function *returning = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+    if (values.count && returning->async_generator && lowering->body->generator &&
+        ir->nodes[value].type != TA_IR_NEVER && ir->nodes[value].type != TA_VOID &&
+        (value = ta_tree_await(lowering, value, ta_tree_site(lowering, &frame->node))) == 0) return false;
     uint8_t type = ir->nodes[value].type;
     /* return f() of a call that never completes (it throws): the call alone, nothing returned. */
     if (type == TA_IR_NEVER) return ta_tree_push(lowering, value);

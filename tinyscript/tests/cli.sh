@@ -222,6 +222,7 @@ caught no
 total 6
 awaited 6'
 test "$("$binary" run tests/function-tags.js)" = '[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]'
+test "$("$binary" run tests/async-generator-ticks.js)" = 'tick 1,drained true,closed true,tick 2,refunded refund,settled settled,tick 3'
 test "$("$binary" run tests/async-generator-methods.js)" = 'inbox closed
 a,b,0,2,4,msg-3,msg-2,{"value":0,"done":false},{"value":9,"done":true},{"done":true}'
 test "$("$binary" run tests/async-yield-star.js)" = 'north got note 1,closed north,north done,north-1 north-2 manual-1 manual-2,closed south,south failed: offline,feed done,closed north,{"value":"cancelled","done":true},1+2,TypeError'
