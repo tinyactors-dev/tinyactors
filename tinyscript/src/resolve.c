@@ -1,8 +1,9 @@
 /* The resolve pass: scopes, bindings, references, functions, classes and calls of one source's tree,
  * into the side tables of resolve.h. Three walks of the tree, each a loop over a cursor with an
  * explicit stack of frames (no C recursion): one counts what the tables can hold and the tree's
- * depth, one declares (scopes, bindings, functions, classes, class elements), one resolves (each
- * reference finds its binding, a binding referred to from another function is captured, calls). The
+ * depth, one declares (scopes, bindings and their shapes, functions, classes, class elements, type
+ * declarations), one resolves (each reference finds its binding, a binding referred to from another
+ * function is captured, calls, the members of a chain whose head has a shape). The
  * second walk opens the same scopes and functions in the same order as the first, so each is found
  * by counting. */
 #include "resolve.h"
@@ -21,6 +22,12 @@ typedef struct {
 
 typedef enum { TA_WALK_DECLARE, TA_WALK_RESOLVE } ta_walk_phase;
 
+/* A node named by its start and symbol, as the tables name them. */
+typedef struct { uint32_t start; uint16_t symbol; } ta_node_key;
+
+/* A type alias or an interface, for the shapes a type name finds. */
+typedef struct { ta_bytes name; ta_node_key node; } ta_type_declaration;
+
 typedef struct {
     const ta_resolve_request *request;
     ta_resolved_source *out;
@@ -31,6 +38,8 @@ typedef struct {
     uint32_t scope, function;          /* Current scope and function. */
     uint32_t scopes_seen, functions_seen; /* The resolve walk's counters. */
     ta_walk_phase phase;
+    ta_type_declaration *types;        /* The declare walk's, for the resolve walk's shapes. */
+    uint32_t type_count, shape_capacity;
 } ta_resolve_walk;
 
 static tinyparse_tree_cursor *ta_walk_cursor(ta_resolve_walk *walk)
@@ -304,6 +313,437 @@ static bool ta_declare_element(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+/* ---- Shapes (docs/compiler.md, "Object shapes") ----
+ * A binding's shape names its source node; the resolve walk asks a shape for the field a member
+ * reads, by walking the source with an explicit stack of TA_LITERAL_FIELDS nodes and a budget of
+ * TA_SHAPE_STEPS nodes, so a cyclic or diamond-shaped type ends. The fields a walk lists before it
+ * stops (a node that is not a shape, a computed key, a spread) keep their ordinals. */
+enum { TA_SHAPE_STEPS = 1024 };
+
+/* The node a key names: from the root down through the child that holds its start. */
+static bool ta_node_at(const ta_syntax *syntax, ta_node_key key, tinyparse_tree_cursor_storage *storage)
+{
+    tinyparse_tree_cursor_init(storage, syntax->tree);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)storage;
+    for (;;) {
+        if (tinyparse_tree_cursor_start_byte(cursor) == key.start && ta_symbol(syntax, cursor) == key.symbol) return true;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        while (tinyparse_tree_cursor_end_byte(cursor) <= key.start &&
+               !(tinyparse_tree_cursor_start_byte(cursor) == key.start && ta_symbol(syntax, cursor) == key.symbol))
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+        if (tinyparse_tree_cursor_start_byte(cursor) > key.start) return false;
+    }
+}
+
+static ta_node_key ta_key_of(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
+{
+    return (ta_node_key){tinyparse_tree_cursor_start_byte(cursor), (uint16_t)ta_symbol(syntax, cursor)};
+}
+
+static ta_bytes ta_cursor_text(const ta_resolve_walk *walk, const tinyparse_tree_cursor *cursor)
+{
+    uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+    return (ta_bytes){walk->text.data + start, tinyparse_tree_cursor_end_byte(cursor) - start};
+}
+
+/* Moves to the node's only child that is not trivia; false when it has none or more. */
+static bool ta_only_child(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    tinyparse_tree_cursor_storage storage = *(tinyparse_tree_cursor_storage *)cursor;
+    tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&storage;
+    bool found = false;
+    if (!tinyparse_tree_cursor_goto_first_child(child)) return false;
+    do {
+        if (ta_trivia(ta_symbol(syntax, child))) continue;
+        if (found) return false;
+        found = true;
+        *(tinyparse_tree_cursor_storage *)cursor = storage;
+    } while (tinyparse_tree_cursor_goto_next_sibling(child));
+    return found;
+}
+
+static ta_shape_kind ta_shape_node_kind(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_object ? TA_SHAPE_LITERAL : TA_SHAPE_TYPE;
+}
+
+/* A field name a shape lists: an identifier name, or a string without escapes. A numeric name
+ * (an array index orders before named keys), a computed key or an escaped string is not one. */
+static bool ta_shape_key(const ta_resolve_walk *walk, tinyparse_tree_cursor *key, ta_bytes *name)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    if (ta_symbol(syntax, key) == TA_GRAMMAR_property_key && !ta_only_child(syntax, key)) return false;
+    ta_grammar_symbol symbol = ta_symbol(syntax, key);
+    ta_bytes text = ta_cursor_text(walk, key);
+    if (symbol == TA_GRAMMAR_string && text.length >= 2) text = (ta_bytes){text.data + 1, text.length - 2};
+    else if (symbol != TA_GRAMMAR_identifier_name && symbol != TA_GRAMMAR_identifier) return false;
+    for (size_t at = 0; symbol == TA_GRAMMAR_string && at < text.length; ++at)
+        if (text.data[at] == '\\') return false;
+    if (text.length == 0 || (text.data[0] >= '0' && text.data[0] <= '9')) return false;
+    *name = text;
+    return true;
+}
+
+/* One question to a shape: the ordinal of a name, and the node of its value's shape. */
+typedef struct {
+    ta_bytes wanted;
+    ta_bytes names[TA_LITERAL_FIELDS];
+    uint32_t count, ordinal;
+    ta_node_key value;
+} ta_field_search;
+
+static void ta_shape_field_found(ta_field_search *search, ta_bytes name, ta_node_key value)
+{
+    uint32_t slot = 0;
+    while (slot < search->count && !ta_resolve_same_name(search->names[slot], name)) ++slot;
+    if (slot == TA_LITERAL_FIELDS) return;
+    if (slot == search->count) search->names[search->count++] = name;
+    if (!ta_resolve_same_name(name, search->wanted)) return;
+    if (search->ordinal == TA_RESOLVE_NONE) search->ordinal = slot;
+    search->value = value; /* A later declaration (a derived interface) refines the value's type. */
+}
+
+/* The walk's stack: the nodes still to list, the next on top. */
+typedef struct {
+    tinyparse_tree_cursor_storage nodes[TA_LITERAL_FIELDS];
+    uint32_t depth;
+} ta_shape_stack;
+
+/* One listing of a shape's source: the walk, the question and the stack. */
+typedef struct {
+    const ta_resolve_walk *walk;
+    ta_field_search *search;
+    ta_shape_stack *stack;
+} ta_shape_listing;
+
+static bool ta_shape_push(ta_shape_stack *stack, const tinyparse_tree_cursor *cursor)
+{
+    if (stack->depth == TA_LITERAL_FIELDS) return false;
+    stack->nodes[stack->depth++] = *(const tinyparse_tree_cursor_storage *)cursor;
+    return true;
+}
+
+/* Pushes the children of a node that have a symbol, last first, so the first is listed first. */
+static bool ta_shape_push_children(const ta_shape_listing *listing, tinyparse_tree_cursor *cursor, ta_grammar_symbol symbol)
+{
+    const ta_syntax *syntax = listing->walk->request->syntax;
+    ta_shape_stack *stack = listing->stack;
+    if (!tinyparse_tree_cursor_goto_last_child(cursor)) return true;
+    do {
+        if (ta_symbol(syntax, cursor) == symbol && !ta_shape_push(stack, cursor)) return false;
+    } while (tinyparse_tree_cursor_goto_previous_sibling(cursor));
+    return true;
+}
+
+/* A type parameter's constraint, from the type name outward through the declarations that hold it. */
+static bool ta_type_parameter(const ta_resolve_walk *walk, tinyparse_tree_cursor *cursor, ta_bytes name)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    while (tinyparse_tree_cursor_goto_parent(cursor)) {
+        tinyparse_tree_cursor_storage storage = *(tinyparse_tree_cursor_storage *)cursor;
+        tinyparse_tree_cursor *parameter = (tinyparse_tree_cursor *)&storage;
+        if (!ta_goto_field(syntax, parameter, TA_GRAMMAR_FIELD_type_parameters) ||
+            !tinyparse_tree_cursor_goto_first_child(parameter)) continue;
+        do {
+            tinyparse_tree_cursor_storage at = storage;
+            if (ta_symbol(syntax, parameter) != TA_GRAMMAR_type_parameter ||
+                !ta_goto_field(syntax, (tinyparse_tree_cursor *)&at, TA_GRAMMAR_FIELD_name) ||
+                !ta_resolve_same_name(ta_cursor_text(walk, (tinyparse_tree_cursor *)&at), name)) continue;
+            at = storage;
+            if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&at, TA_GRAMMAR_FIELD_constraint) ||
+                !ta_goto_field(syntax, (tinyparse_tree_cursor *)&at, TA_GRAMMAR_FIELD_type)) return false;
+            *(tinyparse_tree_cursor_storage *)cursor = at;
+            return true;
+        } while (tinyparse_tree_cursor_goto_next_sibling(parameter));
+    }
+    return false;
+}
+
+/* What a type name names: a type parameter's constraint, or the one alias or interface the source
+ * declares under it (an interface's extends list and then its body). False for none or two. */
+static bool ta_push_type_name(const ta_shape_listing *listing, const tinyparse_tree_cursor *at, ta_bytes name)
+{
+    const ta_resolve_walk *walk = listing->walk;
+    ta_shape_stack *stack = listing->stack;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = *(const tinyparse_tree_cursor_storage *)at;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    if (ta_type_parameter(walk, cursor, name)) return ta_shape_push(stack, cursor);
+    const ta_type_declaration *found = NULL;
+    for (uint32_t index = 0; index < walk->type_count; ++index) {
+        if (!ta_resolve_same_name(walk->types[index].name, name)) continue;
+        if (found) return false;
+        found = &walk->types[index];
+    }
+    if (!found || !ta_node_at(syntax, found->node, &storage)) return false;
+    if (found->node.symbol == TA_GRAMMAR_type_alias_declaration)
+        return ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value) && ta_shape_push(stack, cursor);
+    tinyparse_tree_cursor_storage body = storage;
+    if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&body, TA_GRAMMAR_FIELD_body) ||
+        !ta_shape_push(stack, (tinyparse_tree_cursor *)&body)) return false;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_extends_type_clause)
+            return ta_shape_push_children(listing, cursor, TA_GRAMMAR_extends_type);
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
+}
+
+/* The type arguments of a generic type, at most two. */
+static uint32_t ta_type_arguments(const ta_syntax *syntax, const tinyparse_tree_cursor *generic,
+                                  tinyparse_tree_cursor_storage arguments[2])
+{
+    tinyparse_tree_cursor_storage storage = *(const tinyparse_tree_cursor_storage *)generic;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    uint32_t count = 0;
+    if (!ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_type_arguments) || !tinyparse_tree_cursor_goto_first_child(cursor))
+        return 0;
+    do {
+        if (ta_symbol(syntax, cursor) != TA_GRAMMAR_type) continue;
+        if (count == 2) return 3;
+        arguments[count++] = storage;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return count;
+}
+
+/* Record's keys: a union of string literal types, each a field whose value is the second argument. */
+static bool ta_record_fields(const ta_resolve_walk *walk, ta_field_search *search, tinyparse_tree_cursor_storage arguments[2])
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor *keys = (tinyparse_tree_cursor *)&arguments[0];
+    ta_node_key value = ta_key_of(syntax, (tinyparse_tree_cursor *)&arguments[1]);
+    if (!ta_only_child(syntax, keys) || ta_symbol(syntax, keys) != TA_GRAMMAR_conditional_or_type ||
+        !ta_only_child(syntax, keys) || ta_symbol(syntax, keys) != TA_GRAMMAR_union_type ||
+        !tinyparse_tree_cursor_goto_first_child(keys)) return false;
+    do {
+        if (ta_symbol(syntax, keys) != TA_GRAMMAR_intersection_type) continue;
+        tinyparse_tree_cursor_storage storage = *(tinyparse_tree_cursor_storage *)keys;
+        tinyparse_tree_cursor *key = (tinyparse_tree_cursor *)&storage;
+        ta_bytes name;
+        if (!ta_only_child(syntax, key) || ta_symbol(syntax, key) != TA_GRAMMAR_primary_type ||
+            !ta_only_child(syntax, key) || ta_symbol(syntax, key) != TA_GRAMMAR_primary_type_head ||
+            !ta_only_child(syntax, key) || ta_symbol(syntax, key) != TA_GRAMMAR_literal_type ||
+            !ta_only_child(syntax, key) || ta_symbol(syntax, key) != TA_GRAMMAR_string || !ta_shape_key(walk, key, &name))
+            return false;
+        ta_shape_field_found(search, name, value);
+    } while (tinyparse_tree_cursor_goto_next_sibling(keys));
+    return true;
+}
+
+/* The fields of an object type or an object literal, in order; false where the listing stops. */
+static bool ta_object_fields(const ta_resolve_walk *walk, ta_field_search *search, tinyparse_tree_cursor *object)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    if (!tinyparse_tree_cursor_goto_first_child(object)) return true;
+    do {
+        ta_grammar_symbol member = ta_symbol(syntax, object);
+        if (member != TA_GRAMMAR_object_type_member && member != TA_GRAMMAR_object_member) continue;
+        tinyparse_tree_cursor_storage storage = *(tinyparse_tree_cursor_storage *)object;
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+        if (!ta_only_child(syntax, cursor)) return false;
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        ta_bytes name;
+        ta_node_key value = {0};
+        if (symbol == TA_GRAMMAR_method_signature || symbol == TA_GRAMMAR_index_signature ||
+            (member == TA_GRAMMAR_object_type_member && symbol != TA_GRAMMAR_property_signature)) continue;
+        if (member == TA_GRAMMAR_object_member && ta_field(syntax, cursor) == TA_GRAMMAR_FIELD_shorthand) {
+            if (!ta_shape_key(walk, cursor, &name)) return false;
+        } else if (symbol == TA_GRAMMAR_property_signature || symbol == TA_GRAMMAR_pair) {
+            tinyparse_tree_cursor_storage key = storage;
+            if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&key,
+                               symbol == TA_GRAMMAR_pair ? TA_GRAMMAR_FIELD_key : TA_GRAMMAR_FIELD_name) ||
+                !ta_shape_key(walk, (tinyparse_tree_cursor *)&key, &name)) return false;
+            if (symbol == TA_GRAMMAR_pair && ta_equal(name, (ta_bytes){(const uint8_t *)"__proto__", 9})) return false;
+            if (symbol == TA_GRAMMAR_pair ? ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value) &&
+                    ta_symbol(syntax, cursor) == TA_GRAMMAR_object
+                : ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_type) && ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_type))
+                value = ta_key_of(syntax, cursor);
+        } else return false; /* A spread, a method or an accessor: the literal's later keys are not known. */
+        ta_shape_field_found(search, name, value);
+    } while (tinyparse_tree_cursor_goto_next_sibling(object));
+    return true;
+}
+
+/* Lists one node of a shape's source: its fields, or the nodes it stands for pushed on the stack.
+ * False where the listing stops. */
+static bool ta_shape_node(const ta_shape_listing *listing, tinyparse_tree_cursor *cursor)
+{
+    const ta_resolve_walk *walk = listing->walk;
+    ta_field_search *search = listing->search;
+    ta_shape_stack *stack = listing->stack;
+    const ta_syntax *syntax = walk->request->syntax;
+    switch (ta_symbol(syntax, cursor)) {
+        case TA_GRAMMAR_type: case TA_GRAMMAR_conditional_or_type: case TA_GRAMMAR_union_type:
+        case TA_GRAMMAR_primary_type: case TA_GRAMMAR_primary_type_head:
+            return ta_only_child(syntax, cursor) && ta_shape_push(stack, cursor);
+        case TA_GRAMMAR_parenthesized_type:
+            return ta_shape_push_children(listing, cursor, TA_GRAMMAR_type);
+        case TA_GRAMMAR_intersection_type:
+            return ta_shape_push_children(listing, cursor, TA_GRAMMAR_primary_type);
+        case TA_GRAMMAR_object_type: case TA_GRAMMAR_object:
+            return ta_object_fields(walk, search, cursor);
+        case TA_GRAMMAR_type_identifier: case TA_GRAMMAR_extends_type: {
+            tinyparse_tree_cursor_storage name = *(tinyparse_tree_cursor_storage *)cursor;
+            if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name) &&
+                !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&name)) return false;
+            return ta_push_type_name(listing, cursor, ta_cursor_text(walk, (tinyparse_tree_cursor *)&name));
+        }
+        case TA_GRAMMAR_generic_type: {
+            tinyparse_tree_cursor_storage name = *(tinyparse_tree_cursor_storage *)cursor;
+            if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) return false;
+            ta_bytes text = ta_cursor_text(walk, (tinyparse_tree_cursor *)&name);
+            for (uint32_t index = 0; index < walk->type_count; ++index)
+                if (ta_resolve_same_name(walk->types[index].name, text)) return ta_push_type_name(listing, cursor, text);
+            tinyparse_tree_cursor_storage arguments[2];
+            uint32_t count = ta_type_arguments(syntax, cursor, arguments);
+            if (count == 2 && ta_equal(text, (ta_bytes){(const uint8_t *)"Record", 6}))
+                return ta_record_fields(walk, search, arguments);
+            if (count == 1 && (ta_equal(text, (ta_bytes){(const uint8_t *)"Partial", 7}) ||
+                               ta_equal(text, (ta_bytes){(const uint8_t *)"Required", 8}) ||
+                               ta_equal(text, (ta_bytes){(const uint8_t *)"Readonly", 8})))
+                return ta_shape_push(stack, (tinyparse_tree_cursor *)&arguments[0]);
+            return false;
+        }
+        default: return false;
+    }
+}
+
+/* Asks a shape's source node for a name. */
+static void ta_shape_search(const ta_resolve_walk *walk, ta_node_key node, ta_field_search *search)
+{
+    ta_shape_stack stack = {.depth = 1};
+    const ta_shape_listing listing = {walk, search, &stack};
+    if (!ta_node_at(walk->request->syntax, node, &stack.nodes[0])) return;
+    for (uint32_t budget = TA_SHAPE_STEPS; stack.depth != 0 && budget != 0; --budget) {
+        tinyparse_tree_cursor_storage top = stack.nodes[--stack.depth];
+        if (!ta_shape_node(&listing, (tinyparse_tree_cursor *)&top)) return;
+    }
+}
+
+/* A new entry of the shapes table, one-based; 0 when the table is full (the read is not predicted). */
+static uint32_t ta_add_shape(ta_resolve_walk *walk, ta_resolved_shape shape)
+{
+    ta_resolved_source *out = walk->out;
+    if (out->shape_count == walk->shape_capacity) return 0;
+    out->shapes[out->shape_count++] = shape;
+    return out->shape_count;
+}
+
+static uint32_t ta_add_node_shape(ta_resolve_walk *walk, ta_node_key node, uint32_t fallback)
+{
+    return ta_add_shape(walk, (ta_resolved_shape){.start = node.start, .symbol = node.symbol,
+        .kind = (uint8_t)ta_shape_node_kind(node.symbol), .fallback = fallback});
+}
+
+/* The host's layout for a binding: a parameter of the named top-level function, or a realm binding
+ * when the function's name is empty. */
+static const ta_tinyscript_record_layout *ta_host_layout(const ta_resolve_walk *walk, ta_bytes function_name, ta_bytes binding)
+{
+    const ta_tinyscript_compile_request *request = walk->request->compilation->request;
+    for (uint32_t index = 0; index < request->layout_count; ++index) {
+        const ta_tinyscript_record_layout *layout = &request->layouts[index];
+        if (layout->source == walk->request->source && ta_equal((ta_bytes){layout->binding.data, layout->binding.length}, binding) &&
+            ta_equal((ta_bytes){layout->function_name.data, layout->function_name.length}, function_name)) return layout;
+    }
+    return NULL;
+}
+
+/* A binding's shape, from its declaration: a variable's object literal (falling back to its
+ * annotation) or annotation, a parameter's host layout (falling back to its annotation) or
+ * annotation. The identifier under the cursor's binding target declares it. */
+static uint32_t ta_binding_shape(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    if (view->parent != TA_GRAMMAR_binding_target) return 0;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || !tinyparse_tree_cursor_goto_parent(cursor)) return 0;
+    ta_grammar_symbol declaration = ta_symbol(syntax, cursor);
+    if (declaration != TA_GRAMMAR_variable_declarator && declaration != TA_GRAMMAR_formal_parameter) return 0;
+    uint32_t shape = 0;
+    tinyparse_tree_cursor_storage type = storage;
+    if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&type, TA_GRAMMAR_FIELD_type) &&
+        ta_goto_field(syntax, (tinyparse_tree_cursor *)&type, TA_GRAMMAR_FIELD_type))
+        shape = ta_add_node_shape(walk, ta_key_of(syntax, (tinyparse_tree_cursor *)&type), 0);
+    if (declaration == TA_GRAMMAR_variable_declarator) {
+        if (ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value) && ta_symbol(syntax, cursor) == TA_GRAMMAR_object)
+            shape = ta_add_node_shape(walk, ta_key_of(syntax, cursor), shape);
+        return shape;
+    }
+    /* A parameter of a top-level function declaration: the host's layout for it wins. */
+    if (walk->function == TA_RESOLVE_NONE || walk->out->functions[walk->function].parent != TA_RESOLVE_NONE ||
+        !tinyparse_tree_cursor_goto_parent(cursor) || !tinyparse_tree_cursor_goto_parent(cursor) ||
+        ta_symbol(syntax, cursor) != TA_GRAMMAR_function_declaration ||
+        !ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_name)) return shape;
+    const ta_tinyscript_record_layout *host = ta_host_layout(walk, ta_cursor_text(walk, cursor), ta_node_text(walk, view));
+    if (!host) return shape;
+    uint32_t hosted = ta_add_shape(walk, (ta_resolved_shape){.kind = TA_SHAPE_HOST, .fallback = shape, .host = host});
+    return hosted ? hosted : shape;
+}
+
+/* A realm binding's host shape, made once for the layout. */
+static uint32_t ta_realm_shape(ta_resolve_walk *walk, ta_bytes name)
+{
+    const ta_tinyscript_record_layout *host = ta_host_layout(walk, (ta_bytes){0}, name);
+    if (!host) return 0;
+    for (uint32_t index = 0; index < walk->out->shape_count; ++index)
+        if (walk->out->shapes[index].host == host && walk->out->shapes[index].fallback == 0) return index + 1;
+    return ta_add_shape(walk, (ta_resolved_shape){.kind = TA_SHAPE_HOST, .host = host});
+}
+
+/* A shape's answer for a name: its ordinal (TA_RESOLVE_NONE when no shape on the chain lists it)
+ * and the one-based shape of its value. A host layout gives the ordinal; the type behind it, the
+ * value's shape. */
+static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape, ta_bytes name)
+{
+    ta_resolved_member member = {.ordinal = TA_RESOLVE_NONE};
+    for (uint32_t steps = 0; shape != 0 && steps < TA_LITERAL_FIELDS; ++steps) {
+        const ta_resolved_shape entry = walk->out->shapes[shape - 1];
+        shape = entry.fallback;
+        if (entry.kind == TA_SHAPE_HOST) {
+            for (uint32_t index = 0; index < entry.host->field_count && index < TA_LITERAL_FIELDS; ++index)
+                if (member.ordinal == TA_RESOLVE_NONE &&
+                    ta_equal((ta_bytes){entry.host->fields[index].data, entry.host->fields[index].length}, name))
+                    member.ordinal = index;
+            continue;
+        }
+        ta_field_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+        ta_shape_search(walk, (ta_node_key){entry.start, entry.symbol}, &search);
+        if (search.ordinal == TA_RESOLVE_NONE) continue;
+        if (member.ordinal == TA_RESOLVE_NONE) member.ordinal = search.ordinal;
+        if (search.value.symbol != TA_GRAMMAR_NO_SYMBOL) member.nested = ta_add_node_shape(walk, search.value, 0);
+        break;
+    }
+    return member;
+}
+
+/* The members of a chain whose head is the name just referred to: each `.name` step whose receiver
+ * has a shape that lists the name, up to the first that does not or the first call or index. */
+static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uint32_t binding)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    if (view->parent != TA_GRAMMAR_member_or_call || view->field != TA_GRAMMAR_FIELD_head) return;
+    ta_resolved_source *out = walk->out;
+    uint32_t shape = binding != TA_RESOLVE_NONE ? out->bindings[binding].shape : ta_realm_shape(walk, ta_node_text(walk, view));
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *tail = (tinyparse_tree_cursor *)&storage;
+    while (shape != 0 && tinyparse_tree_cursor_goto_next_sibling(tail)) {
+        if (ta_trivia(ta_symbol(syntax, tail))) continue;
+        tinyparse_tree_cursor_storage property = storage;
+        if (ta_symbol(syntax, tail) != TA_GRAMMAR_call_tail ||
+            !ta_goto_field(syntax, (tinyparse_tree_cursor *)&property, TA_GRAMMAR_FIELD_property) ||
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return;
+        tinyparse_tree_cursor_storage first = storage;
+        uint32_t dot = ta_leading_start(syntax, (tinyparse_tree_cursor *)&first);
+        if (walk->text.data[dot] != '.') return; /* An optional step. */
+        ta_resolved_member member = ta_shape_member(walk, shape, ta_cursor_text(walk, (tinyparse_tree_cursor *)&property));
+        if (member.ordinal == TA_RESOLVE_NONE) return;
+        member.start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&property);
+        out->members[out->member_count++] = member;
+        shape = member.nested;
+    }
+}
+
 typedef struct { uint8_t kind; uint32_t scope; } ta_declared;
 
 static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_declared declared)
@@ -316,6 +756,7 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
     out->bindings[index] = (ta_resolved_binding){.name = ta_node_text(walk, view), .start = view->start,
         .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
         .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern};
+    if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
     out->scopes[scope].first_binding = index;
 }
 
@@ -496,6 +937,16 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)
         out->bindings[binding].captured = true;
     ta_note_call(walk, view, index);
+    ta_note_members(walk, view, binding);
+}
+
+/* A type alias or an interface the declare walk keeps for the shapes its name finds. */
+static void ta_declare_type(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    tinyparse_tree_cursor_storage name = walk->storage;
+    if (!ta_goto_field(walk->request->syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) return;
+    walk->types[walk->type_count++] = (ta_type_declaration){ta_cursor_text(walk, (tinyparse_tree_cursor *)&name),
+        {view->start, (uint16_t)view->symbol}};
 }
 
 static bool ta_enter(ta_resolve_walk *walk)
@@ -504,6 +955,9 @@ static bool ta_enter(ta_resolve_walk *walk)
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (ta_identifier_node(view.symbol)) ta_visit_identifier(walk, &view);
+    else if (walk->phase == TA_WALK_DECLARE &&
+             (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))
+        ta_declare_type(walk, &view);
     return true;
 }
 
@@ -548,7 +1002,7 @@ static bool ta_walk(ta_resolve_walk *walk)
 
 /* The counts the tables need: identifier-like nodes (a binding, a reference and a call each at
  * most), nodes that may open something, and the tree's depth. */
-typedef struct { uint32_t names, owners, depth; } ta_resolve_counts;
+typedef struct { uint32_t names, owners, types, depth; } ta_resolve_counts;
 
 static ta_resolve_counts ta_count(const ta_syntax *syntax)
 {
@@ -560,6 +1014,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax)
     for (;;) {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (ta_identifier_node(symbol)) ++counts.names;
+        else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
                  symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||
                  symbol == TA_GRAMMAR_switch_body || symbol == TA_GRAMMAR_catch_clause ||
@@ -593,11 +1048,16 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->bindings = ta_table(compilation, counts.names, sizeof *out->bindings);
     out->references = ta_table(compilation, counts.names, sizeof *out->references);
     out->calls = ta_table(compilation, counts.names, sizeof *out->calls);
+    /* A shape for each binding and member at most, and one per host layout (ta_add_shape refuses past it). */
+    walk.shape_capacity = counts.names + compilation->request->layout_count + 1;
+    out->shapes = ta_table(compilation, walk.shape_capacity, sizeof *out->shapes);
+    out->members = ta_table(compilation, counts.names, sizeof *out->members);
+    walk.types = ta_table(compilation, counts.types, sizeof *walk.types);
     /* The frames last, above the tables, so they are given back when the walks end. */
     size_t frame_bytes = (size_t)walk.frame_capacity * sizeof *walk.frames + 1;
     walk.frames = ta_table(compilation, walk.frame_capacity, sizeof *walk.frames);
     if (!walk.frames || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
-        !out->references || !out->calls) {
+        !out->references || !out->calls || !out->shapes || !out->members || !walk.types) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
         return false;
     }
