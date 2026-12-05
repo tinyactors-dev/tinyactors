@@ -303,7 +303,7 @@ static bool ta_park(ta_tinyscript_executor *executor)
         return true;
     }
     size_t values = executor->hot.value_count * sizeof *executor->hot.values;
-    size_t frames = executor->frame_count * sizeof *executor->frames;
+    size_t frames = executor->frame_count * sizeof(ta_frame);
     size_t bytes = TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES + values + frames;
     ta_arena *heap = &executor->hot.managed;
     uint8_t *parked = heap->data + heap->used;
@@ -318,7 +318,8 @@ static bool ta_park(ta_tinyscript_executor *executor)
     ta_copy(parked + TA_SESSION_HOT_BYTES, (uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
     parked += TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES;
     ta_copy(parked, executor->hot.values, values);
-    ta_copy(parked + values, executor->frames, frames);
+    for (uint32_t i = 0; i < executor->frame_count; ++i)
+        ta_copy(parked + values + i * sizeof(ta_frame), ta_frame_at(executor, i), sizeof(ta_frame));
     session->parked_at = parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES;
     session->parked = (uint32_t)bytes; /* The executor's session part, its values and frames. */
     executor->current = NULL;
@@ -348,7 +349,10 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
         parked += TA_SESSION_REST_BYTES;
         size_t values = executor->hot.value_count * sizeof *executor->hot.values;
         ta_copy(executor->hot.values, parked, values);
-        ta_copy(executor->frames, parked + values, session->parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES - values);
+        /* The frames past the inline ones go back to the executor's chunks, which the session made
+         * as it went that deep and which stay until the executor closes. */
+        for (uint32_t i = 0; i < executor->frame_count; ++i)
+            ta_copy(ta_frame_at(executor, i), parked + values + i * sizeof(ta_frame), sizeof(ta_frame));
         if (session->kept.parked_block)
             executor->allocator.release(executor->allocator.context, session->parked_at, session->parked);
         session->kept.parked_block = false;
@@ -375,6 +379,8 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->linked = NULL;
         executor->realms = 0;
+        executor->frame_chunks = NULL;
+        executor->frame_chunk_count = executor->frame_chunk_capacity = executor->frame_limit = 0;
         executor->native.journal.pausable = executor->native.journal.replaying = false;
     }
     return executor;
@@ -392,6 +398,9 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
     if (!*executor) return TA_TINYSCRIPT_LIMIT;
     (*executor)->allocator = request->allocator;
     (*executor)->compile_cache_bytes = request->allocator.allocate ? request->compile_cache_bytes : 0;
+    /* Two frames per guest call (the callee's and the call's return). */
+    uint32_t depth = request->max_call_depth;
+    (*executor)->frame_limit = depth == 0 ? 0 : depth > UINT32_MAX / 4 ? UINT32_MAX / 2 : depth * 2 + 2;
     return TA_TINYSCRIPT_OK;
 }
 
@@ -552,6 +561,7 @@ ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *execut
     /* A realm still open may hold code the cache owns (a parked one is not current). */
     if (executor->current || executor->realms || (executor->linked && executor->linked->link_count)) return TA_TINYSCRIPT_INVALID;
     if (executor->linked) ta_linked_close(executor);
+    ta_release_frames(executor);
     return TA_TINYSCRIPT_OK;
 }
 
@@ -2039,7 +2049,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     for (uint32_t id = state->kept_head; id && id != UINT32_MAX; id = state->hot.objects[-(ptrdiff_t)id].kept_next)
         ta_heap_root(&trace, (ta_binary64){.number = id});
     for (uint32_t i = 0; i < state->frame_count; ++i) {
-        const ta_frame *frame = &state->frames[i];
+        const ta_frame *frame = ta_frame_at(state, i);
         for (uint32_t j = 0; j < frame->function->local_count; ++j) ta_heap_root(&trace, frame->locals[j]);
     }
     for (uint32_t i = 0; i < state->hot.value_count; ++i) ta_heap_root(&trace, state->hot.values[i]);

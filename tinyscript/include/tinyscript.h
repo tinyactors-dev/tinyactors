@@ -118,6 +118,11 @@ typedef struct {
      * its allocator: entries no session can reach are evicted, least recently used first. Zero, or
      * no allocator: compiling at run time is unsupported. */
     size_t compile_cache_bytes;
+    /* The deepest guest call a session may make: past it, the call throws a RangeError ("Maximum
+     * call stack size exceeded"). Zero: 10,000. The first 64 calls run in the executor's own storage;
+     * deeper ones take frames of about 2 KB per call from the allocator, kept until the executor
+     * closes. Without an allocator, a session's calls go 64 deep. */
+    uint32_t max_call_depth;
 } ta_tinyscript_executor_request;
 
 /* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,

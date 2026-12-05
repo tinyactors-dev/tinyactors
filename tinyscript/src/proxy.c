@@ -151,7 +151,7 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     for (unsigned i = 0; i < width; ++i)
         if (!ta_push_slot(state, i < call->count ? call->arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
     if (!ta_push(state, call->count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_frame *frame = &state->frames[state->frame_count - 1];
+    ta_frame *frame = ta_frame_top(state);
     frame->trap_check = call->trap == TA_TRAP_GET ? TA_TRAP_NONE : call->trap;
     frame->return_saved = call->trap == TA_TRAP_SET;
     return true;

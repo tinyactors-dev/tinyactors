@@ -113,8 +113,8 @@ static ta_linked_instance *ta_linked_closure(const ta_tinyscript_executor *state
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
 static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta_binary64 callee)
 {
-    if (state->frame_count == TA_FRAME_DEPTH) return NULL;
-    ta_frame *frame = &state->frames[state->frame_count++];
+    ta_frame *frame = ta_push_frame(state);
+    if (frame == NULL) return NULL;
     frame->function = &state->linked->bridge;
     frame->position = 2;
     frame->generator = 0;
@@ -131,7 +131,7 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     const ta_linked_cache *cache = state->linked;
     if (!cache || (op != &cache->bridge_code[2] && op != &cache->bridge_code[3])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_frame *frame = &state->frames[state->frame_count - 1];
+    ta_frame *frame = ta_frame_top(state);
     state->module = (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits;
     uint32_t base = frame->value_base;
     bool truth_result = frame->truth_result;
@@ -257,7 +257,7 @@ static bool ta_linked_closure_new(ta_tinyscript_executor *state)
  * the program's width. */
 static bool ta_linked_call_out(ta_tinyscript_executor *state)
 {
-    const ta_frame *top = &state->frames[state->frame_count - 1];
+    const ta_frame *top = ta_frame_top(state);
     const ta_prepared_function *import = &state->module->functions[top->function->instructions[top->position - 1].argument];
     uint32_t original = import->name_offset;
     bool counted = original != TA_INTRINSIC_CALL_NATIVE && original != TA_INTRINSIC_CALL_NATIVE_PAIR;
@@ -816,8 +816,8 @@ void ta_linked_collected(ta_tinyscript_executor *state)
     for (uint32_t i = 0; i < cache->link_count; ++i) cache->links[i].instance->seen = false;
     ta_linked_mark_module(state->module);
     for (uint32_t i = 0; i < state->frame_count; ++i)
-        if (state->frames[i].function == &cache->bridge)
-            ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)state->frames[i].locals[0].bits);
+        if (ta_frame_at(state, i)->function == &cache->bridge)
+            ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)ta_frame_at(state, i)->locals[0].bits);
     for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
         const ta_object *object = &state->hot.objects[-(ptrdiff_t)id];
         ta_linked_instance *instance = object->kind == TA_OBJECT_CLOSURE ? ta_linked_closure_instance(object->value.closure) : NULL;

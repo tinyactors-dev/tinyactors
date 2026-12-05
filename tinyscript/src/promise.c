@@ -93,7 +93,7 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
             return ta_push_slot(state, call->receiver) && (!call->truth_result || ta_boolean_result(state));
         unsigned kind = call->id == TA_NATIVE_ASYNC_GENERATOR_NEXT ? 0 : call->id == TA_NATIVE_ASYNC_GENERATOR_THROW ? 1 : 2;
         if (!ta_promise_start(state, &(ta_promise_call){call->receiver, value, kind, true})) return false;
-        state->frames[state->frame_count - 1].truth_result = call->truth_result;
+        ta_frame_top(state)->truth_result = call->truth_result;
         return true;
     }
     if (!ta_array_from_arguments(state, call->arguments, false)) return false;
@@ -101,7 +101,7 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
     state->hot.value_count = call->base;
     unsigned mode = call->id == TA_NATIVE_GLOBAL_PROMISE ? TA_PROMISE_CONSTRUCT : ta_promise_modes[call->id - TA_NATIVE_PROMISE_THEN];
     if (!ta_promise_start(state, &(ta_promise_call){call->receiver, arguments, mode, false})) return false;
-    state->frames[state->frame_count - 1].truth_result = call->truth_result;
+    ta_frame_top(state)->truth_result = call->truth_result;
     return true;
 }
 
@@ -110,7 +110,7 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
 bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result)
 {
     if (!ta_promise_start(state, &(ta_promise_call){generator, ta_pack_value(TA_VOID, 0), TA_PROMISE_ASYNC_MODE, false})) return false;
-    state->frames[state->frame_count - 1].truth_result = truth_result;
+    ta_frame_top(state)->truth_result = truth_result;
     return true;
 }
 

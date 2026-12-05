@@ -9,7 +9,12 @@
 
 enum {
     TA_CONTROL_DEPTH = 256,
-    TA_FRAME_DEPTH = 128,
+    /* Guest frames: the first ones inline in the executor; deeper ones in chunks from its allocator,
+     * up to its frame limit (a guest call takes two frames: its generic entry's and its body's). */
+    TA_FRAME_INLINE = 128,
+    TA_FRAME_CHUNK = 128,
+    TA_FRAME_DEFAULT_LIMIT = 20002,
+    TA_VALUE_HEADROOM = 256, /* Value slots a call leaves free: a RangeError past them. */
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
     TA_REGEXP_WORDS = 8192,
@@ -315,8 +320,12 @@ struct ta_tinyscript_executor {
     ta_linked_cache *linked;
     size_t compile_cache_bytes;
     uint32_t realms; /* Realms open on the executor: it closes only when none is. */
+    /* The frames past frames[]: chunks of TA_FRAME_CHUNK from the allocator, made as a call first goes
+     * that deep and kept until the executor closes; frame_limit frames in all (a RangeError past it). */
+    ta_frame **frame_chunks;
+    uint32_t frame_chunk_count, frame_chunk_capacity, frame_limit;
     /* The workspace after this header is initialized by live range or cache sentinel. */
-    ta_frame frames[TA_FRAME_DEPTH];
+    ta_frame frames[TA_FRAME_INLINE];
     /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace),
      * and in its last words the journal of a native that may pause (ta_native_journal_of). */
     union {
@@ -327,6 +336,37 @@ struct ta_tinyscript_executor {
         } native;
     };
 };
+
+/* The frame at depth index past the inline ones, in its chunk. */
+ta_frame *ta_chunk_frame(ta_tinyscript_executor *state, uint32_t index) __attribute__((cold));
+
+/* The frame at depth index (0 the outermost): inline, or in its chunk. */
+static inline ta_frame *ta_frame_at(ta_tinyscript_executor *state, uint32_t index)
+{
+    if (__builtin_expect(index < TA_FRAME_INLINE, 1)) return &state->frames[index];
+    return ta_chunk_frame(state, index);
+}
+
+/* The running frame. */
+static inline ta_frame *ta_frame_top(ta_tinyscript_executor *state)
+{
+    return ta_frame_at(state, state->frame_count - 1);
+}
+
+/* A frame past the inline ones, in a chunk made from the allocator; NULL with a RangeError raised
+ * past the executor's frame limit, with the value stack nearly full, or with no allocator. */
+ta_frame *ta_grow_frames(ta_tinyscript_executor *state) __attribute__((cold));
+
+/* A new frame on top, frame_count counting it. */
+static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state)
+{
+    uint32_t index = state->frame_count;
+    if (__builtin_expect(index >= TA_FRAME_INLINE, 0)) return ta_grow_frames(state);
+    state->frame_count = index + 1;
+    return &state->frames[index];
+}
+/* The chunks back to the allocator (ta_tinyscript_close_executor). */
+void ta_release_frames(ta_tinyscript_executor *state);
 
 enum {
     TA_SESSION_HOT_BYTES = offsetof(ta_hot_state, fields),

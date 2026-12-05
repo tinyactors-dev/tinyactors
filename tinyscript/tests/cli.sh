@@ -59,6 +59,7 @@ test "$("$binary" run tests/tree-patterns.ts)" = 0
 test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
+test "$("$binary" run tests/call-depth.js)" = '64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200'
 test "$("$binary" run tests/language-core.js)" = 0
 test "$("$binary" run tests/tree-statements.js)" = 0
 test "$("$binary" run tests/tree-for.js)" = 0

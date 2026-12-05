@@ -418,7 +418,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         const ta_object *proxy = ta_proxy_object(state, frame[1]);
         if (proxy) { /* A callable Proxy's [[Call]] (10.5.12): its apply trap, or its target. */
             if (construct) return ta_unsupported(state, "constructing a Proxy (the construct trap is not built yet)");
-            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, width})) return false;
             continue;
         }
@@ -427,7 +427,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (method == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && (bound = ta_bound_at(state, frame[0])) != NULL) {
             /* OrdinaryHasInstance on a bound function invokes its target's
              * full instanceof protocol, including an overridden guest hook. */
-            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             frame[0] = bound->target;
             if (!ta_push_slot(state, frame[0]) || !ta_instance_method(state)) return false;
             ta_binary64 hook = state->hot.values[--state->hot.value_count];
@@ -444,7 +444,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             if (method != TA_NATIVE_STATIC_REFLECT_APPLY) break;
             /* Reflect.apply(target, thisArgument, argumentsList) forwards as target.apply does,
              * once its target is callable and its list an object (ECMA-262 28.1.1). */
-            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             ta_binary64 undef = ta_pack_value(TA_VOID, 0), list = count > 2 ? frame[4] : undef;
             if (!count || !ta_callable(frame[2])) return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.apply target is not callable");
             if (!ta_object_type(ta_tag_kind(list.bits)))
@@ -456,7 +456,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             count = 2;
             continue;
         }
-        if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 target = frame[0], undef = ta_pack_value(TA_VOID, 0);
         if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Function receiver is not callable");
         frame[0] = count ? frame[2] : undef;
@@ -495,7 +495,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.value_count = base + wanted + 1;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count) || !ta_start_frame(state, fn))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        state->frames[state->frame_count - 1].truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
     unsigned id = (uint32_t)frame[1].bits;
@@ -535,7 +535,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                     !ta_push(state, 0) || !ta_push(state, ta_visitor_modes[id] & ~TA_WIDE_VISITOR) || !ta_push(state, 1) ||
                     !ta_start_frame(state, wide))
                     return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                state->frames[state->frame_count - 1].truth_result = truth_result;
+                ta_frame_top(state)->truth_result = truth_result;
                 return true;
             }
         }
@@ -556,7 +556,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             !ta_push(state, count > 1) || !ta_push(state, ta_visitor_modes[id]) ||
             (visitor->type->count == TA_WIDE_VISITOR_PARAMETERS && !ta_push(state, 1)) || !ta_start_frame(state, visitor))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        state->frames[state->frame_count - 1].truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR &&
@@ -623,7 +623,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
             !ta_start_frame(state, &state->module->functions[state->module->definition_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        state->frames[state->frame_count - 1].truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
     if (construct && id == TA_NATIVE_GLOBAL_PROMISE)
@@ -663,12 +663,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||
             !ta_start_frame(state, &state->module->functions[state->module->iterable_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        state->frames[state->frame_count - 1].truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
     if (access.target.bits) {
         if (!ta_enter_accessor(state, &access)) return false;
-        state->frames[state->frame_count - 1].truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
     if (!ta_push_slot(state, result)) return false;

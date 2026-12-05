@@ -157,7 +157,7 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
     for (unsigned i = 0; i < width; ++i)
         if (!ta_push_slot(state, i == 0 && call->setter ? call->argument : ta_pack_value(TA_VOID, 0))) return false;
     if (!ta_push(state, call->setter) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->frames[state->frame_count - 1].return_saved = call->setter;
+    ta_frame_top(state)->return_saved = call->setter;
     return true;
 }
 
