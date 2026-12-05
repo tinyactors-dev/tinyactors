@@ -15,7 +15,7 @@
 #include "lower-tree.h"
 
 /* The walk's stacks, as a function's (lower-tree.c). */
-enum { TA_MODULE_FRAMES = 256, TA_MODULE_VALUES = 1024 };
+enum { TA_MODULE_FRAMES = 4096, TA_MODULE_VALUES = 4096 }; /* As TA_TREE_FRAMES (lower-tree.c). */
 
 /* ---- A classic Script's top level (ECMA-262 16.1.7, GlobalDeclarationInstantiation). Its
  * top-level bindings live in the realm: a var or a function is a property of the global object, a

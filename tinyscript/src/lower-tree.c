@@ -6,7 +6,10 @@
 
 /* The walk's stacks, taken once from the arena's top before the IR: a function deeper or wider than
  * this is not lowered yet. */
-enum { TA_TREE_FRAMES = 256, TA_TREE_VALUES = 1024 };
+/* The walk's stacks, per function lowered (transient, from the top of the arena): deep enough for
+ * nesting far past what people write (4096 syntax nodes, about 1000 parenthesized levels); deeper
+ * nesting is a LIMIT at its node (ta_tree_open). */
+enum { TA_TREE_FRAMES = 4096, TA_TREE_VALUES = 4096 };
 
 /* The frame's own rows: what holds code together without being code. */
 static const ta_tree_case ta_tree_frame_rows[] = {
@@ -436,7 +439,13 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
     const ta_tree_case *entry = symbol < TA_GRAMMAR_SYMBOL_COUNT ? lowering->cases[symbol] : NULL;
-    if (entry == NULL || lowering->frame_count == lowering->frame_capacity) return ta_tree_refuse(lowering, node);
+    if (lowering->frame_count == lowering->frame_capacity) {
+        ta_fail(lowering->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+            "nesting deeper than the compiler's 4096 syntax nodes", lowering->place->source_index,
+            tinyparse_tree_cursor_start_byte(cursor)});
+        return false;
+    }
+    if (entry == NULL) return ta_tree_refuse(lowering, node);
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count++];
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
         .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN};

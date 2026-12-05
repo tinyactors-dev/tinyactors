@@ -130,6 +130,18 @@ JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
+# Deep nesting: 400 parenthesized levels and 1000 nested arrows compile and run, 200 called arrows
+# compile (past the generated parser's native depth, the VM parses them); deeper nesting is a limit
+# at its position, never a syntax error.
+ruby -e 'n = 400; puts "export function main() { return #{"(" * n}1#{")" * n}; }"' > "$scratch/deep-parens.js"
+test "$("$binary" run "$scratch/deep-parens.js")" = 1
+ruby -e 'n = 1000; puts "export function main() { const total = #{"() => " * n}1; return typeof total; }"' > "$scratch/deep-arrows.js"
+test "$("$binary" run "$scratch/deep-arrows.js")" = function
+ruby -e 'n = 200; puts "export function main() { return #{"(() => " * n}1#{")()" * n}; }"' > "$scratch/deep-calls.js"
+"$binary" compile --out "$scratch/build/" "$scratch/deep-calls.js"
+ruby -e 'n = 20000; puts "export function main() { return #{"(" * n}1#{")" * n}; }"' > "$scratch/too-deep.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/too-deep.js" 2> "$scratch/too-deep.err"; then exit 1; fi
+grep -q 'too-deep.js:1:[0-9]*: nesting deeper than' "$scratch/too-deep.err"
 test "$("$binary" run tests/tree-classes.js)" = 0
 test "$("$binary" run tests/tree-derived-classes.js)" = 0
 test "$("$binary" run tests/tree-class-fields.js)" = 0

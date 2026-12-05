@@ -45,6 +45,7 @@ void *tp_alloc(tp_arena *arena, size_t n);
 /* ** n aligned bytes from the arena, NOT zeroed, or NULL. */
 void *tp_alloc_raw(tp_arena *arena, size_t n);
 
+
 /* ** One installed host binding: the public binding record stored verbatim. The
 ** name bytes are copied into the engine arena so the binding outlives the host's
 ** tinyparse_binding. For a CLASS binding, function is a tinyparse_class_fn the
@@ -1484,6 +1485,12 @@ typedef struct tp_vm_state {
     ** measured limit. */
     uint32_t             depth;
     uint32_t             depth_limit;
+    /* Set when the guard refused a rule: the parse that follows is not the input's (a
+    ** refused rule may let another alternative match), so the driver reports a
+    ** parse.depth error at depth_position, the first refusal's cursor, whatever the
+    ** outcome (tp_vm_depth_exceeded); a host can parse again with the VM. */
+    uint32_t             depth_exceeded;
+    uint32_t             depth_position;
     /* W16-GOAL: when the caller's tp_vm_frame lives on a STABLE address for the
     ** rule body's whole lifetime -- which holds for the generated native recursive-
     ** descent parser, where each frame is a true C local -- tp_vm_call_enter uses the
@@ -1627,11 +1634,30 @@ typedef struct tp_vm_frame {
 /* ** The explicit work/continuation stack, grown geometrically from the parse
 ** arena (arenas never realloc in place, so growth copies; the lifetime is the
 ** parse). Shared by vm.c and the generated parser. */
+/* ** The VM's frame stack, in segments of TP_VM_STACK_SEGMENT frames that never move:
+** growing adds a segment instead of copying every frame into a block twice the size,
+** so a deep parse holds about its depth in frames, not twice its peak (the arena
+** never takes an outgrown block back). Segments stay for reuse when it shrinks. */
+enum { TP_VM_STACK_SEGMENT = 64 };
+
 typedef struct tp_vm_stack {
-    tp_vm_frame *frames;
-    uint32_t     count;
-    uint32_t     capacity;
+    tp_vm_frame **segments;
+    uint32_t      segment_count;
+    uint32_t      segment_capacity;
+    uint32_t      count;
 } tp_vm_stack;
+
+/* ** The frame at index (below count). */
+static inline tp_vm_frame *tp_vm_stack_at(const tp_vm_stack *stack, uint32_t index)
+{
+    return &stack->segments[index / TP_VM_STACK_SEGMENT][index % TP_VM_STACK_SEGMENT];
+}
+
+/* ** The top frame (count > 0). */
+static inline tp_vm_frame *tp_vm_stack_top(const tp_vm_stack *stack)
+{
+    return tp_vm_stack_at(stack, stack->count - 1);
+}
 
 /* ** Push a fresh frame for `program' onto the arena-backed stack. The new frame's
 ** step starts at 0; its scratch marks are zeroed lazily by the op that uses them.
@@ -2073,6 +2099,10 @@ tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser, uint32_t root);
 ** tree is byte-identical to a single whole parse. The root and the child sink
 ** persist across calls in the parser, so items committed on earlier calls are kept
 ** and the parse resumes at bf_position rather than re-running from byte 0. */
+/* ** When the generated parser's depth guard refused a rule (tp_vm_state.depth_exceeded):
+** adds the parse.depth error and returns 1; else 0. */
+int tp_vm_depth_exceeded(tp_vm_state *state);
+
 tinyparse_result tp_parser_chunk_loop(
     tp_vm_state *state,
     int (*item_fn)(tp_vm_state *, tp_vm_sink *, uint32_t, uint32_t),

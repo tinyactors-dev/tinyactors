@@ -8,7 +8,9 @@
 static const uint32_t TA_OWNER_MODULE = UINT32_MAX - 1;
 static const uint32_t TA_OWNER_CLOSURE = UINT32_C(0x80000000);
 /* The deepest nesting of functions and classes the inventory follows. */
-enum { TA_SCAN_DEPTH = 256 };
+/* Functions and classes nested in one another, as deep as the lowering's walk goes (TA_TREE_FRAMES);
+ * deeper is a LIMIT. The walk holds a table this deep, in the arena. */
+enum { TA_SCAN_DEPTH = 4096 };
 
 /* What a source's read needs: the compilation, the program, the source, the owners its top-level code
  * has (a module's steps, or a script's entries: one, or two with its declare entry), and the byte an
@@ -724,7 +726,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
 {
     ta_program *program = walk->scan->program;
     ta_place place = ta_walk_place(walk, ta_node_start(node));
-    if (walk->class_depth == TA_SCAN_DEPTH) return ta_error(&place, "classes nest too deeply");
+    if (walk->class_depth == TA_SCAN_DEPTH) return ta_limit(&place, "classes nest deeper than 4096 levels");
     ta_class_plan *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_class_plan));
     if (!plan) return ta_error(&place, "class exceeds workspace");
     *plan = (ta_class_plan){.next = program->classes, .source = walk->tree->source, .start = ta_node_start(node)};
@@ -815,7 +817,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     ta_program *program = scan->program;
     const ta_resolved_function found = walk->resolved->functions[function];
     ta_place place = ta_walk_place(walk, found.start);
-    if (walk->depth == TA_SCAN_DEPTH) return ta_error(&place, "functions nest too deeply");
+    if (walk->depth == TA_SCAN_DEPTH) return ta_limit(&place, "functions nest deeper than 4096 levels");
     ta_scope_entry entry = {.function = function, .end = found.end,
         .parameters = found.form == TA_FORM_METHOD ? found.parameters : 0};
     if (walk->closure_of[function]) {
@@ -825,7 +827,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         /* A field's value that is itself a function is one node: its initializer, entered above, makes
          * the function's closure. */
         if (found.form == TA_FORM_NONE) return true;
-        if (walk->depth == TA_SCAN_DEPTH) return ta_error(&place, "functions nest too deeply");
+        if (walk->depth == TA_SCAN_DEPTH) return ta_limit(&place, "functions nest deeper than 4096 levels");
         entry = (ta_scope_entry){.function = function, .end = found.end};
     }
     if (found.parent == TA_RESOLVE_NONE && found.form == TA_FORM_DECLARATION && walk->owner == TA_OWNER_MODULE) {
@@ -1025,7 +1027,14 @@ static bool ta_walk_closures(const ta_source_tree *tree, ta_source_scan *scan, u
         return ta_error(&place, "functions exceed compilation workspace");
     }
     ta_zero(closure_of, (size_t)resolved->function_count * sizeof(uint32_t));
-    *walk = (ta_closure_walk){.scan = scan, .tree = tree, .resolved = resolved, .owner = owner, .closure_of = closure_of, .first = first};
+    /* Field by field: the walk's tables are large, and a compound literal could be built on the stack. */
+    ta_zero(walk, sizeof *walk);
+    walk->scan = scan;
+    walk->tree = tree;
+    walk->resolved = resolved;
+    walk->owner = owner;
+    walk->closure_of = closure_of;
+    walk->first = first;
     ta_syntax_node root = ta_root(tree);
     ta_node_walk nodes;
     uint32_t next_function = 0;

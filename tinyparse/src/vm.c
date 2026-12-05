@@ -1285,21 +1285,28 @@ int tp_vm_stack_push(tp_arena *arena, tp_vm_stack *stack, uint32_t program,
                      tp_vm_sink *sink, uint32_t field, uint32_t alias)
 {
     tp_vm_frame *fr;
-    if (stack->count == stack->capacity) {
-        uint32_t nc = stack->capacity == 0 ? 64 : stack->capacity * 2;
-        /* RAW: the live prefix [0,count) is copied in below and each new frame is
-        ** fully written by the push that claims it before any read (W16-1). */
-        tp_vm_frame *grown =
-            (tp_vm_frame *)tp_alloc_raw(arena, nc * sizeof *grown);
-        uint32_t k;
-        if (grown == 0)
+    if (stack->count == stack->segment_count * TP_VM_STACK_SEGMENT) {
+        /* A new segment; the segment table doubles when full (it holds pointers
+        ** only). RAW: each new frame is fully written by the push that claims it
+        ** before any read (W16-1). */
+        tp_vm_frame *segment;
+        if (stack->segment_count == stack->segment_capacity) {
+            uint32_t      nc = stack->segment_capacity == 0 ? 8 : stack->segment_capacity * 2;
+            tp_vm_frame **grown = (tp_vm_frame **)tp_alloc_raw(arena, nc * sizeof *grown);
+            uint32_t      k;
+            if (grown == 0)
+                return 0;
+            for (k = 0; k < stack->segment_count; k++)
+                grown[k] = stack->segments[k];
+            stack->segments         = grown;
+            stack->segment_capacity = nc;
+        }
+        segment = (tp_vm_frame *)tp_alloc_raw(arena, TP_VM_STACK_SEGMENT * sizeof *segment);
+        if (segment == 0)
             return 0;
-        for (k = 0; k < stack->count; k++)
-            grown[k] = stack->frames[k];
-        stack->frames   = grown;
-        stack->capacity = nc;
+        stack->segments[stack->segment_count++] = segment;
     }
-    fr = &stack->frames[stack->count++];
+    fr = tp_vm_stack_at(stack, stack->count++);
     fr->program = program;
     fr->step    = 0;
     fr->sink    = sink;
@@ -1758,14 +1765,14 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
 #ifdef TP_VM_PROBE_DEPTH
     extern unsigned long tp_vm_peak_depth;
 #endif
-    stack.frames = 0; stack.count = 0; stack.capacity = 0;
+    stack.segments = 0; stack.segment_count = 0; stack.segment_capacity = 0; stack.count = 0;
     if (program == TP_NO_INDEX)
         return TP_VM_FAIL;
     if (!tp_vm_stack_push(arena, &stack, program, sink, field, alias))
         return TP_VM_OOM;
 
     while (stack.count > 0) {
-        tp_vm_frame          *fr = &stack.frames[stack.count - 1];
+        tp_vm_frame          *fr = tp_vm_stack_top(&stack);
 #ifdef TP_VM_PROBE_DEPTH
         if (stack.count > tp_vm_peak_depth) tp_vm_peak_depth = stack.count;
 #endif
@@ -1805,11 +1812,11 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 ** frame resolves and pops the moment its body resolves rather than
                 ** keeping a stack of forwarding frames above it. The frame is set
                 ** to step 1 so it resumes at tp_vm_call_exit; the body is pushed as
-                ** a child. (Pointer fr may dangle after the push grows the stack;
-                ** index back through stack.frames.) */
+                ** a child. (Frames never move: segments are not copied, so fr stays
+                ** valid after the push; the top is still read through tp_vm_stack_top.) */
                 /* Push this CALL invocation's deferred-slot scope from the annotated
-                ** count BEFORE the body push (fr dangles after the push grows the
-                ** stack). The scope is the UNIFIED resolution stack on the parser
+                ** count BEFORE the body push (the push moves the stack top). The scope
+                ** is the UNIFIED resolution stack on the parser
                 ** (Option A) -- the SAME stack the generated parser pushes onto at
                 ** rule entry, so (defer …)/(parse-deferred …) and the slot-save
                 ** rollback resolve identically in both executors. Only the descend
@@ -1826,7 +1833,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                     fr->slot_count = 0;
                 }
                 fr->slots = 0;
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, fr->target, fr->children,
                                       TP_NO_SYMBOL, TP_NO_SYMBOL))
                     return TP_VM_OOM;
@@ -1862,7 +1869,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
             if (fr->i >= in->count) {
                 signal = TP_VM_MATCH_OK; stack.count--; continue;
             }
-            stack.frames[stack.count - 1].step = 1;
+            tp_vm_stack_top(&stack)->step = 1;
             if (!tp_vm_stack_push(arena, &stack,
                                   state->program->children[in->start + fr->i],
                                   fr->sink, TP_NO_SYMBOL, TP_NO_SYMBOL))
@@ -1921,7 +1928,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
             if (!tp_slot_save_push(state)) {
                 state->recover = fr->outer_recover; return TP_VM_OOM;
             }
-            stack.frames[stack.count - 1].step = 1;
+            tp_vm_stack_top(&stack)->step = 1;
             if (!tp_vm_stack_push(arena, &stack,
                                   state->program->children[in->start + fr->i],
                                   fr->sink, fr->field, fr->alias))
@@ -1973,7 +1980,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
             if (in->target == TP_NO_INDEX) {
                 fr->step = 1; signal = TP_VM_FAIL; continue;
             }
-            stack.frames[stack.count - 1].step = 1;
+            tp_vm_stack_top(&stack)->step = 1;
             if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                   TP_NO_SYMBOL, TP_NO_SYMBOL))
                 return TP_VM_OOM;
@@ -1994,7 +2001,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 1; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2054,7 +2061,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 1; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2071,7 +2078,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 1; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2096,7 +2103,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 1; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2117,7 +2124,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 2; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 2;
+                tp_vm_stack_top(&stack)->step = 2;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2160,7 +2167,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     fr->step = 1; signal = TP_VM_FAIL; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2260,7 +2267,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                                              pat))
                         return TP_VM_OOM;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       TP_NO_SYMBOL, TP_NO_SYMBOL))
                     return TP_VM_OOM;
@@ -2290,7 +2297,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 if (in->target == TP_NO_INDEX) {
                     signal = TP_VM_FAIL; stack.count--; continue;
                 }
-                stack.frames[stack.count - 1].step = 1;
+                tp_vm_stack_top(&stack)->step = 1;
                 if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
                                       fr->field, fr->alias))
                     return TP_VM_OOM;
@@ -2357,6 +2364,8 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** depth_limit to its measured value after this init. */
     state->depth         = 0;
     state->depth_limit   = TP_NO_INDEX;
+    state->depth_exceeded = 0;
+    state->depth_position = 0;
     /* Default: heap-allocate each rule's child sink (safe for the VM's relocatable
     ** frame stack). The generated native parser sets children_inline = 1 after init,
     ** since its frames are stable C locals (W16-GOAL). */
@@ -2558,6 +2567,17 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
 ** differently. With input_complete set on the final chunk the loop runs the exact
 ** same finalisation (trailing extras, link, EOF/trailing check, freeze) as the
 ** whole-input driver, over the same items in the same order. */
+int tp_vm_depth_exceeded(tp_vm_state *state)
+{
+    uint32_t at = state->depth_position;
+    if (!state->depth_exceeded)
+        return 0;
+    tp_diag_error(&state->parser->diagnostics, "parse.depth",
+                  "error: nesting deeper than the generated parser's depth limit", at,
+                  at < state->parser->input_length ? at + 1 : at, "nested too deeply here");
+    return 1;
+}
+
 tinyparse_result tp_parser_chunk_loop(
     tp_vm_state *state,
     int (*item_fn)(tp_vm_state *, tp_vm_sink *, uint32_t, uint32_t),
@@ -2616,6 +2636,11 @@ tinyparse_result tp_parser_chunk_loop(
         sig = item_fn(state, children, TP_NO_SYMBOL, TP_NO_SYMBOL);
         if (sig == TP_VM_OOM)
             return TINYPARSE_OUT_OF_MEMORY;
+        if (tp_vm_depth_exceeded(state)) {
+            tp_vm_link_children(&parser->builder, parser->bf_root, children);
+            tp_vm_freeze_tree(parser, parser->bf_root);
+            return TINYPARSE_SYNTAX_ERROR;
+        }
 
         if (sig != TP_VM_MATCH_OK || state->position == mark_pos) {
             /* The item did not match (or made no progress): the repeat ends here.

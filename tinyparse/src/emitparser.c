@@ -1793,6 +1793,10 @@ static void tp_parser_emit_rule_fn(tp_parser_emit *ctx, uint32_t symbol)
     ** exceed the measured limit, FAIL gracefully rather than overflow the C stack. */
     tp_parser_text(c,
         "    if (state->depth >= state->depth_limit) {\n"
+        "        if (!state->depth_exceeded) {\n"
+        "            state->depth_exceeded = 1;\n"
+        "            state->depth_position = state->position;\n"
+        "        }\n"
         "        sig = TP_VM_FAIL;\n"
         "    } else {\n"
         "        state->depth++;\n"
@@ -2285,6 +2289,10 @@ static void tp_parser_emit_inject_region_fn(tp_parser_emit *ctx, uint32_t which)
     if (region != 0) {
         tp_parser_text(c,
         "    if (state->depth >= state->depth_limit) {\n"
+        "        if (!state->depth_exceeded) {\n"
+        "            state->depth_exceeded = 1;\n"
+        "            state->depth_position = state->position;\n"
+        "        }\n"
         "        sig = TP_VM_FAIL;\n"
         "    } else {\n"
         "        state->depth++;\n"
@@ -2648,6 +2656,11 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
     }
     tp_parser_text(c,
         "    if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n"
+        "    if (tp_vm_depth_exceeded(state)) {\n"
+        "        tp_vm_link_children(&parser->builder, root, &children);\n"
+        "        tp_vm_freeze_tree(parser, root);\n"
+        "        return TINYPARSE_SYNTAX_ERROR;\n"
+        "    }\n"
         "    if (sig != TP_VM_MATCH_OK) {\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.syntax\",\n"
         "                      \"error: unexpected input\", tp_vm_error_position(state),\n"

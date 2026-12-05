@@ -306,6 +306,8 @@ extern const uint8_t ta_compiler_source[];
 bool ta_error(const ta_place *place, const char *message);
 /* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
 bool ta_early_error(const ta_place *place, const char *message);
+/* A limit of the compiler's, as deep nesting meets one: TA_TINYSCRIPT_LIMIT. */
+bool ta_limit(const ta_place *place, const char *message);
 /* The place at byte offset of the tree's source. */
 ta_place ta_tree_place(ta_compilation *compilation, const ta_source_tree *tree, uint32_t offset);
 /* A node of a source's tree, held by value. */

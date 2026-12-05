@@ -17,6 +17,11 @@ bool ta_early_error(const ta_place *place, const char *message)
     return ta_report(place, TA_TINYSCRIPT_INVALID, message);
 }
 
+bool ta_limit(const ta_place *place, const char *message)
+{
+    return ta_report(place, TA_TINYSCRIPT_LIMIT, message);
+}
+
 ta_place ta_tree_place(ta_compilation *compilation, const ta_source_tree *tree, uint32_t offset)
 {
     return (ta_place){compilation, tree->facts, tree->source, offset};
