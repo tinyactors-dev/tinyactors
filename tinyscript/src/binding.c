@@ -100,6 +100,34 @@ static bool ta_module_class(const ta_module_reader *reader, const ta_syntax_node
 }
 
 /* export default's expression: the binding "default", whose value it is (ECMA-262 16.2.3.7). */
+/* Whether a node is trivia: a space or a comment between tokens. */
+static bool ta_trivia(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment;
+}
+
+/* The expression inside parentheses, through every pair, when each holds one expression and no
+ * comma: named evaluation looks through them (ECMA-262 8.4.5, ParenthesizedExpression). The
+ * expression_sequence between them is a node of its own when a comment leads it. */
+static ta_syntax_node ta_unparenthesized(const ta_syntax_node *node)
+{
+    ta_syntax_node inner = *node;
+    while (ta_node_symbol(&inner) == TA_GRAMMAR_parenthesized_expression || ta_node_symbol(&inner) == TA_GRAMMAR_expression_sequence) {
+        ta_syntax_node child = inner, found = inner;
+        uint32_t count = 0;
+        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+            ta_grammar_symbol symbol = ta_node_symbol(&child);
+            if (symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS || ta_trivia(symbol))
+                continue;
+            found = child;
+            ++count;
+        }
+        if (count != 1) break;
+        inner = found;
+    }
+    return inner;
+}
+
 static bool ta_default_value(const ta_module_reader *reader, const ta_syntax_node *value, ta_source_scan *scan)
 {
     ta_program *program = reader->program;
@@ -113,7 +141,9 @@ static bool ta_default_value(const ta_module_reader *reader, const ta_syntax_nod
     ta_append_binding(program, binding);
     ++program->binding_count;
     program->evaluate_modules = true;
-    scan->default_value = ta_node_start(value) + 1;
+    /* The anonymous function or class it names "default", inside parentheses too. */
+    ta_syntax_node named = ta_unparenthesized(value);
+    scan->default_value = ta_node_start(&named) + 1;
     return ta_add_module_step(reader, (ta_module_step){.binding = binding, .begin = binding->begin, .end = binding->end});
 }
 

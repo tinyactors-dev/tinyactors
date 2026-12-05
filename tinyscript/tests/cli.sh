@@ -578,6 +578,14 @@ if "$binary" run "$scratch/parameter-property.ts" 2> "$scratch/parameter-propert
 grep -q 'parameter properties are outside erasable TypeScript' "$scratch/parameter-property.err"
 echo 'function total(readonly: number) { return readonly + 1; } console.log(total(2));' > "$scratch/readonly-name.ts"
 test "$("$binary" run "$scratch/readonly-name.ts")" = 3
+# An anonymous function or class exported by default is named "default", inside parentheses too;
+# a comma sequence names nothing.
+mkdir -p "$scratch/default-name"
+echo 'import order from "./order.js"; import refund from "./refund.js"; import total from "./total.js"; console.log(order.name, refund.name, JSON.stringify(total.name));' > "$scratch/default-name/main.js"
+echo 'export default (function () { return 1; });' > "$scratch/default-name/order.js"
+echo 'export default ( /* refund */ class {} );' > "$scratch/default-name/refund.js"
+echo 'export default (0, function () {});' > "$scratch/default-name/total.js"
+test "$("$binary" run "$scratch/default-name/main.js")" = 'default default ""'
 test "$("$binary" run tests/define-property.js)" = 0
 # using and await using at a module's top parse and are refused by name; `using` is still a name.
 echo 'await using session = null;' > "$scratch/await-using.js"
