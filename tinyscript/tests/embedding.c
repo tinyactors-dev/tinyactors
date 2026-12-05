@@ -3112,11 +3112,15 @@ static int wasm_start(regions memory)
     bytes[body+1] = 65;
     bytes[body+2] = 0;
     bytes[body+3] = 26;
-    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+    int trapped = check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module.module, .workspace = workspace, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
                  run_export(realm, (export_call){.name = "step"}, &out) == TA_TINYSCRIPT_TRAP &&
                  ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_TRAP,
                  "failed initialization cannot expose a partially initialized realm");
+    /* The trapped realm keeps its frames, which name the module's functions: closed before the next
+     * test prepares another module into the same memory. */
+    ta_tinyscript_close_realm(realm);
+    return trapped;
 }
 
 /* Two independent memories share one artifact. The second data segment

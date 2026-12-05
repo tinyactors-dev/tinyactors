@@ -645,8 +645,8 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return false;
     if (function->parameter_count + function->local_count + 1 >= TA_MAX_LOCALS) return false;
     uint32_t object = function->parameter_count + function->local_count; /* and object + 1: a run-time member's value */
-    function->local_types[function->local_count++] = TA_DYNAMIC;
-    function->local_types[function->local_count++] = TA_DYNAMIC;
+    if (!ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return false;
+    if (!ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return false;
     uint32_t made;
     if (first) {
         made = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_LITERAL, .type = TA_RECORD,
@@ -873,7 +873,7 @@ static bool ta_tree_enum_fold_regular(ta_tree_lowering *lowering, const tinypars
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return true;
     uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = TA_DYNAMIC;
+    if (!ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return true;
     uint32_t message;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){
             ta_text("Cannot read properties of undefined"), TA_WORD}}, &message)) return true;

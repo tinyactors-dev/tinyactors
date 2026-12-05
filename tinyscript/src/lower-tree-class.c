@@ -61,8 +61,8 @@ static uint32_t ta_class_construct_parent(ta_tree_lowering *lowering, const ta_c
 {
     ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->program->arity;
-    if (arity + 3 > TA_MAX_LOCALS || given->count > arity) return 0;
-    uint32_t arguments[TA_MAX_LOCALS + 3];
+    if (arity + 3 > TA_MAX_OPERANDS || given->count > arity) return 0;
+    uint32_t arguments[TA_MAX_OPERANDS + 3];
     /* In an arrow, its constructor's new.target and function object, through the cells it captured. */
     arguments[0] = ta_tree_new_target(lowering);
     uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
@@ -219,12 +219,12 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
 {
     ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->program->arity;
-    if (arity + 3 > TA_MAX_LOCALS) return false;
+    if (arity + 3 > TA_MAX_OPERANDS) return false;
     for (const ta_class_field *field = placement->fields; field != NULL; field = field->next) {
         if ((field->kind == TA_FIELD_INSTANCE) != placement->instance) continue;
         uint32_t value = ta_class_undefined(ir);
         if (field->initializer) {
-            uint32_t arguments[TA_MAX_LOCALS + 3];
+            uint32_t arguments[TA_MAX_OPERANDS + 3];
             arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC});
             arguments[1] = ta_class_list_read(ir, placement, 2 * field->index + 1);
             for (uint32_t index = 0; index < arity; ++index) arguments[2 + index] = ta_class_undefined(ir);
@@ -598,9 +598,9 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
             "with parameter properties, super() must be a statement of the constructor's body"), 0;
     if (lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
-    uint32_t values[TA_MAX_LOCALS];
+    uint32_t values[TA_MAX_OPERANDS];
     bool spreads = false;
-    ta_class_argument_list list = {values, 0, TA_MAX_LOCALS, site, &spreads};
+    ta_class_argument_list list = {values, 0, TA_MAX_OPERANDS, site, &spreads};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
     uint32_t constructed;
     if (spreads) { /* new.target and the parent, read before the arguments are (13.3.7.1 steps 1-3). */
@@ -669,8 +669,8 @@ typedef struct {
 static uint32_t ta_class_reflect(ta_tree_lowering *lowering, const ta_class_reflect_call *call)
 {
     ta_ir *ir = &lowering->ir;
-    uint32_t arity = lowering->program->arity, arguments[TA_MAX_LOCALS + 3];
-    if (arity < call->count || arity + 3 > TA_MAX_LOCALS) return 0;
+    uint32_t arity = lowering->program->arity, arguments[TA_MAX_OPERANDS + 3];
+    if (arity < call->count || arity + 3 > TA_MAX_OPERANDS) return 0;
     arguments[0] = ta_class_undefined(ir);
     arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | call->method, .type = TA_DYNAMIC});
     for (uint32_t index = 0; index < arity; ++index)
@@ -783,7 +783,7 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     uint32_t arity = lowering->program->arity;
     uint32_t function = ta_class_super_property(lowering, member);
     if (function == 0) return 0;
-    uint32_t values[TA_MAX_LOCALS + 3];
+    uint32_t values[TA_MAX_OPERANDS + 3];
     ta_class_argument_list list = {values + 2, 0, arity, member->site, NULL};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
     values[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = member->this_local, .type = TA_DYNAMIC});
@@ -912,7 +912,7 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
      * an object, TA_INTRINSIC_ORDINARY_INSTANCE that it is callable). */
     ta_ir *ir = &lowering->ir;
     uint32_t site = operands->site, arity = lowering->program->arity;
-    if (operands->left == 0 || operands->right == 0 || arity + 3 > TA_MAX_LOCALS) return 0;
+    if (operands->left == 0 || operands->right == 0 || arity + 3 > TA_MAX_OPERANDS) return 0;
     uint32_t value = ta_class_temporary(lowering, TA_DYNAMIC), target = ta_class_temporary(lowering, TA_DYNAMIC);
     uint32_t method = ta_class_temporary(lowering, TA_DYNAMIC);
     if (method == UINT32_MAX) return 0;
@@ -932,7 +932,7 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
                                       ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC})};
     uint32_t ordinary = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ORDINARY_INSTANCE,
         .type = TA_BOOLEAN, .site = site, .arguments = {ordinary_arguments, 2}});
-    uint32_t arguments[TA_MAX_LOCALS + 3];
+    uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC});
     arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = method, .type = TA_DYNAMIC});
     for (uint32_t index = 0; index < arity; ++index)

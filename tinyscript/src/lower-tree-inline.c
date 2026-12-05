@@ -98,7 +98,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         }
         uint8_t type = callee->parameter_types[index];
         locals[index] = caller->parameter_count + caller->local_count;
-        caller->local_types[caller->local_count++] = type;
+        if (!ta_append_local_type(lowering->program->scratch, caller, type)) return 0;
         statements[bound++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals[index], .variable = type,
             .site = site.site, .value = argument});
     }

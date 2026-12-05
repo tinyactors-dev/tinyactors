@@ -62,7 +62,10 @@ enum {
     TA_SOURCE_PARAMETERS = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
     TA_LITERAL_FIELDS = 32, /* Image layout ordinals and value lanes. */
-    TA_MAX_LOCALS = 256,
+    /* A function's locals: as many as a frame of the executor's locals holds (TA_LOCAL_CHUNK). */
+    TA_MAX_LOCALS = 4096,
+    TA_INLINE_LOCAL_TYPES = 256, /* The types a function keeps inline (ta_function). */
+    TA_MAX_OPERANDS = 256, /* A lowering's operands of one call or list: lanes, arguments, steps. */
     TA_PAGE_BYTES = 65536,
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
@@ -291,7 +294,11 @@ typedef struct {
     ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
     uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
     bool names_arguments; /* Reads its arguments object: its own code or its arrows' names arguments. */
-    uint8_t local_types[TA_MAX_LOCALS];
+    /* Its locals' types (ta_append_local_type, ta_local_type): the first TA_INLINE_LOCAL_TYPES here, the
+     * rest to TA_MAX_LOCALS in a block of the compilation's arena, taken when a function first needs it. */
+    uint8_t local_types[TA_INLINE_LOCAL_TYPES];
+    uint8_t *more_local_types;
+    bool frame_full; /* A local was refused past TA_MAX_LOCALS (ta_append_local_type). */
     uint32_t parameter_count;
     uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */
     uint32_t local_count;
@@ -324,6 +331,9 @@ typedef struct {
     const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
     uint32_t inline_count;
 } ta_function;
+
+/* The type of the function's local at index (code.c). */
+uint8_t ta_local_type(const ta_function *fn, uint32_t index);
 
 typedef struct ta_module_binding {
     struct ta_module_binding *next;

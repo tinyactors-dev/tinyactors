@@ -120,7 +120,7 @@ typedef struct {
     /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
      * constants (ta_prepare_regions); at most TA_MAX_LOCALS. */
     uint32_t frame_width;
-    uint8_t local_types[TA_MAX_LOCALS];
+    uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
 /* Tables in an image contain only immutable function references. A zero slot is null. */
@@ -240,6 +240,7 @@ typedef struct {
      * 2) or rethrows there (3, its catch-all's target). */
     ta_prepared_function bridge;
     ta_instruction bridge_code[4];
+    uint8_t bridge_locals[2];
     ta_handler bridge_handler;
     ta_type bridge_type;
 } ta_linked_cache;

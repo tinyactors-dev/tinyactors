@@ -283,8 +283,8 @@ static uint32_t ta_library_invoke(ta_tree_lowering *lowering, ta_ir_children tag
     ta_ir *ir = &lowering->ir;
     uint32_t count = tagged.count;
     uint32_t arity = lowering->program->arity;
-    if (count < 2 || count - 2 > arity || arity + 3 > TA_MAX_LOCALS) return 0;
-    uint32_t arguments[TA_MAX_LOCALS + 3];
+    if (count < 2 || count - 2 > arity || arity + 3 > TA_MAX_OPERANDS) return 0;
+    uint32_t arguments[TA_MAX_OPERANDS + 3];
     for (uint32_t index = 0; index < count; ++index) arguments[index] = tagged.nodes[index];
     for (uint32_t index = count - 2; index < arity; ++index) arguments[2 + index] = ta_library_undefined(ir);
     arguments[2 + arity] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(count - 2), .type = TA_BOOLEAN});
@@ -311,8 +311,8 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t tagged[TA_MAX_LOCALS + 3];
-    if (values.count > TA_MAX_LOCALS) return false;
+    uint32_t tagged[TA_MAX_OPERANDS + 3];
+    if (values.count > TA_MAX_OPERANDS) return false;
     if (row >= TA_LIBRARY_CALLS) { /* The wider visitor's lowered member: (list, callback, option), tagged. */
         if (values.count != 3 || !ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
         return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){

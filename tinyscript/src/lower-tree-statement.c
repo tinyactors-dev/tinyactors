@@ -19,7 +19,7 @@ static uint32_t ta_tree_temporary(ta_tree_lowering *lowering, uint8_t type)
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = type;
+    if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     return slot;
 }
 
@@ -1842,10 +1842,10 @@ static uint32_t ta_tree_suppressed(ta_tree_lowering *lowering, uint32_t error, u
 {
     ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->program->arity;
-    if (arity < 2 || arity + 3 > TA_MAX_LOCALS) return 0;
+    if (arity < 2 || arity + 3 > TA_MAX_OPERANDS) return 0;
     uint32_t target = ta_tree_temporary(lowering, TA_DYNAMIC);
     if (target == UINT32_MAX) return 0;
-    uint32_t arguments[TA_MAX_LOCALS + 3];
+    uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = target, .variable = TA_DYNAMIC,
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
             .type = TA_DYNAMIC, .arguments = {(uint32_t[]){ta_tree_integer(ir, TA_NATIVE_GLOBAL_SUPPRESSEDERROR)}, 1}})});

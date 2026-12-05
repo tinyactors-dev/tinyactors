@@ -75,7 +75,7 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
     if (walk->shared) {
         for (uint32_t i = 0; i < lowering->collection_slot_count; ++i) {
             uint32_t shared = lowering->collection_slots[i];
-            if (!(walk->shared_used & (1u << i)) && function->local_types[shared - function->parameter_count] == type) {
+            if (!(walk->shared_used & (1u << i)) && ta_local_type(function, shared - function->parameter_count) == type) {
                 walk->shared_used |= 1u << i;
                 return shared;
             }
@@ -83,20 +83,20 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
         if (lowering->collection_slot_count >= TA_TREE_COLLECTION_SLOTS) return ta_tree_frame_full(lowering);
         if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         slot = function->parameter_count + function->local_count;
-        function->local_types[function->local_count++] = type;
+        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
         walk->shared_used |= 1u << lowering->collection_slot_count;
         lowering->collection_slots[lowering->collection_slot_count++] = slot;
         return slot;
     }
     for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
+        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
             slot = lowering->spare[i];
             lowering->spare[i] = lowering->spare[--lowering->spare_count];
         }
     if (slot == UINT32_MAX) {
         if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         slot = function->parameter_count + function->local_count;
-        function->local_types[function->local_count++] = type;
+        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     }
     if (walk->taken_count < TA_TREE_SPARE) walk->taken[walk->taken_count++] = slot;
     return slot;
@@ -1192,7 +1192,7 @@ uint32_t ta_tree_collection_source(ta_tree_lowering *lowering)
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = TA_DYNAMIC;
+    if (!ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return ta_tree_frame_full(lowering);
     lowering->collection_source = slot + 1;
     return slot;
 }

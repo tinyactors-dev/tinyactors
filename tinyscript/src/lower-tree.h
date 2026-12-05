@@ -26,9 +26,11 @@
 typedef struct ta_tree_lowering ta_tree_lowering;
 typedef struct ta_tree_frame ta_tree_frame;
 
-/* The bindings a function lowers as dynamic (ta_tree_widen): at most one per frame local. */
+/* The bindings a function lowers as dynamic (ta_tree_widen): at most TA_TREE_WIDENED, past which a
+ * binding that needs widening is refused, as it was when a frame held no more locals than that. */
+enum { TA_TREE_WIDENED = 256 };
 typedef struct {
-    uint32_t bindings[TA_MAX_LOCALS];
+    uint32_t bindings[TA_TREE_WIDENED];
     uint32_t count;
     bool asked; /* A case asked for a widening the last lowering did not have. */
     bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
@@ -136,7 +138,7 @@ struct ta_tree_lowering {
     uint32_t frame_count, frame_capacity;
     uint32_t *values;
     uint32_t value_count, value_capacity;
-    ta_tree_local locals[TA_MAX_LOCALS];
+    ta_tree_local *locals; /* TA_MAX_LOCALS of them, with taken, from the arena's top while an attempt runs. */
     uint32_t local_count;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     uint32_t overflow; /* The slot of the arguments past the width (d-call-overflow), one-based; 0 when it takes none. */
@@ -179,7 +181,7 @@ struct ta_tree_lowering {
     uint32_t spare_count;
     /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
      * those it took when it is lowered (ta_tree_close). */
-    uint32_t taken[TA_MAX_LOCALS];
+    uint32_t *taken; /* TA_MAX_LOCALS of them. */
     uint32_t taken_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
@@ -252,6 +254,11 @@ bool ta_tree_sloppy_this(const ta_tree_lowering *lowering);
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
 /* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */
 bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering);
+/* What an attempt takes from the arena's top beside its frame and value stacks: its locals and the
+ * temporaries it took (ta_tree_tables). */
+enum { TA_TREE_TABLE_BYTES = TA_MAX_LOCALS * (sizeof(ta_tree_local) + sizeof(uint32_t)) };
+/* Points the lowering's locals and taken at the tables at bytes. */
+void ta_tree_tables(ta_tree_lowering *lowering, uint8_t *bytes);
 /* A lowering whose IR ran out of the compilation's arena: LIMIT at the node it stopped at (a larger
  * workspace compiles it), never "not lowered yet". */
 bool ta_tree_exhausted(ta_place *reader, const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *whole);
@@ -642,10 +649,14 @@ ta_tree_source *ta_tree_held(const ta_tree_unit *unit);
 
 /* The compile error for code not lowered: "not lowered yet: " and what, or the node's kind, at the
  * node. */
+/* The refusal of a function whose frame is full. */
+static const char TA_TREE_FRAME_FULL[] = "a function needs more than 4096 locals (its bindings and temporaries)";
+
 typedef struct {
     ta_place *place;
     const ta_syntax *syntax;
     const char *what;
+    const ta_function *function; /* Whose frame filled (frame_full): the refusal is a LIMIT that says so. */
 } ta_tree_unlowered;
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node);
 

@@ -259,7 +259,7 @@ static uint32_t ta_tree_global_local(ta_tree_lowering *lowering, uint8_t type)
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
     uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = type;
+    if (!ta_append_local_type(lowering->program->scratch, function, type)) return UINT32_MAX;
     return slot;
 }
 
@@ -377,8 +377,8 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
     ta_tree_lowering *lowering = walk->lowering;
     ta_ir *ir = &lowering->ir;
     const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t names[TA_MAX_LOCALS], count = 0;
-    uint8_t modes[TA_MAX_LOCALS];
+    uint32_t names[TA_MAX_OPERANDS], count = 0;
+    uint8_t modes[TA_MAX_OPERANDS];
     uint32_t top = 0;
     while (top < resolved->scope_count && resolved->scopes[top].kind != TA_SCOPE_MODULE) ++top;
     if (top == resolved->scope_count) return true;
@@ -401,7 +401,7 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
             if (mode == TA_ENV_CHECK_FUNCTION) modes[same] = mode;
             continue;
         }
-        if (count == TA_MAX_LOCALS) return ta_tree_unsupported(lowering, program, "too many script bindings");
+        if (count == TA_MAX_OPERANDS) return ta_tree_unsupported(lowering, program, "too many script bindings");
         names[count] = binding;
         modes[count++] = mode;
     }
@@ -637,11 +637,13 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_body *body = lowering->body;
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
-    uint8_t *stacks = ta_grow_table(arena, (ta_bytes){0}, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_MODULE_VALUES * sizeof(uint32_t));
+    uint8_t *stacks = ta_grow_table(arena, (ta_bytes){0}, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES +
+        TA_MODULE_VALUES * sizeof(uint32_t));
     if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
     lowering->frames = (ta_tree_frame *)stacks;
-    lowering->values = (uint32_t *)(stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame));
+    ta_tree_tables(lowering, stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame));
+    lowering->values = (uint32_t *)(stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     const ta_place *saved = body->place;
     body->place = lowering->place;
@@ -671,7 +673,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
     if (facts->tree_facts == NULL || !ta_tree_hold(unit, source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
     ta_tree_source *held = ta_tree_held(unit);
-    ta_tree_unlowered error = {reader, &held->syntax, NULL};
+    ta_tree_unlowered error = {reader, &held->syntax, NULL, body->function};
     tinyparse_tree_cursor_storage program;
     tinyparse_tree_cursor_init(&program, held->syntax.tree);
     const ta_tree_case *cases[TA_GRAMMAR_SYMBOL_COUNT];

@@ -724,11 +724,20 @@ when it ends; a pass inside it does the same, above it. Nothing else grows
 at the top while a function holds it: a program-wide table that may grow
 during a function (the functions, the literals, the shapes) is reserved
 before the function starts, or grows only after its IR is given back.
-Lowering keeps what it needs for one function in its own state and does
-not allocate at the bottom.
+Lowering keeps what it needs for one function in its own state, at the
+top. What it allocates at the bottom outlives the function (a shape it
+interns, the types of a function's locals past its first 256), and an
+attempt that fails gives it back with the code it wrote
+(`ta_restore_emission` in `src/code.c`).
 
-A function may have at most 256 locals, which covers its parameters, its
-variables and the compiler's own temporaries. A function nested deeper
+A function may have at most 4096 locals, as many as one frame of the
+executor's locals holds; they cover its parameters, its variables and the
+compiler's own temporaries, and a function past them is refused as a
+LIMIT that says so. Its first 256 locals' types are kept in the function,
+the rest in a block of the arena taken when it first needs one, and a
+prepared function keeps exactly its own. A function with 248 locals or more
+runs without numeric blocks: a block's registers are bytes, for its
+function's locals, eight temporaries and its constants. A function nested deeper
 than 256 frames of the walk, or whose expressions leave more than 1024
 values at once, is `not lowered yet`.
 

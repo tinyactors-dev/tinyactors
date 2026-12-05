@@ -136,7 +136,7 @@ static void ta_locals(ta_writer *writer, const ta_function *function)
     ta_write_unsigned(writer, function->local_count);
     for (uint32_t index = 0; index < function->local_count; ++index) {
         ta_write_byte(writer, 1);
-        ta_write_byte(writer, ta_wasm_type(function->local_types[index]));
+        ta_write_byte(writer, ta_wasm_type(ta_local_type(function, index)));
     }
 }
 

@@ -112,7 +112,8 @@ static ta_linked_cache *ta_linked_open(ta_tinyscript_executor *executor)
     cache->bridge.instructions = cache->bridge_code;
     cache->bridge.count = 4;
     cache->bridge.local_count = cache->bridge.frame_width = 2;
-    cache->bridge.local_types[0] = cache->bridge.local_types[1] = TA_I64;
+    cache->bridge_locals[0] = cache->bridge_locals[1] = TA_I64;
+    cache->bridge.local_types = cache->bridge_locals;
     executor->linked = cache;
     return cache;
 }

@@ -131,8 +131,12 @@ static ta_choice_cost ta_region_choice(ta_region_builder *builder, const ta_prep
     return (ta_choice_cost){.taken = end - pc, .skipped = length + 1};
 }
 
+/* A numeric block's registers are bytes: its function's locals, its temporaries and its constants
+ * in all. A function with more locals than that runs without blocks. */
+enum { TA_REGISTERS = 256 };
+
 typedef struct {
-    double values[TA_MAX_LOCALS];
+    double values[TA_REGISTERS];
     uint32_t first;
     uint32_t count;
 } ta_register_constants;
@@ -149,7 +153,7 @@ static bool ta_register_for(ta_register_constants *pool, ta_operand_reference op
         uint32_t i = 0;
         while (i < pool->count && (ta_binary64){.number = pool->values[i]}.bits != bits) ++i;
         if (i == pool->count) {
-            if (pool->first + i >= TA_MAX_LOCALS) return false;
+            if (pool->first + i >= TA_REGISTERS) return false;
             pool->values[pool->count++] = operand.constant;
         }
         *reg = (uint8_t)(pool->first + i);
@@ -333,7 +337,7 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
 {
     ta_register_constants pool = {.first = fn->local_count + TA_REGION_OPERATIONS};
     fn->frame_width = fn->local_count;
-    if (pool.first >= TA_MAX_LOCALS || fn->count < 4) return;
+    if (pool.first >= TA_REGISTERS || fn->count < 4) return;
     size_t before = arena->used;
     fn->blocks = ta_allocate(arena, fn->count * sizeof *fn->blocks, _Alignof(ta_numeric_block *));
     if (fn->blocks == NULL) return;

@@ -26,14 +26,14 @@ static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, 
      * the class ended), before a new one. */
     uint32_t slot = UINT32_MAX;
     for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
+        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
             slot = lowering->spare[i];
             lowering->spare[i] = lowering->spare[--lowering->spare_count];
         }
     if (slot == UINT32_MAX) {
         slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
-        function->local_types[function->local_count++] = type;
+        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     }
     lowering->locals[lowering->local_count++] = (ta_tree_local){binding, slot, TA_DYNAMIC, cell};
     return slot;
@@ -494,7 +494,7 @@ static uint32_t ta_tree_rest_array(ta_tree_lowering *lowering, uint32_t index, u
     ta_function *function = lowering->body->function;
     uint32_t list = function->parameter_count + function->local_count;
     if (list >= TA_MAX_LOCALS) return 0;
-    function->local_types[function->local_count++] = TA_ARRAY;
+    if (!ta_append_local_type(lowering->program->scratch, function, TA_ARRAY)) return 0;
     ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = list, .variable = TA_ARRAY,
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY})}));
     uint32_t arity = lowering->body->program->arity;
@@ -748,7 +748,7 @@ static bool ta_tree_parameter_environment(ta_tree_lowering *lowering, const tiny
         ta_function *function = lowering->body->function;
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS) return false;
-        function->local_types[function->local_count++] = TA_BOOLEAN;
+        if (!ta_append_local_type(lowering->program->scratch, function, TA_BOOLEAN)) return false;
         uint32_t handle = ta_tree_cell_handle(lowering, local->slot);
         uint32_t value = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ,
             .type = TA_DYNAMIC, .arguments = {&handle, 1}});
@@ -765,7 +765,7 @@ static uint32_t ta_tree_frame_slot(ta_tree_lowering *lowering, uint8_t type)
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = type;
+    if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     return slot;
 }
 
@@ -921,7 +921,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         ta_function *function = lowering->body->function;
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS) return false;
-        function->local_types[function->local_count++] = TA_BOOLEAN;
+        if (!ta_append_local_type(lowering->program->scratch, function, TA_BOOLEAN)) return false;
         bool dead = resolved->bindings[local->binding].kind == TA_BIND_PARAMETER &&
             resolved->bindings[local->binding].start >= lowering->parameter_zone;
         uint32_t argument = dead ? 0 : ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local->slot, .type = local->type});
@@ -1321,9 +1321,9 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     ta_body *body = lowering->body;
     const ta_function *function = body->function;
     uint32_t arity = program->arity;
-    if (function->parameter_count > arity || arity + 3 > TA_MAX_LOCALS || !ta_address_definition(program, body->owner)) return 0;
+    if (function->parameter_count > arity || arity + 3 > TA_MAX_OPERANDS || !ta_address_definition(program, body->owner)) return 0;
     ta_ir *ir = &lowering->ir;
-    uint32_t arguments[TA_MAX_LOCALS + 3];
+    uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     arguments[1] = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(TA_FIRST_GUEST_SLOT + body->owner),
         .type = TA_FUNCTION}), 0);

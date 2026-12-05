@@ -243,8 +243,8 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
     size_t start = p->code.length;
     if (p->module_body) {
         /* An async function's start (27.7.5.1), whose callee operand async_start drops. */
-        uint32_t self = ta_frame_local(fn, TA_BOOLEAN);
-        if (ta_frame_local(fn, TA_DYNAMIC) != self + 1 || ta_frame_local(fn, TA_BOOLEAN) != self + 2) return false;
+        uint32_t self = ta_frame_local(p->scratch, fn, TA_BOOLEAN);
+        if (ta_frame_local(p->scratch, fn, TA_DYNAMIC) != self + 1 || ta_frame_local(p->scratch, fn, TA_BOOLEAN) != self + 2) return false;
         body.generator = self + 1;
         ta_box_value(&body, TA_VOID);
         ta_call_intrinsic(&body, TA_INTRINSIC_ASYNC_START);

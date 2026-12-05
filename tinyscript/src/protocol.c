@@ -106,12 +106,12 @@ static bool ta_refuse_symbol(ta_place *reader, ta_body *body, uint32_t local)
 static bool ta_emit_regexp_methods(ta_place *reader, ta_body *body)
 {
     ta_writer *w = &body->writer;
-    uint32_t text = ta_frame_local(body->function, TA_STRING);
-    uint32_t method = ta_frame_local(body->function, TA_DYNAMIC);
-    uint32_t result = ta_frame_local(body->function, TA_DYNAMIC);
-    uint32_t previous = ta_frame_local(body->function, TA_DYNAMIC);
-    uint32_t descriptor = ta_frame_local(body->function, TA_BOOLEAN);
-    uint32_t answer = ta_frame_local(body->function, TA_NUMBER);
+    uint32_t text = ta_frame_local(body->program->scratch, body->function, TA_STRING);
+    uint32_t method = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
+    uint32_t result = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
+    uint32_t previous = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
+    uint32_t descriptor = ta_frame_local(body->program->scratch, body->function, TA_BOOLEAN);
+    uint32_t answer = ta_frame_local(body->program->scratch, body->function, TA_NUMBER);
     uint32_t index_key, exec_key, last_key;
     if (answer == UINT32_MAX ||
         !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_literal){.kind=TA_WORD, .text=ta_text("index")}}, &index_key) ||
@@ -230,8 +230,8 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
 {
     ta_program *p = body->program;
     ta_writer *w = &body->writer;
-    uint32_t method = ta_frame_local(body->function, TA_DYNAMIC), text = ta_frame_local(body->function, TA_STRING);
-    uint32_t descriptor = ta_frame_local(body->function, TA_BOOLEAN);
+    uint32_t method = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC), text = ta_frame_local(body->program->scratch, body->function, TA_STRING);
+    uint32_t descriptor = ta_frame_local(body->program->scratch, body->function, TA_BOOLEAN);
     if (descriptor == UINT32_MAX) return false;
     ta_place reader = {compilation, p->sources[0], 0, 0};
     ta_value_is_native(body, TA_NATIVE_PROTO_STRING_SEARCH);
@@ -269,7 +269,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
     ta_write_byte(w, TA_OP_END);
-    uint32_t source = ta_frame_local(body->function, TA_STRING);
+    uint32_t source = ta_frame_local(body->program->scratch, body->function, TA_STRING);
     if (source == UINT32_MAX) return false;
     ta_index_instruction(w, TA_OP_LOCAL_SET, source);
     ta_empty_block(w, TA_OP_BLOCK);
@@ -286,7 +286,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_UNCOMPILED);
     ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
     ta_write_byte(w, TA_OP_END);
-    uint32_t pattern = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t pattern = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
     if (pattern == UINT32_MAX) return false;
     ta_index_instruction(w, TA_OP_LOCAL_GET, descriptor);
     ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_NEW);
@@ -356,12 +356,12 @@ static uint32_t ta_adapter_argument(ta_ir *ir, ta_adapter_place place, const ta_
     unsigned hint = ta_intrinsics[id].coerce_hint[index];
     uint32_t value = ta_ir_coerced_argument(ir, (ta_ir_coerced_argument_parameters){.argument = index, .hint = (int32_t)hint, .driver = adapter->driver});
     if (hint == TA_HINT_TEXT)
-        value = ta_ir_symbol_refused(ir, (ta_ir_symbol_refused_parameters){.value = value, .text = ta_frame_local(place.function, TA_DYNAMIC), .message = (int32_t)adapter->symbol_message});
+        value = ta_ir_symbol_refused(ir, (ta_ir_symbol_refused_parameters){.value = value, .text = ta_frame_local(ir->arena, place.function, TA_DYNAMIC), .message = (int32_t)adapter->symbol_message});
     if (id == TA_INTRINSIC_VALUE_ARITHMETIC && index == 0)
-        value = ta_ir_numeric_operand(ir, (ta_ir_numeric_operand_parameters){.value = value, .number = ta_frame_local(place.function, TA_DYNAMIC)});
+        value = ta_ir_numeric_operand(ir, (ta_ir_numeric_operand_parameters){.value = value, .number = ta_frame_local(ir->arena, place.function, TA_DYNAMIC)});
     if (id >= TA_INTRINSIC_STRING_INCLUDES && id <= TA_INTRINSIC_STRING_ENDS_WITH && index == 1) {
         uint32_t checked = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC});
-        ta_ir_attach(ir, checked, ta_ir_regexp_refused(ir, (ta_ir_regexp_refused_parameters){.argument = index, .matcher = ta_frame_local(place.function, TA_DYNAMIC), .message = (int32_t)adapter->regexp_message}));
+        ta_ir_attach(ir, checked, ta_ir_regexp_refused(ir, (ta_ir_regexp_refused_parameters){.argument = index, .matcher = ta_frame_local(ir->arena, place.function, TA_DYNAMIC), .message = (int32_t)adapter->regexp_message}));
         ta_ir_attach(ir, checked, value);
         value = checked;
     }

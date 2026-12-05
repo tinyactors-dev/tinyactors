@@ -270,8 +270,6 @@ bool free_locals[TA_MAX_LOCALS];
  * slots the modules before took, free once they ran, which the next module's lowering starts with. */
 uint16_t module_spare[TA_MAX_LOCALS];
 uint32_t module_spare_count;
-    ta_binding bindings[TA_MAX_LOCALS];
-    uint32_t binding_count;
     bool original_intrinsics, effectful;
     bool library;
     uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
@@ -500,7 +498,11 @@ bool ta_script_source(const ta_program *program, uint32_t source);
 void ta_note_proxy_names(ta_program *p);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry);
-uint32_t ta_frame_local(ta_function *fn, uint8_t type);
+/* A new local of the function's frame, of the given type: its slot, or UINT32_MAX past TA_MAX_LOCALS
+ * or past the arena. */
+uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
+/* Appends a local of the given type to the function; false past TA_MAX_LOCALS or the arena. */
+bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* Releases the temporaries taken after the first count; ta_keep_local exempts one a binding took. */
 void ta_release_temporaries(ta_body *body, uint32_t count);
 /* protocol.c */

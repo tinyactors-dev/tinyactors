@@ -132,6 +132,9 @@ ta_release_temporaries(body, mark->live_temporary_count);
 for (uint32_t slot = body->function->parameter_count + mark->local_count;
      slot < body->function->parameter_count + body->function->local_count; ++slot) body->free_locals[slot] = false;
 body->function->local_count = mark->local_count;
+/* A block of local types taken after the mark goes with the arena's part the mark gives back. */
+if ((uintptr_t)body->function->more_local_types >= (uintptr_t)(program->scratch->data + mark->arena_used))
+    body->function->more_local_types = NULL;
 ta_copy(body->temporary_slots, mark->temporary_slots, sizeof body->temporary_slots);
     body->argument_slot_count = mark->argument_slot_count;
     while (program->layouts != mark->layouts) {
@@ -239,11 +242,31 @@ bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function 
     return ta_intern_string(at, (ta_string_request){.literal = name}, &entry->name_offset);
 }
 
-uint32_t ta_frame_local(ta_function *fn, uint8_t type)
+bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type)
+{
+    uint32_t index = fn->local_count;
+    if (fn->parameter_count + index >= TA_MAX_LOCALS) return fn->frame_full = true, false;
+    if (index < TA_INLINE_LOCAL_TYPES) {
+        fn->local_types[index] = type;
+    } else {
+        if (fn->more_local_types == NULL)
+            fn->more_local_types = ta_allocate(arena, TA_MAX_LOCALS - TA_INLINE_LOCAL_TYPES, 1);
+        if (fn->more_local_types == NULL) return false;
+        fn->more_local_types[index - TA_INLINE_LOCAL_TYPES] = type;
+    }
+    ++fn->local_count;
+    return true;
+}
+
+uint8_t ta_local_type(const ta_function *fn, uint32_t index)
+{
+    return index < TA_INLINE_LOCAL_TYPES ? fn->local_types[index] : fn->more_local_types[index - TA_INLINE_LOCAL_TYPES];
+}
+
+uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
 {
     uint32_t slot = fn->parameter_count + fn->local_count;
-    if (slot >= TA_MAX_LOCALS) return UINT32_MAX;
-    fn->local_types[fn->local_count++] = type;
+    if (!ta_append_local_type(arena, fn, type)) return UINT32_MAX;
     return slot;
 }
 

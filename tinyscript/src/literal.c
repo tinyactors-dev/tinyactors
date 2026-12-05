@@ -36,7 +36,8 @@ bool ta_emit_matcher(ta_emitter at, const ta_regex_table *table, bool cli)
     uint32_t unit = position + 4, best = position + 5;
     unsigned slots = cli ? 3u : (table->reverse ? 6u : 5u);
     if (position > TA_MAX_LOCALS - slots) return ta_error(at.place, "regexp exceeds local workspace");
-    for (unsigned i = 0; i < slots; ++i) function->local_types[function->local_count++] = TA_BOOLEAN;
+    for (unsigned i = 0; i < slots; ++i)
+        if (!ta_append_local_type(at.body->program->scratch, function, TA_BOOLEAN)) return ta_error(at.place, "regexp exceeds local workspace");
     ta_writer *writer = &body->writer;
     if (cli) {
         ta_integer(writer, TA_INPUT_ADDRESS);

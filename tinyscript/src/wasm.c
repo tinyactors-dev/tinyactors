@@ -664,15 +664,26 @@ static uint32_t ta_label_destination(const ta_validation *state, uint32_t openin
 static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *arena)
 {
     ta_prepared_function *function = state->function;
-    function->local_count = function->type->count;
-    ta_copy(function->local_types, function->type->arguments, function->type->count);
-    uint32_t runs = ta_unsigned(input);
+    /* Its locals' types, exactly as many as it declares: the runs are read once to count them. */
+    size_t start = input->position;
+    uint32_t runs = ta_unsigned(input), total = function->type->count;
     if (runs > TA_MAX_LOCALS) return false;
     for (uint32_t run = 0; run < runs; ++run) {
         uint32_t count = ta_unsigned(input);
+        if (!ta_value_type(ta_byte(input)) || count > TA_MAX_LOCALS - total) return false;
+        total += count;
+    }
+    uint8_t *types = input->failed ? NULL : ta_allocate(arena, total ? total : 1, 1);
+    if (types == NULL) return false;
+    input->position = start;
+    function->local_types = types;
+    function->local_count = function->type->count;
+    ta_copy(types, function->type->arguments, function->type->count);
+    runs = ta_unsigned(input);
+    for (uint32_t run = 0; run < runs; ++run) {
+        uint32_t count = ta_unsigned(input);
         uint8_t type = ta_byte(input);
-        if (!ta_value_type(type) || count > TA_MAX_LOCALS - function->local_count) return false;
-        while (count-- != 0) function->local_types[function->local_count++] = type;
+        while (count-- != 0) types[function->local_count++] = type;
         function->frame_width = function->local_count;
     }
     if (input->failed) return false;

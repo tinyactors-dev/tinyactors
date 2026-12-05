@@ -249,7 +249,7 @@ static const char *const ta_ir_type_names[256] = {
     </xsl:if>
     <xsl:value-of select="'static inline bool ta_driver_' || $name || '_body(ta_body *body' || $typed || ')&#xA;{&#xA;'"/>
     <xsl:for-each select="local">
-      <xsl:value-of select="'    uint32_t local_' || @name || ' = ta_frame_local(body->function, ' || ir:type(@type) || ');&#xA;'"/>
+      <xsl:value-of select="'    uint32_t local_' || @name || ' = ta_frame_local(body->program->scratch, body->function, ' || ir:type(@type) || ');&#xA;'"/>
     </xsl:for-each>
     <xsl:if test="local">
       <xsl:value-of select="'    if (local_' || local[last()]/@name || ' == UINT32_MAX) return false;&#xA;'"/>

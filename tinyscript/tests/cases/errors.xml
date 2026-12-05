@@ -4,14 +4,24 @@
     <command args="run --max-memory 12X tests/conversions.js"><exit>failure</exit></command>
   </case>
   <case id="locals-limit">
-    <description>A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.</description>
+    <description>A function takes as many locals as a frame holds (4096): one with 300 runs, one with 4000 runs, and one past them is refused as a LIMIT that names them, not as an unlowered construct.</description>
     <file name="locals.js">
 function sum(t) {
 <repeat count="300">const x<i/> = t + <i/>;
 </repeat>return x0 + x299; }
 console.log(sum(1));
     </file>
-    <command args="run locals.js"><exit>any</exit><contains stream="output">a function needs more than 256 locals</contains></command>
+    <file name="wide.js">
+function sum(t) { let <repeat count="4000">x<i/> = t + <i/>, </repeat>last = t; return x0 + x3999 + last; }
+console.log(sum(1));
+    </file>
+    <file name="past.js">
+function sum(t) { let <repeat count="4200">x<i/> = t, </repeat>last = t; return x0 + last; }
+console.log(sum(1));
+    </file>
+    <command args="run locals.js"><stdout>301</stdout></command>
+    <command args="run wide.js"><stdout>4002</stdout></command>
+    <command args="run past.js"><exit>failure</exit><contains stream="output">a function needs more than 4096 locals</contains></command>
   </case>
   <case id="assertion-invalid-and">
     <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &amp; the type cannot use.</description>
