@@ -2277,3 +2277,14 @@ for source in '(x, [x]) => 1;' '({y: x, x}) => 1;' '([x], ...x) => 1;' 'function
 done
 printf '%s\n' 'const f = ({a: x}, [y], z = (x) => x) => [x, y, z(3)].join();' 'console.log(f({a: 1}, [2]));' > "$scratch/pattern-parameters.js"
 test "$("$binary" run --script "$scratch/pattern-parameters.js")" = '1,2,3'
+# Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside
+# the forms that allow it, a private name on in's right side. The allowed forms still run.
+for source in 'f(1,,2);' 'for (true ? 0 : 0 in {}; false;) ;' "for ('' in {} ? 0 : 0; false;) ;" 'for (x => x in {};;) break;' \
+    'class C { #f; m() { return #f in #f in this; } }'; do
+    printf 'function f() {}\n%s\n' "$source" > "$scratch/no-in.js"
+    if "$binary" run --script "$scratch/no-in.js" 2> "$scratch/no-in.err"; then exit 1; fi
+    grep -q 'syntax error: ' "$scratch/no-in.err"
+done
+printf '%s\n' 'function f(x) { return x; }' 'for (var a = [1 in {}], b = f(2 in {}), c = true ? 3 in {} : 0, d = `${4 in {}}`, e = (5 in {}); false;) ;' \
+    'class C { #f; static has(o) { return #f in o in { true: 1 }; } }' 'console.log(f(1, 2,), C.has(new C), a[0], b, c, d, e);' > "$scratch/in-allowed.js"
+test "$("$binary" run --script "$scratch/in-allowed.js")" = '1 true false false false false false'

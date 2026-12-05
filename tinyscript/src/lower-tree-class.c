@@ -1636,7 +1636,7 @@ static bool ta_class_expression(ta_tree_lowering *lowering, ta_tree_frame *frame
 }
 
 /* #x as an operand: only as in's left side (15.7.1, the grammar's PrivateIdentifier in
- * RelationalExpression), its private name pushed. */
+ * RelationalExpression): the relational's first operand, a in #x in o being (a in #x) in o. */
 static bool ta_class_private_operand(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     /* The operator after it, past spaces and comments (relational_expression's children). */
@@ -1649,7 +1649,7 @@ static bool ta_class_private_operand(ta_tree_lowering *lowering, ta_tree_frame *
         found = symbol == TA_GRAMMAR_kw_in;
         break;
     }
-    if (!found)
+    if (!found || ta_field(lowering->syntax, (const tinyparse_tree_cursor *)&frame->node) != TA_GRAMMAR_FIELD_left)
         return ta_tree_early_error(lowering, &frame->node, "A private name is read only as o.#x or tested as #x in o");
     uint32_t name = ta_tree_private_name(lowering, &frame->node);
     return name != 0 && ta_tree_push(lowering, name);

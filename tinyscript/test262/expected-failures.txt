@@ -14393,7 +14393,6 @@ language/expressions/async-function/early-errors-expression-not-simple-assignmen
 language/expressions/async-function/escaped-async.js
 language/expressions/async-generator/eval-body-proto-realm.js
 language/expressions/bitwise-not/bigint-non-primitive.js
-language/expressions/call/S11.2.4_A1.3_T1.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
 language/expressions/call/eval-spread.js
@@ -14560,8 +14559,6 @@ language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/S11.14_A3.js
 language/expressions/comma/tco-final.js
 language/expressions/conditional/in-branch-1.js
-language/expressions/conditional/in-branch-2.js
-language/expressions/conditional/in-condition.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
 language/expressions/dynamic-import/assign-expr-get-value-abrupt-throws.js
@@ -14817,8 +14814,6 @@ language/expressions/import.meta/syntax/invalid-assignment-target-array-rest-des
 language/expressions/import.meta/syntax/invalid-assignment-target-for-await-of-loop.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-destructuring-expr.js
 language/expressions/import.meta/syntax/invalid-assignment-target-object-rest-destructuring-expr.js
-language/expressions/in/private-field-in-nested.js
-language/expressions/in/private-field-in.js
 language/expressions/in/private-field-invalid-assignment-reference.js
 language/expressions/in/private-field-invalid-assignment-target.js
 language/expressions/in/private-field-rhs-await-absent.js
@@ -14904,9 +14899,7 @@ language/expressions/unsigned-right-shift/S11.7.3_A4_T1.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T2.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T3.js
 language/expressions/unsigned-right-shift/S11.7.3_A4_T4.js
-language/expressions/yield/in-iteration-stmt.js
 language/expressions/yield/rhs-template-middle.js
-language/expressions/yield/star-in-iteration-stmt.js
 
 # language/function-code: 14 failing (runtime-error 14); most often unsupported runtime operation
 language/function-code/10.4.3-1-13-s.js
@@ -15518,8 +15511,6 @@ language/statements/for-of/uint32array-mutate.js
 language/statements/for-of/uint32array.js
 language/statements/for-of/uint8clampedarray-mutate.js
 language/statements/for-of/uint8clampedarray.js
-language/statements/for/S12.6.3_A4_T1.js
-language/statements/for/S12.6.3_A4_T2.js
 language/statements/for/head-const-bound-names-in-stmt.js
 language/statements/for/head-init-async-of.js
 language/statements/for/head-let-bound-names-in-stmt.js

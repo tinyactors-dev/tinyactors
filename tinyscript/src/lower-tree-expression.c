@@ -4150,6 +4150,24 @@ static bool ta_tree_undefined_keyword(ta_tree_lowering *lowering, ta_tree_frame 
     return ta_tree_push(lowering, ta_tree_undefined(&lowering->ir));
 }
 
+/* Arguments: a comma after ( or after another comma is an empty argument, an early error (13.3:
+ * only the last argument may be followed by a comma); the grammar takes f(1,,2). */
+static bool ta_tree_arguments_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    ta_grammar_symbol last = TA_GRAMMAR_SYMBOL_COUNT;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment) continue;
+        if (symbol == TA_GRAMMAR_TOKEN_COMMA && (last == TA_GRAMMAR_TOKEN_COMMA || last == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS))
+            return ta_tree_early_error(lowering, &child, "an empty argument");
+        last = symbol;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
+}
+
 static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_new_expression, TA_TREE_WALKED, ta_tree_new_enter, ta_tree_new_leave},
     {TA_GRAMMAR_kw_new, TA_TREE_WALKED, NULL, NULL},
@@ -4191,7 +4209,7 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_TOKEN_LEFT_BRACKET, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_RIGHT_BRACKET, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_identifier_name, TA_TREE_WALKED, NULL, NULL},
-    {TA_GRAMMAR_arguments, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_arguments, TA_TREE_WALKED, ta_tree_arguments_enter, NULL},
     /* The operators: their nodes' cases read them. */
     {TA_GRAMMAR_TOKEN_PLUS, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_MINUS, TA_TREE_WALKED, NULL, NULL},

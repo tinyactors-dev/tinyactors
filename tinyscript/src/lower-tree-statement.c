@@ -696,12 +696,45 @@ static void ta_tree_iteration_cells(ta_tree_lowering *lowering, ta_tree_head_loc
 
 /* The classical for's head, lowered part by part: it leaves three values, the initialization, the
  * test (an i32 1 for none) and the update. */
+/* A for statement's initializer is parsed without in (14.7.4, [~In]): for (a in b;;) is a for-in,
+ * so an in in the initializer is an early error, except where a form restores it (parentheses,
+ * arguments, an array or object literal, a template's substitution, a function's or class's body or
+ * parameters, a computed key, a conditional's middle operand). *found is the initializer, then the
+ * in; false for none. */
+static bool ta_tree_initializer_in(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *found)
+{
+    const ta_syntax *syntax = lowering->syntax;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)found;
+    uint32_t depth = 0;
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        ta_grammar_field field = depth ? ta_field(syntax, cursor) : 0;
+        if (symbol == TA_GRAMMAR_kw_in) return true;
+        bool restored = symbol == TA_GRAMMAR_parenthesized_expression || symbol == TA_GRAMMAR_arguments ||
+            symbol == TA_GRAMMAR_array || symbol == TA_GRAMMAR_object || symbol == TA_GRAMMAR_template_substitution ||
+            symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_class_body || symbol == TA_GRAMMAR_formal_parameters ||
+            field == TA_GRAMMAR_FIELD_consequence || field == TA_GRAMMAR_FIELD_index;
+        if (!restored && tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
+        for (;;) {
+            if (depth == 0) return false;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+            --depth;
+        }
+    }
+}
+
 static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
     frame->visit = TA_TREE_NONE;
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    tinyparse_tree_cursor_storage initializer = frame->node;
+    if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&initializer) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&initializer) != TA_GRAMMAR_TOKEN_SEMICOLON &&
+        ta_tree_initializer_in(lowering, &initializer))
+        return ta_tree_early_error(lowering, &initializer, "in inside a for statement's initializer");
     uint32_t part = 0, starts[3] = {lowering->value_count, 0, 0};
     ta_tree_head_locals locals = {lowering->local_count, lowering->local_count};
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
