@@ -100,19 +100,25 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     if (total < keep + bytes) return false;
     uint8_t *old = spill->main;
     uintptr_t header = ((uintptr_t)(old + spill->main_bytes) - sizeof(ta_overflow)) & ~(uintptr_t)7;
-    if (header < (uintptr_t)(old + (state->overflow.closed ? state->overflow.floor : arena->used))) return false;
+    /* A main block without handles or linear memory may have payloads up to its end (a packed
+     * block's room for one handle taken by a payload): its header goes in an overflow block. */
+    bool full = header < (uintptr_t)(old + (state->overflow.closed ? state->overflow.floor : arena->used));
+    ta_overflow *retired = full ? ta_spill_allocate(arena, sizeof(ta_overflow), _Alignof(ta_overflow)) :
+        (ta_overflow *)header;
+    if (!retired) return false;
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return false;
     ta_object *objects = (ta_object *)(void *)(block + total - memory);
     ta_copy(objects - count, state->hot.objects - count, handles);
     if (memory) ta_copy(objects, state->hot.objects, memory);
-    ta_overflow *retired = (ta_overflow *)header;
     *retired = (ta_overflow){state->overflow.blocks, spill->main_bytes, old};
     state->overflow.blocks = retired;
-    if (spill->pinned_main) { /* The pinned payloads stay where they are, in the block retired. */
+    if (spill->pinned_main && !full) { /* The pinned payloads stay where they are, in the block retired. */
         spill->tail = retired;
-        spill->pinned_main = false;
+    } else if (spill->pinned_main) { /* A tail keeps its header: the next park moves every payload. */
+        spill->pinned_used = 0;
     }
+    spill->pinned_main = false;
     spill->main = block;
     spill->main_bytes = total;
     spill->total += total;

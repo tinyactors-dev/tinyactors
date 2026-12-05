@@ -1091,7 +1091,9 @@ static int paced_compile(ta_tinyscript_invocation *realm, const heap_count *coun
 
 /* Code compiled at run time binds the program's session variables as the program's own code does
  * (d-eval-session-variables): it reads and writes them, a read-only one refuses a write, and the
- * same text in a program whose variables lie in other slots is compiled for that program. */
+ * same text in a program whose variables lie in other slots is compiled for that program. The realms'
+ * heaps come from the executor's allocator: a session packed with no handles of its own takes its
+ * first handle after a payload filled its main block (its string, its compiled function). */
 static const ta_tinyscript_module *prepare_with_variables(uint8_t *image, uint8_t *module_storage,
                                                           const ta_tinyscript_compile_request *request)
 {
@@ -1119,6 +1121,7 @@ static int compiled_session_variables(regions memory)
 {
     static const char ledger[] =
         "import {compile} from \"tinyscript:compiler\";\n"
+        "export function label(){return ('n'+count+'x').length;}\n"
         "export function reads(){return compile(\"n\",\"return count + n;\")(5);}\n"
         "export function writes(){compile(\"\",\"count = count * 2;\")();return count;}\n"
         "export function frozenWrite(){try{compile(\"\",\"frozen = 1;\")();return 0;}"
@@ -1128,7 +1131,7 @@ static int compiled_session_variables(regions memory)
     ta_tinyscript_source source = {ta_text("ledger.ts"), ta_text(ledger)};
     ta_tinyscript_session_variable first[] = {{ta_text("count"), 1, 0}, {ta_text("frozen"), 0, 1}};
     ta_tinyscript_session_variable second[] = {{ta_text("count"), 0, 0}};
-    uint8_t *storage = malloc(2 * (IMAGE_BYTES + MODULE_BYTES) + RUN_BYTES);
+    uint8_t *storage = malloc(2 * (IMAGE_BYTES + MODULE_BYTES));
     if (!storage) return 0;
     const ta_tinyscript_module *programs[2] = {
         prepare_with_variables(storage, storage + IMAGE_BYTES, &(ta_tinyscript_compile_request){
@@ -1146,7 +1149,7 @@ static int compiled_session_variables(regions memory)
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2 && ok; ++i)
         ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = programs[i],
-            .workspace = {i ? storage + 2 * (IMAGE_BYTES + MODULE_BYTES) : (uint8_t *)memory.frames, RUN_BYTES, 0},
+            .workspace = {NULL, 16u << 20, 0},
             .slot_count = 2 - (uint32_t)i}, &realms[i]) == TA_TINYSCRIPT_OK;
     const ta_tinyscript_value three = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
     const ta_tinyscript_value ten = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 10};
@@ -1155,7 +1158,10 @@ static int compiled_session_variables(regions memory)
     ok = ok && ta_tinyscript_write_slot(realms[0], 0, &three) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realms[0], 1, &ten) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realms[1], 0, &hundred) == TA_TINYSCRIPT_OK;
-    ok = check(ok && run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 15 &&
+    ok = check(ok && run_whole(realms[0], "label", &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+        "a packed session's first string takes a handle") && ok;
+    ok = check(ok && run_whole(realms[1], "label", &out) == TA_TINYSCRIPT_DONE && out.number == 5 &&
+        run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 15 &&
         run_whole(realms[0], "writes", &out) == TA_TINYSCRIPT_DONE && out.number == 20 &&
         run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 25,
         "compiled code reads and writes a session variable") && ok;
