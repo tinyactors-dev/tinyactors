@@ -1,0 +1,20 @@
+# A postfix ! is a non-null assertion unless it begins !=; f<T> is an
+# instantiation expression only when no value follows on its line, so
+# x < y > z stays relational.
+<<<grammar
+std.typescript
+<<<input
+a! != b;
+c = d!!;
+r = x < y > z;
+g = f<T>;
+h = f<T>
+(1);
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 non_null_bang
+out-contains operator: != [3-5]
+out-contains relational_expression [22-31]
+out-count 1 type_arguments_instantiation
+out-contains arguments: arguments [52-55]

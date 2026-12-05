@@ -1,0 +1,12 @@
+# U+2028 ends a line comment; a line continuation is part of a string.
+<<<grammar
+std.javascript
+<<<input
+// a x;
+"a\
+b";
+<<<assert
+exit 0
+out-contains line_comment [0-4]
+out-contains identifier [7-8]
+out-contains string [10-16]

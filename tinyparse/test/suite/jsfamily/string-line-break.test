@@ -1,0 +1,8 @@
+# A line feed may not stand in a string literal.
+<<<grammar
+std.javascript
+<<<input
+"a
+b";
+<<<assert
+exit 1

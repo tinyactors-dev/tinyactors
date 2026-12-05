@@ -1,0 +1,12 @@
+# A slash in a class does not end a regular expression; flags are identifier
+# parts, escapes included (a compiler refuses an escaped flag).
+<<<grammar
+std.javascript
+<<<input
+x = /a[/]b/gu;
+y = /c/\u0067;
+<<<assert
+exit 0
+out-count 2 right: regex
+out-contains regex [4-13]
+out-contains regex [19-28]

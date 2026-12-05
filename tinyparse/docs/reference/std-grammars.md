@@ -113,6 +113,14 @@ silently, with a wrong tree and exit status 0.
   follow tree-sitter-javascript where the two agree. `//`, `/* */` and `<!--`
   comments are trivia with `attach: leading`
   ([Extras](grammar.md#extras)).
+- **Characters:** the input is UTF-8. Whitespace and line terminators are
+  ECMAScript's, the Unicode ones included (U+00A0, U+1680, U+2000 to U+200A,
+  U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Any other non-ASCII
+  character may be part of an identifier: the grammar holds no Unicode
+  ID_Start and ID_Continue tables, so a program that must refuse `a×b` checks
+  the leaf. A keyword ends before an identifier part, so `letter` and
+  `newValue` are identifiers. The reserved words, `enum` included, are not
+  identifiers.
 - **Regex or division:** the lexical goal `expr` reads `/` as a `regex` token
   where an expression starts; the goal `div` reads it as the `Div` operator
   ([Lexical goals](grammar.md#lexical-goals)).
@@ -131,13 +139,13 @@ silently, with a wrong tree and exit status 0.
   ```text
   program [0-19] [0,0]-[1,9]
     lexical_declaration [0-10] [0,0]-[1,0]
-      kind: let [0-3] [0,0]-[0,3]
+      kind: kw_let [0-3] [0,0]-[0,3]
       ...
       variable_declarator [4-9] [0,4]-[0,9]
       ...
       semi [10-10] [1,0]-[1,0]
     lexical_declaration [10-19] [1,0]-[1,9]
-      kind: let [10-13] [1,0]-[1,3]
+      kind: kw_let [10-13] [1,0]-[1,3]
       ...
       variable_declarator [14-19] [1,4]-[1,9]
       ...
@@ -151,10 +159,6 @@ silently, with a wrong tree and exit status 0.
 
 | Input | Result |
 |-------|--------|
-| An identifier that starts with `let`, `const`, `var`, `new`, `typeof`, `void`, `delete`, `await`, `yield`, `return`, `throw`, `debugger`, `this`, `super`, `true`, `false`, `null` or `undefined`, at the start of a statement | Split after the keyword, exit status 0: `letter = 1;` is `let ter = 1;`, `newValue = 1;` is `new Value = 1;`, `trueish = 1;` is `true` followed by `ish = 1;`. |
-| An identifier that starts with `new`, `typeof`, `void`, `delete`, `await`, `yield`, `this`, `super`, `true`, `false`, `null` or `undefined`, on the right of `=` | Split, exit status 0: `x = newValue;` holds a `new_expression`; `x = trueish;` is `x = true` followed by the statement `ish;`. |
-| An identifier that starts with `this`, `super`, `true`, `false`, `null` or `undefined`, as a call argument | Rejected, exit status 1: `f(thisArg);`. |
-| An identifier that starts with `break` or `continue`, at the start of a statement | Rejected, exit status 1. |
 | `return`, a line break, `x` | Read as `return x`, exit status 0. JavaScript ends the `return` at the line break. |
 | `x`, a line break, `++y` | Read as `x++` followed by `y`, exit status 0. JavaScript reads `x; ++y`. |
 
@@ -183,11 +187,10 @@ silently, with a wrong tree and exit status 0.
 
 | Input | Result |
 |-------|--------|
-| The `std.javascript` limitations | The same results. `typeZ = 1;` is additionally read as the type alias `type Z = 1`, exit status 0. |
+| The `std.javascript` limitations | The same results. |
 | `x = <a>hi</a>;` with no `--param` | Accepted as JSX, exit status 0. |
 | `let x = <T>y;` (type assertion after `=`) | Rejected, exit status 1. `let x = y as T;` is accepted. |
 | `f(<T>y);` (type assertion as an argument) | Read as two statements, `f` and `(<T>y)`, exit status 0. |
-| An identifier that starts with `namespace` or `module`, at the start of a statement | Rejected, exit status 1. |
 
 ## std.tsx
 

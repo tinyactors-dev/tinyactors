@@ -1,0 +1,7 @@
+# A unary expression may not stand left of **: write (-2) ** 2.
+<<<grammar
+std.javascript
+<<<input
+-2 ** 2;
+<<<assert
+exit 1

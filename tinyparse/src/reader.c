@@ -138,8 +138,15 @@ static tp_form *tp_read_string(tp_reader *reader)
         return 0;
     reader->position++; /* opening quote */
 
-    /* Worst case the decoded string is no longer than the remaining input. */
-    cap = reader->length - reader->position + 1;
+    /* The decoded string is no longer than its text up to the closing quote.
+    ** Sizing it by the rest of the input made a grammar of many strings
+    ** quadratic in memory. */
+    {
+        uint32_t end = reader->position;
+        while (end < reader->length && reader->bytes[end] != (uint8_t)'"')
+            end += reader->bytes[end] == (uint8_t)'\\' ? 2u : 1u;
+        cap = (end < reader->length ? end : reader->length) - reader->position + 1;
+    }
     out = (uint8_t *)tp_alloc(reader->arena, cap == 0 ? 1 : cap);
     if (out == 0) {
         reader->ok = 0;

@@ -1,0 +1,15 @@
+# A keyword ends before an identifier part: these are identifiers, not split.
+<<<grammar
+std.javascript
+<<<input
+letter = 1;
+newValue = 1;
+x = trueish;
+f(thisArg);
+breakout;
+returning;
+<<<assert
+exit 0
+out-absent ERROR
+out-absent kw_
+out-count 8 identifier

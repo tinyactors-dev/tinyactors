@@ -33,10 +33,38 @@
   start: program
 
   ; ------------------------------------------------------------------ tokens
-  ; TypeScript keyword spellings the type grammar leads with. They are written as
-  ; literal strings inline in the rules below (the engine matches a literal token
-  ; by its bytes), so no new token declarations are strictly required; a handful
-  ; are declared here only where a contextual word also needs to lex as a keyword.
+  ; TypeScript's contextual keywords, each ending before the next identifier part
+  ; as std.javascript's keywords do (`typeName` is one identifier, not `type`
+  ; and `Name`). std.javascript holds the keywords both languages share.
+  (token kw_abstract (not (seq "abstract" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "abstract"))
+  (token kw_accessor (not (seq "accessor" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "accessor"))
+  (token kw_any (not (seq "any" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "any"))
+  (token kw_asserts (not (seq "asserts" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "asserts"))
+  (token kw_boolean (not (seq "boolean" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "boolean"))
+  (token kw_declare (not (seq "declare" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "declare"))
+  (token kw_global (not (seq "global" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "global"))
+  (token kw_implements (not (seq "implements" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "implements"))
+  (token kw_infer (not (seq "infer" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "infer"))
+  (token kw_interface (not (seq "interface" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "interface"))
+  (token kw_is (not (seq "is" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "is"))
+  (token kw_keyof (not (seq "keyof" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "keyof"))
+  (token kw_module (not (seq "module" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "module"))
+  (token kw_namespace (not (seq "namespace" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "namespace"))
+  (token kw_never (not (seq "never" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "never"))
+  (token kw_number (not (seq "number" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "number"))
+  (token kw_object (not (seq "object" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "object"))
+  (token kw_override (not (seq "override" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "override"))
+  (token kw_private (not (seq "private" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "private"))
+  (token kw_protected (not (seq "protected" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "protected"))
+  (token kw_public (not (seq "public" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "public"))
+  (token kw_readonly (not (seq "readonly" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "readonly"))
+  (token kw_require (not (seq "require" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "require"))
+  (token kw_satisfies (not (seq "satisfies" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "satisfies"))
+  (token kw_string (not (seq "string" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "string"))
+  (token kw_symbol (not (seq "symbol" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "symbol"))
+  (token kw_type (not (seq "type" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "type"))
+  (token kw_unique (not (seq "unique" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "unique"))
+  (token kw_unknown (not (seq "unknown" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "unknown"))
 
   ; ============================================================ expressions
   ; The expression entry point. TypeScript adds `as`, `satisfies`, the `<T>` type
@@ -57,8 +85,8 @@
     (rule as_satisfies_expression
       (seq (field expression: assignment_expression)
            (repeat (choice
-                     (seq "as" (field type: (choice "const" type)))
-                     (seq "satisfies" (field type: type))))))
+                     (seq kw_as (field type: (choice kw_const type)))
+                     (seq kw_satisfies (field type: type))))))
   )
 
   ; A `<T>expr` type assertion. This is a typescript-dialect form only: in tsx a
@@ -101,6 +129,9 @@
           identifier))))
   )
 
+  ; A postfix `!` is a non-null assertion, unless it begins `!=` or `!==`.
+  (token non_null_bang (not "!=" "!"))
+
   ; A non-null assertion `expr!` and a `<T>(...)` instantiation/call ride on the
   ; member/call chain. Extend the JS call_tail with the TS links: a postfix `!`,
   ; and optional `<type-args>` before a call's arguments or template.
@@ -111,7 +142,7 @@
       (seq "?." (optional (field type_arguments: type_arguments)) (field arguments: arguments))
       (seq "." (field property: member_property))
       (seq "[" (field index: expression_sequence) "]")
-      "!"
+      non_null_bang
       (seq (field type_arguments: type_arguments) (field arguments: arguments))
       (field type_arguments: type_arguments_instantiation)
       (field arguments: arguments)
@@ -126,14 +157,38 @@
         (seq (field operator: (choice "++" "--")) (field argument: unary_expression))
         (seq (field argument: postfix_expression)
              (optional (field operator: (choice "++" "--")))
-             (repeat "!")))))
+             (repeat non_null_bang)))))
   )
 
   ; A standalone `<T>` after a value, with nothing following — an instantiation
   ; expression `f<T>`. Distinguished from a type-assertion (which leads) and a
   ; generic call (which is followed by `(`). It must be a real type-argument list,
   ; so it reuses type_arguments.
-  (rule type_arguments_instantiation (field args: type_arguments))
+  ; An instantiation expression `f<T>` (a type-argument list with no call after
+  ; it) must end before a new value on the same line: otherwise the call tail
+  ; would take the first two operands of a relational expression such as
+  ; `x < y > z`. After the `>` and any spaces or one-line block comments, an
+  ; identifier part, a literal or a prefix operator opens a value; `in`,
+  ; `instanceof`, `as` and `satisfies` continue the expression instead. The
+  ; spaces are std.javascript's but the line terminators, spelt out again
+  ; since a token cannot reference another.
+  (token instantiation_end
+    (not (seq ">"
+              (repeat (choice (regex "[ \\x09\\x0B\\x0C]")
+                              (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]")
+                              (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")
+                              (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/")))
+              (choice
+                (not (choice
+                       (not (seq "in" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "in")
+                       (not (seq "instanceof" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "instanceof")
+                       (not (seq "as" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "as")
+                       (not (seq "satisfies" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "satisfies"))
+                     (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]")))
+                "'" "\"" "{" "[" "~" "+" "-" "<" ">" (not "!=" "!") (regex "[.][0-9]")))
+         ">"))
+  (rule type_arguments_instantiation
+    (seq "<" type (repeat (seq "," type)) (optional ",") instantiation_end))
 
   ; A parenthesized expression may carry a type annotation on a single
   ; expression — `(document: any).selection` — or hold a comma sequence.
@@ -155,7 +210,7 @@
 
   ; new with optional type arguments: `new C<T>(...)`.
   (override (rule new_expression
-    (seq "new" (field constructor: call_head)
+    (seq kw_new (field constructor: call_head)
          (optional (field type_arguments: type_arguments))
          (optional (field arguments: arguments)))))
 
@@ -198,13 +253,13 @@
 
   ; type T = ...
   (rule type_alias_declaration
-    (seq "type" (field name: identifier)
+    (seq kw_type (field name: identifier)
          (optional (field type_parameters: type_parameters))
          "=" (field value: type) semi))
 
   ; [const] enum Name { ... }
   (rule enum_declaration
-    (seq (optional "const") "enum" (field name: identifier)
+    (seq (optional kw_const) kw_enum (field name: identifier)
          (field body: enum_body)))
 
   (rule enum_body
@@ -218,13 +273,13 @@
 
   ; interface Name<T> extends A, B { body }
   (rule interface_declaration
-    (seq "interface" (field name: identifier)
+    (seq kw_interface (field name: identifier)
          (optional (field type_parameters: type_parameters))
          (optional extends_type_clause)
          (field body: object_type)))
 
   (rule extends_type_clause
-    (seq "extends"
+    (seq kw_extends
          (field type: extends_type)
          (repeat (seq "," (field type: extends_type)))))
 
@@ -232,10 +287,10 @@
 
   ; namespace / module Name { ... }   (internal modules)
   (rule internal_module
-    (seq "namespace" module_name (optional (field body: statement_block))))
+    (seq kw_namespace module_name (optional (field body: statement_block))))
 
   (rule module_declaration
-    (seq "module" module_name (optional (field body: statement_block))))
+    (seq kw_module module_name (optional (field body: statement_block))))
 
   (rule module_name (choice string nested_identifier identifier))
 
@@ -244,30 +299,30 @@
 
   ; import X = require("...")   and   import X = A.B
   (rule import_alias
-    (seq "import" (field name: identifier) "="
+    (seq kw_import (field name: identifier) "="
          (choice import_require nested_identifier identifier) semi))
 
   (rule import_require
-    (seq "require" "(" (field source: string) ")"))
+    (seq kw_require "(" (field source: string) ")"))
 
   ; declare ...  (ambient)
   (rule ambient_declaration
-    (seq "declare"
+    (seq kw_declare
          (choice
-           (seq "global" (field body: statement_block))
-           (seq "module" "." (field property: identifier_name) ":" (field type: type) semi)
+           (seq kw_global (field body: statement_block))
+           (seq kw_module "." (field property: identifier_name) ":" (field type: type) semi)
            declaration)))
 
   ; A function signature (no body), e.g. an overload or an ambient function.
   (rule function_signature
-    (seq (optional "async") "function" (field name: identifier)
+    (seq (optional kw_async) kw_function (field name: identifier)
          call_signature semi))
 
   ; ============================================================ functions
   ; Function/arrow/method heads gain type parameters, parameter type annotations,
   ; and a return-type annotation. The JS forms are overridden to add them.
   (override (rule function_declaration
-    (seq (optional "async") "function" (optional "*")
+    (seq (optional kw_async) kw_function (optional "*")
          (field name: identifier)
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
@@ -275,7 +330,7 @@
          (field body: statement_block))))
 
   (override (rule function_expression
-    (seq (optional "async") "function" (optional "*")
+    (seq (optional kw_async) kw_function (optional "*")
          (optional (field name: identifier))
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
@@ -290,8 +345,8 @@
       rest_parameter
       (seq (repeat decorator)
            (optional accessibility_modifier)
-           (optional "override")
-           (optional "readonly")
+           (optional kw_override)
+           (optional kw_readonly)
            (field pattern: (choice binding_target kw_this))
            (optional "?")
            (optional (field type: type_annotation))
@@ -300,7 +355,7 @@
   (rule rest_parameter
     (seq "..." binding_target (optional (field type: type_annotation))))
 
-  (rule accessibility_modifier (choice "public" "private" "protected"))
+  (rule accessibility_modifier (choice kw_public kw_private kw_protected))
 
   ; Arrow functions gain type parameters, parameter type annotations, and a
   ; return type. The async-prefixed forms still come first.
@@ -315,7 +370,7 @@
   ; through to the non-async branch.
   (override (rule arrow_function
     (choice
-      (seq "async"
+      (seq kw_async
            (choice
              (seq (optional (field type_parameters: type_parameters))
                   (field parameters: formal_parameters)
@@ -332,24 +387,24 @@
 
   ; catch (e: T) { ... }
   (override (rule catch_clause
-    (seq "catch"
+    (seq kw_catch
          (optional (seq "(" (field parameter: binding_target)
                         (optional (field type: type_annotation)) ")"))
          (field body: statement_block))))
 
   ; ============================================================ classes
   (override (rule class_declaration
-    (seq (repeat decorator) "class" (field name: identifier)
+    (seq (repeat decorator) kw_class (field name: identifier)
          (optional (field type_parameters: type_parameters))
          (optional class_heritage) (field body: class_body))))
 
   (override (rule class_expression
-    (seq (repeat decorator) "class" (optional (field name: identifier))
+    (seq (repeat decorator) kw_class (optional (field name: identifier))
          (optional (field type_parameters: type_parameters))
          (optional class_heritage) (field body: class_body))))
 
   (rule abstract_class_declaration
-    (seq (repeat decorator) "abstract" "class" (field name: identifier)
+    (seq (repeat decorator) kw_abstract kw_class (field name: identifier)
          (optional (field type_parameters: type_parameters))
          (optional class_heritage) (field body: class_body)))
 
@@ -362,15 +417,18 @@
   ; A class `extends` clause may list several heritage expressions (the
   ; flow-style `class F extends G, H<T>`), each with optional type arguments.
   (rule extends_clause
-    (seq "extends" extends_clause_single
+    (seq kw_extends extends_clause_single
          (repeat (seq "," extends_clause_single))))
 
+  ; The heritage is a left-hand-side expression (ECMAScript 15.7, ClassHeritage),
+  ; not a relational one, so `extends A<X, Y> {` reads `<X, Y>` as the type
+  ; arguments rather than `A < X` followed by `, Y >`.
   (rule extends_clause_single
-    (seq (field value: expression)
+    (seq (field value: member_or_call)
          (optional (field type_arguments: type_arguments))))
 
   (rule implements_clause
-    (seq "implements" (field type: type) (repeat (seq "," (field type: type)))))
+    (seq kw_implements (field type: type) (repeat (seq "," (field type: type)))))
 
   ; The class body admits member signatures (no body), index signatures, and
   ; accessibility / abstract / readonly modifiers on members.
@@ -396,10 +454,10 @@
   (override (rule method_definition
     (seq (repeat decorator)
          (optional accessibility_modifier)
-         (optional "static")
-         (optional "override")
-         (optional "readonly")
-         (optional "abstract")
+         (optional kw_static)
+         (optional kw_override)
+         (optional kw_readonly)
+         (optional kw_abstract)
          method_head
          (optional "?")
          (optional (field type_parameters: type_parameters))
@@ -410,22 +468,26 @@
   ; A field/property definition or signature, with modifiers and a `: T`.
   (override (rule field_definition
     (seq (repeat decorator)
-         (optional (choice
-                     (seq "declare" (optional accessibility_modifier))
-                     (seq accessibility_modifier (optional "declare"))))
-         (optional "static")
-         (optional "override")
-         (optional "abstract")
-         (optional "readonly")
-         (optional "accessor")
-         (field property: property_key)
+         ; Contextual modifiers can themselves name fields (static = 1).
+         ; Retry the full prefix as a single name if it has no property.
+         (choice
+           (seq (optional (choice
+                            (seq kw_declare (optional accessibility_modifier))
+                            (seq accessibility_modifier (optional kw_declare))))
+                (optional kw_static)
+                (optional kw_override)
+                (optional kw_abstract)
+                (optional kw_readonly)
+                (optional kw_accessor)
+                (field property: property_key))
+           (field property: identifier_name))
          (optional (choice "?" "!"))
          (optional (field type: type_annotation))
          (optional (seq "=" (field value: assignment_expression)))
          class_member_terminator)))
 
   ; ============================================================ export
-  ; TypeScript adds `export type { … }`, `export = expr`, and
+  ; TypeScript adds `export type { … }`, `export type * [as N] from`, `export = expr`, and
   ; `export as namespace N`. Re-list the JS export with these forms.
   ; LEFT-FACTORED (W14-1): parse the `export` keyword once and branch on what
   ; follows, instead of each alternative re-matching `export` after the prior one
@@ -433,24 +495,25 @@
   ; so `export type { … }` is not read as exporting a name `type`.)
   (override (rule export_statement
     (seq (repeat decorator)
-      "export"
+      kw_export
       (choice
-        (seq "*" (optional (seq "as" import_name)) "from" (field source: string) semi)
-        (seq "type" export_clause (optional (seq "from" (field source: string))) semi)
-        (seq export_clause (optional (seq "from" (field source: string))) semi)
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
+        (seq kw_type export_clause (optional (seq kw_from (field source: string))) semi)
+        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
+        (seq export_clause (optional (seq kw_from (field source: string))) semi)
         (seq "=" expression semi)
-        (seq "as" "namespace" identifier semi)
-        (seq "default" (choice declaration (seq expression semi)))
+        (seq kw_as kw_namespace identifier semi)
+        (seq kw_default (choice declaration (seq expression semi)))
         declaration))))
 
   ; import [type] ... ; an import specifier may carry a `type` modifier.
   (override (rule import_specifier
-    (seq (optional (choice "typeof" "type"))
-         (field name: import_name) (optional (seq "as" (field alias: identifier_name))))))
+    (seq (optional (choice kw_typeof kw_type))
+         (field name: import_name) (optional (seq kw_as (field alias: identifier_name))))))
 
   (override (rule export_specifier
-    (seq (optional (choice "typeof" "type"))
-         (field name: import_name) (optional (seq "as" (field alias: import_name))))))
+    (seq (optional (choice kw_typeof kw_type))
+         (field name: import_name) (optional (seq kw_as (field alias: import_name))))))
 
   ; import [type|typeof] <clause> from "src"  |  import "src"  |  import X = ...
   ; The `type`/`typeof` modifier is tricky: `import type from "x"` is a DEFAULT
@@ -460,10 +523,10 @@
   ; default name through import_clause) is tried first so `import type from "x"`
   ; reads `type` as the imported name.
   (override (rule import_statement
-    (seq "import"
+    (seq kw_import
          (choice
-           (seq import_clause "from" (field source: string))
-           (seq (choice "typeof" "type") import_clause "from" (field source: string))
+           (seq import_clause kw_from (field source: string))
+           (seq (choice kw_typeof kw_type) import_clause kw_from (field source: string))
            (field source: string))
          (optional import_attributes)
          semi)))
@@ -477,7 +540,7 @@
       (seq import_default_name
            (optional (seq "," (choice namespace_import named_imports)))))))
 
-  (rule import_default_name (choice identifier (alias identifier: "type")))
+  (rule import_default_name (choice identifier (alias identifier: kw_type)))
 
   ; A named import specifier may carry a per-name `type`/`typeof` modifier:
   ; `{ type User }`, `{ type as addUser }`, `{ addUser as type }`. The modifier
@@ -485,9 +548,9 @@
   ; name `type`.
   (override (rule import_specifier
     (choice
-      (seq (field name: import_name) "as" (field alias: identifier_name))
-      (seq (choice "typeof" "type") (field name: import_name) "as" (field alias: identifier_name))
-      (seq (choice "typeof" "type") (field name: import_name))
+      (seq (field name: import_name) kw_as (field alias: identifier_name))
+      (seq (choice kw_typeof kw_type) (field name: import_name) kw_as (field alias: identifier_name))
+      (seq (choice kw_typeof kw_type) (field name: import_name))
       (field name: import_name))))
 
   ; =================================================================== types
@@ -514,17 +577,17 @@
   (rule flow_maybe_type (seq "?" primary_type))
 
   ; readonly T  (array/tuple readonly)
-  (rule readonly_type (seq "readonly" type))
+  (rule readonly_type (seq kw_readonly type))
 
   ; infer X [extends T]
   (rule infer_type
-    (seq "infer" identifier (optional (seq "extends" type))))
+    (seq kw_infer identifier (optional (seq kw_extends type))))
 
   ; A union/intersection chain, optionally completed by a conditional
   ; (`A extends B ? C : D`). union binds looser than intersection.
   (rule conditional_or_type
     (seq (field left: union_type)
-         (optional (seq "extends"
+         (optional (seq kw_extends
                         (field right: (choice function_type flow_maybe_type union_type))
                         "?" (field consequence: type)
                         ":" (field alternative: type)))))
@@ -563,9 +626,9 @@
   (rule parenthesized_type (seq "(" type ")"))
 
   (rule predefined_type
-    (choice "any" "number" "boolean" "string" "symbol"
-            (seq "unique" "symbol")
-            "void" "unknown" "never" "object"))
+    (choice kw_any kw_number kw_boolean kw_string kw_symbol
+            (seq kw_unique kw_symbol)
+            kw_void kw_unknown kw_never kw_object))
 
   (rule this_type (field this: kw_this))
 
@@ -596,7 +659,7 @@
          (field type_arguments: type_arguments)))
 
   ; typeof X  /  keyof X
-  (rule type_query (seq "typeof" type_query_operand))
+  (rule type_query (seq kw_typeof type_query_operand))
 
   (rule type_query_operand
     (seq (choice identifier kw_this kw_import_kw)
@@ -609,7 +672,7 @@
 
   (token kw_import_kw "import")
 
-  (rule index_type_query (seq "keyof" primary_type))
+  (rule index_type_query (seq kw_keyof primary_type))
 
   ; An import type `import("mod").A.B<T>` — a type that names an export of another
   ; module by the module's specifier, with an optional dotted path into it and
@@ -617,7 +680,7 @@
   ; by `type_query` through `kw_import_kw`.) It leads with the `import` keyword, so
   ; it is unambiguous against the plain `type_identifier` that follows it here.
   (rule import_type
-    (seq "import" "(" (field source: string) ")"
+    (seq kw_import "(" (field source: string) ")"
          (repeat (seq "." (field name: identifier_name)))
          (optional (field type_arguments: type_arguments))))
 
@@ -643,20 +706,20 @@
 
   (rule property_signature
     (seq (optional accessibility_modifier)
-         (optional "static")
-         (optional "override")
-         (optional "readonly")
+         (optional kw_static)
+         (optional kw_override)
+         (optional kw_readonly)
          (field name: property_key)
          (optional "?")
          (optional (field type: type_annotation))))
 
   (rule method_signature
     (seq (optional accessibility_modifier)
-         (optional "static")
-         (optional "override")
-         (optional "readonly")
-         (optional "async")
-         (optional (choice "get" "set" "*"))
+         (optional kw_static)
+         (optional kw_override)
+         (optional kw_readonly)
+         (optional kw_async)
+         (optional (choice kw_get kw_set "*"))
          (field name: property_key)
          (optional "?")
          call_signature))
@@ -667,14 +730,14 @@
          (optional (field return_type: return_type_annotation))))
 
   (rule construct_signature
-    (seq (optional "abstract") "new"
+    (seq (optional kw_abstract) kw_new
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
          (optional (field type: type_annotation))))
 
   ; An index signature: [k: K]: V, or a mapped-type clause [K in T]: V.
   (rule index_signature
-    (seq (optional (seq (optional (choice "-" "+")) "readonly"))
+    (seq (optional (seq (optional (choice "-" "+")) kw_readonly))
          "["
          (choice
            (seq (field name: identifier) ":" (field index_type: type))
@@ -687,8 +750,8 @@
                         (seq "?:" type)))))
 
   (rule mapped_type_clause
-    (seq (field name: identifier) "in" (field type: type)
-         (optional (seq "as" (field alias: type)))))
+    (seq (field name: identifier) kw_in (field type: type)
+         (optional (seq kw_as (field alias: type)))))
 
   ; A tuple type [A, B?, ...C], with labelled members.
   (rule tuple_type
@@ -722,17 +785,17 @@
 
   ; A constructor type new (T) => R.
   (rule constructor_type
-    (seq (optional "abstract") "new"
+    (seq (optional kw_abstract) kw_new
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
          "=>" (field type: type)))
 
   ; A type predicate `x is T` and an `asserts` clause.
   (rule type_predicate
-    (seq (field name: (choice identifier kw_this predefined_type)) "is" (field type: type)))
+    (seq (field name: (choice identifier kw_this predefined_type)) kw_is (field type: type)))
 
   (rule asserts
-    (seq "asserts" (choice type_predicate identifier kw_this)))
+    (seq kw_asserts (choice type_predicate identifier kw_this)))
 
   ; A template literal type `a${T}b`.
   (rule template_literal_type extras: none
@@ -748,11 +811,11 @@
     (seq "<" type_parameter (repeat (seq "," type_parameter)) (optional ",") ">"))
 
   (rule type_parameter
-    (seq (optional "const") (field name: identifier)
+    (seq (optional kw_const) (field name: identifier)
          (optional (field constraint: constraint))
          (optional (seq "=" (field value: type)))))
 
-  (rule constraint (seq (choice "extends" ":") (field type: type)))
+  (rule constraint (seq (choice kw_extends ":") (field type: type)))
 
   ; Type arguments <T, U>.
   (rule type_arguments
