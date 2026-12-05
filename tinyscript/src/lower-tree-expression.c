@@ -1240,6 +1240,83 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {body, statements}}));
 }
 
+/* A collection's method called on a receiver of its known kind (m.get(k), s.has(v), s.add(v),
+ * m.set(k, v), clear(), delete()): its intrinsic, as the token compiler lowered it, with exactly the
+ * arguments the method reads and no spread. Any other call of a member is the generic one. */
+static const struct {
+    const char *name;
+    uint8_t owner, intrinsic, result, arity;
+} ta_tree_collection_methods[] = {
+    {"get", TA_MAP, TA_INTRINSIC_MAP_GET, TA_DYNAMIC, 1},
+    {"set", TA_MAP, TA_INTRINSIC_MAP_SET, TA_MAP, 2},
+    {"has", TA_MAP, TA_INTRINSIC_MAP_HAS, TA_BOOLEAN, 1},
+    {"delete", TA_MAP, TA_INTRINSIC_MAP_DELETE, TA_BOOLEAN, 1},
+    {"clear", TA_MAP, TA_INTRINSIC_MAP_CLEAR, TA_VOID, 0},
+    {"add", TA_SET, TA_INTRINSIC_SET_ADD_VALUE, TA_SET, 1},
+    {"has", TA_SET, TA_INTRINSIC_SET_HAS_VALUE, TA_BOOLEAN, 1},
+    {"delete", TA_SET, TA_INTRINSIC_SET_DELETE_VALUE, TA_BOOLEAN, 1},
+    {"clear", TA_SET, TA_INTRINSIC_SET_CLEAR, TA_VOID, 0},
+};
+
+/* The number of arguments of the call tail after node, or -1 with a spread or no call. */
+static int32_t ta_tree_call_arguments(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage next = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&next;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return -1;
+    } while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
+    if (!tinyparse_tree_cursor_goto_first_child(cursor) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arguments ||
+        !tinyparse_tree_cursor_goto_first_child(cursor)) return -1;
+    int32_t count = 0;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_spread_element) return -1;
+        if (symbol != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS && symbol != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS &&
+            symbol != TA_GRAMMAR_TOKEN_COMMA && symbol != TA_GRAMMAR_Space && symbol != TA_GRAMMAR_line_comment &&
+            symbol != TA_GRAMMAR_block_comment) ++count;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return count;
+}
+
+/* The row of the method named by property that the call after tail makes on receiver, + 1, or 0. */
+static uint32_t ta_tree_collection_method(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail,
+    uint8_t receiver)
+{
+    if (receiver != TA_MAP && receiver != TA_SET) return 0;
+    tinyparse_tree_cursor_storage property = *tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return 0;
+    int32_t count = ta_tree_call_arguments(lowering, tail);
+    for (size_t row = 0; row < sizeof ta_tree_collection_methods / sizeof ta_tree_collection_methods[0]; ++row)
+        if (ta_tree_collection_methods[row].owner == receiver && (int32_t)ta_tree_collection_methods[row].arity == count &&
+            ta_tree_name_is(lowering, &property, ta_text(ta_tree_collection_methods[row].name))) return (uint32_t)row + 1;
+    return 0;
+}
+
+/* The intrinsic call of a collection method chosen at its member (chain->state[2]). */
+static uint32_t ta_tree_collection_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    size_t row = chain->state[2] - 1;
+    uint32_t site = ta_tree_site(lowering, &frame->node), arguments[3];
+    if (values.count != ta_tree_collection_methods[row].arity) return 0;
+    arguments[0] = lowering->values[chain->values];
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint32_t value = values.nodes[index];
+        if (!ta_tree_operand(ir->nodes[value].type)) return 0;
+        arguments[1 + index] = ir->nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
+    }
+    chain->state[0] = 0;
+    chain->state[2] = 0;
+    uint8_t result = ta_tree_collection_methods[row].result;
+    uint32_t call = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = ta_tree_collection_methods[row].intrinsic,
+        .type = result, .site = site, .arguments = {arguments, values.count + 1}});
+    if (result != TA_VOID) return call;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){call, ta_tree_undefined(ir)}, 2}});
+}
+
+
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     if (ta_tree_settled_call(lowering)) return ta_tree_call_tail(lowering, frame);
@@ -1263,6 +1340,14 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = name}}, &offset))
             return false;
         frame->visit = TA_TREE_NONE;
+        ta_tree_frame *chain = ta_tree_chain(lowering);
+        uint32_t method = chain->state[0] == 0 ?
+            ta_tree_collection_method(lowering, &frame->node, lowering->ir.nodes[lowering->values[chain->values]].type) : 0;
+        if (method != 0) { /* The receiver and the method wait for the call (ta_tree_collection_call). */
+            chain->state[0] = ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
+            chain->state[2] = method;
+            return chain->state[0] != 0;
+        }
         return ta_tree_member(lowering, frame, (ta_tree_member_key){
             ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}),
             ta_tree_predicted_slot(lowering, &property)});
@@ -1328,7 +1413,7 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (lowering->ir.nodes[key].type == TA_SYMBOL) key = ta_ir_box(&lowering->ir, key, ta_tree_site(lowering, &frame->node));
         return ta_tree_scalar(lowering->ir.nodes[key].type) && ta_tree_member(lowering, frame, (ta_tree_member_key){key, -1});
     }
-    uint32_t call = ta_tree_value_call(lowering, chain, frame);
+    uint32_t call = chain->state[2] != 0 ? ta_tree_collection_call(lowering, chain, frame) : ta_tree_value_call(lowering, chain, frame);
     lowering->values[chain->values] = call;
     return call != 0;
 }
