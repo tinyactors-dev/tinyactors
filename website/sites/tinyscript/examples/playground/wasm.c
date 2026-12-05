@@ -13,13 +13,14 @@ enum {
     MIN_SHIFT = 4u,
     CLASSES = 27u,
     COMPILE_SCRATCH_BYTES = 16u * 1024u * 1024u,
-    IMAGE_BYTES = 512u * 1024u,
-    MODULE_BYTES = 512u * 1024u,
-    EXECUTOR_BYTES = 512u * 1024u,
+    IMAGE_BYTES = 2u * 1024u * 1024u,
+    MODULE_BYTES = 4u * 1024u * 1024u,
+    EXECUTOR_BYTES = 2u * 1024u * 1024u,
+    COMPILE_CACHE_BYTES = 4u * 1024u * 1024u,
     HOST_BUFFER_BYTES = 64u * 1024u,
     REALM_LIMIT_BYTES = 64u * 1024u * 1024u,
-    RESULT_BYTES = 256u * 1024u,
-    SCRATCH_BYTES = 256u * 1024u,
+    RESULT_BYTES = 512u * 1024u,
+    SCRATCH_BYTES = 512u * 1024u,
     OUTPUT_NONE = 0u,
     OUTPUT_CBOR = 1u,
     OUTPUT_TEXT = 2u
@@ -129,6 +130,7 @@ static int ensure_buffers(void)
         ta_tinyscript_executor_request request = {
             .workspace = {executor_storage, EXECUTOR_BYTES, 0},
             .allocator = {NULL, allocator_allocate, allocator_release},
+            .compile_cache_bytes = COMPILE_CACHE_BYTES,
         };
         if (ta_tinyscript_open_executor(&request, &shared_executor) != TA_TINYSCRIPT_OK) return 0;
     }

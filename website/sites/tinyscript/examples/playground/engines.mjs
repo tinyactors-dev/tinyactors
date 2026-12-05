@@ -20,7 +20,7 @@ const TS_YIELD = 5;
 const TS_EFFECT = 6;
 const TS_DONE = 7;
 const TS_OUTPUT_CBOR = 1;
-const TS_CHUNK_FUEL = 1_000_000;
+const TS_CHUNK_FUEL = 20_000_000;
 
 function decodeCBOR(bytes) {
   let at = 0;
@@ -105,6 +105,13 @@ function moduleSource(source) {
   return /\bexport\b/.test(source) ? source : source.replace(/^(\s*)((?:async\s+)?function\s+main\b)/m, '$1export $2');
 }
 
+function sameResult(a, b) {
+  if (a === b) return true;
+  if (typeof a === 'bigint' || typeof b === 'bigint') return a === b;
+  if (a && b && typeof a === 'object' && typeof b === 'object') return JSON.stringify(a) === JSON.stringify(b);
+  return false;
+}
+
 // The calls of main(), each timed, and the result they agree on.
 async function timed(runs, call) {
   const times = [];
@@ -113,7 +120,7 @@ async function timed(runs, call) {
     const start = performance.now();
     const value = await call();
     times.push(performance.now() - start);
-    if (run > 0 && value !== result) throw new Error(`run ${run + 1} returned ${value}, not ${result}`);
+    if (run > 0 && !sameResult(value, result)) throw new Error(`run ${run + 1} returned ${JSON.stringify(value)}, not ${JSON.stringify(result)}`);
     result = value;
   }
   return { result, times };
@@ -210,9 +217,28 @@ export const engines = [
               answer.error.dispose();
               throw new Error(message(error));
             }
-            const result = vm.dump(answer.value);
-            answer.value.dispose();
-            return result;
+            const handle = answer.value;
+            try {
+              const jobs = runtime.executePendingJobs();
+              if (jobs.error) {
+                const error = vm.dump(jobs.error);
+                jobs.error.dispose();
+                throw new Error(message(error));
+              }
+              const state = vm.getPromiseState(handle);
+              if (state.type === 'pending') throw new Error('main() returned a pending Promise');
+              if (state.type === 'rejected') {
+                const error = vm.dump(state.error);
+                state.error.dispose();
+                throw new Error(message(error));
+              }
+              if (state.notAPromise) return vm.dump(handle);
+              const result = vm.dump(state.value);
+              state.value.dispose();
+              return result;
+            } finally {
+              handle.dispose();
+            }
           };
           try {
             runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + deadline));
@@ -244,12 +270,23 @@ export const engines = [
             until = performance.now() + deadline;
             vm.evalCode(`'use strict';\n${script(source)}`, 'workload.js').dispose();
             const main = vm.global.getProp('main');
-            return await timed(runs, () => {
+            return await timed(runs, async () => {
               until = performance.now() + deadline;
               const handle = vm.callFunction(main, vm.undefined);
-              const result = vm.dump(handle);
-              handle.dispose();
-              return result;
+              try {
+                vm.executePendingJobs();
+                const settled = await vm.resolvePromise(handle);
+                if ('error' in settled) {
+                  const error = vm.dump(settled.error);
+                  settled.error.dispose();
+                  throw new Error(message(error));
+                }
+                const result = vm.dump(settled.value);
+                settled.value.dispose();
+                return result;
+              } finally {
+                handle.dispose();
+              }
             });
           } finally {
             vm.dispose();
@@ -267,12 +304,20 @@ export const engines = [
       const [{ Sandbox }, bytes] = await Promise.all([import('@earendil-works/djs/core'), djsWASM]);
       const module = await WebAssembly.compile(bytes);
       return {
-        async run(source, { runs }) {
-          // djs bounds a run by fuel, not time: about five seconds of this machine's work.
-          const sandbox = await Sandbox.create({ module, maxFuel: 1_500_000_000, memoryLimit: 64 * 1024 * 1024 });
+        async run(source, { runs, deadline }) {
+          let until = performance.now() + deadline;
+          const sandbox = await Sandbox.create({
+            module,
+            maxFuel: 1_500_000_000,
+            memoryLimit: 64 * 1024 * 1024,
+            interrupt: () => performance.now() > until,
+          });
           try {
             sandbox.run(`${script(source)}\nglobalThis.main = main;`);
-            return await timed(runs, () => sandbox.run('return main();'));
+            return await timed(runs, () => {
+              until = performance.now() + deadline;
+              return sandbox.run('return main();');
+            });
           } finally {
             sandbox.dispose();
           }

@@ -1,11 +1,11 @@
 <page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
-  <description>Run tinyscript, quickjs-ng and quickjs-wasi in WebAssembly right in your browser, add djs or Psychoscript, and compare with native timings.</description>
+  <description>Tap Order book, Ant raytracer, or Invoice index to compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in your browser.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
 
   <hero>
     <headline>Measure the workloads yourself</headline>
-    <lede>Run the benchmark workloads in tinyscript, quickjs-ng and quickjs-wasi right in this page, all in WebAssembly. Add djs or Psychoscript from the menu, and compare with native C timings.</lede>
+    <lede>Tap one of three workloads — Order book, Ant raytracer, or Invoice index — and compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in this page.</lede>
     <actions>
       <action to="playground" section="run">Run a workload</action>
       <action to="playground" section="native">See tinyscript's times</action>
@@ -14,9 +14,9 @@
 
   <section id="run">
     <heading>Run a workload in your browser</heading>
-    <p>Pick a workload or edit it, then run it. Each engine stops a run after five seconds with its own bound: an interrupt, a deadline or fuel.</p>
+    <p>Tap a workload tile or edit the program below, then run it across all five engines for 20 runs each. Each engine enforces its own execution bound so runaway code cannot hang the page.</p>
     <playground src="../../examples/playground/page.mjs">
-      <description>A workload picker, a menu that adds djs or Psychoscript, an editor with the program's source, a button that runs it in tinyscript, quickjs-ng, quickjs-wasi and the added engine, a table and live bars of each engine's median time, and the native benchmark report.</description>
+      <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an editor with the program's source, a button that compares tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs each, a live canvas for raytraced output, a table, and live comparison bars.</description>
     </playground>
   </section>
 

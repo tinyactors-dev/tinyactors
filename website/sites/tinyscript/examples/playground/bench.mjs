@@ -16,13 +16,13 @@ export function median(times) {
 
 // main() in the engine that runs this module (V8 in Node.js, the browser's
 // own engine in a page's worker): `runs` calls, each timed.
-export function inThisEngine(source, runs) {
+export async function inThisEngine(source, runs) {
   const main = new Function(`${script(source)}\nreturn main;`)();
   const times = [];
   let result;
   for (let run = 0; run < runs; run++) {
     const start = performance.now();
-    result = main();
+    result = await main();
     times.push(performance.now() - start);
   }
   return { result, times };

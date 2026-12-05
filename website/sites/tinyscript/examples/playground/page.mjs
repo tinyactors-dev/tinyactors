@@ -1,13 +1,15 @@
-// The playground on /playground/: pick one of tinyscript's benchmark
-// workloads or edit it, run its main() in tinyscript, quickjs-ng and
-// quickjs-wasi (plus djs or Psychoscript if the reader adds one), and
-// compare with what mise run bench:report measured natively on the same
-// program. The engines are engines.mjs, which main.mjs runs in Node.js.
+// The playground on /playground/: tap one of three curated workloads
+// (Order book, Ant raytracer, Invoice index) or edit its code, then run
+// all five engines (tinyscript, quickjs-ng, quickjs-wasi, djs, Psychoscript)
+// for 20 runs each in this browser. Raytraced ant output is rendered live
+// to a canvas beside the results.
 
 import { engines } from './engines.mjs';
+import { demos } from './demos.mjs';
 import { median } from './bench.mjs';
 
-const DEADLINE = 5000;
+const RUNS = 20;
+const DEADLINE = 10000;
 const CACHE_NAME = 'tinyscript-playground-wasm-v1';
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
@@ -46,9 +48,30 @@ function element(tag, attributes = {}, ...children) {
   return node;
 }
 
+function isImageResult(value) {
+  return Boolean(
+    value && typeof value === 'object'
+    && value.kind === 'image'
+    && Number.isInteger(value.width) && value.width > 0
+    && Number.isInteger(value.height) && value.height > 0
+    && typeof value.rgb === 'string',
+  );
+}
+
+function resultKey(value) {
+  if (value === undefined) return 'undefined';
+  if (typeof value === 'bigint') return `${value}n`;
+  if (isImageResult(value)) return `image:${value.width}x${value.height}:${value.checksum}:${value.rgb}`;
+  return JSON.stringify(value);
+}
+
 function formatResult(value) {
   if (value === undefined) return 'undefined';
   if (typeof value === 'bigint') return `${value}n`;
+  if (isImageResult(value)) {
+    const hex = (Number(value.checksum) >>> 0).toString(16).padStart(8, '0');
+    return `${value.width}×${value.height} · 0x${hex}`;
+  }
   return JSON.stringify(value);
 }
 
@@ -57,6 +80,45 @@ function formatBytes(bytes) {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
   return `${bytes} B`;
+}
+
+function decodeBase64(text) {
+  const binary = atob(text);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function renderPreview(container, image, engineName, agreementCount) {
+  const canvas = element('canvas', {
+    class: 'bench__canvas',
+    width: String(image.width),
+    height: String(image.height),
+    role: 'img',
+    'aria-label': `Raytraced ant rendered by ${engineName} (${image.width} by ${image.height} pixels)`,
+  });
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const rgb = decodeBase64(image.rgb);
+    const frame = ctx.createImageData(image.width, image.height);
+    const dst = frame.data;
+    const pixels = image.width * image.height;
+    for (let i = 0, s = 0, d = 0; i < pixels; i++, s += 3, d += 4) {
+      dst[d] = rgb[s] ?? 0;
+      dst[d + 1] = rgb[s + 1] ?? 0;
+      dst[d + 2] = rgb[s + 2] ?? 0;
+      dst[d + 3] = 255;
+    }
+    ctx.putImageData(frame, 0, 0);
+  }
+  const hex = (Number(image.checksum) >>> 0).toString(16).padStart(8, '0');
+  const note = agreementCount > 1
+    ? `${image.width}×${image.height} RGB raytrace · checksum 0x${hex} · bit-identical across ${agreementCount} engines`
+    : `${image.width}×${image.height} RGB raytrace rendered by ${engineName} · checksum 0x${hex}`;
+  container.replaceChildren(
+    element('figure', { class: 'bench__preview-card' },
+      canvas,
+      element('figcaption', { class: 'bench__preview-caption' }, note)));
 }
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -142,15 +204,16 @@ async function fetchWASM(url, { expectedBytes = 0, onProgress } = {}) {
   return { buffer: merged.buffer, cached: false, bytes: merged.byteLength };
 }
 
-// Loading skeleton shown synchronously while workloads.json and assets.json load.
+// Loading skeleton shown synchronously while assets.json resolves.
 function createSkeleton() {
   const bar = (extra = '') => element('span', { class: `bench__skeleton-block ${extra}`.trim() });
   return element('div', { class: 'bench__skeleton', 'aria-busy': 'true', 'aria-label': 'Loading playground' },
+    element('div', { class: 'bench__skeleton-tiles' },
+      bar('bench__skeleton-tile'),
+      bar('bench__skeleton-tile'),
+      bar('bench__skeleton-tile')),
     element('div', { class: 'bench__skeleton-controls' },
-      bar('bench__skeleton-picker'),
-      bar('bench__skeleton-picker'),
-      bar('bench__skeleton-runs'),
-      bar('bench__skeleton-button'),
+      bar('bench__skeleton-button bench__skeleton-button--wide'),
       bar('bench__skeleton-button')),
     element('div', { class: 'bench__skeleton-editor' },
       bar('bench__skeleton-line bench__skeleton-line--w60'),
@@ -161,11 +224,7 @@ function createSkeleton() {
       bar('bench__skeleton-line bench__skeleton-line--w70 bench__skeleton-line--indent'),
       bar('bench__skeleton-line bench__skeleton-line--w85 bench__skeleton-line--indent'),
       bar('bench__skeleton-line bench__skeleton-line--w60 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w40')),
-    element('div', { class: 'bench__skeleton-measured' },
-      bar('bench__skeleton-line bench__skeleton-line--w60'),
-      bar('bench__skeleton-track'),
-      bar('bench__skeleton-track')));
+      bar('bench__skeleton-line bench__skeleton-line--w40')));
 }
 
 // Per-engine download & initialization progress bar row.
@@ -299,15 +358,9 @@ export async function mount(root) {
   const skeleton = createSkeleton();
   root.append(skeleton);
 
-  const [{ workloads }, manifest] = await Promise.all([
-    fetch(new URL('./workloads.json', import.meta.url)).then((response) => {
-      if (!response.ok) throw new Error(`workloads.json: HTTP ${response.status}`);
-      return response.json();
-    }),
-    fetch(new URL('./assets.json', import.meta.url))
-      .then((response) => (response.ok ? response.json() : {}))
-      .catch(() => ({})),
-  ]);
+  const manifest = await fetch(new URL('./assets.json', import.meta.url))
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}));
 
   const made = new Map();
   function loadEngine(spec, loaderRow) {
@@ -342,74 +395,82 @@ export async function mount(root) {
     return promise;
   }
 
-  const picker = element('select', { class: 'bench__picker', 'aria-label': 'Workload' },
-    ...workloads.map((workload) => element('option', { value: workload.id }, workload.name)));
-  const extras = engines.filter((spec) => spec.extra);
-  const extra = element('select', { class: 'bench__picker', 'aria-label': 'Also run in' },
-    element('option', { value: '' }, 'No other engine'),
-    ...extras.map((spec) => element('option', { value: spec.id }, `Also ${spec.name}`)));
-  const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '18' });
-  const runs = element('input', { class: 'bench__runs', type: 'number', min: '1', max: '20', value: '5', 'aria-label': 'Runs' });
-  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, 'Run the engines');
+  let selectedID = demos[0].id;
+  const current = () => demos.find((demo) => demo.id === selectedID) ?? demos[0];
+  const edited = () => editor.value !== current().source;
+
+  const tileButtons = new Map();
+  const tiles = element('div', { class: 'bench__tiles', role: 'radiogroup', 'aria-label': 'Workload' },
+    ...demos.map((demo) => {
+      const button = element('button', {
+        class: 'bench__tile',
+        type: 'button',
+        role: 'radio',
+        'aria-checked': String(demo.id === selectedID),
+        'data-demo': demo.id,
+      },
+      element('span', { class: 'bench__tile-kind' }, demo.kind),
+      element('span', { class: 'bench__tile-name' }, demo.name),
+      element('span', { class: 'bench__tile-summary' }, demo.summary));
+      button.addEventListener('click', () => {
+        if (run.disabled) return;
+        selectedID = demo.id;
+        choose();
+      });
+      tileButtons.set(demo.id, button);
+      return button;
+    }));
+
+  const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '16' });
+  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, `Run all ${engines.length} engines (${RUNS} runs)`);
   const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
+  const note = element('span', { class: 'bench__note' },
+    `${engines.map((spec) => spec.name).join(' · ')} · ${RUNS} runs each`);
   const results = element('tbody');
   const status = element('p', { class: 'bench__status', role: 'status' });
   const loaders = element('div', { class: 'bench__loaders', 'aria-live': 'polite' });
+  const preview = element('div', { class: 'bench__preview' });
   const live = element('div', { class: 'bench__live' });
-  const measured = element('div', { class: 'bench__counted' });
-
-  const current = () => workloads.find((workload) => workload.id === picker.value);
-  const edited = () => editor.value !== current().source;
-
-  // What the report measured natively for this workload.
-  function showMeasured() {
-    const { times, name } = current();
-    measured.replaceChildren();
-    if (edited()) {
-      measured.append(element('p', {}, 'Edited program: the native measurements are of the workloads as tinyscript ships them.'));
-      return;
-    }
-    if (!times.tinyscript) {
-      measured.append(element('p', {}, 'tinyscript has no time for this workload yet: its compiler refuses the program today. The report says why.'));
-      return;
-    }
-    const names = ['tinyscript', 'QuickJS-ng', 'quickjs-wasi'];
-    const values = [times.tinyscript, times['quickjs-ng'], times['quickjs-wasi']];
-    if (values.some((value) => !value)) return;
-    measured.append(
-      element('p', { class: 'bench__counted-head' }, 'Measured natively for this workload by the benchmark report: median warm call, shorter is better.'),
-      legend(names),
-      bars(names, values, name));
-  }
 
   function row(spec, outcome) {
     const cells = outcome.error
-      ? [element('td', { colspan: '3' }, outcome.error)]
-      : [element('td', {}, formatResult(outcome.result)), element('td', {}, `${milliseconds.format(median(outcome.times))} ms`), element('td', {}, String(outcome.times.length))];
+      ? [element('td', { colspan: '3', class: 'bench__error' }, outcome.error)]
+      : [
+        element('td', {}, formatResult(outcome.result)),
+        element('td', {}, `${milliseconds.format(median(outcome.times))} ms`),
+        element('td', {}, String(outcome.times.length)),
+      ];
     return element('tr', {}, element('th', { scope: 'row', title: spec.about }, spec.name), ...cells);
   }
 
   function choose() {
+    for (const [id, button] of tileButtons.entries()) {
+      const active = id === selectedID;
+      button.classList.toggle('bench__tile--active', active);
+      button.setAttribute('aria-checked', String(active));
+    }
     editor.value = current().source;
     results.replaceChildren();
     loaders.replaceChildren();
+    preview.replaceChildren();
     live.replaceChildren();
     status.textContent = '';
-    showMeasured();
   }
 
-  picker.addEventListener('change', choose);
-  reset.addEventListener('click', choose);
-  editor.addEventListener('input', showMeasured);
+  reset.addEventListener('click', () => {
+    if (!run.disabled) choose();
+  });
+
   run.addEventListener('click', async () => {
     const source = editor.value;
-    const times = Math.min(20, Math.max(1, Number(runs.value) || 5));
-    const chosen = engines.filter((spec) => !spec.extra || spec.id === extra.value);
     run.disabled = true;
+    for (const button of tileButtons.values()) button.disabled = true;
+    reset.disabled = true;
     results.replaceChildren();
+    preview.replaceChildren();
     live.replaceChildren();
 
-    const toLoad = chosen.filter((spec) => !made.has(spec.id));
+    const toLoad = engines.filter((spec) => !made.has(spec.id));
     loaders.replaceChildren();
     if (toLoad.length > 0) {
       const loaderRows = new Map();
@@ -419,64 +480,83 @@ export async function mount(root) {
         loaderRows.set(spec.id, loaderRow);
         loaders.append(loaderRow.node);
       }
-      status.textContent = toLoad.length === 1
-        ? `Loading ${toLoad[0].name}…`
-        : `Loading ${toLoad.length} engines…`;
+      status.textContent = `Loading ${toLoad.length} engines…`;
       await nextFrame();
       await Promise.allSettled(toLoad.map((spec) => loadEngine(spec, loaderRows.get(spec.id))));
     }
 
     const outcomes = [];
-    for (const spec of chosen) {
-      status.textContent = `Running in ${spec.name}…`;
+    let firstImage = null;
+    let imageAgreement = 0;
+
+    for (const spec of engines) {
+      status.textContent = `Running ${RUNS}× in ${spec.name}…`;
       await nextFrame();
       let outcome;
       try {
-        outcome = await (await loadEngine(spec)).run(source, { runs: times, deadline: DEADLINE });
+        outcome = await (await loadEngine(spec)).run(source, { runs: RUNS, deadline: DEADLINE });
       } catch (error) {
         outcome = { error: error.message };
       }
       outcomes.push({ spec, outcome });
       results.append(row(spec, outcome));
+
+      if (!outcome.error && isImageResult(outcome.result)) {
+        if (!firstImage) {
+          firstImage = { image: outcome.result, engine: spec.name, key: resultKey(outcome.result) };
+          imageAgreement = 1;
+        } else if (resultKey(outcome.result) === firstImage.key) {
+          imageAgreement += 1;
+        }
+        renderPreview(preview, firstImage.image, firstImage.engine, imageAgreement);
+      }
     }
 
     const done = outcomes.filter(({ outcome }) => !outcome.error);
-    const agree = done.length > 0 && done.every(({ outcome }) => formatResult(outcome.result) === formatResult(done[0].outcome.result));
+    const agree = done.length > 0 && done.every(({ outcome }) => resultKey(outcome.result) === resultKey(done[0].outcome.result));
     if (done.length >= 2) {
       const names = done.map(({ spec }) => spec.name);
       const medians = done.map(({ outcome }) => median(outcome.times));
       const label = edited() ? 'Edited program' : current().name;
       live.append(
-        element('p', { class: 'bench__counted-head' }, 'Measured right now in this browser: median warm call, shorter is better.'),
+        element('p', { class: 'bench__counted-head' }, `Measured right now in this browser (${RUNS} runs each): median warm call, shorter is better.`),
         legend(names),
         bars(names, medians, label));
     }
-    if (done.length < outcomes.length) {
-      status.textContent = 'An engine failed: its row says why.';
+
+    if (done.length === 0) {
+      status.textContent = 'Every engine failed: see each row for details.';
     } else if (!agree) {
       status.textContent = 'The engines returned different results.';
+    } else if (done.length < outcomes.length) {
+      const failed = outcomes.filter(({ outcome }) => outcome.error).map(({ spec }) => spec.name).join(', ');
+      status.textContent = `${done.length} of ${outcomes.length} engines agreed on the result (${failed} could not run this program).`;
     } else {
       const ts = done.find(({ spec }) => spec.id === 'tinyscript');
       const wasi = done.find(({ spec }) => spec.id === 'quickjs-wasi');
       if (ts && wasi) {
         const ratio = median(wasi.outcome.times) / median(ts.outcome.times);
-        status.textContent = `Every engine returned the same result. In WebAssembly here, tinyscript was ${(ratio >= 1 ? ratio : 1 / ratio).toFixed(1)}× ${ratio >= 1 ? 'faster' : 'slower'} than quickjs-wasi (medians).`;
+        status.textContent = `All ${done.length} engines returned the same result across ${RUNS} runs. tinyscript was ${(ratio >= 1 ? ratio : 1 / ratio).toFixed(1)}× ${ratio >= 1 ? 'faster' : 'slower'} than quickjs-wasi (medians).`;
       } else {
-        status.textContent = 'Every engine returned the same result.';
+        status.textContent = `All ${done.length} engines returned the same result across ${RUNS} runs.`;
       }
     }
+
     run.disabled = false;
+    for (const button of tileButtons.values()) button.disabled = false;
+    reset.disabled = false;
   });
 
   const bench = element('div', { class: 'bench' },
-    element('div', { class: 'bench__controls' }, picker, extra, element('label', { class: 'bench__runs-label' }, 'Runs ', runs), run, reset),
+    tiles,
+    element('div', { class: 'bench__controls' }, run, reset, note),
     editor,
     status,
     loaders,
+    preview,
     element('div', { class: 'table bench__results' }, element('div', { class: 'table__scroll' },
       element('table', {}, element('thead', {}, element('tr', {}, ...['Engine', 'Result', 'Median', 'Runs'].map((name) => element('th', { scope: 'col' }, name)))), results))),
-    live,
-    measured);
+    live);
   skeleton.replaceWith(bench);
   choose();
 }
