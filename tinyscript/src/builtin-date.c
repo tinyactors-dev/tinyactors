@@ -158,8 +158,7 @@ static void ta_date_put_clock(ta_date_text *text, const ta_date_fields *fields)
     ta_date_put_digits(text, fields->second, 2);
 }
 
-/* What a string form writes: which parts, of which time value. */
-enum { TA_DATE_PART_DATE = 1, TA_DATE_PART_TIME = 2, TA_DATE_PART_UTC = 4, TA_DATE_PART_ISO = 8 };
+/* What a string form writes: which parts (TA_DATE_PART_*), of which time value. */
 typedef struct { double time; unsigned parts; ta_tinyscript_time_zone zone; } ta_date_format;
 
 /* toString, toDateString, toTimeString, toUTCString and toISOString (21.4.4.41 and its helpers) of a
@@ -219,8 +218,7 @@ static ta_date_text ta_date_format_text(const ta_date_format *format)
     return text;
 }
 
-/* The string of a time value in a form, pushed; Invalid Date for NaN. */
-static bool ta_date_string(ta_tinyscript_executor *state, double time, unsigned parts)
+bool ta_date_string(ta_tinyscript_executor *state, double time, unsigned parts)
 {
     if (time != time) return ta_ascii_value(state, ta_text("Invalid Date"));
     ta_date_format format = {time, parts, ta_realm_time_zone(state)};

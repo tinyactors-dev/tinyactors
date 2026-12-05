@@ -764,4 +764,236 @@ zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
 ]
 ]]></stdout></command>
   </case>
+  <case id="console-inspect-kinds">
+    <description>console.log formats the built-in kinds as util.inspect does in Node (d-console-inspect): Map and Set with their size and entries, WeakMap and WeakSet, Date as its ISO text, RegExp, boxed primitives, promises and their state, typed arrays and ArrayBuffer, arguments objects, subclasses and Symbol.toStringTag read as data, depth and the hundred-entry limit. The expected text is Node 22's.</description>
+    <file name="kinds.js"><![CDATA[
+const order = { id: 7, total: 12.5 };
+console.log(new Map());
+console.log(new Map([["a", 1], ["b", { c: 2 }]]));
+console.log(new Set());
+console.log(new Set([1, "two", order]));
+console.log({ tags: new Set(["x"]), byID: new Map([[1, order]]) });
+console.log(new Map([[order, new Set([1, 2])]]));
+const m = new Map(); m.set("self", m); console.log(m);
+console.log(new Date(0));
+console.log({ placed: new Date(Date.UTC(2026, 11, 5, 9, 30)) });
+console.log(new Date(NaN));
+console.log(/ab+c/gi);
+console.log([/x/, /y\//m]);
+console.log(new Number(3), new String("ab"), new Boolean(false));
+console.log([new Number(-0), Object(1n), Object(Symbol("s"))]);
+console.log(Promise.resolve(1));
+console.log(Promise.resolve({ a: 1 }));
+console.log(new Promise(() => {}));
+const rejected = Promise.reject(new Error("no")); rejected.catch(() => {});
+console.log(Promise.reject(3).catch(() => {}) && 0);
+console.log(new Uint8Array(0));
+console.log(new Uint8Array([1, 2, 255]));
+console.log({ bytes: new Uint8Array(3) });
+console.log(new ArrayBuffer(4));
+(function () { console.log(arguments); })(1, "a");
+(function () { console.log(arguments); })();
+console.log({ [Symbol.toStringTag]: "Cart", items: 2 });
+class Ledger extends Map {}
+console.log(new Ledger([["k", 1]]));
+class Tags extends Set {}
+console.log(new Tags([1]));
+const pattern = /p/; pattern.extra = 1; console.log(pattern);
+const day = new Date(0); day.label = "epoch"; console.log(day);
+console.log(new WeakMap(), new WeakSet());
+console.log(new Map(Array.from({ length: 30 }, (_, i) => [i, i])));
+console.log(new Set(Array.from({ length: 120 }, (_, i) => i)));
+console.log([[new Map([[1, { deep: { deeper: 1 } }]])]]);
+function* steps() { yield 1; }
+console.log(steps());
+console.log([1, 2][Symbol.iterator]());
+const pruned = new Map([["a", 1], ["b", 2], ["c", 3]]); pruned.delete("b"); console.log(pruned);
+const s = new Set([0, 1, 2]); s.delete(0); console.log(s);
+console.log(new Map([[0, "zero"], [1, "one"]]));
+console.log(Object.create(null, { [Symbol.toStringTag]: { value: "Bare" } }));
+class Bytes extends Uint8Array {}
+console.log(new Bytes(2));
+console.log({ when: new Date(8.64e15), d: new Date(-1) });
+console.log([new Boolean(true), new String("it's")]);
+console.log(new Set([new Set([new Set([new Set([1])])])]));
+]]></file>
+    <command args="run --script kinds.js"><stdout><![CDATA[
+Map(0) {}
+Map(2) { 'a' => 1, 'b' => { c: 2 } }
+Set(0) {}
+Set(3) { 1, 'two', { id: 7, total: 12.5 } }
+{ tags: Set(1) { 'x' }, byID: Map(1) { 1 => { id: 7, total: 12.5 } } }
+Map(1) { { id: 7, total: 12.5 } => Set(2) { 1, 2 } }
+<ref *1> Map(1) { 'self' => [Circular *1] }
+1970-01-01T00:00:00.000Z
+{ placed: 2026-12-05T09:30:00.000Z }
+Invalid Date
+/ab+c/gi
+[ /x/, /y\//m ]
+[Number: 3] [String: 'ab'] [Boolean: false]
+[ [Number: -0], [BigInt: 1n], [Symbol: Symbol(s)] ]
+Promise { 1 }
+Promise { { a: 1 } }
+Promise { <pending> }
+0
+Uint8Array(0) []
+Uint8Array(3) [ 1, 2, 255 ]
+{ bytes: Uint8Array(3) [ 0, 0, 0 ] }
+ArrayBuffer { [Uint8Contents]: <00 00 00 00>, [byteLength]: 4 }
+[Arguments] { '0': 1, '1': 'a' }
+[Arguments] {}
+{ items: 2, [Symbol(Symbol.toStringTag)]: 'Cart' }
+Ledger(1) [Map] { 'k' => 1 }
+Tags(1) [Set] { 1 }
+/p/ { extra: 1 }
+1970-01-01T00:00:00.000Z { label: 'epoch' }
+WeakMap { <items unknown> } WeakSet { <items unknown> }
+Map(30) {
+  0 => 0,
+  1 => 1,
+  2 => 2,
+  3 => 3,
+  4 => 4,
+  5 => 5,
+  6 => 6,
+  7 => 7,
+  8 => 8,
+  9 => 9,
+  10 => 10,
+  11 => 11,
+  12 => 12,
+  13 => 13,
+  14 => 14,
+  15 => 15,
+  16 => 16,
+  17 => 17,
+  18 => 18,
+  19 => 19,
+  20 => 20,
+  21 => 21,
+  22 => 22,
+  23 => 23,
+  24 => 24,
+  25 => 25,
+  26 => 26,
+  27 => 27,
+  28 => 28,
+  29 => 29
+}
+Set(120) {
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  75,
+  76,
+  77,
+  78,
+  79,
+  80,
+  81,
+  82,
+  83,
+  84,
+  85,
+  86,
+  87,
+  88,
+  89,
+  90,
+  91,
+  92,
+  93,
+  94,
+  95,
+  96,
+  97,
+  98,
+  99,
+  ... 20 more items
+}
+[ [ Map(1) { 1 => [Object] } ] ]
+Object [Generator] {}
+Object [Array Iterator] {}
+Map(2) { 'a' => 1, 'c' => 3 }
+Set(2) { 1, 2 }
+Map(2) { 0 => 'zero', 1 => 'one' }
+[Object: null prototype] [Bare] {}
+Bytes(2) [Uint8Array] [ 0, 0 ]
+{ when: +275760-09-13T00:00:00.000Z, d: 1969-12-31T23:59:59.999Z }
+[ [Boolean: true], [String: "it's"] ]
+Set(1) { Set(1) { Set(1) { [Set] } } }
+]]></stdout></command>
+  </case>
 </cases>

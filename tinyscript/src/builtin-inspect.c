@@ -425,6 +425,9 @@ typedef struct {
     double length;
     uint32_t recurse;
     bool numbers; /* Left true when every element is a number or a bigint, with no hole. */
+    const ta_ordered_table *table; /* A Map's or a Set's entries. */
+    ta_binary64 value; /* The container itself: a promise, an ArrayBuffer. */
+    unsigned kind; /* Its kind (TA_INSPECT_*). */
 } ta_inspect_array;
 
 static bool ta_inspect_holes(ta_inspect *inspect, ta_inspect_entries *entries, double holes)
@@ -461,82 +464,184 @@ static bool ta_inspect_elements(ta_inspect *inspect, ta_inspect_entries *entries
         ta_inspect_ascii(inspect, left > 1 ? " more items" : " more item");
 }
 
-/* What a value's prototype chain says of it: its constructor's name ("Object" when none names
- * one), or a null prototype. */
-typedef struct {
-    ta_bytes name;
-    bool null_prototype;
-} ta_inspect_class;
+/* The kinds of value the formatter knows (formatRaw's branches); any other keeps its String() text. */
+enum {
+    TA_INSPECT_OTHER, TA_INSPECT_ARRAY, TA_INSPECT_OBJECT, TA_INSPECT_ARGUMENTS, TA_INSPECT_FUNCTION, TA_INSPECT_ERROR,
+    TA_INSPECT_REGEXP, TA_INSPECT_DATE, TA_INSPECT_BOXED, TA_INSPECT_MAP, TA_INSPECT_SET, TA_INSPECT_WEAK_MAP,
+    TA_INSPECT_WEAK_SET, TA_INSPECT_PROMISE, TA_INSPECT_TYPED, TA_INSPECT_BUFFER, TA_INSPECT_KINDS
+};
 
-static bool ta_inspect_class_of(ta_inspect *inspect, ta_binary64 value, ta_inspect_class *class)
+/* The name getPrefix falls back on (a null prototype's, the one a plain value's constructor has);
+ * a typed array's is its element type's. */
+static const char *const ta_inspect_fallbacks[TA_INSPECT_KINDS] = {
+    [TA_INSPECT_OTHER] = "Object", [TA_INSPECT_ARRAY] = "Array", [TA_INSPECT_OBJECT] = "Object",
+    [TA_INSPECT_ARGUMENTS] = "Object", [TA_INSPECT_FUNCTION] = "Function", [TA_INSPECT_ERROR] = "Error",
+    [TA_INSPECT_REGEXP] = "RegExp", [TA_INSPECT_DATE] = "Date", [TA_INSPECT_BOXED] = "Object", [TA_INSPECT_MAP] = "Map",
+    [TA_INSPECT_SET] = "Set", [TA_INSPECT_WEAK_MAP] = "WeakMap", [TA_INSPECT_WEAK_SET] = "WeakSet",
+    [TA_INSPECT_PROMISE] = "Promise", [TA_INSPECT_TYPED] = "Uint8Array", [TA_INSPECT_BUFFER] = "ArrayBuffer",
+};
+
+static unsigned ta_inspect_table_kind(uint8_t kind)
 {
-    ta_binary64 parent, constructor;
-    *class = (ta_inspect_class){{(const uint8_t *)"O\0b\0j\0e\0c\0t\0", 12}, false};
-    if (!ta_parent_of(inspect->state, value, &parent)) return false;
-    if (ta_tag_kind(parent.bits) == TA_NULL) {
-        class->null_prototype = true;
-        return true;
-    }
-    if (ta_inspect_lookup(inspect, (ta_inspect_field){parent, TA_FIELD_CONSTRUCTOR}, &constructor) && ta_inspect_callable(ta_tag_kind(constructor.bits))) {
-        ta_bytes found = ta_inspect_name(inspect, constructor);
-        if (found.length) class->name = found;
-    }
-    return true;
+    return kind == TA_MAP ? TA_INSPECT_MAP : kind == TA_SET ? TA_INSPECT_SET : kind == TA_WEAK_MAP ? TA_INSPECT_WEAK_MAP :
+        kind == TA_WEAK_SET ? TA_INSPECT_WEAK_SET : kind == TA_ITERATOR || kind == TA_WEAK_REF ? TA_INSPECT_OBJECT : TA_INSPECT_OTHER;
 }
-
-static bool ta_inspect_is(ta_bytes units, const char *ascii)
-{
-    return ta_equals_ascii(units, ta_text(ascii));
-}
-
-/* The prefix of a container whose constructor is not the plain one (getPrefix): "Order ",
- * "Array(3) ", "[Object: null prototype] ". */
-typedef struct {
-    const ta_inspect_class *class;
-    const char *fallback; /* The kind a null prototype names: Object, Array. */
-    double size; /* An array's length, -1 for none. */
-} ta_inspect_heading;
-
-static bool ta_inspect_prefix(ta_inspect *inspect, const ta_inspect_heading *heading)
-{
-    const ta_inspect_class *class = heading->class;
-    const char *fallback = heading->fallback;
-    double size = heading->size;
-    if (class->null_prototype) {
-        if (!ta_inspect_ascii(inspect, "[") || !ta_inspect_ascii(inspect, fallback)) return false;
-        if (size >= 0 && (!ta_inspect_ascii(inspect, "(") || !ta_inspect_decimal(inspect, (uint32_t)size) || !ta_inspect_ascii(inspect, ")")))
-            return false;
-        return ta_inspect_ascii(inspect, ": null prototype] ");
-    }
-    if (!ta_inspect_units(inspect, class->name)) return false;
-    if (size >= 0 && (!ta_inspect_ascii(inspect, "(") || !ta_inspect_decimal(inspect, (uint32_t)size) || !ta_inspect_ascii(inspect, ")")))
-        return false;
-    return ta_inspect_ascii(inspect, " ");
-}
-
-/* The kinds of container the formatter knows; any other object keeps its String() text. */
-enum { TA_INSPECT_OTHER, TA_INSPECT_ARRAY, TA_INSPECT_OBJECT, TA_INSPECT_FUNCTION, TA_INSPECT_ERROR };
 
 static unsigned ta_inspect_kind(const ta_inspect *inspect, ta_binary64 value)
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_ARRAY) return TA_INSPECT_ARRAY;
     if (ta_inspect_callable(kind)) return TA_INSPECT_FUNCTION;
-    if (kind != TA_RECORD) return TA_INSPECT_OTHER;
+    if (kind != TA_RECORD) return ta_inspect_table_kind(kind);
     const ta_object *object = ta_object_at(inspect->state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
     if (!object) return TA_INSPECT_OTHER;
     if (object->value.ordinary.error) return TA_INSPECT_ERROR;
-    if (object->value.ordinary.boxed || object->value.ordinary.brand != TA_BRAND_NONE || object->value.ordinary.raw_json ||
-        object->value.ordinary.record->indices) return TA_INSPECT_OTHER;
-    return TA_INSPECT_OBJECT;
+    if (object->value.ordinary.regexp) return TA_INSPECT_REGEXP;
+    switch (object->value.ordinary.brand) {
+        case TA_BRAND_ARGUMENTS: return TA_INSPECT_ARGUMENTS;
+        case TA_BRAND_DATE: return TA_INSPECT_DATE;
+        case TA_BRAND_PROMISE: return TA_INSPECT_PROMISE;
+        case TA_BRAND_UINT8ARRAY: return TA_INSPECT_TYPED;
+        case TA_BRAND_ARRAYBUFFER: return TA_INSPECT_BUFFER;
+        case TA_BRAND_COLLECTION: {
+            unsigned table = ta_inspect_table_kind(ta_tag_kind(ta_collection_value(inspect->state, value).bits));
+            return table == TA_INSPECT_OTHER ? TA_INSPECT_OBJECT : table;
+        }
+        case TA_BRAND_NONE: return object->value.ordinary.boxed ? TA_INSPECT_BOXED : TA_INSPECT_OBJECT;
+        default: return TA_INSPECT_OBJECT;
+    }
 }
 
-/* Whether a key is one the formatter lists: an enumerable own string or symbol key; an array's
- * indices are its elements. */
-static bool ta_inspect_listed(const ta_key *key, bool array)
+/* What a value's prototype chain says of it: its constructor's name ("Object" when none names
+ * one) or a null prototype, and its Symbol.toStringTag: a string found as data, not an own
+ * enumerable property (a getter's is not read, but a typed array's, which names its element type). */
+typedef struct {
+    ta_bytes name, tag;
+    const char *fallback;
+    unsigned kind; /* The value's kind (TA_INSPECT_*). */
+    bool null_prototype, typed;
+} ta_inspect_class;
+
+static bool ta_inspect_is(ta_bytes units, const char *ascii)
+{
+    return ta_equals_ascii(units, ta_text(ascii));
+}
+
+static bool ta_inspect_class_of(ta_inspect *inspect, ta_binary64 value, ta_inspect_class *class)
+{
+    ta_binary64 parent, constructor, tag;
+    if (!ta_parent_of(inspect->state, value, &parent)) return false;
+    class->null_prototype = ta_tag_kind(parent.bits) == TA_NULL;
+    bool record = ta_tag_kind(value.bits) == TA_RECORD;
+    if (!class->null_prototype && ta_inspect_lookup(inspect, (ta_inspect_field){parent, TA_FIELD_CONSTRUCTOR}, &constructor) &&
+        ta_inspect_callable(ta_tag_kind(constructor.bits))) {
+        ta_bytes found = ta_inspect_name(inspect, constructor);
+        if (found.length) class->name = found;
+    }
+    /* The chain is searched from the value when it is a record, else from its prototype. */
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    ta_accessor_descriptor accessor;
+    if (!class->typed && (record || !class->null_prototype) &&
+        ta_chain_lookup(inspect->state, (ta_key_query){record ? value : parent, &key}, &tag.bits) &&
+        !ta_accessor_pair(inspect->state, tag.bits, &accessor))
+        ta_inspect_text(inspect, tag, &class->tag);
+    return true;
+}
+
+/* Whether getPrefix shows the tag: one that is not the constructor's name (or, for a null
+ * prototype, the fallback's). */
+static bool ta_inspect_tagged(const ta_inspect_class *class)
+{
+    if (class->typed) return !class->null_prototype && !ta_inspect_is(class->name, class->fallback);
+    if (!class->tag.length) return false;
+    if (class->null_prototype) return !ta_inspect_is(class->tag, class->fallback);
+    if (class->tag.length != class->name.length) return true;
+    for (size_t i = 0; i < class->tag.length; ++i)
+        if (class->tag.data[i] != class->name.data[i]) return true;
+    return false;
+}
+
+static bool ta_inspect_tag(ta_inspect *inspect, const ta_inspect_class *class)
+{
+    return class->typed ? ta_inspect_ascii(inspect, class->fallback) : ta_inspect_units(inspect, class->tag);
+}
+
+/* The size a prefix shows: "(3)", none for a negative one. */
+static bool ta_inspect_size(ta_inspect *inspect, double size)
+{
+    return size < 0 || (ta_inspect_ascii(inspect, "(") && ta_inspect_decimal(inspect, (uint32_t)size) && ta_inspect_ascii(inspect, ")"));
+}
+
+/* getPrefix: "Order ", "Array(3) ", "Ledger(1) [Map] ", "[Object: null prototype] ". */
+static bool ta_inspect_prefix(ta_inspect *inspect, const ta_inspect_class *class, double size)
+{
+    bool tagged = ta_inspect_tagged(class);
+    if (class->null_prototype) {
+        if (!ta_inspect_ascii(inspect, "[") || !ta_inspect_ascii(inspect, class->fallback) || !ta_inspect_size(inspect, size) ||
+            !ta_inspect_ascii(inspect, ": null prototype] ")) return false;
+    } else if (!ta_inspect_units(inspect, class->name) || !ta_inspect_size(inspect, size) || !ta_inspect_ascii(inspect, " "))
+        return false;
+    return !tagged || (ta_inspect_ascii(inspect, "[") && ta_inspect_tag(inspect, class) && ta_inspect_ascii(inspect, "] "));
+}
+
+/* Whether a value of the kind shows its prefix: always for a collection, a promise, a typed array
+ * and an ArrayBuffer; for any other, when its constructor or its tag is not the plain one. */
+static bool ta_inspect_prefixed(unsigned kind, const ta_inspect_class *class)
+{
+    if (kind >= TA_INSPECT_MAP) return true;
+    return class->null_prototype || ta_inspect_tagged(class) || !ta_inspect_is(class->name, class->fallback);
+}
+
+/* A boxed primitive's text: [Number: 3], [String: 'ab'], [Number (Weight): 3] [Tag]. */
+static bool ta_inspect_boxed(ta_inspect *inspect, ta_binary64 value, const ta_inspect_class *class)
+{
+    const ta_record *record = ta_record_at(inspect->state, ta_unpack_scalar(value));
+    ta_binary64 primitive = ((const ta_boxed_record *)record)->primitive;
+    uint8_t kind = ta_tag_kind(primitive.bits);
+    const char *type = kind == TA_STRING ? "String" : kind == TA_BOOLEAN ? "Boolean" : kind == TA_BIGINT ? "BigInt" :
+        kind == TA_SYMBOL ? "Symbol" : "Number";
+    if (!ta_inspect_ascii(inspect, "[") || !ta_inspect_ascii(inspect, type)) return false;
+    if (class->null_prototype ? !ta_inspect_ascii(inspect, " (null prototype)") :
+        !ta_inspect_is(class->name, type) && (!ta_inspect_ascii(inspect, " (") || !ta_inspect_units(inspect, class->name) || !ta_inspect_ascii(inspect, ")")))
+        return false;
+    if (!ta_inspect_ascii(inspect, ": ") || !ta_inspect_primitive(inspect, primitive) || !ta_inspect_ascii(inspect, "]")) return false;
+    return !ta_inspect_tagged(class) || (ta_inspect_ascii(inspect, " [") && ta_inspect_units(inspect, class->tag) && ta_inspect_ascii(inspect, "]"));
+}
+
+/* The text before a container's brace that is its whole text when it has no entries: a function's,
+ * an error's, a boxed primitive's, a RegExp's /source/flags and a Date's ISO text, with the prefix
+ * of a subclass. */
+static bool ta_inspect_base(ta_inspect *inspect, ta_binary64 value, const ta_inspect_class *class)
+{
+    ta_tinyscript_executor *state = inspect->state;
+    unsigned kind = class->kind;
+    if (kind == TA_INSPECT_FUNCTION) return ta_inspect_function(inspect, value);
+    if (kind == TA_INSPECT_ERROR) return ta_inspect_error(inspect, value);
+    if (kind == TA_INSPECT_BOXED) return ta_inspect_boxed(inspect, value, class);
+    if (ta_inspect_prefixed(kind, class) && !ta_inspect_prefix(inspect, class, -1)) return false;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    ta_bytes units = {0};
+    if (kind == TA_INSPECT_REGEXP) {
+        uint32_t regexp = object->value.ordinary.regexp;
+        ta_binary64 source = {.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_SOURCE)};
+        ta_binary64 flags = {.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_FLAGS)};
+        if (!ta_inspect_ascii(inspect, "/") || (ta_inspect_text(inspect, source, &units) && !ta_inspect_units(inspect, units)) ||
+            !ta_inspect_ascii(inspect, "/")) return false;
+        return !ta_inspect_text(inspect, flags, &units) || ta_inspect_units(inspect, units);
+    }
+    double time = ((const ta_boxed_record *)object->value.ordinary.record)->primitive.number;
+    if (!ta_date_string(state, time, TA_DATE_PART_ISO)) return false;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_inspect_units(inspect, view.units);
+}
+
+/* Whether a key is one the formatter lists: an enumerable own string or symbol key; an array's,
+ * a typed array's and a boxed string's indices are its elements. */
+static bool ta_inspect_listed(const ta_key *key, bool indexed)
 {
     unsigned group = ta_own_group(key, TA_INTRINSIC_REFLECT_KEYS);
-    return group != TA_SKIP_KEY && !key->hidden && !(array && group == TA_INDEX_KEY);
+    return group != TA_SKIP_KEY && !key->hidden && !(indexed && group == TA_INDEX_KEY);
 }
 
 static uint32_t ta_inspect_mark(ta_inspect *inspect, uint64_t bits)
@@ -546,36 +651,129 @@ static uint32_t ta_inspect_mark(ta_inspect *inspect, uint64_t bits)
     return 0;
 }
 
+static bool ta_inspect_more(ta_inspect *inspect, ta_inspect_entries *entries, double left)
+{
+    return ta_inspect_entry(inspect, entries) && ta_inspect_ascii(inspect, "... ") && ta_inspect_decimal(inspect, (uint32_t)left) &&
+        ta_inspect_ascii(inspect, left > 1 ? " more items" : " more item");
+}
+/* formatMap and formatSet: the first hundred entries, k => v or v, then "... n more items". The
+ * slots are in insertion order; a deleted one has no key type. A dense table's keys are its
+ * slots' indices, 0 to size - 1, with no entries. */
+static bool ta_inspect_table(ta_inspect *inspect, ta_inspect_entries *entries, const ta_inspect_array *table_entries)
+{
+    const ta_ordered_table *table = table_entries->table;
+    uint32_t shown = 0, slots = table->dense ? table->size : table->used;
+    for (uint32_t slot = 0; slot < slots && shown < TA_INSPECT_ARRAY_MAX; ++slot) {
+        ta_binary64 key = ta_pack_value(TA_NUMBER, slot);
+        if (!table->dense) {
+            if (!table->entries[slot].key.type) continue;
+            key = ta_pack_value(table->entries[slot].key.type, table->entries[slot].key.value);
+        }
+        if (!ta_inspect_entry(inspect, entries) || !ta_inspect_member(inspect, key.bits, table_entries->recurse)) return false;
+        if (table->mapped && (!ta_inspect_ascii(inspect, " => ") || !ta_inspect_member(inspect, table->values[slot], table_entries->recurse)))
+            return false;
+        ++shown;
+    }
+    return shown == table->size || ta_inspect_more(inspect, entries, table->size - shown);
+}
+
+/* formatPromise: <pending>, the value, or <rejected> and the reason. */
+static bool ta_inspect_promise(ta_inspect *inspect, ta_inspect_entries *entries, const ta_inspect_array *promise)
+{
+    ta_promise_settlement settlement;
+    if (!ta_promise_settled_state(inspect->state, promise->value, &settlement)) return ta_runtime_error(inspect->state, TA_TINYSCRIPT_TRAP);
+    if (!ta_inspect_entry(inspect, entries)) return false;
+    if (!settlement.state) return ta_inspect_ascii(inspect, "<pending>");
+    return (settlement.state == 1 || ta_inspect_ascii(inspect, "<rejected> ")) && ta_inspect_member(inspect, settlement.result.bits, promise->recurse);
+}
+
+/* formatArrayBuffer: [Uint8Contents]: <00 ff ...> of its first hundred bytes, and [byteLength]. */
+static bool ta_inspect_buffer(ta_inspect *inspect, ta_inspect_entries *entries, ta_binary64 value)
+{
+    static const char hex[] = "0123456789abcdef";
+    const ta_object *object = ta_object_at(inspect->state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    const ta_buffer_box *box = (const ta_buffer_box *)object->value.ordinary.record;
+    const uint8_t *bytes = box->store ? ta_handle_slot(inspect->state, box->store)->value.string.storage->data : NULL;
+    uint32_t shown = box->length < TA_INSPECT_ARRAY_MAX ? box->length : TA_INSPECT_ARRAY_MAX;
+    if (!ta_inspect_entry(inspect, entries) || !ta_inspect_ascii(inspect, "[Uint8Contents]: <")) return false;
+    for (uint32_t i = 0; i < shown; ++i) {
+        char digits[3] = {hex[bytes[i] >> 4], hex[bytes[i] & 15], 0};
+        if ((i && !ta_inspect_ascii(inspect, " ")) || !ta_inspect_ascii(inspect, digits)) return false;
+    }
+    if (shown < box->length && (!ta_inspect_ascii(inspect, " ... ") || !ta_inspect_decimal(inspect, box->length - shown) ||
+        !ta_inspect_ascii(inspect, box->length - shown > 1 ? " more bytes" : " more byte"))) return false;
+    return ta_inspect_ascii(inspect, ">") && ta_inspect_entry(inspect, entries) && ta_inspect_ascii(inspect, "[byteLength]: ") &&
+        ta_inspect_decimal(inspect, box->length);
+}
+
+/* The entries a kind lists before its properties. */
+static bool ta_inspect_inner(ta_inspect *inspect, ta_inspect_entries *entries, ta_inspect_array *inner)
+{
+    switch (inner->kind) {
+        case TA_INSPECT_ARRAY: case TA_INSPECT_TYPED: return ta_inspect_elements(inspect, entries, inner);
+        case TA_INSPECT_MAP: case TA_INSPECT_SET: return ta_inspect_table(inspect, entries, inner);
+        case TA_INSPECT_WEAK_MAP: case TA_INSPECT_WEAK_SET:
+            return ta_inspect_entry(inspect, entries) && ta_inspect_ascii(inspect, "<items unknown>");
+        case TA_INSPECT_PROMISE: return ta_inspect_promise(inspect, entries, inner);
+        case TA_INSPECT_BUFFER: return ta_inspect_buffer(inspect, entries, inner->value);
+        default: return true;
+    }
+}
+
+/* Whether a kind's text is a base before any brace (formatRaw's base). */
+static bool ta_inspect_has_base(unsigned kind)
+{
+    return kind == TA_INSPECT_FUNCTION || kind == TA_INSPECT_ERROR || kind == TA_INSPECT_REGEXP || kind == TA_INSPECT_DATE ||
+        kind == TA_INSPECT_BOXED;
+}
+
 /* formatRaw: a container's entries, then the text around them; past depth 2 its name alone. */
 static bool ta_inspect_container(ta_inspect *inspect, ta_binary64 value, uint32_t recurse)
 {
     ta_tinyscript_executor *state = inspect->state;
     unsigned kind = ta_inspect_kind(inspect, value);
     if (kind == TA_INSPECT_OTHER) return ta_inspect_primitive(inspect, value);
-    ta_inspect_class class;
-    if (!ta_inspect_class_of(inspect, value, &class)) return false;
     ta_own_source own = {0};
     ta_property_order order;
     if (!ta_own_source_for(state, value, &own)) return ta_inspect_primitive(inspect, value);
     if (!ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_REFLECT_KEYS}, &order)) return false;
-    bool array = kind == TA_INSPECT_ARRAY;
+    bool typed = kind == TA_INSPECT_TYPED, brackets = kind == TA_INSPECT_ARRAY || typed;
+    ta_inspect_class class = {.name = {(const uint8_t *)"O\0b\0j\0e\0c\0t\0", 12}, .fallback = ta_inspect_fallbacks[kind], .kind = kind, .typed = typed};
+    if (typed) class.fallback = ta_typedarray_name(ta_record_at(state, ta_unpack_scalar(value)));
+    if (!ta_inspect_class_of(inspect, value, &class)) return false;
+    bool indexed = brackets || kind == TA_INSPECT_BOXED;
+    ta_key tag_key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     uint32_t keys = 0;
     for (uint32_t i = 0; i < order.count; ++i) {
         ta_map_pair pair = ta_ordered_own_slot(&own, &order, i);
-        if (ta_inspect_listed(&pair.key, array)) ++keys;
+        if (!ta_inspect_listed(&pair.key, indexed)) continue;
+        ++keys;
+        if (pair.key.type == TA_SYMBOL && pair.key.value == tag_key.value) class.tag = (ta_bytes){0};
     }
-    double length = array ? ta_array_at(state, ta_unpack_scalar(value))->length : 0;
-    bool plain = class.null_prototype ? false : ta_inspect_is(class.name, array ? "Array" : "Object");
-    /* What is written when there is nothing inside. */
-    if (keys == 0 && length == 0) {
-        if (kind == TA_INSPECT_FUNCTION) return ta_inspect_function(inspect, value);
-        if (kind == TA_INSPECT_ERROR) return ta_inspect_error(inspect, value);
-        if (!plain && !ta_inspect_prefix(inspect, &(ta_inspect_heading){&class, array ? "Array" : "Object", array ? 0 : -1})) return false;
-        return ta_inspect_ascii(inspect, array ? "[]" : "{}");
+    ta_inspect_array inner = {.own = &own, .order = &order, .recurse = recurse + 1, .numbers = brackets, .value = value, .kind = kind};
+    double size = -1;
+    if (kind == TA_INSPECT_ARRAY) inner.length = size = ta_array_at(state, ta_unpack_scalar(value))->length;
+    else if (typed) inner.length = size = own.indices;
+    else if (kind >= TA_INSPECT_MAP && kind <= TA_INSPECT_WEAK_SET) {
+        ta_binary64 collection = ta_collection_value(state, value);
+        inner.table = ta_table_at(state, ta_unpack_scalar(collection), ta_tag_kind(collection.bits));
+        if (!inner.table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (kind <= TA_INSPECT_SET) size = inner.table->size;
+    }
+    bool prefixed = ta_inspect_prefixed(kind, &class);
+    /* What is written when there is nothing inside, or past the depth. */
+    if (keys == 0 && (ta_inspect_has_base(kind) || size == 0 || kind == TA_INSPECT_OBJECT || kind == TA_INSPECT_ARGUMENTS)) {
+        if (ta_inspect_has_base(kind)) return ta_inspect_base(inspect, value, &class);
+        if (kind == TA_INSPECT_ARGUMENTS) return ta_inspect_ascii(inspect, "[Arguments] {}");
+        if (prefixed && !ta_inspect_prefix(inspect, &class, kind == TA_INSPECT_OBJECT ? -1 : size)) return false;
+        return ta_inspect_ascii(inspect, brackets ? "[]" : "{}");
     }
     if (recurse > TA_INSPECT_DEPTH) {
-        if (class.null_prototype) return ta_inspect_ascii(inspect, array ? "[Array: null prototype]" : "[Object: null prototype]");
-        return ta_inspect_ascii(inspect, "[") && ta_inspect_units(inspect, class.name) && ta_inspect_ascii(inspect, "]");
+        if (kind == TA_INSPECT_REGEXP || kind == TA_INSPECT_DATE) return ta_inspect_base(inspect, value, &class);
+        if (class.null_prototype) return ta_inspect_ascii(inspect, brackets ? "[Array: null prototype]" : "[Object: null prototype]");
+        return ta_inspect_ascii(inspect, "[") && ta_inspect_units(inspect, class.name) &&
+            (!ta_inspect_tagged(&class) || (ta_inspect_ascii(inspect, " [") && ta_inspect_tag(inspect, &class) && ta_inspect_ascii(inspect, "]"))) &&
+            ta_inspect_ascii(inspect, "]");
     }
     if (inspect->ancestor_count == TA_INSPECT_ANCESTORS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     inspect->ancestors[inspect->ancestor_count++] = value.bits;
@@ -583,12 +781,11 @@ static bool ta_inspect_container(ta_inspect *inspect, ta_binary64 value, uint32_
     uint32_t capacity = keys + TA_INSPECT_ARRAY_MAX + 3;
     ta_inspect_entries entries = {ta_allocate(ta_heap_arena(state), (size_t)capacity * sizeof(size_t), _Alignof(size_t)), 0, capacity};
     if (!entries.offsets) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_inspect_array elements = {&own, &order, length, recurse, array};
-    if (array && !ta_inspect_elements(inspect, &entries, &elements)) return false;
-    bool numbers = elements.numbers;
+    if (!ta_inspect_inner(inspect, &entries, &inner)) return false;
+    bool numbers = inner.numbers;
     for (uint32_t i = 0; i < order.count; ++i) {
         ta_map_pair pair = ta_ordered_own_slot(&own, &order, i);
-        if (!ta_inspect_listed(&pair.key, array)) continue;
+        if (!ta_inspect_listed(&pair.key, indexed)) continue;
         numbers = false;
         if (!ta_inspect_entry(inspect, &entries) || !ta_inspect_key(inspect, &pair.key) || !ta_inspect_ascii(inspect, ": ") ||
             !ta_inspect_member(inspect, pair.value, recurse)) return false;
@@ -596,19 +793,18 @@ static bool ta_inspect_container(ta_inspect *inspect, ta_binary64 value, uint32_
     entries.offsets[entries.count] = inspect->out.text.length;
     --inspect->ancestor_count;
     /* The text before the opening brace: the <ref *n> mark of an object referred to inside it,
-     * then a function's or an error's own text. */
-    ta_inspect_layout layout = {.base = inspect->out.text.length, .closing = array ? "]" : "}", .array = array,
+     * then the kind's base. */
+    ta_inspect_layout layout = {.base = inspect->out.text.length, .closing = brackets ? "]" : "}", .array = brackets,
         .numbers = numbers, .recurse = recurse};
     uint32_t mark = ta_inspect_mark(inspect, value.bits);
     if (mark && (!ta_inspect_ascii(inspect, "<ref *") || !ta_inspect_decimal(inspect, mark) || !ta_inspect_ascii(inspect, ">"))) return false;
-    if (kind == TA_INSPECT_FUNCTION || kind == TA_INSPECT_ERROR) {
-        if (mark && !ta_inspect_ascii(inspect, " ")) return false;
-        if (!(kind == TA_INSPECT_FUNCTION ? ta_inspect_function(inspect, value) : ta_inspect_error(inspect, value))) return false;
-    }
+    if (ta_inspect_has_base(kind) && ((mark && !ta_inspect_ascii(inspect, " ")) || !ta_inspect_base(inspect, value, &class)))
+        return false;
     layout.opening = inspect->out.text.length;
-    if (kind != TA_INSPECT_FUNCTION && kind != TA_INSPECT_ERROR && !plain &&
-        !ta_inspect_prefix(inspect, &(ta_inspect_heading){&class, array ? "Array" : "Object", array ? length : -1})) return false;
-    if (!ta_inspect_ascii(inspect, array ? "[" : "{")) return false;
+    if (kind == TA_INSPECT_ARGUMENTS ? !ta_inspect_ascii(inspect, "[Arguments] ") :
+        !ta_inspect_has_base(kind) && prefixed && !ta_inspect_prefix(inspect, &class, kind == TA_INSPECT_OBJECT ? -1 : size))
+        return false;
+    if (!ta_inspect_ascii(inspect, brackets ? "[" : "{")) return false;
     layout.end = inspect->out.text.length;
     return ta_inspect_compose(inspect, &entries, &layout);
 }

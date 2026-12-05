@@ -901,6 +901,11 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 /* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object, or
  * Date()'s string. */
 enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT };
+/* What a string form of a time value writes: which parts. */
+enum { TA_DATE_PART_DATE = 1, TA_DATE_PART_TIME = 2, TA_DATE_PART_UTC = 4, TA_DATE_PART_ISO = 8 };
+/* The string of a time value in a form (toString, toDateString, toTimeString, toUTCString or
+ * toISOString), pushed; Invalid Date for NaN. */
+bool ta_date_string(ta_tinyscript_executor *state, double time, unsigned parts);
 bool ta_date_prototype(ta_tinyscript_executor *state);
 bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
 /* A Date native's call: its id, its receiver, its arguments. */
