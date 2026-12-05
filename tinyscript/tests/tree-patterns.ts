@@ -30,5 +30,8 @@ export function main() {
     let thrown = 0;
     const bad = { [Symbol.iterator]() { return { next() { return {value: undefined, done: false}; }, return() { thrown++; return {}; } }; } };
     try { boom(bad); } catch (e) { if (e !== 3 || thrown !== 1) return 12; }
+    let opened = 0;
+    const broken = { [Symbol.iterator]() { return { get next() { throw 4; }, return() { opened++; return {}; } }; } };
+    try { first(broken); return 13; } catch (e) { if (e !== 4 || opened !== 0) return 14; }
     return 0;
 }
