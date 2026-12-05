@@ -232,6 +232,9 @@ param 42
 caught no
 total 6
 awaited 6'
+test "$("$binary" run tests/escaped-names.js)" = 'ReferenceError async is not defined
+undefined function Infinity
+3 3'
 test "$("$binary" run tests/function-tags.js)" = '[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]'
 test "$("$binary" run tests/async-generator-ticks.js)" = 'tick 1,drained true,closed true,tick 2,refunded refund,settled settled,tick 3'
 test "$("$binary" run tests/async-generator-methods.js)" = 'inbox closed

@@ -16166,10 +16166,6 @@ language/identifiers/start-unicode-11.0.0-class-escaped.js
 language/identifiers/start-unicode-11.0.0-class.js
 language/identifiers/start-unicode-11.0.0-escaped.js
 language/identifiers/start-unicode-11.0.0.js
-language/identifiers/start-unicode-12.0.0-class-escaped.js
-language/identifiers/start-unicode-12.0.0-class.js
-language/identifiers/start-unicode-12.0.0-escaped.js
-language/identifiers/start-unicode-12.0.0.js
 language/identifiers/start-unicode-13.0.0-class-escaped.js
 language/identifiers/start-unicode-13.0.0-class.js
 language/identifiers/start-unicode-13.0.0-escaped.js

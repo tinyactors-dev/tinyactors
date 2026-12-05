@@ -375,6 +375,15 @@ static uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinypa
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){thrown, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}, 2}});
 }
 
+/* A name no declaration of the program binds: undefined, NaN or Infinity, a top-level function or
+ * module name (0, read elsewhere), else a global. */
+typedef struct {
+    ta_bytes text;
+    uint32_t site;
+} ta_tree_unbound;
+
+static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_unbound *name);
+
 /* What the identifier at node reads: a local, a module's binding or a global; 0 for what the token
  * compiler reads (a function as a value, a captured binding, a name in its temporal dead zone). */
 static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -422,8 +431,33 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
         const ta_module_binding *module = ta_module_name(lowering->program, lowering->place->source_index, entry->name);
         return module ? ta_tree_module_read(ir, module, site) : 0;
     }
-    /* An escaped identifier is not lowered yet: the text is not the name. */
-    for (size_t i = 0; i < text.length; ++i) if (text.data[i] == '\\') return 0;
+    /* An escaped identifier (\u0061sync) is its name's code points, decoded in the scratch arena; a
+     * name beyond ASCII is not read yet. */
+    for (size_t i = 0; i < text.length; ++i) {
+        if (text.data[i] != '\\') continue;
+        ta_arena *scratch = lowering->program->scratch;
+        size_t used = scratch->used;
+        ta_buffer units = {ta_allocate(scratch, text.length * 2, 1), text.length * 2, 0};
+        uint8_t *ascii = ta_allocate(scratch, text.length, 1);
+        bool decoded = units.data != NULL && ascii != NULL && ta_identifier_string(text, &units);
+        size_t length = units.length / 2;
+        for (size_t unit = 0; decoded && unit < length; ++unit) {
+            uint32_t code = (uint32_t)units.data[2 * unit] | (uint32_t)units.data[2 * unit + 1] << 8;
+            decoded = code < 0x80;
+            ascii[unit] = (uint8_t)code;
+        }
+        uint32_t value = decoded ? ta_tree_unbound_value(lowering, &(ta_tree_unbound){{ascii, length}, site}) : 0;
+        scratch->used = used;
+        return value;
+    }
+    return ta_tree_unbound_value(lowering, &(ta_tree_unbound){text, site});
+}
+
+static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_unbound *name)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_bytes text = name->text;
+    uint32_t site = name->site;
     if (ta_equal(text, ta_text("undefined")))
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ta_equal(text, ta_text("NaN"))) return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ta_binary64_nan()});
