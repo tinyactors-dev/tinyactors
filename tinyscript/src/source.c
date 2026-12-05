@@ -2,10 +2,47 @@
 #include "number.h"
 #include "unicode.inc"
 #include "tinyparse.h"
+#include "grammar-symbols.h"
+#include "grammar-tables.inc"
 tinyparse_result javascript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result typescript_run(tinyparse_parser *parser);
+
+/* A tree and the tables of the grammar that parsed it. A node's kind and
+ * field are the grammar's ids; the tables (tools/grammar-symbols.xq) give
+ * them as ta_grammar_symbol and ta_grammar_field, the same constant for a
+ * name both grammars have. tinyparse_tree_symbol_name is for diagnostics. */
+typedef struct {
+    const tinyparse_tree *tree;
+    const ta_grammar_table *grammar;
+} ta_syntax;
+
+/* A node of a tree: a cursor's storage, copied freely, and its tree's tables. */
+typedef struct {
+    const ta_syntax *syntax;
+    tinyparse_tree_cursor_storage storage;
+} ta_syntax_node;
+
+static ta_grammar_symbol ta_symbol(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
+{
+    uint32_t id = tinyparse_tree_cursor_kind(cursor).id;
+    return id < syntax->grammar->count ? (ta_grammar_symbol)syntax->grammar->symbols[id] : TA_GRAMMAR_NO_SYMBOL;
+}
+
+/* The field the node under the cursor holds in its parent. */
+static ta_grammar_field ta_field(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
+{
+    uint32_t id = tinyparse_tree_cursor_field(cursor).id;
+    return id < syntax->grammar->count ? (ta_grammar_field)syntax->grammar->fields[id] : TA_GRAMMAR_NO_FIELD;
+}
+
+/* Move to the node's first child under a field; false, unmoved, when it has none. */
+static bool ta_goto_field(const ta_syntax *syntax, tinyparse_tree_cursor *cursor, ta_grammar_field field)
+{
+    uint32_t id = syntax->grammar->field_ids[field];
+    return id != UINT32_MAX && tinyparse_tree_cursor_goto_first_child_by_field_id(cursor, (tinyparse_symbol){id});
+}
 
 enum { TA_ID_START = 0x80, TA_ID_CONTINUE = 0x81, TA_OTHER = 0x82, TA_SPACE = 0x83 };
 
@@ -87,10 +124,10 @@ static tinyparse_result ta_push_source(tinyparse_parser *parser, ta_bytes text, 
     return status;
 }
 
-static bool ta_name_terminal(ta_bytes name)
+static bool ta_name_terminal(ta_grammar_symbol symbol)
 {
-    return ta_equal(name, ta_text("identifier")) || ta_equal(name, ta_text("identifier_name")) ||
-           ta_equal(name, ta_text("private_property_identifier"));
+    return symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_identifier_name ||
+           symbol == TA_GRAMMAR_private_property_identifier;
 }
 
 /* Bound only the reserved-word comparison. An identifier itself can be long. */
@@ -127,21 +164,20 @@ static bool ta_contains_escape(ta_bytes raw)
     return false;
 }
 
-static uint32_t ta_invalid_escape(const tinyparse_tree *tree, ta_bytes source, bool expression)
+static uint32_t ta_invalid_escape(const ta_syntax *syntax, ta_bytes source, bool expression)
 {
     tinyparse_tree_cursor_storage storage;
-    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
     tinyparse_tree_cursor *cur = (tinyparse_tree_cursor *)&storage;
     for (;;) {
         if (!tinyparse_tree_cursor_goto_first_child(cur)) {
-            tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
-            ta_bytes name = {symbol.pointer, symbol.length};
-            if (ta_name_terminal(name)) {
+            ta_grammar_symbol symbol = ta_symbol(syntax, cur);
+            if (ta_name_terminal(symbol)) {
                 uint32_t start = tinyparse_tree_cursor_start_byte(cur) - (expression ? 1u : 0u);
                 uint32_t end = tinyparse_tree_cursor_end_byte(cur) - (expression ? 1u : 0u);
                 if (start > end || end > source.length) return 0;
                 ta_bytes raw = {source.data + start, end - start};
-                if (ta_contains_escape(raw) && !ta_valid_escaped_name(raw, ta_equal(name, ta_text("identifier"))))
+                if (ta_contains_escape(raw) && !ta_valid_escaped_name(raw, symbol == TA_GRAMMAR_identifier))
                     return start;
             }
             while (!tinyparse_tree_cursor_goto_next_sibling(cur))
@@ -173,22 +209,22 @@ static bool ta_decode_names(ta_compilation *compilation, ta_tokens *tokens)
     return true;
 }
 
-static uint32_t ta_token_kind(ta_bytes name, ta_bytes text)
+static uint32_t ta_token_kind(ta_grammar_symbol symbol, ta_bytes text)
 {
-    if (ta_equal(name, ta_text("number"))) return TA_LITERAL_NUMBER;
-    if (ta_equal(name, ta_text("string"))) return TA_LITERAL_STRING;
-    if (ta_equal(name, ta_text("regex"))) return TA_LITERAL_REGEX;
+    if (symbol == TA_GRAMMAR_number) return TA_LITERAL_NUMBER;
+    if (symbol == TA_GRAMMAR_string) return TA_LITERAL_STRING;
+    if (symbol == TA_GRAMMAR_regex) return TA_LITERAL_REGEX;
     uint8_t head = text.data[0];
     if ((head >= 'a' && head <= 'z') || (head >= 'A' && head <= 'Z') ||
         head == '_' || head == '$' || head >= 0x80) return TA_WORD;
     return TA_PUNCTUATION;
 }
 
-static bool ta_trivia(ta_bytes name)
+static bool ta_trivia(ta_grammar_symbol symbol)
 {
-    return ta_equal(name, ta_text("Space")) || ta_equal(name, ta_text("line_comment")) ||
-        ta_equal(name, ta_text("block_comment")) || ta_equal(name, ta_text("html_comment")) ||
-        ta_equal(name, ta_text("hash_bang"));
+    return symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment ||
+        symbol == TA_GRAMMAR_block_comment || symbol == TA_GRAMMAR_html_comment ||
+        symbol == TA_GRAMMAR_hash_bang;
 }
 
 typedef struct {
@@ -204,11 +240,9 @@ struct ta_tinyscript_compiler {
     tinyparse_grammar *typescript;
 };
 
-static bool ta_parent_is(tinyparse_tree_cursor *cursor, const tinyparse_tree *tree, const char *name)
+static bool ta_parent_is(tinyparse_tree_cursor *cursor, const ta_syntax *syntax, ta_grammar_symbol symbol)
 {
-    if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
-    tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
-    return ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text(name));
+    return tinyparse_tree_cursor_goto_parent(cursor) && ta_symbol(syntax, cursor) == symbol;
 }
 
 typedef struct { uint32_t end, skip_start, skip_end; uint8_t lexical; bool function_var; } ta_pattern_names;
@@ -219,34 +253,32 @@ static bool ta_pattern_skips(const ta_pattern_names *pattern, uint32_t start)
 }
 
 /* A function or class in a pattern's default has names of its own. */
-static bool ta_nested_scope(ta_bytes name)
+static bool ta_nested_scope(ta_grammar_symbol symbol)
 {
-    return ta_equal(name, ta_text("arrow_function")) || ta_equal(name, ta_text("function_expression")) ||
-           ta_equal(name, ta_text("function_declaration")) || ta_equal(name, ta_text("class_expression")) ||
-           ta_equal(name, ta_text("method_definition"));
+    return symbol == TA_GRAMMAR_arrow_function || symbol == TA_GRAMMAR_function_expression ||
+           symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_class_expression ||
+           symbol == TA_GRAMMAR_method_definition;
 }
 
 /* The declarator or for-in/of binding target under the cursor binds a
  * pattern: record the bytes its names lie in. */
-static uint32_t ta_pattern_end(const tinyparse_tree *tree, tinyparse_tree_cursor_storage storage)
+static uint32_t ta_pattern_end(ta_syntax_node node)
 {
-    tinyparse_tree_cursor *target = (tinyparse_tree_cursor *)&storage;
-    tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(target));
-    if (!ta_equal((ta_bytes){symbol.pointer, symbol.length}, ta_text("binding_target")) &&
-        !tinyparse_tree_cursor_goto_first_child_by_field(target, (tinyparse_string){(const uint8_t *)"name", 4})) return 0;
+    tinyparse_tree_cursor *target = (tinyparse_tree_cursor *)&node.storage;
+    if (ta_symbol(node.syntax, target) != TA_GRAMMAR_binding_target &&
+        !ta_goto_field(node.syntax, target, TA_GRAMMAR_FIELD_name)) return 0;
     if (!tinyparse_tree_cursor_goto_first_child(target)) return 0;
-    symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(target));
-    ta_bytes shape = {symbol.pointer, symbol.length};
-    if (!ta_equal(shape, ta_text("array_pattern")) && !ta_equal(shape, ta_text("object_pattern"))) return 0;
+    ta_grammar_symbol shape = ta_symbol(node.syntax, target);
+    if (shape != TA_GRAMMAR_array_pattern && shape != TA_GRAMMAR_object_pattern) return 0;
     return tinyparse_tree_cursor_end_byte(target);
 }
 
 /* An identifier a pattern binds: a binding target's, or a shorthand property's. */
-static bool ta_pattern_name(tinyparse_tree_cursor_storage storage, const tinyparse_tree *tree)
+static bool ta_pattern_name(ta_syntax_node node)
 {
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    tinyparse_string field = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_field(cursor));
-    return ta_equal((ta_bytes){field.pointer, field.length}, ta_text("shorthand")) || ta_parent_is(cursor, tree, "binding_target");
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node.storage;
+    return ta_field(node.syntax, cursor) == TA_GRAMMAR_FIELD_shorthand ||
+        ta_parent_is(cursor, node.syntax, TA_GRAMMAR_binding_target);
 }
 
 /* Generic declarations are indexed by the lexical extent of the function
@@ -321,39 +353,34 @@ static bool ta_typescript_source(const ta_tinyscript_source *source)
 
 /* Use the owning syntax node to distinguish named evaluation from an
  * anonymous function nested in a conditional, comma expression or call. */
-static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const tinyparse_tree *tree,
-                                 const ta_tokens *tokens, bool method)
+static uint32_t ta_inferred_name(ta_syntax_node node, const ta_tokens *tokens, bool method)
 {
-    tinyparse_tree_cursor *cur = (tinyparse_tree_cursor *)&storage;
-    const char *key;
+    const ta_syntax *syntax = node.syntax;
+    tinyparse_tree_cursor *cur = (tinyparse_tree_cursor *)&node.storage;
+    ta_grammar_field key;
     if (method) {
         /* The caller stands on the formal parameters. Method names precede
          * these, including computed names evaluated in the enclosing scope. */
-        while (tinyparse_tree_cursor_goto_previous_sibling(cur)) {
-            tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
-            if (!ta_trivia((ta_bytes){kind.pointer, kind.length})) break;
-        }
-        key = "name";
+        while (tinyparse_tree_cursor_goto_previous_sibling(cur))
+            if (!ta_trivia(ta_symbol(syntax, cur))) break;
+        key = TA_GRAMMAR_FIELD_name;
     } else for (;;) {
-        tinyparse_string field = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_field(cur));
-        ta_bytes role = {field.pointer, field.length};
+        ta_grammar_field role = ta_field(syntax, cur);
         if (!tinyparse_tree_cursor_goto_parent(cur)) return 0;
-        tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cur));
-        ta_bytes owner = {kind.pointer, kind.length};
-        if (ta_equal(owner, ta_text("parenthesized_expression"))) continue;
-        if (ta_equal(owner, ta_text("variable_declarator")) && ta_equal(role, ta_text("value"))) key = "name";
-        else if (ta_equal(owner, ta_text("pair")) && ta_equal(role, ta_text("value"))) key = "key";
-        else if (ta_equal(owner, ta_text("field_definition")) && ta_equal(role, ta_text("value"))) key = "property";
-        else if (ta_equal(owner, ta_text("assignment_expression")) && ta_equal(role, ta_text("right"))) key = "left";
-        else if (ta_equal(owner, ta_text("pattern_property")) && ta_equal(role, ta_text("value"))) key = "shorthand";
+        ta_grammar_symbol owner = ta_symbol(syntax, cur);
+        if (owner == TA_GRAMMAR_parenthesized_expression) continue;
+        if (owner == TA_GRAMMAR_variable_declarator && role == TA_GRAMMAR_FIELD_value) key = TA_GRAMMAR_FIELD_name;
+        else if (owner == TA_GRAMMAR_pair && role == TA_GRAMMAR_FIELD_value) key = TA_GRAMMAR_FIELD_key;
+        else if (owner == TA_GRAMMAR_field_definition && role == TA_GRAMMAR_FIELD_value) key = TA_GRAMMAR_FIELD_property;
+        else if (owner == TA_GRAMMAR_assignment_expression && role == TA_GRAMMAR_FIELD_right) key = TA_GRAMMAR_FIELD_left;
+        else if (owner == TA_GRAMMAR_pattern_property && role == TA_GRAMMAR_FIELD_value) key = TA_GRAMMAR_FIELD_shorthand;
         /* A pattern element's or parameter's default names it after its binding target. */
-        else if ((ta_equal(owner, ta_text("pattern_element")) || ta_equal(owner, ta_text("formal_parameter"))) &&
-                 ta_equal(role, ta_text("value"))) key = "";
+        else if ((owner == TA_GRAMMAR_pattern_element || owner == TA_GRAMMAR_formal_parameter) &&
+                 role == TA_GRAMMAR_FIELD_value) key = TA_GRAMMAR_NO_FIELD;
         else return 0;
         break;
     }
-    ta_bytes field = ta_text(key);
-    if (field.length ? !tinyparse_tree_cursor_goto_first_child_by_field(cur, (tinyparse_string){field.data, (uint32_t)field.length}) :
+    if (key != TA_GRAMMAR_NO_FIELD ? !ta_goto_field(syntax, cur, key) :
         !tinyparse_tree_cursor_goto_first_child(cur)) return 0;
     uint32_t begin = tinyparse_tree_cursor_start_byte(cur), end = tinyparse_tree_cursor_end_byte(cur);
     uint32_t lo = 0, hi = tokens->count;
@@ -364,7 +391,7 @@ static uint32_t ta_inferred_name(tinyparse_tree_cursor_storage storage, const ti
     }
     if (lo == tokens->count) return 0;
     const ta_token *token = tokens->tokens + lo;
-    if (method || ta_equal(field, ta_text("key")) || ta_equal(field, ta_text("property"))) {
+    if (method || key == TA_GRAMMAR_FIELD_key || key == TA_GRAMMAR_FIELD_property) {
         if (ta_equal(token->text, ta_text("[")) || token->kind == TA_LITERAL_NUMBER) return UINT32_MAX;
     }
     return token->source_end == end && (token->kind == TA_WORD || token->kind == TA_LITERAL_STRING) ? lo + 1 : 0;
@@ -374,12 +401,12 @@ static bool ta_scan_one(ta_scan_operation operation)
 {
     ta_compilation *compilation = operation.compilation;
     ta_tokens *output = operation.output;
-    const tinyparse_tree *tree = tinyparse_parser_tree(operation.parser);
+    bool typescript = ta_typescript_source(&compilation->sources[operation.index]);
+    const ta_syntax syntax = {tinyparse_parser_tree(operation.parser), typescript ? &ta_typescript_grammar : &ta_javascript_grammar};
     tinyparse_tree_cursor_storage storage;
-    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor_init(&storage, syntax.tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     const ta_bytes text = compilation->sources[operation.index].text;
-    bool typescript = ta_typescript_source(&compilation->sources[operation.index]);
     output->tokens = ta_allocate(&compilation->arena, 0, _Alignof(ta_token));
     if (output->tokens == NULL) return false;
     /* The generated parser has already resolved nested holes, braces in
@@ -404,10 +431,9 @@ static bool ta_scan_one(ta_scan_operation operation)
     uint32_t type_start = 0, type_end = 0, scope_end = 0;
     bool has_types = false;
     for (;;) {
-        tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
-        ta_bytes name = {symbol.pointer, symbol.length};
-        bool assertion = typescript && ta_equal(name, ta_text("assertion_suffix"));
-        bool nonnull = typescript && ta_equal(name, ta_text("non_null_bang"));
+        ta_grammar_symbol symbol = ta_symbol(&syntax, cursor);
+        bool assertion = typescript && symbol == TA_GRAMMAR_assertion_suffix;
+        bool nonnull = typescript && symbol == TA_GRAMMAR_non_null_bang;
         if ((assertion || nonnull) && output->count &&
             ta_has_line_break(text, output->tokens[output->count - 1].source_end, tinyparse_tree_cursor_start_byte(cursor))) {
             assertion = false;
@@ -415,43 +441,42 @@ static bool ta_scan_one(ta_scan_operation operation)
         }
         /* An overload signature and every declare statement are erased:
          * one token the statement readers skip. */
-        bool overload = typescript && (ta_equal(name, ta_text("function_signature")) ||
-                                       ta_equal(name, ta_text("ambient_declaration")));
-        bool trivia = ta_trivia(name) || nonnull;
+        bool overload = typescript && (symbol == TA_GRAMMAR_function_signature ||
+                                       symbol == TA_GRAMMAR_ambient_declaration);
+        bool trivia = ta_trivia(symbol) || nonnull;
         /* Erase only expression position type arguments. Declaration type
          * arguments still feed annotation analysis, and relational < / >
          * remain executable wherever the grammar parsed a comparison. */
-        if (typescript && ta_equal(name, ta_text("type_arguments_instantiation"))) trivia = true;
-        if (typescript && ta_equal(name, ta_text("type_arguments"))) {
+        if (typescript && symbol == TA_GRAMMAR_type_arguments_instantiation) trivia = true;
+        if (typescript && symbol == TA_GRAMMAR_type_arguments) {
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&direct;
             if (tinyparse_tree_cursor_goto_parent(owner)) {
-                tinyparse_string parent = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
-                ta_bytes kind = {parent.pointer, parent.length};
-                trivia = ta_equal(kind, ta_text("call_tail")) || ta_equal(kind, ta_text("new_expression")) || ta_equal(kind, ta_text("type_assertion"));
+                ta_grammar_symbol kind = ta_symbol(&syntax, owner);
+                trivia = kind == TA_GRAMMAR_call_tail || kind == TA_GRAMMAR_new_expression || kind == TA_GRAMMAR_type_assertion;
             }
         }
-        if (ta_equal(name, ta_text("class_declaration")) || ta_equal(name, ta_text("class_expression"))) {
+        if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) {
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
-            if (!tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"body", 4})) return false;
+            if (!ta_goto_field(&syntax, field, TA_GRAMMAR_FIELD_body)) return false;
             class_body = tinyparse_tree_cursor_start_byte(field);
             class_end = tinyparse_tree_cursor_end_byte(cursor);
-            class_declaration = ta_equal(name, ta_text("class_declaration"));
-            inferred_name = ta_inferred_name(storage, tree, output, false);
+            class_declaration = symbol == TA_GRAMMAR_class_declaration;
+            inferred_name = ta_inferred_name((ta_syntax_node){&syntax, storage}, output, false);
         }
-        if (ta_equal(name, ta_text("method_definition")) || ta_equal(name, ta_text("field_definition")) ||
-            ta_equal(name, ta_text("class_static_block"))) {
+        if (symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_field_definition ||
+            symbol == TA_GRAMMAR_class_static_block) {
             tinyparse_tree_cursor_storage direct = storage;
-            if (ta_parent_is((tinyparse_tree_cursor *)&direct, tree, "class_body")) {
+            if (ta_parent_is((tinyparse_tree_cursor *)&direct, &syntax, TA_GRAMMAR_class_body)) {
                 class_element_end = tinyparse_tree_cursor_end_byte(cursor);
-                bool block = ta_equal(name, ta_text("class_static_block"));
-                if (block || ta_equal(name, ta_text("field_definition"))) {
+                bool block = symbol == TA_GRAMMAR_class_static_block;
+                if (block || symbol == TA_GRAMMAR_field_definition) {
                     direct = storage;
                     tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
                     class_element_kind = block ? TA_FIELD_BLOCK : TA_FIELD_INSTANCE;
                     if (!block) {
-                        if (!tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"property", 8})) return false;
+                        if (!ta_goto_field(&syntax, field, TA_GRAMMAR_FIELD_property)) return false;
                         field_property = tinyparse_tree_cursor_start_byte(field);
                         direct = storage;
                         if (tinyparse_tree_cursor_goto_first_child(field)) do {
@@ -461,46 +486,44 @@ static bool ta_scan_one(ta_scan_operation operation)
                         } while (tinyparse_tree_cursor_goto_next_sibling(field));
                     }
                     direct = storage;
-                    ta_bytes role = block ? ta_text("body") : ta_text("value");
-                    if (tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){role.data, (uint32_t)role.length}))
+                    if (ta_goto_field(&syntax, field, block ? TA_GRAMMAR_FIELD_body : TA_GRAMMAR_FIELD_value))
                         field_value = tinyparse_tree_cursor_start_byte(field);
                 }
             }
         }
         uint32_t node_start = tinyparse_tree_cursor_start_byte(cursor);
-        if (node_start < pattern.end && !ta_pattern_skips(&pattern, node_start) && ta_nested_scope(name)) {
+        if (node_start < pattern.end && !ta_pattern_skips(&pattern, node_start) && ta_nested_scope(symbol)) {
             pattern.skip_start = node_start;
             pattern.skip_end = tinyparse_tree_cursor_end_byte(cursor);
         }
         uint8_t node = TA_FORM_NONE;
-        if (ta_equal(name, ta_text("arrow_function"))) node = TA_FORM_ARROW;
-        else if (ta_equal(name, ta_text("function_expression"))) node = TA_FORM_FUNCTION;
-        else if (ta_equal(name, ta_text("function_declaration"))) node = TA_FORM_DECLARATION;
+        if (symbol == TA_GRAMMAR_arrow_function) node = TA_FORM_ARROW;
+        else if (symbol == TA_GRAMMAR_function_expression) node = TA_FORM_FUNCTION;
+        else if (symbol == TA_GRAMMAR_function_declaration) node = TA_FORM_DECLARATION;
         /* A computed method name executes in the enclosing scope. Start its
          * closure at the parameter list, after any effects or nested arrows
          * in the property key. A method has no lexical self-name. */
-        if (ta_equal(name, ta_text("arguments"))) {
+        if (symbol == TA_GRAMMAR_arguments) {
             /* The grammar projects each argument as one direct child, even
              * when nested calls contain commas or a template substitution. */
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
             uint32_t count = 0;
             if (tinyparse_tree_cursor_goto_first_child(child)) do {
-                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
-                ta_bytes symbol_name = {kind.pointer, kind.length};
-                if (ta_trivia(symbol_name) || ta_equal(symbol_name, ta_text("(")) ||
-                    ta_equal(symbol_name, ta_text(",")) || ta_equal(symbol_name, ta_text(")"))) continue;
+                ta_grammar_symbol kind = ta_symbol(&syntax, child);
+                if (ta_trivia(kind) || kind == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
+                    kind == TA_GRAMMAR_TOKEN_COMMA || kind == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) continue;
                 /* A spread argument supplies any number: the frame is the widest. */
-                count = ta_equal(symbol_name, ta_text("spread_element")) ? TA_SOURCE_PARAMETERS : count + 1;
+                count = kind == TA_GRAMMAR_spread_element ? TA_SOURCE_PARAMETERS : count + 1;
             } while (tinyparse_tree_cursor_goto_next_sibling(child) && count < TA_SOURCE_PARAMETERS);
             if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
         }
-        bool type_parameters = typescript && ta_equal(name, ta_text("type_parameters"));
-        if (type_parameters || ta_equal(name, ta_text("formal_parameters"))) {
+        bool type_parameters = typescript && symbol == TA_GRAMMAR_type_parameters;
+        if (type_parameters || symbol == TA_GRAMMAR_formal_parameters) {
             tinyparse_tree_cursor_storage parent = storage;
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
             if (tinyparse_tree_cursor_goto_parent(owner)) {
-                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
+                ta_grammar_symbol kind = ta_symbol(&syntax, owner);
                 uint32_t owner_end = tinyparse_tree_cursor_end_byte(owner), owner_start = tinyparse_tree_cursor_start_byte(owner);
                 if (type_parameters) {
                     type_start = tinyparse_tree_cursor_start_byte(cursor);
@@ -508,16 +531,16 @@ static bool ta_scan_one(ta_scan_operation operation)
                     type_fact = TA_TS_PARAMETERS;
                     scope_end = owner_end;
                 }
-                if (ta_equal((ta_bytes){kind.pointer, kind.length}, ta_text("method_definition")) &&
-                    (type_parameters || !tinyparse_tree_cursor_goto_first_child_by_field(owner, (tinyparse_string){(const uint8_t *)"type_parameters", 15}))) {
-                    inferred_name = ta_inferred_name(storage, tree, output, true);
+                if (kind == TA_GRAMMAR_method_definition &&
+                    (type_parameters || !ta_goto_field(&syntax, owner, TA_GRAMMAR_FIELD_type_parameters))) {
+                    inferred_name = ta_inferred_name((ta_syntax_node){&syntax, storage}, output, true);
                     form = TA_FORM_METHOD;
                     function_start = owner_start;
                     function_end = owner_end;
                 }
             }
         }
-        if (ta_equal(name, ta_text("template_string"))) {
+        if (symbol == TA_GRAMMAR_template_string) {
             if (template_depth == TA_MAX_LOCALS) {
                 ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
                     "template nesting exceeds workspace", operation.index, tinyparse_tree_cursor_start_byte(cursor)});
@@ -526,15 +549,15 @@ static bool ta_scan_one(ta_scan_operation operation)
             templates[template_depth].begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth].end = tinyparse_tree_cursor_end_byte(cursor);
             templates[template_depth++].hole_end = 0;
-        } else if (template_depth && ta_equal(name, ta_text("template_substitution"))) {
+        } else if (template_depth && symbol == TA_GRAMMAR_template_substitution) {
             templates[template_depth - 1].hole_begin = tinyparse_tree_cursor_start_byte(cursor);
             templates[template_depth - 1].hole_end = tinyparse_tree_cursor_end_byte(cursor);
         }
         /* An export statement's end bounds export default's expression. */
-        if (ta_equal(name, ta_text("expression_statement")) || ta_equal(name, ta_text("throw_statement")) ||
-            ta_equal(name, ta_text("lexical_declaration_noterm")) || ta_equal(name, ta_text("export_statement")))
+        if (symbol == TA_GRAMMAR_expression_statement || symbol == TA_GRAMMAR_throw_statement ||
+            symbol == TA_GRAMMAR_lexical_declaration_noterm || symbol == TA_GRAMMAR_export_statement)
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
-        if (ta_equal(name, ta_text("switch_case")) || ta_equal(name, ta_text("switch_default"))) {
+        if (symbol == TA_GRAMMAR_switch_case || symbol == TA_GRAMMAR_switch_default) {
             statement_end = tinyparse_tree_cursor_end_byte(cursor);
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
@@ -545,26 +568,26 @@ static bool ta_scan_one(ta_scan_operation operation)
         }
         /* A type annotation's colon carries the annotation's end, so a type
          * the hints do not read is skipped whole. */
-        if (typescript && (ta_equal(name, ta_text("type_annotation")) || ta_equal(name, ta_text("return_type_annotation")))) {
+        if (typescript && (symbol == TA_GRAMMAR_type_annotation || symbol == TA_GRAMMAR_return_type_annotation)) {
             type_start = tinyparse_tree_cursor_start_byte(cursor);
             type_end = tinyparse_tree_cursor_end_byte(cursor);
             type_fact = TA_TS_ANNOTATION;
         }
-        if (typescript && (ta_equal(name, ta_text("type_parameter")) || (!trivia && ta_equal(name, ta_text("type_arguments"))))) {
+        if (typescript && (symbol == TA_GRAMMAR_type_parameter || (!trivia && symbol == TA_GRAMMAR_type_arguments))) {
             type_start = tinyparse_tree_cursor_start_byte(cursor);
             type_end = tinyparse_tree_cursor_end_byte(cursor);
-            type_fact = ta_equal(name, ta_text("type_parameter")) ? TA_TS_PARAMETER : TA_TS_ARGUMENTS;
+            type_fact = symbol == TA_GRAMMAR_type_parameter ? TA_TS_PARAMETER : TA_TS_ARGUMENTS;
         }
-        if (typescript && (ta_equal(name, ta_text("type_alias_declaration")) || ta_equal(name, ta_text("interface_declaration")) ||
-            ta_equal(name, ta_text("object_type")) || ta_equal(name, ta_text("object_type_member")))) {
+        if (typescript && (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration ||
+            symbol == TA_GRAMMAR_object_type || symbol == TA_GRAMMAR_object_type_member)) {
             type_start = tinyparse_tree_cursor_start_byte(cursor);
             type_end = tinyparse_tree_cursor_end_byte(cursor);
-            type_fact = ta_equal(name, ta_text("object_type")) ? TA_TS_OBJECT :
-                ta_equal(name, ta_text("object_type_member")) ? TA_TS_OTHER_MEMBER : TA_TS_DECLARATION;
-        } else if (typescript && ta_equal(name, ta_text("property_signature"))) {
+            type_fact = symbol == TA_GRAMMAR_object_type ? TA_TS_OBJECT :
+                symbol == TA_GRAMMAR_object_type_member ? TA_TS_OTHER_MEMBER : TA_TS_DECLARATION;
+        } else if (typescript && symbol == TA_GRAMMAR_property_signature) {
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&direct;
-            if (tinyparse_tree_cursor_goto_first_child_by_field(field, (tinyparse_string){(const uint8_t *)"name", 4})) {
+            if (ta_goto_field(&syntax, field, TA_GRAMMAR_FIELD_name)) {
                 type_start = tinyparse_tree_cursor_start_byte(field);
                 type_end = tinyparse_tree_cursor_end_byte(cursor);
                 type_fact = TA_TS_FIELD;
@@ -572,46 +595,44 @@ static bool ta_scan_one(ta_scan_operation operation)
         }
         /* Preserve parsed member spans even when initializer expressions
          * contain commas, methods or further object literals. */
-        if (ta_equal(name, ta_text("object")) || ta_equal(name, ta_text("object_member"))) {
+        if (symbol == TA_GRAMMAR_object || symbol == TA_GRAMMAR_object_member) {
             type_start = tinyparse_tree_cursor_start_byte(cursor);
             type_end = tinyparse_tree_cursor_end_byte(cursor);
-            type_fact = ta_equal(name, ta_text("object")) ? TA_LITERAL_LAYOUT : TA_LITERAL_MEMBER;
+            type_fact = symbol == TA_GRAMMAR_object ? TA_LITERAL_LAYOUT : TA_LITERAL_MEMBER;
         }
-        bool declarator = ta_equal(name, ta_text("variable_declarator"));
+        bool declarator = symbol == TA_GRAMMAR_variable_declarator;
         if (declarator) declarator_end = tinyparse_tree_cursor_end_byte(cursor);
-        if (declarator || (ta_equal(name, ta_text("binding_target")) && output->count &&
+        if (declarator || (symbol == TA_GRAMMAR_binding_target && output->count &&
                            ta_equal(output->tokens[output->count - 1].text, ta_text("var")))) {
             tinyparse_tree_cursor_storage parent = storage;
             tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
             if (tinyparse_tree_cursor_goto_parent(owner)) {
-                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(owner));
-                ta_bytes parent_name = {kind.pointer, kind.length};
-                if (declarator && (ta_equal(parent_name, ta_text("lexical_declaration")) ||
-                                   ta_equal(parent_name, ta_text("lexical_declaration_noterm")))) {
+                ta_grammar_symbol parent_symbol = ta_symbol(&syntax, owner);
+                if (declarator && (parent_symbol == TA_GRAMMAR_lexical_declaration ||
+                                   parent_symbol == TA_GRAMMAR_lexical_declaration_noterm)) {
                     /* All declarators inherit the same let/const keyword,
                      * including those following a nested initializer. */
                     uint32_t start = tinyparse_tree_cursor_start_byte(owner);
                     lexical = text.data[start] == 'l' ? TA_LEXICAL_LET : TA_LEXICAL_CONST;
                 }
-                if (declarator ? (ta_equal(parent_name, ta_text("variable_declaration")) ||
-                                  ta_equal(parent_name, ta_text("variable_declaration_noterm"))) :
-                                 ta_equal(parent_name, ta_text("for_in_of"))) function_var = true;
+                if (declarator ? (parent_symbol == TA_GRAMMAR_variable_declaration ||
+                                  parent_symbol == TA_GRAMMAR_variable_declaration_noterm) :
+                                 parent_symbol == TA_GRAMMAR_for_in_of) function_var = true;
             }
             if (tinyparse_tree_cursor_start_byte(cursor) >= pattern.end && (lexical || function_var))
-                pattern = (ta_pattern_names){ta_pattern_end(tree, storage), 0, 0, lexical, function_var};
+                pattern = (ta_pattern_names){ta_pattern_end((ta_syntax_node){&syntax, storage}), 0, 0, lexical, function_var};
         }
-        if (ta_equal(name, ta_text("try_statement"))) {
+        if (symbol == TA_GRAMMAR_try_statement) {
             tinyparse_tree_cursor_storage direct = storage;
             tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&direct;
             if (tinyparse_tree_cursor_goto_first_child(child)) do {
-                tinyparse_string kind = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(child));
-                ta_bytes clause = {kind.pointer, kind.length};
-                if (ta_equal(clause, ta_text("catch_clause"))) try_clauses |= TA_HAS_CATCH;
-                if (ta_equal(clause, ta_text("finally_clause"))) try_clauses |= TA_HAS_FINALLY;
+                ta_grammar_symbol clause = ta_symbol(&syntax, child);
+                if (clause == TA_GRAMMAR_catch_clause) try_clauses |= TA_HAS_CATCH;
+                if (clause == TA_GRAMMAR_finally_clause) try_clauses |= TA_HAS_FINALLY;
             } while (tinyparse_tree_cursor_goto_next_sibling(child));
         }
         if (node) {
-            inferred_name = node == TA_FORM_DECLARATION ? 0 : ta_inferred_name(storage, tree, output, false);
+            inferred_name = node == TA_FORM_DECLARATION ? 0 : ta_inferred_name((ta_syntax_node){&syntax, storage}, output, false);
             form = node;
             function_start = tinyparse_tree_cursor_start_byte(cursor);
             function_end = tinyparse_tree_cursor_end_byte(cursor);
@@ -627,9 +648,9 @@ static bool ta_scan_one(ta_scan_operation operation)
             ta_token *token = ta_allocate(&compilation->arena, sizeof *token, _Alignof(ta_token));
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .source_end = end,
-                .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
-                .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes), .property_name = ta_name_terminal(name) && !ta_equal(name, ta_text("identifier")),
-                .identifier = ta_equal(name, ta_text("identifier")),
+                .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(symbol) ? TA_WORD : ta_token_kind(symbol, bytes),
+                .escaped_identifier = ta_name_terminal(symbol) && ta_contains_escape(bytes), .property_name = ta_name_terminal(symbol) && symbol != TA_GRAMMAR_identifier,
+                .identifier = symbol == TA_GRAMMAR_identifier,
                 .class_end = class_end, .class_declaration = class_declaration,
                 .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = class_element_kind ? field_value : case_colon, .class_element_kind = class_element_kind, .field_property = field_property, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
             if (type_fact && start == type_start) {
@@ -642,12 +663,12 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (bytes.length == 1 && bytes.data[0] == ',') {
                 tinyparse_tree_cursor_storage parent = storage;
                 tinyparse_tree_cursor *owner = (tinyparse_tree_cursor *)&parent;
-                token->for_separator = ta_parent_is(owner, tree, "expression_sequence") &&
-                                       ta_parent_is(owner, tree, "for_classic");
+                token->for_separator = ta_parent_is(owner, &syntax, TA_GRAMMAR_expression_sequence) &&
+                                       ta_parent_is(owner, &syntax, TA_GRAMMAR_for_classic);
             }
             if (output->count && output->tokens[output->count - 1].class_declaration)
                 token->lexical = TA_LEXICAL_LET;
-            if (start < pattern.end && !ta_pattern_skips(&pattern, start) && token->identifier && ta_pattern_name(storage, tree)) {
+            if (start < pattern.end && !ta_pattern_skips(&pattern, start) && token->identifier && ta_pattern_name((ta_syntax_node){&syntax, storage})) {
                 token->lexical = pattern.lexical;
                 token->function_var = pattern.function_var;
             }
@@ -687,14 +708,13 @@ static bool ta_scan_one(ta_scan_operation operation)
 /* Both syntax-only checks and lowering use the same generated C parser.
  * An expression gets a synthetic pair of parentheses. Check the actual
  * span of that node to rule out a closing delimiter supplied by the input. */
-static bool ta_wrapped_expression(const tinyparse_tree *tree, uint32_t length)
+static bool ta_wrapped_expression(const ta_syntax *syntax, uint32_t length)
 {
     tinyparse_tree_cursor_storage storage;
-    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     do {
-        tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
-        if (ta_equal((ta_bytes){symbol.pointer, symbol.length}, ta_text("parenthesized_expression")))
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_parenthesized_expression)
             return tinyparse_tree_cursor_start_byte(cursor) == 0 && tinyparse_tree_cursor_end_byte(cursor) == length;
     } while (tinyparse_tree_cursor_goto_first_child(cursor));
     return false;
@@ -705,6 +725,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
 {
     bool typescript = ta_typescript_source(source);
     tinyparse_grammar **grammar = typescript ? &scanner->typescript : &scanner->javascript;
+    const ta_grammar_table *tables = typescript ? &ta_typescript_grammar : &ta_javascript_grammar;
     tinyparse_parser *parser = NULL;
     tinyparse_result status = TINYPARSE_OK;
     if (*grammar == NULL) status = typescript ? typescript_load(scanner->engine, grammar) : javascript_load(scanner->engine, grammar);
@@ -720,9 +741,9 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"\n)", 2});
     if (status == TINYPARSE_OK) status = typescript ? typescript_run(parser) : javascript_run(parser);
     if (status == TINYPARSE_OK && !tinyparse_parser_diagnostic_count(parser) &&
-        (!expression || ta_wrapped_expression(tinyparse_parser_tree(parser), (uint32_t)source->text.length + 3))) {
+        (!expression || ta_wrapped_expression(&(ta_syntax){tinyparse_parser_tree(parser), tables}, (uint32_t)source->text.length + 3))) {
         if (view.escapes) {
-            uint32_t invalid = ta_invalid_escape(tinyparse_parser_tree(parser), source->text, expression);
+            uint32_t invalid = ta_invalid_escape(&(ta_syntax){tinyparse_parser_tree(parser), tables}, source->text, expression);
             if (invalid != UINT32_MAX) {
                 *diagnostic = (ta_tinyscript_diagnostic){"invalid escaped identifier", 0, invalid};
                 tinyparse_parser_free(parser);
@@ -768,14 +789,13 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
 }
 
 /* A field of a node and the bytes its child must span. */
-typedef struct { const char *field; uint32_t start, end; } ta_field_span;
+typedef struct { ta_grammar_field field; uint32_t start, end; } ta_field_span;
 
-/* Whether the cursor's node has a child under the field spanning exactly the bytes given. */
-static bool ta_field_spans(tinyparse_tree_cursor_storage storage, const ta_field_span *span)
+/* Whether the node has a child under the field spanning exactly the bytes given. */
+static bool ta_field_spans(ta_syntax_node node, const ta_field_span *span)
 {
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    ta_bytes field = ta_text(span->field);
-    return tinyparse_tree_cursor_goto_first_child_by_field(cursor, (tinyparse_string){field.data, (uint32_t)field.length}) &&
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node.storage;
+    return ta_goto_field(node.syntax, cursor, span->field) &&
         tinyparse_tree_cursor_start_byte(cursor) == span->start && tinyparse_tree_cursor_end_byte(cursor) == span->end;
 }
 
@@ -783,21 +803,22 @@ static bool ta_field_spans(tinyparse_tree_cursor_storage storage, const ta_field
  * them (ta_wrapped_function): the first function expression, in document order, is the wrapper's,
  * and neither part reached past its own delimiters, as parsing each alone would show
  * (CreateDynamicFunction, 20.2.1.1.1: new Function("", "}; {") is a SyntaxError). */
-static bool ta_wrapped_parts(const tinyparse_tree *tree, const ta_wrapped_function *wrapped)
+static bool ta_wrapped_parts(const ta_syntax *syntax, const ta_wrapped_function *wrapped)
 {
     tinyparse_tree_cursor_storage storage;
-    tinyparse_tree_cursor_init(&storage, tree);
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     for (;;) {
-        tinyparse_string symbol = tinyparse_tree_symbol_name(tree, tinyparse_tree_cursor_kind(cursor));
-        if (ta_equal((ta_bytes){symbol.pointer, symbol.length}, ta_text("function_expression"))) break;
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_function_expression) break;
         if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
             if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
     }
     return tinyparse_tree_cursor_start_byte(cursor) == wrapped->function_start &&
-        ta_field_spans(storage, &(ta_field_span){"parameters", wrapped->parameters_open, wrapped->parameters_close + 1}) &&
-        ta_field_spans(storage, &(ta_field_span){"body", wrapped->body_open, wrapped->body_close + 1});
+        ta_field_spans((ta_syntax_node){syntax, storage},
+                       &(ta_field_span){TA_GRAMMAR_FIELD_parameters, wrapped->parameters_open, wrapped->parameters_close + 1}) &&
+        ta_field_spans((ta_syntax_node){syntax, storage},
+                       &(ta_field_span){TA_GRAMMAR_FIELD_body, wrapped->body_open, wrapped->body_close + 1});
 }
 
 bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
@@ -808,7 +829,8 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     ta_tinyscript_diagnostic diagnostic;
     ta_tinyscript_status status = ta_parse_source(scanner, &compilation->sources[index], false, &parser, &diagnostic);
     if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
-        !ta_wrapped_parts(tinyparse_parser_tree(parser), &compilation->wrapped)) {
+        !ta_wrapped_parts(&(ta_syntax){tinyparse_parser_tree(parser), ta_typescript_source(&compilation->sources[index]) ?
+                                       &ta_typescript_grammar : &ta_javascript_grammar}, &compilation->wrapped)) {
         tinyparse_parser_free(parser);
         status = TA_TINYSCRIPT_INVALID;
         diagnostic = (ta_tinyscript_diagnostic){"the parameters or the body of a function compiled at run time are not valid alone",

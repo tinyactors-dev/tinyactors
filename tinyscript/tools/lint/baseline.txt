@@ -183,7 +183,6 @@ src/runtime.h ta_record_primitive 4
 src/runtime.h ta_start_own_driver 5
 src/runtime.h ta_value_bits 4
 src/runtime.h ta_visit_source_keys 4
-src/source.c ta_inferred_name 4
 src/source.c ta_parse_source 5
 src/string.c ta_hex_escape 4
 src/value.c ta_compare_integer 4

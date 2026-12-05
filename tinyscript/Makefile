@@ -13,10 +13,16 @@ PARSE_OBJ := $(patsubst ../tinyparse/src/%.c,$(BUILD)/parse/%.o,$(PARSE_SRC))
 OBJ := $(patsubst src/%.c,$(BUILD)/%.o,$(wildcard src/*.c))
 JAVASCRIPT_GRAMMAR := grammar/javascript.scm
 TYPESCRIPT_GRAMMAR := grammar/typescript-base.scm
+# What generate-parser reads for TypeScript: JavaScript's grammar, which it extends, then its own.
+TYPESCRIPT_GRAMMARS := $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm
 PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 
 # Headers the sources include, made before any object (-MMD records the rest).
-GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc
+GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc \
+	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc
+# The grammars' names and node types, from which tools/grammar-symbols.xq writes the symbol and field enums.
+GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
+	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
 .PHONY: all clean test spec lint
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
@@ -49,8 +55,36 @@ $(BUILD)/javascript-parser.c: $(JAVASCRIPT_GRAMMAR) $(BUILD)/generate-parser
 	./$(BUILD)/generate-parser $(JAVASCRIPT_GRAMMAR) > $@.tmp
 	mv $@.tmp $@
 
-$(BUILD)/typescript-parser.c: $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm $(BUILD)/generate-parser
-	./$(BUILD)/generate-parser $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/typescript.scm > $@.tmp
+$(BUILD)/typescript-parser.c: $(TYPESCRIPT_GRAMMARS) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser $(TYPESCRIPT_GRAMMARS) > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/javascript-names.txt: $(JAVASCRIPT_GRAMMAR) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser --names $(JAVASCRIPT_GRAMMAR) > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/javascript-node-types.json: $(JAVASCRIPT_GRAMMAR) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser --node-types $(JAVASCRIPT_GRAMMAR) > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/typescript-names.txt: $(TYPESCRIPT_GRAMMARS) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser --names $(TYPESCRIPT_GRAMMARS) > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/typescript-node-types.json: $(TYPESCRIPT_GRAMMARS) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser --node-types $(TYPESCRIPT_GRAMMARS) > $@.tmp
+	mv $@.tmp $@
+
+GRAMMAR_SYMBOLS_QUERY = $(SXML) xquery --param=javascript-names=$(BUILD)/javascript-names.txt \
+	--param=javascript-types=$(BUILD)/javascript-node-types.json --param=typescript-names=$(BUILD)/typescript-names.txt \
+	--param=typescript-types=$(BUILD)/typescript-node-types.json tools/grammar-symbols.xq
+
+$(BUILD)/grammar-symbols.h: tools/grammar-symbols.xq $(GRAMMAR_FACTS)
+	$(GRAMMAR_SYMBOLS_QUERY) --param=part=header > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/grammar-tables.inc: tools/grammar-symbols.xq $(GRAMMAR_FACTS)
+	$(GRAMMAR_SYMBOLS_QUERY) --param=part=tables > $@.tmp
 	mv $@.tmp $@
 
 $(BUILD)/%-parser.o: $(BUILD)/%-parser.c
