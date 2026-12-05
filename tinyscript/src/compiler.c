@@ -568,6 +568,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     ta_compilation compilation = {
         .request = request, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
+        .wrapped = compile->wrapped,
     };
     ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;

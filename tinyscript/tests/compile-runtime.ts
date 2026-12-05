@@ -43,10 +43,14 @@ export function holds(seed: number): number {
     return kept === undefined && anchor !== undefined ? seed : seed + 1000;
 }
 
-// A body that does not parse throws a SyntaxError the program can catch.
+// A body that does not parse throws a SyntaxError the program can catch, and so do parameters and a
+// body that parse only together (CreateDynamicFunction parses each alone).
 export function invalid(seed: number): number {
-    try { compile("x", "return x +;"); } catch (error) { return error instanceof SyntaxError ? seed : 0; }
-    return 0;
+    const parts = ["x", "return x +;", "", "}; {", "a) { return a * 2; }; function z(b", "return 0;"];
+    let refused = 0;
+    for (let i = 0; i < parts.length; i += 2)
+        try { compile(parts[i], parts[i + 1]); } catch (error) { if (error instanceof SyntaxError) refused++; }
+    return refused === parts.length / 2 ? seed : refused;
 }
 
 // A body that needs what a linked image cannot have ends the run with UNSUPPORTED.

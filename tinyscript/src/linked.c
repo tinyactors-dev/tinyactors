@@ -334,14 +334,19 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_buffer part;
         ta_copy(text.data, ta_linked_head, sizeof ta_linked_head - 1);
         text.length = sizeof ta_linked_head - 1;
+        ta_wrapped_function wrapped = {.function_start = sizeof "export function main(){return " - 1,
+            .parameters_open = (uint32_t)text.length - 1};
         part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
         bool encoded = ta_tinyscript_encode_utf8(source->parameters, &part) == TA_TINYSCRIPT_OK;
         text.length += part.length;
+        wrapped.parameters_close = (uint32_t)text.length + 1;
+        wrapped.body_open = (uint32_t)text.length + 3;
         ta_copy(text.data + text.length, ta_linked_middle, sizeof ta_linked_middle - 1);
         text.length += sizeof ta_linked_middle - 1;
         part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
         encoded = encoded && ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
         text.length += part.length;
+        wrapped.body_close = (uint32_t)text.length + 1;
         ta_copy(text.data + text.length, ta_linked_tail, sizeof ta_linked_tail - 1);
         text.length += sizeof ta_linked_tail - 1;
         uint8_t *at = scratch + ((text_bytes + 7u) & ~(size_t)7u);
@@ -354,7 +359,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_tinyscript_status status = !encoded ? TA_TINYSCRIPT_INVALID : ta_compile_linked(&(ta_compile_call){
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0}},
-            .result = &compiled, .literal_base = cache->next_base, .linked = true});
+            .result = &compiled, .literal_base = cache->next_base, .linked = true, .wrapped = wrapped});
         if (status == TA_TINYSCRIPT_LIMIT) {
             ta_linked_release(state, scratch, bytes);
             continue;

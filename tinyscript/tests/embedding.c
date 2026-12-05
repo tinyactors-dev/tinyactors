@@ -1081,7 +1081,7 @@ static int runtime_compiler(regions memory)
         passed = passed && check(run_to_end(realm, "mixed", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 1 + 10 + 900 + (4 + 2 + 3) * 10000,
             "compiled code reads built-ins, makes literal keys and strings, throws and calls the program");
         passed = passed && check(run_to_end(realm, "invalid", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
-            "a body that does not parse throws a SyntaxError");
+            "a body that does not parse, or parameters and a body valid only together, throw a SyntaxError");
         /* A realm at rest while another ran (parked, not current) still holds compiled code. */
         ta_tinyscript_invocation *other = NULL;
         passed = passed && check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
