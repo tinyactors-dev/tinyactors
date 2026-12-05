@@ -505,10 +505,63 @@ static uint32_t ta_tree_in(ta_ir *ir, const ta_tree_operation_input *input)
         .site = input->site, .arguments = {(uint32_t[]){key, object}, 2}});
 }
 
+/* Whether a node ends with a TypeScript assertion suffix (x as T, x satisfies T): its last child,
+ * past trivia, is one, or ends with one. */
+static bool ta_tree_ends_asserted(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage at = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at;
+    while (tinyparse_tree_cursor_goto_last_child(cursor)) {
+        while (ta_trivia_symbol(ta_symbol(syntax, cursor)))
+            if (!tinyparse_tree_cursor_goto_previous_sibling(cursor)) return false;
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_assertion_suffix) return true;
+    }
+    return false;
+}
+
+/* The operators that bind tighter than a relational one, and the prefixes above their operands:
+ * TypeScript's x as T takes all of them to its left as its operand. */
+static bool ta_tree_tighter_than_relational(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_shift_expression || symbol == TA_GRAMMAR_additive_expression ||
+        symbol == TA_GRAMMAR_multiplicative_expression || symbol == TA_GRAMMAR_exponent_expression ||
+        symbol == TA_GRAMMAR_prefixed_unary_expression || symbol == TA_GRAMMAR_unary_expression ||
+        symbol == TA_GRAMMAR_update_expression || symbol == TA_GRAMMAR_await;
+}
+
+/* TypeScript's x as T binds as a relational operator does, and an operator that binds tighter
+ * after it takes the assertion as its left operand: 1 + 2 as T * 3 is (1 + 2) * 3. The tree
+ * records the suffix at its operand, 1 + (2 as T) * 3, and erasing it is right only when the node
+ * whose operator follows the suffix starts where the tighter chain around it does (x as T * 3,
+ * a * b as T + c). Otherwise the operands would group differently: refused, never computed. */
+static bool ta_tree_assertion_grouping(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (frame->symbol != TA_GRAMMAR_shift_expression && frame->symbol != TA_GRAMMAR_additive_expression &&
+        frame->symbol != TA_GRAMMAR_multiplicative_expression && frame->symbol != TA_GRAMMAR_exponent_expression) return true;
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    bool asserted = false, operand = false;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (ta_trivia_symbol(symbol)) continue;
+        if (ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator) asserted = asserted || operand;
+        else operand = ta_tree_ends_asserted(lowering->syntax, &child);
+    } while (!asserted && tinyparse_tree_cursor_goto_next_sibling(cursor));
+    if (!asserted) return true;
+    size_t index = (size_t)(frame - lowering->frames);
+    const ta_tree_frame *top = frame;
+    while (index-- > 0 && ta_tree_tighter_than_relational(lowering->frames[index].symbol)) top = &lowering->frames[index];
+    if (ta_tree_token_start(lowering->syntax, &top->node) == ta_tree_token_start(lowering->syntax, &frame->node)) return true;
+    return ta_tree_unsupported(lowering, &frame->node,
+        "an operator after a TypeScript assertion that groups its left operands differently (parenthesize the assertion)");
+}
+
 /* A binary operator's node: its operands left to right, folded at each operator child in order (the
  * grammar keeps a chain of one precedence flat: a + b - c is one node). */
 static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    if (!ta_tree_assertion_grouping(lowering, frame)) return false;
     ta_ir_children values = ta_tree_values(lowering, frame);
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;

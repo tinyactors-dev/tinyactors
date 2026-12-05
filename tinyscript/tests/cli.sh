@@ -73,6 +73,18 @@ test "$("$binary" run "$scratch/blocks.js")" = '7 399'
 { echo 'function sum(t) {'; i=0; while [ $i -lt 300 ]; do echo "const x$i = t + $i;"; i=$((i + 1)); done
   echo 'return x0 + x299; }'; echo 'console.log(sum(1));'; } > "$scratch/locals.js"
 "$binary" run "$scratch/locals.js" 2>&1 | grep -q 'a function needs more than 256 locals'
+# An overload signature inside a function is erased, as one at a module's top is.
+printf 'export function main() {\n    function local(p: unknown): any;\n    function local(p: any) { return p; }\n    return local(3) - 3;\n}\n' > "$scratch/local-overload.ts"
+test "$("$binary" run "$scratch/local-overload.ts")" = 0
+# x as T erases where its grouping is the operand's (as tsc emits it); where an operator after it would group
+# its left operands differently (1 + 2 as T * 3 is (1 + 2) * 3), it is refused, never computed.
+printf 'const x = 2, a = 1, b = 2, c = 3;\nconsole.log(x as number * 3, a * b as number + c, a - b as number - c, a ** b as number * c, a < b as boolean, (a + b as number) * c, 1 === 3 as number - 2);\n' > "$scratch/assertion-grouping.ts"
+test "$("$binary" run --script "$scratch/assertion-grouping.ts")" = '6 5 -4 3 true 9 true'
+for grouping in '1 + 2 as number * 3' 'a ** b as number ** c' 'a << b as number + c' 'a + b satisfies number * c'; do
+    printf 'const a = 1, b = 2, c = 3;\nconsole.log(%s);\n' "$grouping" > "$scratch/assertion-regroup.ts"
+    if "$binary" run --script "$scratch/assertion-regroup.ts" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q 'groups its left operands differently' "$scratch/error"
+done
 # Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function,
 # and a module of 120 statements and declarations each making a Set, fit in 256 locals.
 { echo 'function many() { let n = 0;'; for i in $(seq 100); do echo "{ const s = new Set([$i, 0]); n += s.size; }"; done; echo 'return n; }'
