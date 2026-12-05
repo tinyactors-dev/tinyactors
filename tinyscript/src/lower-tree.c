@@ -381,8 +381,7 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
 {
     ta_function *function = lowering->body->function;
     if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
-    if (lowering->local_count >= TA_MAX_LOCALS || function->parameter_count + function->local_count >= TA_MAX_LOCALS)
-        return ta_tree_frame_full(lowering);
+    if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     if (entry->captured || resolved->scopes[entry->scope].function != lowering->function) return UINT32_MAX;
@@ -391,8 +390,18 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
     if (again != UINT32_MAX) return again;
     /* The first of several declarations holds whatever each assigns: two functions, a function and a var. */
     if (ta_tree_widened(lowering, binding) || ta_tree_named_again(resolved, binding)) type = TA_DYNAMIC;
-    uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = type;
+    uint32_t slot = UINT32_MAX;
+    /* A slot a scope or a statement gave back, of the type. */
+    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
+        if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
+            slot = lowering->spare[i];
+            lowering->spare[i] = lowering->spare[--lowering->spare_count];
+        }
+    if (slot == UINT32_MAX) {
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
+        slot = function->parameter_count + function->local_count;
+        function->local_types[function->local_count++] = type;
+    }
     lowering->locals[lowering->local_count++] = (ta_tree_local){binding, slot, type, false};
     return slot;
 }
@@ -470,15 +479,21 @@ uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
     return slot;
 }
 
-/* Whether a frame's statement gives back its temporaries when it closes: an expression, a return or
- * a throw statement of a statement list, whose temporaries nothing after it reads. */
+/* Whether a frame's statement gives back its temporaries when it closes: an expression, return,
+ * throw or compound statement of a statement list, whose temporaries nothing after it reads. */
 static bool ta_tree_statement_scoped(const ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return false;
     uint16_t symbol = lowering->frames[lowering->frame_count - 1].symbol;
     uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    /* A compound statement's temporaries (a loop's iterator, a try's completion) are dead after it,
+     * as an expression statement's are; a declaration's are not (a using declaration's disposal). */
     return (symbol == TA_GRAMMAR_expression_statement || symbol == TA_GRAMMAR_return_statement ||
-            symbol == TA_GRAMMAR_throw_statement) &&
+            symbol == TA_GRAMMAR_throw_statement || symbol == TA_GRAMMAR_if_statement ||
+            symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_while_statement ||
+            symbol == TA_GRAMMAR_do_statement || symbol == TA_GRAMMAR_try_statement ||
+            symbol == TA_GRAMMAR_switch_statement || symbol == TA_GRAMMAR_labeled_statement ||
+            symbol == TA_GRAMMAR_statement_block) &&
         (parent == TA_GRAMMAR_statement_block || parent == TA_GRAMMAR_program || parent == TA_GRAMMAR_switch_case ||
          parent == TA_GRAMMAR_switch_default);
 }
@@ -502,6 +517,37 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
 }
 
+/* Whether a frame's node opens a block or catch scope (resolve.c's ta_opens). */
+static bool ta_tree_block_scope(uint16_t symbol)
+{
+    return symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_catch_clause ||
+        symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_switch_body;
+}
+
+/* At the end of the block or catch scope a frame opened, the slots of its let, const, class and
+ * catch bindings go to the spare pool: no code after the scope reads them, and a closure that
+ * captures one holds its cell, not its slot. 400 sibling blocks of one const each take one slot. */
+static void ta_tree_release_scope(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const tinyparse_tree_cursor *node = (const tinyparse_tree_cursor *)&frame->node;
+    uint32_t start = tinyparse_tree_cursor_start_byte(node), end = tinyparse_tree_cursor_end_byte(node), kept = 0;
+    for (uint32_t i = 0; i < lowering->local_count; ++i) {
+        ta_tree_local local = lowering->locals[i];
+        const ta_resolved_binding *binding = local.binding < resolved->binding_count ? &resolved->bindings[local.binding] : NULL;
+        const ta_resolved_scope *scope = binding ? &resolved->scopes[binding->scope] : NULL;
+        bool lexical = binding && (binding->kind == TA_BIND_LET || binding->kind == TA_BIND_CONST ||
+            binding->kind == TA_BIND_CLASS || binding->kind == TA_BIND_CATCH);
+        if (!local.cell && lexical && scope->symbol == frame->symbol && scope->start >= start && scope->end <= end &&
+            (scope->kind == TA_SCOPE_BLOCK || scope->kind == TA_SCOPE_CATCH) && lowering->spare_count < TA_TREE_SPARE) {
+            lowering->spare[lowering->spare_count++] = local.slot;
+            continue;
+        }
+        lowering->locals[kept++] = local;
+    }
+    lowering->local_count = kept;
+}
+
 /* Leaves the frame on top: its case's leave, whose values replace its children's. */
 static bool ta_tree_close(ta_tree_lowering *lowering)
 {
@@ -514,6 +560,7 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
     uint32_t made = lowering->value_count - children;
     for (uint32_t i = 0; i < made; ++i) lowering->values[frame->values + i] = lowering->values[children + i];
     lowering->value_count = frame->values + made;
+    if (ta_tree_block_scope(frame->symbol)) ta_tree_release_scope(lowering, frame);
     if (ta_tree_statement_scoped(lowering)) {
         for (uint32_t i = frame->taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
             lowering->spare[lowering->spare_count++] = lowering->taken[i];

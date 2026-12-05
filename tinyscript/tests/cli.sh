@@ -63,6 +63,16 @@ test "$("$binary" run tests/tree-patterns.ts)" = 0
 test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
+test "$("$binary" run tests/slot-reuse.js)" = '1176 1,2,declined 3,30,4,40 12'
+# A block's let, const, class and catch slots are reused after the block: 400 sibling blocks fit one frame.
+{ echo 'function pick(t) { let a = 0;'; i=0; while [ $i -lt 400 ]; do echo "if (t === $i) { const x$i = { k: t }; a += x$i.k; }"; i=$((i + 1)); done
+  echo 'return a; }'; echo 'console.log(pick(7), pick(399));'; } > "$scratch/blocks.js"
+test "$("$binary" run "$scratch/blocks.js")" = '7 399'
+# A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.
+{ echo 'function sum(t) {'; i=0; while [ $i -lt 300 ]; do echo "const x$i = t + $i;"; i=$((i + 1)); done
+  echo 'return x0 + x299; }'; echo 'console.log(sum(1));'; } > "$scratch/locals.js"
+"$binary" run "$scratch/locals.js" 2>&1 | grep -q 'a function needs more than 256 locals'
+test "$("$binary" run tests/call-depth.js)" = '64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200'
 test "$("$binary" run tests/language-core.js)" = 0
 test "$("$binary" run tests/tree-statements.js)" = 0
 test "$("$binary" run tests/tree-for.js)" = 0
