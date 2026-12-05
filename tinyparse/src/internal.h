@@ -1842,8 +1842,11 @@ static inline int tp_vm_extras(tp_vm_state *state, tp_vm_sink *sink)
     /* A held `attach: leading' comment must drain at THIS sibling boundary, so the
     ** lead-byte reject below cannot short-circuit when the buffer is non-empty: fall
     ** through to tp_vm_consume_extras, whose first act is to flush it. With an empty
-    ** buffer (the dominant case) this is the historical fast path, byte-for-byte. */
-    if (state->held_count == 0) {
+    ** buffer (the dominant case) this is the historical fast path, byte-for-byte. The
+    ** test is the pending count, not held_count: a flush moves held_base up and never
+    ** lowers held_count, so after the first held comment held_count stays non-zero and
+    ** every call would fall through to the full function. */
+    if (tp_vm_held_pending(state) == 0) {
         if (state->no_extras)
             return 1;
         if (!grammar->extras_lead_open && grammar->extras_lead_state) {
