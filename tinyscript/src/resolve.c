@@ -271,7 +271,7 @@ static ta_inferred ta_inferred_name(const ta_resolve_walk *walk, ta_grammar_symb
         else if (owner == TA_GRAMMAR_pair) key = TA_GRAMMAR_FIELD_key;
         else if (owner == TA_GRAMMAR_field_definition) key = TA_GRAMMAR_FIELD_property;
         else if (owner == TA_GRAMMAR_assignment_expression) key = TA_GRAMMAR_FIELD_left;
-        else if (owner == TA_GRAMMAR_pattern_property) key = TA_GRAMMAR_FIELD_shorthand;
+        else if (owner == TA_GRAMMAR_pattern_property || owner == TA_GRAMMAR_object_member) key = TA_GRAMMAR_FIELD_shorthand;
         else if (owner != TA_GRAMMAR_pattern_element && owner != TA_GRAMMAR_formal_parameter) return (ta_inferred){0};
         break;
     }

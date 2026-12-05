@@ -184,6 +184,23 @@ typedef struct {
     bool typed;
 } ta_pattern_name_binding;
 
+/* An assignment to a const: value evaluated and dropped, then a TypeError thrown. One statement, or 0. */
+static uint32_t ta_pattern_const_write(ta_pattern_walk *walk, uint32_t value)
+{
+    ta_ir *ir = walk->ir;
+    uint32_t offset;
+    if (!ta_intern_string((ta_emitter){walk->lowering->place, walk->lowering->body},
+                          (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("Assignment to constant variable.")}},
+                          &offset))
+        return 0;
+    walk->lowering->program->exception_tag = true;
+    uint32_t statements[] = {
+        ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}),
+        ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)offset, .site = walk->site}),
+    };
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {statements, 2}});
+}
+
 static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_name_binding *bind)
 {
     ta_ir *ir = walk->ir;
@@ -207,8 +224,11 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         uint32_t binding = ta_pattern_binding(walk, &bind->name, false);
         if (binding == TA_RESOLVE_NONE) return 0;
         uint8_t kind = walk->lowering->resolved->bindings[binding].kind;
-        if (kind == TA_BIND_CONST || kind == TA_BIND_IMPORT || kind == TA_BIND_SELF || kind == TA_BIND_FUNCTION) return 0;
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
+        /* A const already initialized in this function (its local exists, as a read's does): the
+         * value is computed, then the write throws (13.15.5.3, SetMutableBinding). */
+        if (kind == TA_BIND_CONST && local != NULL) return ta_pattern_const_write(walk, bind->value);
+        if (kind == TA_BIND_CONST || kind == TA_BIND_IMPORT || kind == TA_BIND_SELF || kind == TA_BIND_FUNCTION) return 0;
         if (local != NULL && local->cell)
             return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot}, bind->value);
         if (local == NULL) return 0;

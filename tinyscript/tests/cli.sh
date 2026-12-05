@@ -393,6 +393,7 @@ test "$("$binary" run tests/destructuring-heads.js)" = 0
 test "$("$binary" run tests/destructuring-parameters.js)" = 0
 test "$("$binary" run tests/arguments-object.js)" = 0
 test "$("$binary" run tests/assignment-patterns.js)" = 0
+test "$("$binary" run tests/pattern-object-defaults.js)" = 0
 test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/iterator-close.js)" = 0
