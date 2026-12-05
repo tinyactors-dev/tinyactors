@@ -217,7 +217,7 @@ static void ta_read_formal(const ta_source_tree *tree, const ta_syntax_node *par
     ta_syntax_node node = *parameter;
     if (ta_node_symbol(&node) == TA_GRAMMAR_formal_parameter) {
         ta_syntax_node rest = node;
-        if (ta_node_first(&rest) && ta_node_symbol(&rest) == TA_GRAMMAR_rest_parameter) {
+        if (ta_node_first(&rest) && (ta_node_symbol(&rest) == TA_GRAMMAR_rest_parameter || ta_node_symbol(&rest) == TA_GRAMMAR_rest_pattern)) {
             node = rest;
             formal->rest = true;
         }
@@ -336,9 +336,12 @@ static bool ta_read_parameters(ta_parameter_reading *reading, const ta_syntax_no
 static bool ta_function_body(const ta_syntax_node *node, ta_syntax_node *body)
 {
     *body = *node;
-    if (!ta_node_field(body, TA_GRAMMAR_FIELD_body)) return false;
-    if (ta_node_symbol(body) == TA_GRAMMAR_arrow_body) return ta_node_field(body, TA_GRAMMAR_FIELD_body);
-    return true;
+    if (ta_node_field(body, TA_GRAMMAR_FIELD_body))
+        return ta_node_symbol(body) != TA_GRAMMAR_arrow_body || ta_node_field(body, TA_GRAMMAR_FIELD_body);
+    /* An arrow's body is an arrow_body child with no field of its own. */
+    for (bool more = ta_node_first(body); more; more = ta_node_next(body))
+        if (ta_node_symbol(body) == TA_GRAMMAR_arrow_body) return ta_node_field(body, TA_GRAMMAR_FIELD_body);
+    return false;
 }
 
 /* Whether a return with a value appears in the body (nested functions' included, as the token

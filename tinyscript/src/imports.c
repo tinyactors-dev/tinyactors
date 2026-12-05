@@ -347,10 +347,11 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
             for (bool parts = ta_node_first(&part); parts; parts = ta_node_next(&part)) {
                 ta_grammar_symbol kind = ta_node_symbol(&part);
                 if (!ta_plain_keywords(reader, &part)) return false;
-                if (kind == TA_GRAMMAR_import_default_name || kind == TA_GRAMMAR_namespace_import) {
-                    ta_syntax_node name;
+                /* The default's name is an identifier of the clause (JavaScript) or its own node. */
+                if (kind == TA_GRAMMAR_identifier || kind == TA_GRAMMAR_import_default_name || kind == TA_GRAMMAR_namespace_import) {
+                    ta_syntax_node name = part;
                     ta_place place = ta_reader_place(reader, ta_node_start(&part));
-                    if (!ta_last_identifier(&part, &name)) return ta_error(&place, "expected identifier");
+                    if (kind != TA_GRAMMAR_identifier && !ta_last_identifier(&part, &name)) return ta_error(&place, "expected identifier");
                     ta_import *item = ta_new_import(reader, ta_node_start(&part));
                     if (!item) return false;
                     item->original = kind == TA_GRAMMAR_namespace_import ? ta_namespace_binding() : ta_text("default");

@@ -550,9 +550,9 @@ static ta_literal ta_key_literal(const ta_closure_walk *walk, const ta_element_h
     ta_syntax_node leaf = head->key;
     if (!ta_node_first(&leaf)) return (ta_literal){0};
     ta_grammar_symbol symbol = ta_node_symbol(&leaf);
-    uint8_t kind = symbol == TA_GRAMMAR_string ? TA_LITERAL_STRING : symbol == TA_GRAMMAR_number ? TA_LITERAL_NUMBER :
-        symbol == TA_GRAMMAR_computed_property_name ? 0 : TA_WORD;
-    return (ta_literal){kind ? ta_node_text(walk->tree, &leaf) : (ta_bytes){0}, kind};
+    if (symbol == TA_GRAMMAR_computed_property_name) return (ta_literal){0}; /* No text: its key is a value. */
+    uint8_t kind = symbol == TA_GRAMMAR_string ? TA_LITERAL_STRING : symbol == TA_GRAMMAR_number ? TA_LITERAL_NUMBER : TA_WORD;
+    return (ta_literal){ta_node_text(walk->tree, &leaf), kind};
 }
 
 /* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers). */
@@ -745,7 +745,11 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         entry.closure = program->closures[walk->closure_of[function] - 1];
         entry.owner = TA_OWNER_CLOSURE | (walk->closure_of[function] - 1);
         walk->scopes[walk->depth++] = entry;
-        return true;
+        /* A field's value that is itself a function is one node: its initializer, entered above, makes
+         * the function's closure. */
+        if (found.form == TA_FORM_NONE) return true;
+        if (walk->depth == TA_SCAN_DEPTH) return ta_error(&place, "functions nest too deeply");
+        entry = (ta_scope_entry){.function = function, .end = found.end};
     }
     if (found.parent == TA_RESOLVE_NONE && found.form == TA_FORM_DECLARATION && walk->owner == TA_OWNER_MODULE) {
         for (uint32_t index = 0; index < program->function_count; ++index) {
@@ -881,12 +885,12 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
     const ta_resolved_source *resolved = walk->resolved;
     while (walk->depth > 0 && walk->scopes[walk->depth - 1].end <= start) --walk->depth;
     while (walk->class_depth > 0 && walk->classes[walk->class_depth - 1].end <= start) --walk->class_depth;
-    /* The resolve pass's functions in document order: one the walk passed without its node is left. */
+    /* The resolve pass's functions in document order: one the walk passed without its node is left.
+     * A field's initializer starts where its value does, a function there too: both are entered. */
     while (*next_function < resolved->function_count && resolved->functions[*next_function].start < start) ++*next_function;
-    if (*next_function < resolved->function_count && resolved->functions[*next_function].start == start &&
-        resolved->functions[*next_function].symbol == symbol) {
+    while (*next_function < resolved->function_count && resolved->functions[*next_function].start == start &&
+           resolved->functions[*next_function].symbol == symbol)
         if (!ta_enter_function(walk, node, (*next_function)++)) return false;
-    }
     if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression ||
         symbol == TA_GRAMMAR_abstract_class_declaration) {
         if (!ta_open_class(walk, node)) return false;
