@@ -121,38 +121,6 @@ static inline uint8_t ta_wasm_type(uint8_t type)
 /* Source-only TypeScript spans from the generated parse tree. */
 enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS, TA_TS_HERITAGE, TA_TS_ANNOTATION };
 
-typedef struct {
-    ta_bytes text;
-    uint32_t offset;
-    uint32_t kind;
-    uint32_t function_start, function_end; /* Exclusive source byte offset from the syntax tree. */
-    uint32_t source_end; /* Exclusive original byte offset, including any identifier escapes. */
-    union { uint32_t statement_end, class_element_end; }; /* Exclusive grammar span on a statement or class member. */
-    union { uint32_t case_colon, field_value; }; /* Direct case colon or field initializer from the grammar. */
-    struct ta_class_field *fields; /* Class field plan, present only on a class, its constructor or a field. */
-    uint8_t class_element_kind;
-    union {
-        uint32_t declarator_end; /* Byte end on a parsed variable declarator. */
-        uint32_t class_body; /* Byte start of the class body on its keyword. */
-        uint32_t type_scope_end; /* Byte end of the owner on a type-parameter list. */
-    };
-    uint32_t type_end; /* Exclusive end of a TypeScript node starting at this token. */
-    uint8_t type_fact;
-    uint32_t inferred_name; /* One-based token index; UINT32_MAX means a runtime key. */
-    uint32_t class_end;
-    union { uint32_t constructor_token, field_property; }; /* Class keyword only; explicit constructor parameters when present. */
-    uint16_t default_constructor;
-    bool class_declaration;
-    uint16_t closure; /* One-based compiler inventory entry. */
-    uint8_t form;
-    uint8_t lexical; /* Kind on the first token of each lexical declarator. */
-    uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
-    bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
-    bool escaped_identifier;
-    bool property_name; /* An IdentifierName or a private name: a key or a member, never a keyword or a reference. */
-    bool for_separator; /* Direct comma in a classic for header. */
-    bool function_var; /* First token of a var binding in the generated grammar. */
-} ta_token;
 
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
 /* What a private name names (a private name is a ta_symbol at run time, builtin.h). */
@@ -194,35 +162,9 @@ typedef struct ta_ts_declaration {
 } ta_ts_declaration;
 
 typedef struct {
-    ta_token *tokens;
-    uint32_t count;
     ta_ts_declaration *type_names;
     struct ta_tree_facts *tree_facts; /* The resolve pass's tables, when a function lowers from the tree (lower-tree.h). */
 } ta_tokens;
-
-/* Each record operand is one parsed object body or one possibly
- * parameterized name. Intersections consume only top-level ampersands. */
-static inline const ta_token *ta_after_type_atom(const ta_tokens *source, const ta_token *value)
-{
-    const ta_token *limit = source->tokens + source->count;
-    uint32_t end = value->source_end;
-    if (value->type_fact == TA_TS_OBJECT || value->type_fact == TA_LITERAL_LAYOUT || value->type_fact == TA_TS_HERITAGE)
-        end = value->type_end;
-    else if (value + 1 < limit && value[1].type_fact == TA_TS_ARGUMENTS) end = value[1].type_end;
-    const ta_token *next = value + 1;
-    while (next < limit && next->offset < end) ++next;
-    return next;
-}
-
-static inline const ta_token *ta_after_record_type(const ta_tokens *source, const ta_token *value)
-{
-    const ta_token *limit = source->tokens + source->count;
-    for (;;) {
-        const ta_token *next = ta_after_type_atom(source, value);
-        if (next == limit || next->text.length != 1 || next->text.data[0] != '&' || next + 1 == limit) return next;
-        value = next + 1;
-    }
-}
 
 /* Private initial value in the final capture of a method with [[HomeObject]].
  * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */

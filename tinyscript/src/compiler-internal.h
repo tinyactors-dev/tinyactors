@@ -9,13 +9,6 @@
 #include "instructions.inc"
 #include "array-visitors.inc"
 
-typedef struct {
-    ta_compilation *compilation;
-    const ta_tokens *source;
-    uint32_t source_index;
-    uint32_t position;
-} ta_reader;
-
 
 /* What an import or export names, once followed through re-exports: a
  * module binding, a top-level function, or only a TypeScript type. */
@@ -270,22 +263,6 @@ extern const uint8_t ta_host_source[];
 extern const uint8_t ta_compiler_source[];
 
 
-/* reader.c */
-ta_token ta_peek(const ta_reader *reader);
-bool ta_is(ta_token token, const char *spelling);
-bool ta_take(ta_reader *reader, const char *spelling);
-/* A construct outside the supported profile, or a limit: TA_TINYSCRIPT_UNSUPPORTED. */
-bool ta_error(ta_reader *reader, const char *message);
-/* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
-bool ta_early_error(ta_reader *reader, const char *message);
-bool ta_expect(ta_reader *reader, const char *spelling);
-bool ta_identifier(ta_reader *reader, ta_bytes *name);
-bool ta_collection_types(ta_reader *reader, bool map);
-const ta_ts_declaration *ta_type_name_lookup(const ta_tokens *source, const ta_token *type, bool *ambiguous);
-void ta_skip_type_span(ta_reader *reader, unsigned kind);
-uint32_t ta_token_at_byte(const ta_reader *reader, uint32_t offset);
-bool ta_statement_extent(ta_reader *reader);
-bool ta_using_declaration(const ta_reader *reader);
 
 uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments);
 const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8_t type);
@@ -411,15 +388,6 @@ bool ta_tree_function(const struct ta_tree_unit *unit, ta_reader *reader, ta_bod
 /* The array methods' visitors the program calls, lowered from the library's sources (source_count,
  * reserved), each from its tree through the unit (lower-tree.h). */
 bool ta_build_visitors(const struct ta_tree_unit *unit, ta_program *p);
-/* A token of a source and its index there. */
-typedef struct {
-    const ta_tokens *source;
-    uint32_t index;
-} ta_token_window;
-/* What the token at the window names of the wider visitor (lower-protocol.c), noted on the program:
- * a member of it (o.from, Object.groupBy), JSON.parse or JSON.stringify read as values, the String
- * and Number globals. The scan before lowering notes them for a source compiled at run time. */
-void ta_note_wide_names(ta_program *p, const ta_token_window *at);
 
 bool ta_bitwise_operator(uint8_t opcode);
 

@@ -134,39 +134,7 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
         while (depth != 0) {
             ta_pending_body *entry = &pending[depth - 1];
             ta_function *function = &program->functions[entry->index];
-            const ta_tokens *source = program->sources[function->source];
             uint32_t dependency = UINT32_MAX;
-            while (entry->position + 1 < function->end) {
-                uint32_t at = entry->position++;
-                ta_token token = source->tokens[at];
-                if (token.closure) {
-                    entry->position = program->closures[token.closure - 1]->after;
-                    continue;
-                }
-                /* A property access accepts an arbitrary receiver. Inferring a
-                 * numeric export ABI here would reject records at the host
-                 * boundary just because Number also has prototype methods. */
-                if (function->inferred_parameters && token.identifier &&
-                    (ta_is(source->tokens[at + 1], ".") || ta_is(source->tokens[at + 1], "["))) {
-                    for (uint32_t j = 0; j < function->parameter_count; ++j) {
-                        if ((function->inferred_parameters & (1u << j)) && ta_equal(token.text, function->parameters[j]))
-                            function->parameter_types[j] = TA_DYNAMIC;
-                    }
-                }
-                if (token.kind != TA_WORD || !ta_is(source->tokens[at + 1], "(") ||
-                    (at > function->body && ta_is(source->tokens[at - 1], "."))) continue;
-                uint32_t target = ta_callable(program, function->source, token.text);
-                const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
-                /* An annotated scalar result can still widen to a tagged
-                 * value when the body returns one, so compile it before a
-                 * caller commits to the annotation. */
-                if (callee && (callee->infer_result || callee->inferred_parameters ||
-                               (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&
-                    callee->code.data == NULL && !active[target]) {
-                    dependency = target;
-                    break;
-                }
-            }
             if (dependency != UINT32_MAX) {
                 active[dependency] = true;
                 pending[depth++] = (ta_pending_body){dependency, program->functions[dependency].body};
@@ -548,57 +516,6 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     program->arity = compilation.supplied_arguments < TA_SOURCE_PARAMETERS ?
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
-    bool calls_number = false, names_conversion = false;
-    /* Where the program first asks for the visitors, which a visitor's refusal is reported at (the
-     * visitor is library code, no source of the program's): the token that asked, or the object a
-     * member that asked is read from. */
-    ta_tinyscript_diagnostic asked = {.source = UINT32_MAX};
-    for (uint32_t i = 0; i < compilation.source_count; ++i) {
-        const ta_tokens *source = program->sources[i];
-        for (uint32_t j = 0; j + 2 < source->count; ++j) {
-            if (program->dynamic_visitors && asked.source == UINT32_MAX && j && i + 1 != program->promise_source &&
-                i + 1 != program->async_generator_source)
-                asked = (ta_tinyscript_diagnostic){.source = i, .offset =
-                    source->tokens[j - 1 - (j >= 2 && ta_is(source->tokens[j - 1], "."))].offset};
-            if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
-            ta_token token = source->tokens[j];
-            if (ta_is(token, "[") || ta_is(token, "Reflect") || ta_is(token, "Object")) program->dynamic_visitors = true;
-            /* Number(x), Math.max, min and hypot convert an object argument on the wider visitor's guest frame; an object
-             * Number(x) converts with guest code has a valueOf or a toString the program names. */
-            if (ta_is(token, "Number") && ta_is(source->tokens[j + 1], "(")) calls_number = true;
-            if (ta_is(token, "valueOf") || ta_is(token, "toString")) names_conversion = true;
-            /* A source compiled at run time (the library image among them) links the wider visitor its names ask for. */
-            if (program->linked) ta_note_wide_names(program, &(ta_token_window){source, j});
-            /* A JSON call that can reach its guest body passes the callback's arguments (d-json-guest). */
-            if (ta_is(token, "JSON") && ta_is(source->tokens[j + 1], ".") && j + 3 < source->count &&
-                (ta_is(source->tokens[j + 2], "parse") || ta_is(source->tokens[j + 2], "stringify")) &&
-                ta_is(source->tokens[j + 3], "(") && program->arity < 3 &&
-                ta_json_route(source, j + 4, ta_is(source->tokens[j + 2], "stringify")))
-                program->arity = 3;
-            if (!ta_is(token, ".")) continue;
-            ta_token field = source->tokens[j + 1];
-            for (unsigned k = 0; k < TA_ARRAY_VISITORS; ++k)
-                if (ta_is(field, ta_array_visitors[k].name)) program->dynamic_visitors = true;
-            if (ta_is(field, "apply") || ta_is(field, "bind")) program->arity = TA_SOURCE_PARAMETERS;
-            if (j && ta_is(source->tokens[j - 1], "Math") && (ta_is(field, "max") || ta_is(field, "min") || ta_is(field, "hypot")))
-                program->dynamic_visitors = true;
-            /* Array.prototype.indexOf and lastIndexOf on an array-like convert its length on the wider visitor's guest frame. */
-            if (j && ta_is(source->tokens[j - 1], "prototype") && (ta_is(field, "indexOf") || ta_is(field, "lastIndexOf")))
-                program->dynamic_visitors = true;
-            if (!ta_is(source->tokens[j + 2], "(")) continue;
-            if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
-                program->arity = TA_SOURCE_PARAMETERS;
-                break;
-            }
-            for (unsigned k = 0; k < TA_ARRAY_VISITORS; ++k) {
-                if (!ta_is(field, ta_array_visitors[k].name)) continue;
-                unsigned supplied = ta_array_visitors[k].numeric ? 4u : 3u;
-                if (program->arity < supplied) program->arity = supplied;
-                break;
-            }
-        }
-    }
-    if (calls_number && names_conversion) program->dynamic_visitors = true;
     if (program->dynamic_visitors && program->arity < 4) program->arity = 4;
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;

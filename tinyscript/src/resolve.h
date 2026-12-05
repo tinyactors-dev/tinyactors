@@ -184,21 +184,5 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
  * read (ECMA-262 12.7.1), so b\u{63} is bc. Text without a backslash is compared as bytes. */
 bool ta_resolve_same_name(ta_bytes left, ta_bytes right);
 
-#ifdef TA_RESOLVE_CHECK
-/* The differential check (src/resolve-check.c), in a build with TA_RESOLVE_CHECK only: a difference
- * between the pass's facts and the scanner's, at a byte of a source, with each side's value. */
-typedef struct {
-    const char *category;
-    const ta_tinyscript_source *source;
-    uint32_t at, scanner, pass;
-} ta_resolve_difference;
-
-/* Defined by the check's drivers (tests/resolve-report.c), not by the library. */
-void ta_resolve_report(const ta_resolve_difference *difference);
-
-/* Runs the pass on a source the scanner has just tokenized, reports each difference, and releases
- * the tables; false when the arena runs out. */
-bool ta_resolve_check(const ta_resolve_request *request, const ta_tokens *tokens);
-#endif
 
 #endif
