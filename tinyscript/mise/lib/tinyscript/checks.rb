@@ -22,6 +22,9 @@ class Checks
   # other may not fall.
   COUNTS = 'tinyscript/tests/counts.txt'
 
+  # The failures of a counted run that stopped before its end.
+  UNFINISHED = 1_000_000
+
   # The counts of `text` (COUNTS), by name.
   def self.parse_counts(text)
     text.to_s.lines.map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.to_h do |line|
@@ -82,9 +85,15 @@ def counted
   count('cli.failures') do |log|
     script = @directory.join('cli-counted.sh')
     trap = %(set -Eu\ntrap 'echo "cli: a check failed at line $LINENO" >&2' ERR)
-    File.write(script, tinyscript.join('tests/cli.sh').read.sub(/^set -eu$/) { trap })
+    # An `if ...; then exit 1; fi` check fails by exiting, which would end
+    # the count early: it is made a failing command, which the trap counts.
+    # A run that does not reach the end (an exit, a timeout) counts as
+    # UNFINISHED, worse than any count, so the ratchet refuses it.
+    text = tinyscript.join('tests/cli.sh').read.sub(/^set -eu$/) { trap }.gsub('then exit 1; fi', 'then false; fi')
+    File.write(script, "#{text}\necho 'cli: reached the end'\n")
     run_logged(log, 'timeout', '1800', 'bash', script.to_s, './build/v/tinyscript', chdir: tinyscript)
-    log.read.scan(/^cli: a check failed at line/).size
+    output = log.read
+    output.include?("cli: reached the end\n") ? output.scan(/^cli: a check failed at line/).size : UNFINISHED
   end
   count('embedding.passed') do |log|
     run_logged(log, 'timeout', '1800', './build/v/embedding-test', chdir: tinyscript)
@@ -165,7 +174,8 @@ end
     # Under ASan and UBSan, the build must pass and the suites must make no
     # sanitizer report. Whether a test passes is the ratchet's to count, in
     # the plain build: a suite that fails is run to its end here, and only
-    # what the sanitizers report decides.
+    # what the sanitizers report decides (--ignore-errors runs every line of
+    # scxml-test's recipe: the datamodel test, the fixtures and the W3C suite).
     def sanitizer_checks
       environment = { 'ASAN_OPTIONS' => 'detect_leaks=0' }
       flags = ["CFLAGS=#{SANITIZERS}"]
@@ -182,7 +192,7 @@ end
       tinyscript = @directory.join('tinyscript')
       File.open(log, 'w') do |file|
         with_environment(environment) do
-          system('make', '--no-print-directory', '-k', '-C', tinyscript.to_s,
+          system('make', '--no-print-directory', '--ignore-errors', '-C', tinyscript.to_s,
                  *Tinyscript.make_variables(build: 'build/san', workspace: @workspace), *flags, 'scxml-test',
                  out: file, err: file)
           system('./build/san/embedding-test', chdir: tinyscript.to_s, out: file, err: file)
