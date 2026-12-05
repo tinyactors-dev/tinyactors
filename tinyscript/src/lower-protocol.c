@@ -355,56 +355,9 @@ void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key)
  * calls. The loop backedge is fuel-metered even for a native iterator. */
 bool ta_build_iterable_driver(ta_program *program)
 {
-    ta_function *fn = ta_generic_entry(program, 4); /* Source, result, optional Error cause source, raw list handle. */
-    if (!fn) return false;
+    if (!ta_driver_iterable(program, (ta_driver_iterable_parameters){.padding = program->arity})) return false;
     program->iterable_driver = program->function_count;
-    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false}};
-    ta_writer *w = &body.writer;
-    size_t start = program->code.length;
-    unsigned iterator = ta_frame_local(fn, TA_DYNAMIC), method = ta_frame_local(fn, TA_DYNAMIC), step = ta_frame_local(fn, TA_DYNAMIC);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
-    ta_box_value(&body, TA_VOID);
-    ta_write_byte(w, TA_OP_I64_NE);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_CAUSE);
-    ta_read_protocol_property(&body, 2, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_CAUSE);
-    ta_call_intrinsic(&body, TA_INTRINSIC_PROPERTY_WRITE);
-    ta_write_byte(w, TA_OP_DROP);
-    ta_write_byte(w, TA_OP_END);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    ta_read_protocol_property(&body, 0, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_dispatch_no_arguments(&body, 0, method);
-    ta_call_intrinsic(&body, TA_INTRINSIC_REQUIRE_OBJECT);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, iterator);
-    ta_read_protocol_property(&body, iterator, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_NEXT);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_empty_block(w, TA_OP_BLOCK);
-    ta_empty_block(w, TA_OP_LOOP);
-    ta_dispatch_no_arguments(&body, iterator, method);
-    ta_call_intrinsic(&body, TA_INTRINSIC_REQUIRE_OBJECT);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, step);
-    ta_read_protocol_property(&body, step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_DONE);
-    ta_call_intrinsic(&body, TA_INTRINSIC_VALUE_TRUTH);
-    ta_index_instruction(w, TA_OP_BR_IF, 1);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 3);
-    ta_read_protocol_property(&body, step, ta_tag_prefix(TA_STRING) | (uint32_t)TA_FIELD_VALUE);
-    ta_call_intrinsic(&body, TA_INTRINSIC_ARRAY_APPEND);
-    ta_write_byte(w, TA_OP_DROP);
-    ta_index_instruction(w, TA_OP_BR, 0);
-    ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 1);
-    ta_write_byte(w, TA_OP_END);
-    fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
-    return !w->failed;
+    return true;
 }
 
 /* Each lookup is a guest property read and each conversion is an ordinary
