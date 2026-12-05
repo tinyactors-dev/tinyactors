@@ -325,7 +325,7 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &key)) return 0;
     for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
         if (ta_equal(name, ta_text(ta_planned_globals[i]))) return ta_tree_planned_read(lowering, (ta_tree_planned){i, key, site});
-    if (lowering->program->script_entries || ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) ||
+    if (lowering->program->script_entries || lowering->compilation->wrapped.body_close || ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) ||
         ta_equal(name, ta_text("String")) || ta_equal(name, ta_text("Object")))
         return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT,
             .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)key), ta_tree_word(ir, TA_ENV_READ)}, 2}});
@@ -458,6 +458,8 @@ static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_
     ta_ir *ir = &lowering->ir;
     ta_bytes text = name->text;
     uint32_t site = name->site;
+    /* A direct eval's arguments is its caller's arguments object: not passed yet, refused. */
+    if (lowering->compilation->wrapped.direct && ta_equal(text, ta_text("arguments"))) return 0;
     if (ta_equal(text, ta_text("undefined")))
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ta_equal(text, ta_text("NaN"))) return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ta_binary64_nan()});
@@ -827,7 +829,7 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     uint32_t site = ta_tree_site(lowering, node);
     /* A program with scripts: the realm's script environment first, its lexical bindings too
      * (script_environment OPTIONAL: undefined for a name it lacks, a ReferenceError in a TDZ). */
-    if (lowering->program->script_entries)
+    if (lowering->program->script_entries || lowering->compilation->wrapped.body_close)
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
             .site = site, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
             .intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT, .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
@@ -2693,6 +2695,171 @@ static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const t
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {steps, count}});
 }
 
+static bool ta_tree_direct_eval(ta_tree_lowering *lowering, const ta_tree_frame *frame);
+
+/* Whether the tail is the chain's first call tail. */
+static bool ta_tree_first_call(const ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage tail = chain->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &tail)) return false;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail);
+    return tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail) ==
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+}
+
+/* A direct eval's environment (ta_tree_direct_eval_call): the bindings in scope at the call, each a
+ * name, its kind ('l' mutable, 'c' read-only, 'u' a binding the call cannot reach: an enclosing
+ * function's the function does not capture, or a module's) and, but for 'u', its cell's local. */
+enum { TA_TREE_EVAL_NAMES = 512 };
+typedef struct {
+    ta_bytes names[TA_TREE_EVAL_NAMES];
+    uint8_t kinds[TA_TREE_EVAL_NAMES];
+    uint32_t slots[TA_TREE_EVAL_NAMES];
+    uint32_t count;
+} ta_tree_eval_scope;
+
+/* One of the environment's names: its kind and, but for 'u', its cell's local. */
+typedef struct { ta_bytes name; uint8_t kind; uint32_t slot; } ta_tree_eval_entry;
+
+static bool ta_tree_eval_name(ta_tree_eval_scope *scope, const ta_tree_eval_entry *entry)
+{
+    ta_bytes name = entry->name;
+    uint8_t kind = entry->kind;
+    uint32_t slot = entry->slot;
+    for (uint32_t i = 0; i < scope->count; ++i)
+        if (ta_equal(scope->names[i], name)) {
+            if (kind != 'u') scope->kinds[i] = kind, scope->slots[i] = slot; /* A later local shadows. */
+            return true;
+        }
+    if (scope->count == TA_TREE_EVAL_NAMES) return false;
+    scope->names[scope->count] = name;
+    scope->kinds[scope->count] = kind;
+    scope->slots[scope->count++] = slot;
+    return true;
+}
+
+/* eval(source, ...) called by its bare name (19.2.1.1 PerformEval, direct, strict): the callee and the
+ * arguments evaluated in order; when the callee is the realm's eval, the call is the direct_eval
+ * native's, with the caller's this as its receiver and, after the source, the environment: a
+ * closure holding the cells of the bindings in scope (the function keeps them all in cells,
+ * ta_tree_eval_zones) and the records naming them. Otherwise the callee is called as any value. */
+static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t callee)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_program *program = lowering->program;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    uint32_t arity = program->arity;
+    if (ta_tree_spreads(lowering, &frame->node) || values.count > arity || arity + 3 > TA_MAX_LOCALS ||
+        !ta_address_definition(program, lowering->body->owner)) return 0;
+    /* The environment: the frame's locals in scope (captures and the function's own, all cells), then
+     * the names of the scopes around the call that none of them is ('u'). */
+    ta_tree_eval_scope *scope = ta_allocate(program->scratch, sizeof *scope, _Alignof(ta_tree_eval_scope));
+    if (scope == NULL) return 0;
+    scope->count = 0;
+    uint32_t offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    for (uint32_t i = 0; i < lowering->local_count; ++i) {
+        const ta_tree_local *local = &lowering->locals[i];
+        if (local->binding == TA_RESOLVE_NONE) continue;
+        const ta_resolved_binding *binding = &resolved->bindings[local->binding];
+        uint8_t kind = !local->cell ? 'u' : binding->kind == TA_BIND_CONST || binding->kind == TA_BIND_SELF ||
+            binding->kind == TA_BIND_IMPORT ? 'c' : 'l';
+        if (!ta_tree_eval_name(scope, &(ta_tree_eval_entry){binding->name, kind, local->slot})) return 0;
+    }
+    uint32_t inner = TA_RESOLVE_NONE;
+    for (uint32_t i = 0; i < resolved->scope_count; ++i)
+        if (resolved->scopes[i].start <= offset && offset < resolved->scopes[i].end &&
+            (inner == TA_RESOLVE_NONE || resolved->scopes[i].start >= resolved->scopes[inner].start)) inner = i;
+    for (uint32_t at = inner; at != TA_RESOLVE_NONE; at = resolved->scopes[at].parent)
+        for (uint32_t b = resolved->scopes[at].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
+            /* A script's top-level binding is the realm's: eval code reads it by its name. */
+            if (ta_tree_script_binding(lowering, b)) continue;
+            if (!ta_tree_eval_name(scope, &(ta_tree_eval_entry){resolved->bindings[b].name, 'u', 0})) return 0;
+        }
+    /* The records, one line per name: its kind, then the name. */
+    size_t bytes = 0;
+    for (uint32_t i = 0; i < scope->count; ++i) bytes += scope->names[i].length + 2;
+    uint8_t *text = bytes ? ta_allocate(program->scratch, bytes, 1) : NULL;
+    if (bytes && text == NULL) return 0;
+    size_t length = 0;
+    for (uint32_t i = 0; i < scope->count; ++i) {
+        text[length++] = scope->kinds[i];
+        ta_copy(text + length, scope->names[i].data, scope->names[i].length);
+        length += scope->names[i].length;
+        text[length++] = '\n';
+    }
+    uint32_t records;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){
+            .kind = TA_WORD, .text = {text, length}}}, &records)) return 0;
+    /* The callee and the arguments, kept: each is read by the branch the callee picks. */
+    uint32_t kept[TA_MAX_LOCALS], steps[TA_MAX_LOCALS + 2], step = 0;
+    uint32_t callee_local = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (callee_local == UINT32_MAX) return 0;
+    steps[step++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = callee_local, .variable = TA_DYNAMIC, .value = callee});
+    for (uint32_t i = 0; i < values.count; ++i) {
+        uint32_t value = values.nodes[i];
+        uint8_t type = ir->nodes[value].type;
+        if (!ta_tree_operand(type)) return 0;
+        kept[i] = ta_tree_temporary(lowering, TA_DYNAMIC);
+        if (kept[i] == UINT32_MAX) return 0;
+        steps[step++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept[i], .variable = TA_DYNAMIC,
+            .value = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site)});
+    }
+    /* The environment closure: the function's own code (never called through it); its cells the
+     * records and the source, then the bindings' in the records' order. It is the call's one argument,
+     * which every program's calls are wide enough for. */
+    uint32_t cells = 2;
+    for (uint32_t i = 0; i < scope->count; ++i) cells += scope->kinds[i] != 'u';
+    uint32_t environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW,
+        .type = TA_FUNCTION, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)(TA_FIRST_GUEST_SLOT + lowering->body->owner)),
+        ta_tree_word(ir, (int32_t)cells)}, 2}});
+    uint32_t parts[2] = {ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)records, .type = TA_STRING}), site),
+        values.count ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[0], .type = TA_DYNAMIC}) : ta_tree_undefined(ir)};
+    for (uint32_t i = 0; i < 2; ++i) {
+        uint32_t cell = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW, .type = TA_BOOLEAN,
+            .arguments = {&parts[i], 1}});
+        environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
+    }
+    for (uint32_t i = 0; i < scope->count; ++i) {
+        if (scope->kinds[i] == 'u') continue;
+        environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, ta_tree_local_cell(lowering, scope->slots[i])}, 2}});
+    }
+    uint32_t this_value = ta_tree_this_value(lowering, site);
+    if (this_value == 0) return 0;
+    if (ir->nodes[this_value].type != TA_DYNAMIC) this_value = ta_ir_box(ir, this_value, site);
+    uint32_t direct[TA_MAX_LOCALS + 3], other[TA_MAX_LOCALS + 3];
+    direct[0] = this_value;
+    direct[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_DIRECT_EVAL,
+        .type = TA_DYNAMIC});
+    if (arity < 1) return 0;
+    direct[2] = ta_ir_box(ir, environment, site);
+    for (uint32_t index = 1; index < arity; ++index) direct[2 + index] = ta_tree_undefined(ir);
+    direct[2 + arity] = ta_tree_word(ir, 1);
+    other[0] = ta_tree_undefined(ir);
+    other[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < arity; ++index)
+        other[2 + index] = index < values.count ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[index], .type = TA_DYNAMIC}) :
+            ta_tree_undefined(ir);
+    other[2 + arity] = ta_tree_word(ir, (int32_t)values.count);
+    uint32_t direct_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
+        .type = TA_DYNAMIC, .site = site, .arguments = {direct, arity + 3}});
+    uint32_t other_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
+        .type = TA_DYNAMIC, .site = site, .arguments = {other, arity + 3}});
+    uint32_t realm = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC}),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_GLOBAL_EVAL,
+            .type = TA_DYNAMIC})});
+    steps[step++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site, .condition = realm,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&direct_call, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&other_call, 1}})});
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, step}});
+}
+
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
@@ -2728,6 +2895,18 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
         target.callee = lowering->values[chain->values];
         if (!ta_tree_operand(ir->nodes[target.callee].type)) return 0;
         if (ir->nodes[target.callee].type != TA_DYNAMIC) target.callee = ta_ir_box(ir, target.callee, site);
+        if (ta_tree_direct_eval(lowering, chain) && ta_tree_first_call(lowering, chain, frame)) {
+            /* At a script's top level a direct eval sees what an indirect one does (strict: no frame,
+             * the script's bindings by name, the global this): a call of eval as a value. At a
+             * module's, its bindings are out of reach: refused where it runs. */
+            if (lowering->function != TA_RESOLVE_NONE) return ta_tree_direct_eval_call(lowering, frame, target.callee);
+            const ta_tinyscript_compile_request *request = lowering->compilation->request;
+            bool script = false;
+            for (uint32_t i = 0; i < request->script_count; ++i) script |= request->scripts[i].source == lowering->place->source_index;
+            if (!script)
+                return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PLANNED_GLOBAL,
+                    .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, TA_PLANNED_DIRECT_EVAL)}, 1}});
+        }
     }
     return ta_tree_dispatch(lowering, frame, target);
 }
@@ -2921,7 +3100,8 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     tinyparse_tree_cursor_storage first = frame->node; /* super's chains are the classes' (lower-tree-class.c). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &first) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_super)
         return ta_tree_super_chain(lowering, frame);
-    if (ta_tree_direct_eval(lowering, frame)) { /* Refused where it runs, never at compile time (d-planned-globals). */
+    if (lowering->compilation->wrapped.body_close && ta_tree_direct_eval(lowering, frame)) {
+        /* Inside code compiled at run time a direct eval is refused where it runs, never at compile time. */
         frame->visit = TA_TREE_NONE;
         frame->state[0] = 0;
         frame->state[1] = 0;

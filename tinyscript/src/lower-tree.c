@@ -95,6 +95,26 @@ static uint32_t ta_tree_clause_at(const ta_syntax *syntax, uint32_t body, uint32
  * initialized there depends on which case the switch entered. Such a binding is kept in a cell, as a
  * captured one is, whose reads and writes check its dead zone (a ReferenceError before the
  * declaration has run). */
+/* A direct eval (eval called by its bare name, no binding of that name in scope) reads and writes
+ * the bindings in scope at its call: every binding of the function it is in is kept in a cell, as
+ * a captured one is, so the call can hand the cells to the code it compiles (ta_tree_direct_eval_call).
+ * Only such functions pay; a program without a direct eval is unchanged. */
+static void ta_tree_eval_zones(ta_bytes text, ta_resolved_source *resolved)
+{
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        const ta_resolved_reference *reference = &resolved->references[i];
+        size_t at = reference->start;
+        if (reference->binding != TA_RESOLVE_NONE || reference->function == TA_RESOLVE_NONE || at + 4 > text.length ||
+            !ta_equal((ta_bytes){text.data + at, 4}, ta_text("eval"))) continue;
+        at += 4;
+        while (at < text.length && (text.data[at] == ' ' || text.data[at] == '\t' || text.data[at] == '\n' || text.data[at] == '\r')) ++at;
+        if (at >= text.length || text.data[at] != '(') continue;
+        for (uint32_t binding = 0; binding < resolved->binding_count; ++binding)
+            if (resolved->scopes[resolved->bindings[binding].scope].function == reference->function)
+                resolved->bindings[binding].captured = true;
+    }
+}
+
 static void ta_tree_switch_zones(const ta_syntax *syntax, ta_resolved_source *resolved)
 {
     for (uint32_t i = 0; i < resolved->reference_count; ++i) {
@@ -192,6 +212,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
         return false;
     }
     ta_tree_switch_zones(request->syntax, &facts->resolved);
+    ta_tree_eval_zones(request->compilation->sources[request->source].text, &facts->resolved);
     return true;
 }
 

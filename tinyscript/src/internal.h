@@ -156,6 +156,7 @@ enum { TA_PLANNED_DIRECT_EVAL = 65535 };
 typedef struct {
     uint32_t function_start, parameters_open, parameters_close, body_open, body_close;
     bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
+    bool direct; /* A direct eval's code: the caller's bindings are its closure's (linked.c, ta_direct_eval). */
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its

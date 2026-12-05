@@ -657,6 +657,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_DIRECT_EVAL)
+        return ta_direct_eval(state, &(ta_direct_call){args, frame[0], base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_GLOBAL_EVAL)
         return ta_indirect_eval(state, &(ta_dynamic_call){args, base, 0, truth_result});
     if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {

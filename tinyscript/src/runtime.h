@@ -562,6 +562,10 @@ typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_resul
 bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 uint32_t ta_dynamic_kind(uint32_t native);
 bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+/* A direct eval's call (lower-tree-expression.c, ta_tree_direct_eval_call): source, environment and
+ * records, the caller's this as receiver, where its result goes, whether a truth result is wanted. */
+typedef struct { ta_native_arguments args; ta_binary64 receiver; uint32_t base; bool truth_result; } ta_direct_call;
+bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on

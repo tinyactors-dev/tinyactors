@@ -8,6 +8,8 @@ static const uint32_t TA_LINKED_FLAG = 0x80000000u; /* A closure's function: a l
 /* A compilation's bridge: its main's i32 closure handle is boxed as a function on return. The bits
  * are a subnormal number, which no callee (the other bridges' second local) is. */
 static const uint64_t TA_LINKED_BOX_FUNCTION = 1;
+/* A direct eval's bridge: main's closure is given its caller's cells and called (ta_direct_eval_link). */
+static const uint64_t TA_LINKED_BOX_DIRECT = 2;
 static const uint8_t TA_LINKED_HANDLE_RESULT = 0x7f; /* WASM i32. */
 enum {
     /* The compile kind, the runtime's version, the program's frame width, the parameters' length. */
@@ -18,6 +20,7 @@ enum {
     TA_LINKED_KIND_GENERATOR = 4, /* GeneratorFunction(...): a generator function. */
     TA_LINKED_KIND_ASYNC_GENERATOR = 5, /* AsyncGeneratorFunction(...): an async generator function. */
     TA_LINKED_KIND_EVAL = 6, /* Indirect eval: strict global code, whose completion value main returns. */
+    TA_LINKED_KIND_DIRECT_EVAL = 7, /* Direct eval: eval code main returns as a closure over its caller's names. */
     TA_LINKED_KIND_DEBUG = 0x80, /* Beside a program that keeps its functions' source text (a debug image). */
     TA_LINKED_VERSION = 1,
     TA_LINKED_FIRST_LINKS = 8,
@@ -38,6 +41,13 @@ static const char ta_linked_head[] = "export function main(){return function ano
  * (ta_wrapped_function.eval) and makes return its completion value. */
 static const char ta_eval_head[] = "export function main(){return function(){";
 static const char ta_eval_tail[] = "\n}.call(globalThis);}";
+/* Direct eval code: a closure main returns, made before main declares the caller's names (each a let,
+ * or a const when it is read-only, holding its index in the records), so every read of one checks its
+ * dead zone and every write of a const throws; ta_direct_eval_link then gives the closure the
+ * caller's cells for them. */
+static const char ta_direct_head[] = "export function main(){const f = function(){";
+static const char ta_direct_middle[] = "\n};";
+static const char ta_direct_tail[] = "return f;}";
 /* The heads of the other kinds CreateDynamicFunction makes (20.2.1.1.1), by TA_LINKED_KIND_ minus the
  * async kind's: the same prefix, then the kind's keywords. */
 static const char *const ta_linked_kind_heads[] = {
@@ -142,6 +152,72 @@ static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta
     return frame;
 }
 
+static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed);
+
+/* A direct eval's main has returned its closure (ta_direct_head): the stack holds, below where its
+ * result goes, the call's environment closure, its this and its records. Each cell the closure holds
+ * is one of main's declarations, whose value is its index in the records: it becomes the caller's
+ * cell of that name, the environment's in the records' order; a name the call cannot reach ('u')
+ * refuses. Then the closure is called with the caller's this, its result the call's. */
+typedef struct { ta_binary64 closure; uint32_t base; bool truth_result; } ta_direct_link;
+
+static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_link *link)
+{
+    uint32_t base = link->base - 3;
+    ta_binary64 environment = state->hot.values[base], receiver = state->hot.values[base + 1], records = state->hot.values[base + 2];
+    ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(link->closure));
+    const ta_closure *cells = ta_closure_at(state, ta_unpack_scalar(environment));
+    ta_string_view text;
+    if (!closure || !cells || !ta_string_view_at(state, ta_unpack_scalar(records), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t k = 0; k < closure->count; ++k) {
+        const ta_object *cell = ta_cell_at(state, closure->cells[k]);
+        ta_binary64 index = cell ? (ta_binary64){.bits = cell->value.cell} : (ta_binary64){0};
+        if (!cell || ta_tag_kind(index.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        /* The records' line of the index, and how many cells come before it. */
+        uint32_t wanted = (uint32_t)index.number, line = 0, cell_index = 0;
+        size_t count = text.units.length / 2;
+        uint16_t kind = 0;
+        for (size_t at = 0; at < count; ++at) {
+            uint16_t unit = (uint16_t)(text.units.data[2 * at] | text.units.data[2 * at + 1] << 8);
+            bool first = at == 0 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
+            if (!first) continue;
+            if (line == wanted) { kind = unit; break; }
+            if (unit != 'u') ++cell_index;
+            ++line;
+        }
+        if (kind == 'u')
+            return ta_unsupported(state, "a direct eval reading a binding of an enclosing function its function does not capture, or of a module");
+        if ((kind != 'l' && kind != 'c') || cell_index + 2 >= cells->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        closure->cells[k] = cells->cells[cell_index + 2];
+    }
+    state->hot.value_count = base;
+    if (!ta_push_slot(state, receiver) || !ta_push_slot(state, link->closure)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_linked_call(state, &(ta_linked_site){base, base, 0, false, link->truth_result});
+}
+
+/* A direct eval (19.2.1.1, strict): its source compiled as eval code whose free names include the
+ * caller's (the records), linked to the caller's cells when main returns (ta_direct_eval_link). A
+ * source that is no string is the result as it is. */
+bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call)
+{
+    /* The one argument, the environment: its first cells the records and the source. */
+    ta_binary64 environment = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
+    const ta_closure *carried = ta_tag_kind(environment.bits) == TA_FUNCTION ? ta_closure_at(state, ta_unpack_scalar(environment)) : NULL;
+    const ta_object *records_cell = carried && carried->count >= 2 ? ta_cell_at(state, carried->cells[0]) : NULL;
+    const ta_object *source_cell = carried && carried->count >= 2 ? ta_cell_at(state, carried->cells[1]) : NULL;
+    if (!records_cell || !source_cell) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 records = {.bits = records_cell->value.cell}, source = {.bits = source_cell->value.cell};
+    state->hot.value_count = call->base;
+    if (ta_tag_kind(source.bits) != TA_STRING)
+        return ta_push_slot(state, source) && (!call->truth_result || ta_boolean_result(state));
+    if (ta_tag_kind(records.bits) != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, environment) || !ta_push_slot(state, call->receiver) || !ta_push_slot(state, records) ||
+        !ta_push_slot(state, records) || !ta_push(state, TA_LINKED_KIND_DIRECT_EVAL + (call->truth_result ? 256u : 0u)) ||
+        !ta_push_slot(state, source))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_compile_source(state, false);
+}
+
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     const ta_linked_cache *cache = state->linked;
@@ -156,6 +232,8 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
         return ta_throw_value(state, (ta_binary64){.bits = state->thrown.bits});
     }
     ta_binary64 value = state->hot.values[state->hot.value_count - 1];
+    if (frame->locals[1].bits == TA_LINKED_BOX_DIRECT)
+        return ta_direct_eval_link(state, &(ta_direct_link){ta_pack_value(TA_FUNCTION, value.number), base, truth_result});
     /* A compilation's main returns its function as a closure handle; the program takes a value. */
     if (frame->locals[1].bits == TA_LINKED_BOX_FUNCTION) value = ta_pack_value(TA_FUNCTION, value.number);
     state->hot.value_count = base;
@@ -422,15 +500,50 @@ static size_t ta_linked_decoding_room(ta_bytes image)
 }
 
 /* Compiles a source into a new entry, in a workspace from the allocator for the call only. */
+/* The declarations of a direct eval's names (ta_direct_head): one line of the records (UTF-16 code
+ * units: a kind, 'l', 'c' or 'u', then the name) each, "let name = index;" or "const name = index;". A
+ * name beyond ASCII is not written yet: false. */
+static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
+{
+    uint32_t index = 0;
+    size_t at = 0, count = records.length / 2;
+    while (at < count) {
+        uint16_t kind = (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
+        size_t end = at + 1;
+        while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
+        ta_bytes keyword = kind == 'c' ? ta_text("const ") : ta_text("let ");
+        if (text->length + keyword.length + (end - at) + 16 > text->capacity) return false;
+        ta_copy(text->data + text->length, keyword.data, keyword.length);
+        text->length += keyword.length;
+        for (size_t unit = at + 1; unit < end; ++unit) {
+            uint16_t code = (uint16_t)(records.data[2 * unit] | records.data[2 * unit + 1] << 8);
+            if (code >= 0x80) return false;
+            text->data[text->length++] = (uint8_t)code;
+        }
+        uint8_t digits[10];
+        unsigned digit_count = 0;
+        uint32_t value = index++;
+        do { digits[digit_count++] = (uint8_t)('0' + value % 10); value /= 10; } while (value);
+        text->data[text->length++] = ' ';
+        text->data[text->length++] = '=';
+        text->data[text->length++] = ' ';
+        while (digit_count) text->data[text->length++] = digits[--digit_count];
+        text->data[text->length++] = ';';
+        at = end + 1;
+    }
+    return true;
+}
+
 static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_linked_source *source)
 {
     ta_linked_cache *cache = state->linked;
     bool other_kind = source->kind >= TA_LINKED_KIND_ASYNC && source->kind <= TA_LINKED_KIND_ASYNC_GENERATOR;
     ta_bytes head = other_kind ? ta_text(ta_linked_kind_heads[source->kind - TA_LINKED_KIND_ASYNC]) :
         (ta_bytes){(const uint8_t *)ta_linked_head, sizeof ta_linked_head - 1};
-    bool eval = source->kind == TA_LINKED_KIND_EVAL;
+    bool direct = source->kind == TA_LINKED_KIND_DIRECT_EVAL, eval = source->kind == TA_LINKED_KIND_EVAL || direct;
     size_t text_bytes = head.length + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
-        (source->parameters.length + source->body.length) / 2 * 3;
+        sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
+        (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
     for (unsigned attempt = 0; attempt < sizeof ta_linked_workspaces / sizeof ta_linked_workspaces[0]; ++attempt) {
         size_t bytes = ta_linked_workspaces[attempt];
         if (text_bytes > bytes / 8) continue;
@@ -440,12 +553,26 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_buffer part;
         ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START};
         bool encoded;
-        if (eval) {
+        if (direct) {
+            ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
+            text.length = sizeof ta_direct_head - 1;
+            wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const f = " - 1, (uint32_t)text.length - 3,
+                (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true};
+            part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
+            encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
+            text.length += part.length;
+            wrapped.body_close = (uint32_t)text.length + 1;
+            ta_copy(text.data + text.length, ta_direct_middle, sizeof ta_direct_middle - 1);
+            text.length += sizeof ta_direct_middle - 1;
+            encoded = encoded && ta_direct_declarations(source->parameters, &text);
+            ta_copy(text.data + text.length, ta_direct_tail, sizeof ta_direct_tail - 1);
+            text.length += sizeof ta_direct_tail - 1;
+        } else if (eval) {
             /* function(){ then the source: its parameters (), its body's braces around the source. */
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true};
+                (uint32_t)text.length - 1, 0, true, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -546,7 +673,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_link_imports(prepared);
         *entry = (ta_linked_entry){.next = cache->entries, .bytes = total, .key = key, .module = prepared,
             .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base,
-            .first_line_shift = eval ? (uint32_t)sizeof ta_eval_head - 1 : TA_LINKED_FUNCTION_START};
+            .first_line_shift = direct ? (uint32_t)sizeof ta_direct_head - 1 : eval ? (uint32_t)sizeof ta_eval_head - 1 :
+                TA_LINKED_FUNCTION_START};
         cache->next_base += (prepared->data.length + 7u) & ~7u;
         if (cache->next_base == entry->literal_base) cache->next_base += 8;
         cache->ranges[cache->range_count++] = (ta_heap_literal_range){entry->literal_base, (uint32_t)prepared->data.length, false};
@@ -721,8 +849,8 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
     if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* Eval code's main returns its completion value, which the program takes as it is. */
-    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count,
-        (ta_binary64){.bits = kind == TA_LINKED_KIND_EVAL ? 0 : TA_LINKED_BOX_FUNCTION});
+    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = kind == TA_LINKED_KIND_EVAL ? 0 :
+        kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT : TA_LINKED_BOX_FUNCTION});
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = truth_result;
     state->module = &instance->module;

@@ -297,12 +297,18 @@ test "$("$binary" run --raw tests/function-constructors.js)" = 'function AsyncFu
 function GeneratorFunction 1 true true true false false false false false true true true undefined
 function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined'
 test "$("$binary" run --script tests/indirect-eval.js)" = "$(cat tests/indirect-eval.expected)"
-# A direct eval waits for environment records: refused where it runs, so a program that never runs one runs.
-printf '%s\n' 'export function main() { if (false) eval("x"); return 1; }' > "$scratch/direct-eval.js"
-test "$("$binary" run "$scratch/direct-eval.js")" = 1
-printf '%s\n' 'export function main() { return eval("1"); }' > "$scratch/direct-eval.js"
+test "$("$binary" run --script tests/direct-eval.js)" = "$(cat tests/direct-eval.expected)"
+# A direct eval reaches its function's bindings and those it captures: an enclosing function's
+# binding it does not capture is refused where the eval code reads it, never read wrong.
+printf '%s\n' 'function outer() { let x = 1; function inner() { return eval("x"); } return inner(); }' 'outer();' > "$scratch/direct-eval.js"
+if "$binary" run --script "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
+grep -q "a direct eval reading a binding of an enclosing function" "$scratch/direct-eval.err"
+# At a module's top level its bindings are out of a direct eval's reach: refused where it runs.
+printf '%s\n' 'export function main() { return eval("1 + 1"); }' 'if (false) eval("2");' > "$scratch/direct-eval.js"
+test "$("$binary" run "$scratch/direct-eval.js")" = 2
+printf '%s\n' 'export function main() { return 1; }' 'eval("2");' > "$scratch/direct-eval.js"
 if "$binary" run "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
-grep -q "direct eval (eval called by its name)" "$scratch/direct-eval.err"
+grep -q "direct eval at a module's top level" "$scratch/direct-eval.err"
 test "$("$binary" run --script tests/function-constructor.js)" = "$(cat tests/function-constructor.expected)"
 # An async or generator function compiled at run time waits for linked images to hold generators: refused, never wrong.
 printf '%s\n' 'const A = Object.getPrototypeOf(async function () {}).constructor;' 'try { new A("return 1"); } catch (e) {}' > "$scratch/source-constructor.js"
