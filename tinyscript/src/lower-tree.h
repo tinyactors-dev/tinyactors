@@ -405,4 +405,15 @@ uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_s
  * arrow or a declaration); 0 refuses. */
 uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
+/* Leaf inlining (lower-tree-inline.c, d-inline-leaves). */
+/* Keeps a copy of the function's body when it is a leaf small enough to inline; clears it otherwise. */
+void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root);
+/* A direct call's arguments, each of its parameter's type, and its throw site. */
+typedef struct {
+    ta_ir_children arguments;
+    uint32_t site;
+} ta_tree_inline_site;
+/* The callee's kept body grafted at the call, its parameters bound to fresh locals; 0 when it has none. */
+uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *callee, ta_tree_inline_site site);
+
 #endif

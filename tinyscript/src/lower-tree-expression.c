@@ -1213,6 +1213,9 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         uint32_t value = values.nodes[index];
         arguments[index] = ir->nodes[value].type == callee->parameter_types[index] ? value : ta_ir_box(ir, value, site);
     }
+    uint32_t inlined = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{arguments, values.count}, site});
+    if (inlined != 0) return ta_tree_push(lowering, inlined);
+    if (lowering->ir.failed) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = definition,
         .type = callee->result_type, .site = site, .arguments = {arguments, values.count}}));
 }

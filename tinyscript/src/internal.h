@@ -263,6 +263,9 @@ typedef struct {
     uint32_t name_offset, inferred_name;
     uint32_t text_start, text_end;
     ta_bytes code;
+    /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
+    const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
+    uint32_t inline_count;
 } ta_function;
 
 typedef struct ta_module_binding {
