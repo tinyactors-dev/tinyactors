@@ -504,7 +504,7 @@ the plan, so update both in one commit):
 | p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
 | p1-ir | todo | The intermediate representation, declared in the spec and generated |
 | p1-emitter-proof | todo | One lowering file through the IR, the images unchanged |
-| p1-tree | todo | The grammar's symbols and fields as generated enums; the tree measured |
+| p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
 | p1-drivers | todo | The protocol drivers generated from the spec |
 | p1-tables | todo | Switches that are tables, generated |
 | p1-resolve | todo | A resolve pass over the tree |
