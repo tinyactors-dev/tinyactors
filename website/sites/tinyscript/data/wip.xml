@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit da1f0144 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 0224cd43 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -142,8 +142,8 @@
     </card>
     <card id="p0-bench" status="todo">
       <title>One instruction gate over every workload</title>
-      <field label="Now">Eighteen hand-written workloads are compared under Callgrind; QuickJS-ng retires fewer instructions on one of them.</field>
-      <field label="Then">Corpus workloads join the eighteen (a zod schema parse, an xstate transition, AI SDK stream processing, JSON shaping), and one task runs g-instructions over all of them, reporting compilation and preparation separately.</field>
+      <field label="Now">Eighteen hand-written workloads are compared under Callgrind and by wall time (bench:report); at 438f69ed Tinyscript loses eight of them by wall time and orders.js by 12 to 38 times (d-speed-plan).</field>
+      <field label="Then">Corpus workloads join the eighteen (orders.js's three profiles, a zod schema parse, an xstate transition, AI SDK stream processing, JSON shaping), and one task runs g-instructions over all of them, reporting compilation and preparation separately.</field>
       <list label="Work">
         <item>Choose and pin the corpus workloads, with their checksums.</item>
         <item>Write the gate task and its report.</item>
@@ -766,6 +766,11 @@
       <field label="Now">Callgrind's baseline is the token compiler's; the compiler packets record their numbers but are not held to it (d-compiler-first).</field>
       <field label="Then">Every Callgrind workload retires fewer instructions than QuickJS-ng (g-instructions) and every session holds at most QuickJS-ng's bytes (g-memory); the counts become callgrind:compare's new baseline, with the 0.1 % rule from then on.</field>
       <list label="Work">
+        <item>Cause 1, the patched-built-in guard (about 580 instructions a Number()): one realm flag set when a program replaces a built-in, checked once, in place of the per-call guard (the async session's shelved patch is a start); d-speed-plan.</item>
+        <item>Cause 2, numbers boxed where their type is known: typed numbers in locals, cells and closure parameters, unboxed across calls, value_add and value_relational off the typed paths; with p2-control's frame steps.</item>
+        <item>Cause 3, closure calls through the generic dispatch: a direct call when the callee is a known closure (closures 5.7x, callbacks 5.1x).</item>
+        <item>Cause 4, reduce and the callback built-ins as guest bodies: moved to p2-native-builtins (its number-array fast path first).</item>
+        <item>After causes 1 to 3: report which share remains (step mode, the calling convention) so the coordinator decides whether p4-compiler-refactor's register IR moves ahead (d-speed-plan).</item>
         <item>Callgrind against QuickJS-ng on every workload, bench/memory on every chart; each workload above QuickJS-ng gets its cause and a fix (the IR is where folding, dead branches and inlining go).</item>
         <item>Record the numbers in docs/compiler.md and docs/memory.md.</item>
         <item>Object shapes beyond hints (d-shapes-timing): measure the member-access share of each workload above QuickJS-ng, then, where it pays, a layout the compiler can prove used without the runtime check, shapes in function summaries, and fields kept unboxed; each with Callgrind and bench/memory before and after.</item>
