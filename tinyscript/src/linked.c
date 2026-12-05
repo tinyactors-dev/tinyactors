@@ -10,7 +10,6 @@ static const uint32_t TA_LINKED_FLAG = 0x80000000u; /* A closure's function: a l
 static const uint64_t TA_LINKED_BOX_FUNCTION = 1;
 static const uint8_t TA_LINKED_HANDLE_RESULT = 0x7f; /* WASM i32. */
 enum {
-    TA_LINKED_RANGE_END = 0x7F000000u,
     TA_LINKED_KEY_HEADER = 6,           /* The compile kind, the runtime's version, the parameters' length. */
     TA_LINKED_KIND_FUNCTION = 1,
     TA_LINKED_KIND_LIBRARY = 2,
@@ -379,7 +378,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         if (status != TA_TINYSCRIPT_OK || !ta_linked_supported(module) ||
             !ta_find_export(module, ta_text("main")) || ta_find_export(module, ta_text("main"))->type->count != 0 ||
             ta_find_export(module, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT ||
-            module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
+            cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
             ta_linked_release(state, scratch, bytes);
             if (status == TA_TINYSCRIPT_LIMIT) continue;
             ta_unsupported(state, "the source uses what compiling at run time does not support");

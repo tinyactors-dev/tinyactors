@@ -839,7 +839,7 @@ enum { TA_IMAGE_BASE = 1u << 30 };
 /* Literal references of code compiled at run time (linked.c, d-linked-images) start here: above
  * every image handle (an image heap stays below TA_LINKED_BASE - TA_IMAGE_BASE objects), so the
  * program's literals, its image heap and its linked images' literals never meet. */
-enum { TA_LINKED_BASE = 0x60000000 };
+enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The range ends below every other reference. */
 
 /* An image handle (the session's copy, once it made one), or an id that names no object. */
 __attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
