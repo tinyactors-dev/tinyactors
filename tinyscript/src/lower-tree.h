@@ -73,7 +73,10 @@ extern const ta_tree_cases ta_tree_frame_cases;
 
 /* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
  * of the function being lowered, or a top-level function it calls directly. */
-typedef enum { TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION, TA_TREE_NAME_CELL } ta_tree_name_kind;
+typedef enum {
+    TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION, TA_TREE_NAME_CELL,
+    TA_TREE_NAME_MODULE /* A module binding (ta_tree_module_name): a global; index is the resolve pass's binding. */
+} ta_tree_name_kind;
 
 typedef struct {
     uint8_t kind; /* ta_tree_name_kind */
@@ -257,5 +260,36 @@ typedef struct ta_tree_unit {
 bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
 /* Frees the held tree. */
 void ta_tree_release(ta_tree_source *held);
+/* The source's tree held in unit->held, parsed again when another source's is held; false when the
+ * parser refuses it. */
+bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source);
+
+/* The compile error for code not lowered: "not lowered yet: " and what, or the node's kind, at the
+ * node. */
+typedef struct {
+    ta_reader *reader;
+    const ta_syntax *syntax;
+    const char *what;
+} ta_tree_unlowered;
+bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node);
+
+/* lower-tree-module.c: a module's top level, its statements and its bindings' initializers in
+ * order, lowered from its tree into the module steps' function (the start, or the async body a
+ * top-level await runs them in); false fails the compilation. */
+bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+/* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read
+ * and ta_tree_name_write take (TA_TREE_NAME_MODULE); kind TA_TREE_NAME_NONE when it is none. */
+ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* Whether the resolve pass's binding is one of the module's, held in a global. */
+bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding);
+/* A module binding's read (its initialization checked) and write: an assignment's, its initialization
+ * checked, or a declaration's (initialize), which marks it initialized. 0 refuses. */
+uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *name);
+typedef struct {
+    uint32_t binding; /* The resolve pass's. */
+    uint32_t value, site;
+    bool initialize;
+} ta_tree_module_store;
+uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_store *store);
 
 #endif
