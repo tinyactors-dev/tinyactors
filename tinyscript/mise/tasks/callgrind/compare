@@ -4,7 +4,9 @@
 #USAGE Counts the instructions Tinyscript retires on every workload of mise run callgrind (the
 #USAGE Makefile's BENCHMARKS) with Callgrind, for REF and for the workspace, and prints a table:
 #USAGE REF, the workspace, the difference and its percentage, with ! where it is above 0.1 %
-#USAGE (d-executor-cost: such a change is recorded with its cause). REF is built once on a clean
+#USAGE (d-executor-cost: such a change is recorded with its cause). A workload that does not
+#USAGE compile or run on either side is skipped and listed after the table, with the engine's
+#USAGE last line. REF is built once on a clean
 #USAGE export, beside the shared checkout in cg-<commit>, and its counts are kept there.
 #USAGE
 #USAGE   mise run callgrind:compare
@@ -32,8 +34,10 @@ begin
   reference = ARGV.first || 'base'
   commit, cache = workspace.reference_export(reference)
   puts "callgrind:compare: #{reference} is #{commit[0, 12]} (#{cache})"
-  before = Tinyscript::Callgrind.new(cache, build: 'build/cg', workspace: workspace).counts(cache: cache.join('callgrind.tsv'))
-  after = Tinyscript::Callgrind.new(workspace.directory, build: build, workspace: workspace).counts
+  reference_counter = Tinyscript::Callgrind.new(cache, build: 'build/cg', workspace: workspace)
+  workspace_counter = Tinyscript::Callgrind.new(workspace.directory, build: build, workspace: workspace)
+  before = reference_counter.counts(cache: cache.join('callgrind.tsv'))
+  after = workspace_counter.counts
 
   flagged = 0
   rows = (before.keys | after.keys).sort.map do |name|
@@ -53,6 +57,13 @@ begin
     puts row.each_with_index.map { |cell, column| column.zero? ? cell.to_s.ljust(widths[column]) : cell.to_s.rjust(widths[column]) }.join('  ').rstrip
   end
   puts "callgrind:compare: #{flagged} workload(s) changed by more than #{Tinyscript::Callgrind::THRESHOLD} %"
+  # A workload that did not run on either side is listed, not compared: it never aborts the table.
+  skipped = { commit[0, 8] => reference_counter.skipped, 'workspace' => workspace_counter.skipped }
+  names = skipped.values.flat_map(&:keys).uniq.sort
+  puts "callgrind:compare: #{names.size} workload(s) skipped" unless names.empty?
+  names.each do |name|
+    skipped.each { |side, reasons| puts "  #{name} (#{side}): #{reasons[name]}" if reasons.key?(name) }
+  end
 rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed => e
   abort "callgrind:compare: #{e.message}"
 end
