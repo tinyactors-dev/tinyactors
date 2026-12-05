@@ -978,6 +978,15 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
         }
         return;
     }
+    /* A var a catch clause's parameter shadows (Annex B.3.4, catch (e) { var e = 1; }): the
+     * declaration names the function's variable, but its initializer and a for-in's or for-of's
+     * turns write the parameter, which the identifier refers to as well. */
+    if (declared == 1 + TA_BIND_VAR) {
+        uint32_t caught = ta_lookup(walk, ta_node_text(walk, view));
+        if (caught != TA_RESOLVE_NONE && out->bindings[caught].kind == TA_BIND_CATCH && !out->bindings[caught].pattern)
+            out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = caught, .function = walk->function};
+        return;
+    }
     if (declared != TA_CONTEXT_NONE || view->symbol != TA_GRAMMAR_identifier || ta_label(view)) return;
     uint32_t binding = ta_lookup(walk, ta_node_text(walk, view));
     uint32_t index = out->reference_count++;
@@ -1185,4 +1194,75 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
     uint32_t at;
     ta_copy(&at, bytes + (size_t)low * size, sizeof at);
     return at == start ? low : TA_RESOLVE_NONE;
+}
+
+/* Whether a binding is lexical where it is declared: let, const, class and a catch parameter, and
+ * a function declared in a block (strict code; at a function's or the top level it is var-like). */
+static bool ta_resolve_lexical(const ta_resolved_source *resolved, const ta_resolved_binding *binding)
+{
+    switch (binding->kind) {
+    case TA_BIND_LET: case TA_BIND_CONST: case TA_BIND_CLASS: case TA_BIND_CATCH: return true;
+    case TA_BIND_FUNCTION: {
+        uint8_t kind = resolved->scopes[binding->scope].kind;
+        return kind == TA_SCOPE_BLOCK || kind == TA_SCOPE_CATCH;
+    }
+    default: return false;
+    }
+}
+
+/* Two declarations of one name in a scope where one is lexical (ECMA-262 14.2.1, 15.2.1, 16.1.1):
+ * the later one's start, or TA_RESOLVE_NONE. Two function declarations in a block are one too (strict
+ * code has no Annex B.3.2.4); a class's own name and an import are left to their own checks. */
+static uint32_t ta_resolve_duplicate(const ta_resolved_source *resolved, uint32_t scope)
+{
+    if (resolved->scopes[scope].kind == TA_SCOPE_CLASS) return TA_RESOLVE_NONE;
+    for (uint32_t one = resolved->scopes[scope].first_binding; one != TA_RESOLVE_NONE; one = resolved->bindings[one].next) {
+        const ta_resolved_binding *first = &resolved->bindings[one];
+        if (!ta_resolve_lexical(resolved, first)) continue;
+        for (uint32_t two = resolved->scopes[scope].first_binding; two != TA_RESOLVE_NONE; two = resolved->bindings[two].next) {
+            const ta_resolved_binding *second = &resolved->bindings[two];
+            if (two == one || second->kind == TA_BIND_SELF || second->kind == TA_BIND_IMPORT ||
+                !ta_resolve_same_name(first->name, second->name)) continue;
+            return first->start > second->start ? first->start : second->start;
+        }
+    }
+    return TA_RESOLVE_NONE;
+}
+
+/* A var whose name a scope between it and its function's (or the top level's) declares lexically
+ * (14.2.1): its start, or TA_RESOLVE_NONE. A catch clause's parameter that is a name may be
+ * redeclared by a var (Annex B.3.4). */
+static uint32_t ta_resolve_var_conflict(const ta_resolved_source *resolved, uint32_t var)
+{
+    const ta_resolved_binding *binding = &resolved->bindings[var];
+    /* The innermost scope around the var: scopes are in document order, an enclosing one first. */
+    uint32_t low = 0, high = resolved->scope_count;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2;
+        if (resolved->scopes[mid].start <= binding->start) low = mid + 1;
+        else high = mid;
+    }
+    uint32_t scope = low == 0 ? TA_RESOLVE_NONE : low - 1;
+    while (scope != TA_RESOLVE_NONE && binding->start >= resolved->scopes[scope].end) scope = resolved->scopes[scope].parent;
+    for (; scope != TA_RESOLVE_NONE && scope != binding->scope; scope = resolved->scopes[scope].parent)
+        for (uint32_t other = resolved->scopes[scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next) {
+            const ta_resolved_binding *entry = &resolved->bindings[other];
+            if (entry->kind == TA_BIND_SELF || (entry->kind == TA_BIND_CATCH && !entry->pattern)) continue;
+            if (ta_resolve_same_name(entry->name, binding->name)) return binding->start;
+        }
+    return TA_RESOLVE_NONE;
+}
+
+uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **message)
+{
+    for (uint32_t scope = 0; scope < resolved->scope_count; ++scope) {
+        uint32_t start = ta_resolve_duplicate(resolved, scope);
+        if (start != TA_RESOLVE_NONE) return *message = "a lexical name declared again in its scope", start;
+    }
+    for (uint32_t var = 0; var < resolved->binding_count; ++var) {
+        if (resolved->bindings[var].kind != TA_BIND_VAR) continue;
+        uint32_t start = ta_resolve_var_conflict(resolved, var);
+        if (start != TA_RESOLVE_NONE) return *message = "a var redeclares a lexical name of an enclosing block", start;
+    }
+    return TA_RESOLVE_NONE;
 }

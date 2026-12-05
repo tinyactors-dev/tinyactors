@@ -380,20 +380,6 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 /* ---- Blocks, declarations and simple statements. */
 
-/* Whether a block between a var's declaration and its function's scope declares its name lexically,
- * an early error (ECMA-262 14.2.1). */
-static bool ta_tree_var_conflicts(const ta_resolved_source *resolved, uint32_t binding)
-{
-    const ta_resolved_binding *var = &resolved->bindings[binding];
-    uint32_t inner = TA_RESOLVE_NONE;
-    for (uint32_t scope = 0; scope < resolved->scope_count; ++scope)
-        if (resolved->scopes[scope].start <= var->start && var->start < resolved->scopes[scope].end) inner = scope;
-    for (uint32_t scope = inner; scope != TA_RESOLVE_NONE && scope != var->scope; scope = resolved->scopes[scope].parent)
-        for (uint32_t other = resolved->scopes[scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
-            if (ta_equal(resolved->bindings[other].name, var->name)) return true;
-    return false;
-}
-
 /* The function's var bindings, declared at its start and set to undefined (a fresh local holds 0
  * bits), so a use before the declaration reads them. */
 static bool ta_tree_hoist(ta_tree_lowering *lowering)
@@ -403,8 +389,6 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
-        if (ta_tree_var_conflicts(resolved, binding))
-            return ta_tree_early_error(lowering, &lowering->frames[0].node, "a var redeclares a lexical name of an enclosing block");
         /* A captured var's cell is made by the prologue, holding undefined: that is its declaration. */
         if (resolved->bindings[binding].captured) continue;
         /* A var declared again names the same variable, which it does not set (ECMA-262 14.3.2.1). */

@@ -104,6 +104,23 @@ early_error 'export function main() { with ({}) {} return 0; }' 'Strict mode cod
 early_error 'export function main() { L: { for (;;) { continue L; } } return 0; }' 'continue to a label that names no loop'
 early_error 'export function main() { const a; return 0; }' 'missing initializer in const declaration'
 early_error 'export function main() { { let x = 1; { var x = 2; } } return 0; }' 'a var redeclares a lexical name'
+early_error 'export function main() { for (let x in {}) { var x; } return 0; }' 'a var redeclares a lexical name'
+early_error 'export function main() { for (const [x, x] of []) ; return 0; }' 'a lexical name declared again'
+early_error 'export function main() { try {} catch ([e]) { var e; } return 0; }' 'a var redeclares a lexical name'
+early_error 'export function main() { { function g() {} function g() {} } return 0; }' 'a lexical name declared again'
+# A let redeclared by a var in a block of a script's top level (no function to hoist it to).
+printf '{ let f; var f; }\n' > "$scratch/redeclared.js"
+if "$binary" run --script "$scratch/redeclared.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: a var redeclares a lexical name' "$scratch/error"
+# A var a catch parameter of its name shadows writes the parameter (Annex B.3.4).
+cat > "$scratch/caught.js" <<'JS'
+export function main() {
+    let r = "";
+    try { throw "ex"; } catch (e) { r += e; for (var e in { pn: 1 }) r += e; var e = "in"; r += e; }
+    return r + String(e);
+}
+JS
+test "$("$binary" run "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
 test "$("$binary" run tests/tree-classes.js)" = 0

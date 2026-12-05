@@ -77,7 +77,12 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
         ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
         return false;
     }
-    return ta_resolve(request, &facts->resolved);
+    if (!ta_resolve(request, &facts->resolved)) return false;
+    const char *message;
+    uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);
+    if (start == TA_RESOLVE_NONE) return true;
+    ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start});
+    return false;
 }
 
 
