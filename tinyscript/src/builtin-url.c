@@ -1744,6 +1744,8 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
         return ta_url_form_serialize(&context, &list, &text) && ta_url_push_text(state, ta_url_bytes(&text));
     }
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH) return ta_unsupported(state, "URLSearchParams's forEach, which calls guest code");
+    if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_ENTRIES || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_KEYS || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_VALUES)
+        return ta_unsupported(state, "URLSearchParams's iterators");
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_SORT) {
         for (uint32_t i = 1; i < list.count; ++i) { /* Stable, by the names' code units. */
             ta_url_pair pair = list.pairs[i];
@@ -1822,7 +1824,7 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
             if (!set && !ta_url_list_add(&context, &list, (ta_url_pair){name, value})) return false;
             return ta_params_update(&context, box, &list) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
         }
-        default: return ta_unsupported(state, "URLSearchParams's iterators");
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
 
