@@ -1,0 +1,2 @@
+# The entries of the Web Platform Tests suites (wpt/run.sh) that fail, as suite/index. The list only
+# shrinks: an entry leaves it with the change that makes it pass.

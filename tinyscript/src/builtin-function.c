@@ -409,6 +409,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_UINT8ARRAY) { /* Over %TypedArray%.prototype (ta_typedarray_prototype). */
             if (!ta_typedarray_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION) { /* Over Error.prototype (ta_exception_prototype). */
+            if (!ta_exception_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
@@ -445,6 +448,7 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
         }
         if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_bytes_per_element(state, record)) return false;
+        if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION && !ta_exception_constants_on(state, record)) return false;
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE;
         if (promise && !ta_promise_statics(state, record)) return false;
         if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise) {
@@ -652,6 +656,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_UINT8ARRAY) return ta_typedarray_construct(state, new_target, args);
+    if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_REGEXP)
         return ta_regexp_construct(state, &(ta_regexp_construction){new_target, first,
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});

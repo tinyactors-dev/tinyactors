@@ -135,7 +135,8 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
         const ta_object *slot = top - k;
         if (slot->kind != TA_OBJECT_RECORD) continue;
         const ta_record *record = slot->value.ordinary.record;
-        if (record->indices == TA_INDICES_STRING && ((const ta_string_box *)record)->units.length) *keys = (ta_key_filter){{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX}}; /* Its indices are read-only. */
+        if (record->indices == TA_INDICES_STRING && ((const ta_string_box *)record)->units.length) /* Its indices are read-only. */
+            for (size_t word = 0; word < TA_KEY_FILTER_WORDS; ++word) keys->words[word] = UINT64_MAX;
         if (record->field_count == TA_RECORD_SHAPED) {
             for (uint32_t i = 0; i < record->compact.shape->count; ++i)
                 if (record->compact.shape->keys[i].read_only) ta_key_filter_add(keys, &record->compact.shape->keys[i]);

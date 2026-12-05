@@ -171,6 +171,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_GET_TYPEDARRAY_LENGTH: case TA_NATIVE_STATIC_TYPEDARRAY_FROM: case TA_NATIVE_STATIC_TYPEDARRAY_OF:
             return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
                 case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, &(ta_date_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION:
+        case TA_NATIVE_GET_DOMEXCEPTION_NAME: case TA_NATIVE_GET_DOMEXCEPTION_MESSAGE: case TA_NATIVE_GET_DOMEXCEPTION_CODE:
+            return ta_web_method(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_THROW_TYPE_ERROR: /* %ThrowTypeError%: the callee of a strict function's arguments object. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "'callee' may not be accessed on the arguments object of a strict function");
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY: case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
@@ -526,7 +529,9 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
                   ta_reflect_property(state, id, args, &access) :
               construct ? ta_invoke_native_constructor(state, frame[0], frame[1], args) :
                           ta_invoke_native(state, frame[0], frame[1], args);
-    ta_binary64 result = ok ? state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
+    /* The result, or the value a native throws (ta_throw_pending), on top of the stack. */
+    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE ?
+        state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
     bool aggregate = id == TA_NATIVE_GLOBAL_AGGREGATEERROR;
     ta_binary64 absent = ta_pack_value(TA_VOID, 0), deferred = absent;
     ta_binary64 iterable = aggregate && count ? frame[2] : absent;
@@ -535,6 +540,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     state->hot.value_count = base;
     if (!ok) {
         if (state->hot.status == TA_TINYSCRIPT_EFFECT) state->effect_truth_result = truth_result;
+        else if (__builtin_expect(state->hot.pending_error == TA_ERROR_THROW_VALUE, 0))
+            state->hot.values[state->hot.value_count++] = result; /* Kept above the call for the unwind. */
         else if (__builtin_expect(state->hot.pending != 0, 0))
             return ta_pending_record(state, &(ta_pending_call){{id, frame[0], count ? args.values[0] : absent,
                                                                 count > 1 ? args.values[1] : absent}, truth_result});
@@ -584,7 +591,9 @@ bool ta_native_resume(ta_tinyscript_executor *state)
     ta_native_arguments args = {state->hot.values + base + 1, 2};
     bool ok = ta_invoke_native(state, state->hot.values[base], ta_pack_value(TA_NATIVE, pending.call.id), args);
     ta_native_journal_end(state); /* Ends a replay the native did not take up. */
-    ta_binary64 result = ok ? state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
+    /* The result, or the value a native throws (ta_throw_pending), on top of the stack. */
+    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE ?
+        state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
     state->hot.value_count = base;
     if (state->hot.pending == paused) state->hot.pending = 0; /* Not paused again: the object is done. */
     if (!ok) return state->hot.pending ? ta_pending_record(state, &pending) : false;

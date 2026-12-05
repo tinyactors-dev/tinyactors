@@ -1,0 +1,12 @@
+# The Web Platform Tests commit Tinyscript's web-platform run uses (fetch.sh reads this file), and the
+# paths fetched from it (a sparse checkout: the data files the suites read, not the whole repository).
+repository https://github.com/web-platform-tests/wpt
+commit 15786318960f4c27870facc72a6d107d03b15b3d
+path /fetch/data-urls/resources/base64.json
+path /url/resources/urltestdata.json
+path /url/resources/urltestdata-javascript-only.json
+path /url/resources/setters_tests.json
+path /url/resources/IdnaTestV2.json
+path /url/resources/toascii.json
+path /url/resources/percent-encoding.json
+path /encoding/resources/encodings.js

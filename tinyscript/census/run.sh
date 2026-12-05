@@ -87,7 +87,7 @@ done
   --output="$out/census.xml" --force census/aggregate.xq
 "$SXML" xquery --context-item=spec/tinyscript.xml spec/coverage.xq \
   --output="$out/coverage.xml" --force
-for area in classes functions grammar operators regular_expressions statements; do
+for area in classes functions grammar operators regular_expressions statements web; do
   "$SXML" xquery --context-item=spec/tinyscript.xml --param=area=$area spec/coverage.xq \
     --output="$out/coverage-$area.xml" --force
 done
