@@ -71,10 +71,11 @@ export function main() {
       if (!(error instanceof TypeError)) return 20;
     }
   }
-  // Only 21.4.1.32 and what toString, toUTCString and toISOString write parse (d-date-policy): a
-  // toDateString, a time without its zone, a zone's name and a fraction of other than three digits
-  // (however many) are NaN.
-  for (const text of ["Sat Feb 29 2020", "Sat Feb 29 2020 12:30:15", "Sat Feb 29 2020 12:30:15 GMT",
+  // Only 21.4.1.32 and what toString, toUTCString, toISOString and toDateString write parse
+  // (d-date-policy, d-date-parse-own): toDateString's text is local midnight; a time without its zone,
+  // a zone's name and a fraction of other than three digits (however many) are NaN.
+  if (Date.parse("Sat Feb 29 2020") !== Date.parse("2020-02-29T00:00:00")) return 21;
+  for (const text of ["Sat Feb 29 2020 12:30:15", "Sat Feb 29 2020 12:30:15 GMT",
                       "Sat Feb 29 2020 12:30:15 GMT+0000 (Coordinated Universal Time)", "Sat, 29 Feb 2020 12:30 GMT",
                       "Sat Feb 29 2020 12:30:15.250 GMT+0000", "2020-02-29T12:30:15.2Z", "2020-02-29T12:30:15.2500Z",
                       "2020-01-01T00:00:00.123" + "9".repeat(30) + "Z"])
