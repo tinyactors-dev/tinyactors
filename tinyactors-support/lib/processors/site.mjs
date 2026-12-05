@@ -14,12 +14,17 @@
 // Each post's Markdown is converted here, with the site's pages (a link to
 // tinyactors.dev names its page) and the author's portrait, by the same
 // lib/news/markdown.mjs the post chart checks it with.
+//
+// A post's key names its site (lib/news/post.mjs, SITES): its files go to
+// that site's directory, each site a build touched is built, and each site
+// the pushed commit changed is deployed, so a deploy tried again after a
+// restart knows its sites from the commit alone.
 
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { convert, escapeXML } from '../news/markdown.mjs';
-import { author as authorOf } from '../news/post.mjs';
+import { author as authorOf, DEFAULT_SITE as DEFAULT, parseKey, SITES } from '../news/post.mjs';
 
 const MiB = 1024 * 1024;
 const COMMITTER = { name: 'tinyactors-support', email: 'support@tinyactors.dev' };
@@ -74,8 +79,25 @@ export class Site {
       if (!response.ok) throw new Error(`https://github.com/${login}.png answers ${response.status}`);
       return Buffer.from(await response.arrayBuffer());
     });
-    this.website = join(checkout, 'website');
   }
+
+  // A site's directory in the checkout (SITES), e.g. website/sites/tinyscript.
+  directory(site) { return join(this.checkout, SITES[site].directory); }
+
+  // The sites whose files `paths` (relative to the checkout) change: each
+  // path's site is the one with the longest directory it is under.
+  static sitesOf(paths) {
+    const found = new Set();
+    for (const path of paths) {
+      const site = Object.keys(SITES).filter((s) => path.startsWith(`${SITES[s].directory}/`))
+        .sort((a, b) => SITES[b].directory.length - SITES[a].directory.length)[0];
+      if (site) found.add(site);
+    }
+    return [...found].sort();
+  }
+
+  // What the posts write in every site: its content and its published URLs.
+  static paths() { return Object.values(SITES).flatMap((s) => [`${s.directory}/content`, `${s.directory}/published-urls.txt`]); }
 
   async #git(args, options = {}) {
     // the committer is the server (a rebase commits too); a post's commit names its writer as author
@@ -99,33 +121,45 @@ export class Site {
     if (fetched.code !== 0) return fetched;
     await this.#git(['checkout', '--quiet', '-B', this.branch, 'FETCH_HEAD']);
     await this.#git(['reset', '--quiet', '--hard', 'FETCH_HEAD']);
-    return this.#git(['clean', '-fdq', '--', 'website/content', 'website/published-urls.txt']);
+    return this.#git(['clean', '-fdq', '--', ...Site.paths()]);
   }
 
   // The author's portrait as the page names it: content/images/LOGIN.jpg,
   // .png or .webp, the first there is; else GitHub's avatar, written as .png.
-  async #portraitOf(writer) {
+  async #portraitOf(writer, website) {
     const a = authorOf(writer);
     const login = a.src.slice('../images/'.length).replace(/\.jpg$/, '');
     for (const ext of ['jpg', 'png', 'webp']) {
-      if (existsSync(join(this.website, 'content', 'images', `${login}.${ext}`))) return { ...a, src: `../images/${login}.${ext}` };
+      if (existsSync(join(website, 'content', 'images', `${login}.${ext}`))) return { ...a, src: `../images/${login}.${ext}` };
     }
     const bytes = await this.portrait(a.login);
-    writeFileSync(join(this.website, 'content', 'images', `${login}.png`), bytes);
+    mkdirSync(join(website, 'content', 'images'), { recursive: true });
+    writeFileSync(join(website, 'content', 'images', `${login}.png`), bytes);
     return { ...a, src: `../images/${login}.png` };
   }
 
-  async #write(job, pages) {
-    const post = join(this.website, 'content', 'news', `${job.slug}.xml`);
-    const images = join(this.website, 'content', 'images', 'news', job.slug);
+  // The ids of the audiences a site's site.xml defines: whom its posts are for.
+  static audiencesOf(website) {
+    const file = join(website, 'content', 'site.xml');
+    const ids = existsSync(file) ? [...readFileSync(file, 'utf8').matchAll(/<audience\s+id="([^"]+)"/g)].map((m) => m[1]) : [];
+    return ids.length ? ids.join(' ') : undefined;
+  }
+
+  async #write(job) {
+    const { site, slug } = parseKey(job.slug);
+    const website = this.directory(site);
+    const pages = pagesOf(join(website, 'content'));
+    const post = join(website, 'content', 'news', `${slug}.xml`);
+    const images = join(website, 'content', 'images', 'news', slug);
     rmSync(images, { recursive: true, force: true });
     if (job.action === 'unpublish') { rmSync(post, { force: true }); return []; }
     let author;
-    try { author = await this.#portraitOf(job.author ?? job.writer); } catch (error) {
+    try { author = await this.#portraitOf(job.author ?? job.writer, website); } catch (error) {
       return [{ slug: job.slug, line: 0, message: `the author's portrait: ${error.message}` }];
     }
     const uploaded = Object.fromEntries(job.images.map((i) => [i.name, i]));
-    const converted = convert(job.markdown, { slug: job.slug, date: job.day, author, images: uploaded, sections: job.sections, pages });
+    const converted = convert(job.markdown, { slug, date: job.day, author, images: uploaded, sections: job.sections, pages,
+                                              origin: SITES[site].origin, audiences: Site.audiencesOf(website) });
     if (converted.problems.length) return converted.problems.map((p) => ({ slug: job.slug, ...p }));
     const problems = [];
     mkdirSync(images, { recursive: true });
@@ -134,10 +168,10 @@ export class Site {
       if (!bytes) { problems.push({ slug: job.slug, line: 0, message: `the image ${image.name} is no longer stored: upload it again` }); continue; }
       writeFileSync(join(images, image.name), bytes);
     }
-    mkdirSync(join(this.website, 'content', 'news'), { recursive: true });
+    mkdirSync(join(website, 'content', 'news'), { recursive: true });
     writeFileSync(post, converted.xml);
-    const urls = join(this.website, 'published-urls.txt');
-    const path = `/news/${job.slug}/`;
+    const urls = join(website, 'published-urls.txt');
+    const path = `/news/${slug}/`;
     const listed = existsSync(urls) ? readFileSync(urls, 'utf8') : '';
     if (!listed.split('\n').includes(path)) appendFileSync(urls, `${listed && !listed.endsWith('\n') ? '\n' : ''}${path}\n`);
     return problems;
@@ -146,8 +180,8 @@ export class Site {
   // A build's problems, each with its post when the output names it.
   #buildProblems(result, jobs) {
     return tail(result).map((line) => {
-      const job = jobs.find((j) => line.includes(`news/${j.slug}`));
-      const at = job && new RegExp(`news/${job.slug}\\.xml:(\\d+)`).exec(line);
+      const job = jobs.find((j) => line.includes(`news/${parseKey(j.slug).slug}`));
+      const at = job && new RegExp(`news/${parseKey(job.slug).slug}\\.xml:(\\d+)`).exec(line);
       return { ...(job ? { slug: job.slug } : {}), line: 0, message: at ? `${line} (line ${at[1]} of the page's XML)` : line };
     });
   }
@@ -155,16 +189,18 @@ export class Site {
   async prepare({ jobs, commit }) {
     const reset = await this.#reset();
     if (reset.code !== 0) return { event: 'site.refused', data: { stage: 'checkout', problems: [{ line: 0, message: `git fetch: ${tail(reset).join(' ')}` }] } };
-    const pages = pagesOf(join(this.website, 'content'));
     const problems = [];
-    for (const job of jobs) problems.push(...await this.#write(job, pages));
+    for (const job of jobs) problems.push(...await this.#write(job));
     if (problems.length) { await this.#reset(); return { event: 'site.refused', data: { stage: 'convert', problems } }; }
-    const built = await this.run(this.buildCommand[0], this.buildCommand[1], { cwd: this.website });
-    if (built.code !== 0) {
-      await this.#reset();
-      return { event: 'site.refused', data: { stage: 'build', problems: this.#buildProblems(built, jobs) } };
+    for (const site of [...new Set(jobs.map((j) => parseKey(j.slug).site))].sort()) {
+      const built = await this.run(this.buildCommand[0], this.buildCommand[1], { cwd: this.directory(site) });
+      if (built.code !== 0) {
+        await this.#reset();
+        return { event: 'site.refused', data: { stage: 'build', problems: this.#buildProblems(built, jobs.filter((j) => parseKey(j.slug).site === site)) } };
+      }
     }
-    await this.#git(['add', '-A', '--', 'website/content', 'website/published-urls.txt']);
+    // only the paths there are: git add refuses a pathspec that matches nothing
+    await this.#git(['add', '-A', '--', ...Site.paths().filter((path) => existsSync(join(this.checkout, path)))]);
     const staged = await this.#git(['diff', '--cached', '--quiet']);
     if (staged.code === 0) return { event: 'site.unchanged', data: {} };
     const who = commit.author ?? COMMITTER;
@@ -201,8 +237,12 @@ export class Site {
 
   async deploy() {
     if (!this.cloudflareToken) return { event: 'site.refused', data: { stage: 'deploy', problems: [{ line: 0, message: 'no CLOUDFLARE_API_TOKEN on the server' }] } };
-    const deployed = await this.run(this.deployCommand[0], this.deployCommand[1], { cwd: this.website, env: { CLOUDFLARE_API_TOKEN: this.cloudflareToken } });
-    if (deployed.code !== 0) return { event: 'site.refused', data: { stage: 'deploy', problems: tail(deployed).slice(-10).map((message) => ({ line: 0, message })) } };
+    const changed = await this.#git(['diff', '--name-only', 'HEAD~1', 'HEAD']);
+    const sites = Site.sitesOf(changed.stdout.split('\n').filter(Boolean));
+    for (const site of sites.length ? sites : [DEFAULT]) {
+      const deployed = await this.run(this.deployCommand[0], this.deployCommand[1], { cwd: this.directory(site), env: { CLOUDFLARE_API_TOKEN: this.cloudflareToken } });
+      if (deployed.code !== 0) return { event: 'site.refused', data: { stage: 'deploy', problems: tail(deployed).slice(-10).map((message) => ({ line: 0, message: `${site}: ${message}` })) } };
+    }
     return { event: 'site.deployed', data: {} };
   }
 

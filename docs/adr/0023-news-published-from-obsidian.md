@@ -182,6 +182,16 @@ Following [docs/roles.md](../roles.md):
    set share image, show share preview (the server's `preview`, updated
    as you type), sign in and sign out.
 
+**Amended (2026-12-05), with tinyscript.tinyactors.dev:** news is
+published to every site of the website kit, chosen in the vault by the
+note's folder: `News/tinyscript/` is tinyscript's, the rest of `News/` is
+tinyactors.dev's. One plugin and one server publish to all of them. A
+post's key is its slug on tinyactors.dev, so existing posts keep their
+keys, and `<site>.<slug>` on another site; slugs have no dot, so the two
+never collide. The press builds each site a post touches in its own
+directory (`website/sites/<site>/`) and deploys the sites the commit
+changed.
+
 ## Consequences
 
 - A post is published in about the time of one website build and deploy,

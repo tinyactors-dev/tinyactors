@@ -60,11 +60,12 @@ tokens.
 | Command | What it does |
 |---|---|
 | New news post | Asks for a title and a description. Makes `<news folder>/<Title>.md` with front matter `title`, `description`, `slug`, `draft: true`, and asks first if the server already has that slug. |
+| New news post on tinyscript.tinyactors.dev | The same, in `<news folder>/tinyscript/`. |
 | Open news panel | Opens the news panel in the right sidebar (below). Also in the ribbon. |
 | Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live, and opens the news panel to show how it goes. Also in the ribbon, in a news note's file menu and in the panel. |
 | Stop publishing current note | Cancels a publication on its way. The post on the site stays as it was. |
 | Unpublish current note | After a confirmation, takes the post off the site. The draft stays on the server, and the note is not changed. |
-| Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`. |
+| Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`, or the post's page on its own site. |
 | Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
 | Insert image | Inserts an image from the device or the vault, with the alt text it asks for, as `![[image|alt]]` on a line of its own. |
 | Set share image | Sets `share_image` in the front matter: the picture (png, jpeg or webp) a shared link shows. |
@@ -74,6 +75,12 @@ tokens.
 
 The settings hold the news folder (`News` by default), the site, the
 server, who is signed in, and the plugin's versions.
+
+**The folder names the site.** A note in `<news folder>/tinyscript/` is a
+post on tinyscript.tinyactors.dev; every other note in the news folder is a
+post on tinyactors.dev. The server knows the post as `tinyscript.<slug>`
+(the slug alone on tinyactors.dev), and its front matter keeps the slug
+alone. Import puts each post in its site's folder.
 
 ## The news panel
 
@@ -138,7 +145,8 @@ model from the server's post and the publication actor's progress, and
   Images on other sites are refused, and so are two images with the same
   name.
 - **Links.** A link to another note in the news folder becomes a link to
-  its post, `/news/<its slug>/`. A link to any other note becomes plain text.
+  its post, `/news/<its slug>/`, or its whole URL when the post is on the
+  other site. A link to any other note becomes plain text.
 - Every problem is listed with its line, and nothing is sent until there
   are none.
 

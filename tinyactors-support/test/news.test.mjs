@@ -85,6 +85,26 @@ test('only maintainers of tinyactors-dev/tinyactors write news; a publish names 
   await s.support.close();
 });
 
+test("a post of another site is keyed <site>.<slug>: its page is on that site's origin; an unknown site is refused", async () => {
+  const s = await stack();
+  const note = NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace('mood_image: carts-at-rest.jpg\n', '');
+  let r = await ask(s, 'news.save', { slug: `tinyscript.${SLUG}`, markdown: note });
+  assert.equal(r.event, 'news.saved', JSON.stringify(r.data));
+  assert.deepEqual(r.data.problems, [], 'the front matter names the post by its slug, without its site');
+  assert.equal(r.data.url, `https://tinyscript.tinyactors.dev/news/${SLUG}/`);
+  r = await ask(s, 'news.publish', { slug: `tinyscript.${SLUG}`, revision: r.data.revision });
+  await s.idle();
+  assert.equal(s.catalog.news(`tinyscript.${SLUG}`).state, 'published');
+  assert.equal(s.catalog.news(`tinyscript.${SLUG}`).url, `https://tinyscript.tinyactors.dev/news/${SLUG}/`);
+  assert.equal(s.catalog.news(SLUG), null, "tinyactors.dev's post of the same slug is another post");
+  for (const key of ['nowhere.a-post', `tinyactors.${SLUG}`, 'tinyscript.', 'tinyscript.Not-A-Slug']) {
+    r = await ask(s, 'news.save', { slug: key, markdown: note });
+    assert.equal(r.event, 'refused', key);
+  }
+  assert.match(r.data.reason, /<site>\.<slug> for tinyscript/);
+  await s.support.close();
+});
+
 test('the press: one build at a time, what comes meanwhile folded into the next', async () => {
   const s = await stack();
   const post = (slug) => NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace('mood_image: carts-at-rest.jpg\n', '').replace(/^title: .*$/m, `title: Post ${slug}`);

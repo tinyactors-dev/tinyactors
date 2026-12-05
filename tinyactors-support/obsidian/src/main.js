@@ -99,7 +99,10 @@ class NewsPlugin extends obsidian.Plugin {
     this.addRibbonIcon("panel-right-open", "Open news panel", () => this.showPanel());
 
     const commands = [
-      ["new-post", "New news post", { callback: () => this.newPost() }],
+      ["new-post", "New news post", { callback: () => this.newPost(core.DEFAULT_SITE) }],
+      // a post of another site is a note in its folder (News/tinyscript/)
+      ...Object.keys(core.SITES).filter((site) => site !== core.DEFAULT_SITE)
+        .map((site) => [`new-post-${site}`, `New news post on ${new URL(core.SITES[site]).host}`, { callback: () => this.newPost(site) }]),
       ["open-news-panel", "Open news panel", { callback: () => this.showPanel() }],
       ["publish-note", "Publish current note", { checkCallback: (checking) => this.withNote(checking, (file) => this.publishNote(file)) }],
       ["cancel-publishing", "Stop publishing current note", { checkCallback: (checking) => this.withNote(checking, (file) => this.cancelPublishing(file)) }],
@@ -195,12 +198,18 @@ class NewsPlugin extends obsidian.Plugin {
     return (cache && cache.frontmatter) || {};
   }
 
+  // The site a news note is published on: its folder's (News/tinyscript/).
+  siteFor(file) {
+    return core.siteOf(file.path, this.folder());
+  }
+
+  // A news note's post: its key, the slug alone on tinyactors.dev.
   slugFor(file) {
-    return core.slugOf(file, this.frontmatterOf(file));
+    return core.keyOf(this.siteFor(file), core.slugOf(file, this.frontmatterOf(file)));
   }
 
   postURL(file) {
-    return `${this.settings.site.replace(/\/+$/, "")}/news/${this.slugFor(file)}/`;
+    return core.postURL(this.slugFor(file), this.settings.site);
   }
 
   // The WebAssembly module, read once from the plugin's folder.
@@ -339,7 +348,8 @@ class NewsPlugin extends obsidian.Plugin {
           parse: obsidian.parseYaml,
           dump: obsidian.stringifyYaml,
           isNews: (target) => this.isNews(target),
-          slugFor: (target) => this.slugFor(target)
+          slugFor: (target) => this.slugFor(target),
+          siteOf: (target) => this.siteFor(target)
         });
       } catch (error) {
         if (!(error instanceof StaleCache) || attempt >= 8) throw error;
@@ -422,7 +432,7 @@ class NewsPlugin extends obsidian.Plugin {
   }
 
   announce(slug, outcome, renamedFrom) {
-    const url = (outcome.post && outcome.post.url) || `${this.settings.site.replace(/\/+$/, "")}/news/${slug}/`;
+    const url = (outcome.post && outcome.post.url) || core.postURL(slug, this.settings.site);
     const fragment = document.createDocumentFragment();
     fragment.append(`Published${outcome.post && outcome.post.draft ? " as a draft" : ""}: `);
     const link = fragment.createEl ? fragment.createEl("a", { text: url, href: url }) : null;
@@ -474,16 +484,18 @@ class NewsPlugin extends obsidian.Plugin {
 
   // -- new posts and imports ------------------------------------------------------
 
-  newPost() {
+  // A new post in `site`'s folder of the news folder.
+  newPost(site) {
     new NewPostModal(this.app, async (entered) => {
       const note = core.newPostNote(entered, obsidian.stringifyYaml);
       if (note.problems.length) return note.problems;
-      const path = `${this.folder()}/${note.fileName}`;
+      const path = `${core.siteFolder(this.folder(), site)}/${note.fileName}`;
       if (this.app.vault.getAbstractFileByPath(path)) return [`There is already a note called ${path}.`];
       if (!entered.confirmedReplace) {
         try {
-          const existing = await (await this.api()).get(note.slug);
-          if (existing) return { confirm: `The server already has a post at /news/${note.slug}/ ("${existing.title || note.slug}"). Publishing this note would replace it.` };
+          const key = core.keyOf(site, note.slug);
+          const existing = await (await this.api()).get(key);
+          if (existing) return { confirm: `The server already has a post at ${core.postURL(key, this.settings.site)} ("${existing.title || note.slug}"). Publishing this note would replace it.` };
         } catch (_) {}
       }
       await this.ensureFolder(path);
@@ -521,7 +533,8 @@ class NewsPlugin extends obsidian.Plugin {
         const post = await api.get(item.slug);
         entries.push({ slug: item.slug, markdown: core.markdownOf(post), images: core.imagesOf(post, { site: this.settings.site, slug: item.slug }) });
       }
-      const inVault = new Set(this.app.vault.getMarkdownFiles().map((f) => this.frontmatterOf(f).slug).filter(Boolean).map(String));
+      // the posts the vault has, by key: each news note's (its folder names its site)
+      const inVault = new Set(this.app.vault.getMarkdownFiles().filter((f) => this.isNews(f) && this.frontmatterOf(f).slug).map((f) => this.slugFor(f)));
       for (const [path, slug] of Object.entries(this.settings.published)) if (this.app.vault.getAbstractFileByPath(path)) inVault.add(slug);
       const plan = core.planImport(entries, {
         folder: this.folder(),
@@ -1094,7 +1107,7 @@ class NewsPanelView extends obsidian.ItemView {
 
     const head = root.createDiv({ cls: "tinyactors-news-panel__head" });
     head.createDiv({ cls: "tinyactors-news-panel__title", text: model.title });
-    head.createDiv({ cls: "tinyactors-news-muted", text: `/news/${model.slug}/` });
+    head.createDiv({ cls: "tinyactors-news-muted", text: core.postURL(model.slug, this.plugin.settings.site).replace(/^https:\/\//, "") });
 
     const states = root.createDiv({ cls: "tinyactors-news-panel__states" });
     const row = (label, text, cls) => {

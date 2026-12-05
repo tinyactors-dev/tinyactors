@@ -75,7 +75,7 @@ const card = {
   fix: array({ type: 'string' }, 'what to fix for that, each a sentence'),
 };
 const postFields = {
-  slug: text('the post: /news/<slug>/'), title: text('its title'), description: text('its description'),
+  slug: text('the post: its slug on tinyactors.dev (/news/<slug>/), <site>.<slug> on another site (tinyscript.<slug>)'), title: text('its title'), description: text('its description'),
   state: { type: 'string', enum: NEWS_STATES, description: 'draft, publishing, published, failed or unpublishing' },
   revision: text('the draft\'s revision: the hash of its Markdown and images; publish_news names it'),
   publishedRevision: nullable(text('the revision on the site, null when none is')),
@@ -305,7 +305,7 @@ export const TOOLS = {
   save_news: { access: 'maintainer',
     description: 'Save a news post\'s draft: Markdown with front matter (title, description, kind, share_image, mood_image, draft). ' +
       'Answers its problems, each with its line, its share preview and its revision; the same Markdown again changes nothing',
-    input: object({ slug: text('the post: lowercase words joined by "-"'), markdown: text('the whole note, front matter first') }, ['slug', 'markdown']) },
+    input: object({ slug: text('the post: lowercase words joined by "-", with its site before a dot for a site other than tinyactors.dev (tinyscript.first-release)'), markdown: text('the whole note, front matter first') }, ['slug', 'markdown']) },
   upload_news_image: { access: 'maintainer',
     description: 'Open a slot for one of a post\'s images (png, jpeg or webp, at most 5 MB), then PUT its bytes to the signed uploadURL ' +
       '(no token needed). The same bytes again change nothing. On a slow link, PUT pieces to uploadURL&offset=N (the bytes from N): ' +

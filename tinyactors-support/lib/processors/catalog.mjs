@@ -21,10 +21,11 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
-import { current } from '../news/post.mjs';
+import { current, url } from '../news/post.mjs';
 
 const ISSUE = /^tinyactors:([a-z0-9._-]+):([0-9]+)$/;
-const NEWS = /^news:([a-z0-9-]+)$/;
+// a post's key: its slug, or <site>.<slug> (lib/news/post.mjs)
+const NEWS = /^news:([a-z0-9-]+(?:\.[a-z0-9-]+)?)$/;
 const OPEN = ['new', 'triaged', 'regressed'];
 const STATES = ['new', 'triaged', 'regressed', 'fixed', 'closed', 'wontfix'];
 
@@ -63,7 +64,7 @@ function terms(text, limit = 32) {
 export function newsView(p) {
   return {
     slug: p.slug, title: p.title ?? '', description: p.description ?? '', state: p.state ?? 'draft',
-    published: p.published ?? null, updated: p.updated ?? null, url: `https://tinyactors.dev/news/${p.slug}/`,
+    published: p.published ?? null, updated: p.updated ?? null, url: url(p.slug),
     revision: p.revision ?? null, publishedRevision: p.publishedRevision ?? null,
     problems: p.problems ?? [], preview: p.preview ?? null, failure: p.failure ?? null,
     images: Object.keys(p.images ?? {}).sort().map((name) => ({ name, sha256: p.images[name].sha256, size: p.images[name].size, type: p.images[name].type })),

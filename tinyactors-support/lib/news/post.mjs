@@ -6,7 +6,27 @@
 import { sha256 } from './sha256.mjs';
 import { convert, IMAGE_NAME, imageName, SLUG } from './markdown.mjs';
 
-export const SITE = 'https://tinyactors.dev';
+// The sites news is published on, each with its origin and the directory
+// of the repository it is built in (website/kit/README.md). A post's key
+// names its site: the slug alone on tinyactors.dev, `<site>.<slug>` on
+// another ("tinyscript.first-release"), so every post tinyactors.dev had
+// keeps its key, and a key with no dot is never another site's. A writer's
+// vault says which: a note in the news folder's tinyscript/ is tinyscript's.
+export const SITES = {
+  tinyactors: { origin: 'https://tinyactors.dev', directory: 'website' },
+  tinyscript: { origin: 'https://tinyscript.tinyactors.dev', directory: 'website/sites/tinyscript' },
+};
+export const DEFAULT_SITE = 'tinyactors';
+export function parseKey(key) {
+  const at = String(key).indexOf('.');
+  return at < 0 ? { site: DEFAULT_SITE, slug: String(key) } : { site: String(key).slice(0, at), slug: String(key).slice(at + 1) };
+}
+export function keyOf(site, slug) { return site === DEFAULT_SITE ? slug : `${site}.${slug}`; }
+export function validKey(key) {
+  if (typeof key !== 'string') return false;
+  const k = parseKey(key);
+  return Object.prototype.hasOwnProperty.call(SITES, k.site) && validSlug(k.slug) && keyOf(k.site, k.slug) === key;
+}
 export const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 // A drawing is written into its page: smaller than a picture.
@@ -16,7 +36,8 @@ export const TITLE_MAX = 60;
 export const DESCRIPTION_MIN = 50;
 export const DESCRIPTION_MAX = 160;
 
-export function url(slug) { return `${SITE}/news/${slug}/`; }
+// A post's page: its site's origin, then /news/<slug>/.
+export function url(key) { const k = parseKey(key); return `${SITES[k.site].origin}/news/${k.slug}/`; }
 export function validSlug(slug) { return typeof slug === 'string' && SLUG.test(slug) && slug.length <= 64; }
 
 // The revision of a draft: the hash of its Markdown and its images (each
@@ -69,7 +90,7 @@ export function preview(slug, m, images) {
   let image = null;
   if (!m.shareImage) fix.push('set share_image to a picture: without it the card shows the site\'s default picture');
   else if (!images || !images[m.shareImage]) fix.push(`upload ${m.shareImage}, the share image`);
-  else image = { name: m.shareImage, url: `${SITE}/assets/images/news/${slug}/${m.shareImage}` };
+  else image = { name: m.shareImage, url: `${SITES[parseKey(slug).site].origin}/assets/images/news/${parseKey(slug).slug}/${m.shareImage}` };
   return { title, description, image, url: url(slug), ok: fix.length === 0, fix };
 }
 
@@ -77,10 +98,11 @@ export function preview(slug, m, images) {
 // lines), its share preview, its revision and its sections' ids (those of
 // the published revision kept by position).
 export function check(slug, markdown, images, sections) {
-  const converted = convert(markdown, { slug, images, sections: sections || [] });
+  const own = parseKey(slug).slug;
+  const converted = convert(markdown, { slug: own, images, sections: sections || [] });
   const problems = converted.problems.slice();
-  if (converted.meta.slug !== slug && validSlug(converted.meta.slug))
-    problems.unshift({ line: 1, message: `the front matter's slug is ${converted.meta.slug}, and this post is ${slug}: a post keeps its slug` });
+  if (converted.meta.slug !== own && validSlug(converted.meta.slug))
+    problems.unshift({ line: 1, message: `the front matter's slug is ${converted.meta.slug}, and this post is ${own}: a post keeps its slug` });
   return { meta: converted.meta, problems, preview: preview(slug, converted.meta, images), revision: revision(markdown, images),
            sections: converted.sections };
 }
@@ -170,7 +192,7 @@ export function unpublishing(p, caller, at) { return Object.assign({}, p, { stat
 // converts (with the site's pages and the author's portrait), its images by
 // their keys in the blob store, its sections' ids; or the post removed.
 export function job(p, caller) {
-  const shown = convert(p.markdown, { slug: p.slug, images: p.images }).images;
+  const shown = convert(p.markdown, { slug: parseKey(p.slug).slug, images: p.images }).images;
   return { slug: p.slug, action: 'publish', revision: p.revision, markdown: p.markdown,
            images: shown.map((name) => ({ name, key: p.images[name].key, sha256: p.images[name].sha256 })),
            sections: p.publishedSections, title: p.title, url: url(p.slug), day: p.published,
@@ -186,7 +208,7 @@ export function outcome(p, o, at) {
   const failed = { state: 'failed', asked: null, failure: { stage: o.stage || 'build', problems: o.problems || [], commit: o.commit || null } };
   if (!o.ok) return Object.assign({}, p, failed, { updated: at || p.updated });
   if (o.action === 'unpublish') return Object.assign({}, p, { state: 'draft', asked: null, publishedRevision: null, failure: null, updated: at || p.updated });
-  const sections = convert(p.markdown, { slug: p.slug, images: p.images, sections: p.publishedSections }).sections;
+  const sections = convert(p.markdown, { slug: parseKey(p.slug).slug, images: p.images, sections: p.publishedSections }).sections;
   return checked(Object.assign({}, p, { state: 'published', asked: null, failure: null,
     publishedRevision: o.revision, publishedSections: o.revision === p.revision ? sections : p.publishedSections, updated: at || p.updated }));
 }
@@ -224,7 +246,7 @@ export function refusal(ev, posts) {
   const repoID = d.repoID;
   if (repoID === null || repoID === undefined) return 'the tracker does not know tinyactors-dev/tinyactors yet: try again in a minute';
   if (!maySpeak(d.caller, repoID)) return 'only maintainers of tinyactors-dev/tinyactors write news';
-  if (!validSlug(d.slug)) return `${d.slug} is not a slug: lowercase words joined by "-", at most 64 characters`;
+  if (!validKey(d.slug)) return `${d.slug} is not a post: its slug (lowercase words joined by "-", at most 64 characters), or <site>.<slug> for ${Object.keys(SITES).filter((s) => s !== DEFAULT_SITE).join(', ')}`;
   if ((ev.name === 'news.publish' || ev.name === 'news.unpublish') && !has(posts, d.slug)) return `no post ${d.slug}`;
   return null;
 }

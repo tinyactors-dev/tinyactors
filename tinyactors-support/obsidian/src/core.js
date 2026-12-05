@@ -38,6 +38,38 @@ function slugify(name) {
     .replace(/^-+|-+$/g, "");
 }
 
+// The sites a post is published on, by the name of their folder in the
+// news folder: a note in News/ is tinyactors.dev's, one in News/tinyscript/
+// tinyscript.tinyactors.dev's. The server's list is lib/news/post.mjs's
+// SITES (test/prepare.test.mjs checks they agree). A post's key is its slug
+// on tinyactors.dev and <site>.<slug> on another site.
+const SITES = { tinyactors: "https://tinyactors.dev", tinyscript: "https://tinyscript.tinyactors.dev" };
+const DEFAULT_SITE = "tinyactors";
+
+/** The site of a note at `path` in the news folder `folder`: its first folder's, if that names a site. */
+function siteOf(path, folder) {
+  const root = String(folder).replace(/^\/+|\/+$/g, "");
+  const rest = String(path).startsWith(`${root}/`) ? String(path).slice(root.length + 1) : "";
+  const first = rest.includes("/") ? rest.split("/")[0] : "";
+  return first !== DEFAULT_SITE && Object.prototype.hasOwnProperty.call(SITES, first) ? first : DEFAULT_SITE;
+}
+function keyOf(site, slug) { return site === DEFAULT_SITE ? slug : `${site}.${slug}`; }
+function parseKey(key) {
+  const at = String(key).indexOf(".");
+  return at < 0 ? { site: DEFAULT_SITE, slug: String(key) } : { site: String(key).slice(0, at), slug: String(key).slice(at + 1) };
+}
+/** A post's page; `origin` replaces tinyactors.dev's (the plugin's setting). */
+function postURL(key, origin = SITES[DEFAULT_SITE]) {
+  const { site, slug } = parseKey(key);
+  const base = site === DEFAULT_SITE ? origin : SITES[site] || origin;
+  return `${String(base).replace(/\/+$/, "")}/news/${slug}/`;
+}
+/** The folder of a site's notes in the news folder. */
+function siteFolder(folder, site) {
+  const root = String(folder).replace(/^\/+|\/+$/g, "");
+  return site === DEFAULT_SITE ? root : `${root}/${site}`;
+}
+
 function slugOf(file, frontmatter) {
   return frontmatter && frontmatter.slug ? String(frontmatter.slug) : slugify(file.basename);
 }
@@ -101,9 +133,13 @@ const bracketed = (text) => String(text).replace(/([\\\[\]])/g, "\\$1");
  *   resolve  (link, sourcePath) -> TFile | null
  *   parse    YAML -> object;  dump  object -> YAML
  *   isNews   (TFile) -> whether a note is a news post (its folder)
- *   slugFor  (TFile) -> a news note's slug
+ *   slugFor  (TFile) -> a news note's key: its slug, <site>.<slug> on another site
+ *   siteOf   (TFile) -> the site a note is published on (its folder)
+ *
+ * The answer's `slug` is the post's key. A link to a news note of the same
+ * site is its path; to one of another site, its whole URL.
  */
-function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (f) => slugify(f.basename) }) {
+function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (f) => slugify(f.basename), siteOf: siteOfFile = () => DEFAULT_SITE }) {
   const { file, text, cache } = note;
   const problems = [];
   const lineOf = (offset) => text.slice(0, offset).split("\n").length;
@@ -184,7 +220,9 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
     const target = resolve(path, file.path);
     if (!target || target.extension !== "md") continue;
     const label = labelOf(link);
-    edit(link, isNews(target) ? `[${bracketed(label)}](/news/${slugFor(target)}/)` : label);
+    if (!isNews(target)) { edit(link, label); continue; }
+    const linked = parseKey(slugFor(target));
+    edit(link, `[${bracketed(label)}](${linked.site === siteOfFile(file) ? `/news/${linked.slug}/` : postURL(slugFor(target))})`);
   }
 
   // The images the front matter names: the share card's, and the mood image drawn behind the post.
@@ -233,7 +271,7 @@ function prepare(note, { resolve, parse, dump, isNews = () => false, slugFor = (
   const markdown = head + body;
   // The body's first line in the Markdown sent, and in the note.
   const lines = { markdown: head.split("\n").length, note: lineOf(bodyStart) + dropped };
-  return { slug, markdown, images: [...images.values()], lines };
+  return { slug: keyOf(siteOfFile(file), slug), markdown, images: [...images.values()], lines };
 }
 
 // -- importing the site into a vault ----------------------------------------
@@ -256,8 +294,9 @@ function fileName(title) {
 /**
  * The site's posts as notes: the inverse of prepare().
  *
- *   entries   [{ slug, markdown, images: [{ name, url }] }]
- *   folder    where the notes go; images go in <folder>/attachments/<slug>/
+ *   entries   [{ slug, markdown, images: [{ name, url }] }], `slug` the post's key
+ *   folder    the news folder: a post goes in its site's folder in it
+ *             (siteFolder), its images in <that>/attachments/<slug>/
  *   existing  (slug, path) -> true when the vault has the post already
  *
  * Every note gets its slug in the front matter, so renaming it later still
@@ -268,25 +307,27 @@ function planImport(entries, { folder, existing, parse, dump }) {
   const taken = new Set();
   const plan = { create: [], skipped: [] };
   for (const post of entries) {
+    const { site, slug } = parseKey(post.slug);
+    const home = siteFolder(root, site);
     const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/.exec(post.markdown);
     const front = match ? plainDates(parse(match[1]) || {}) : {};
     const body = match ? post.markdown.slice(match[0].length) : post.markdown;
-    let basename = fileName(front.title || post.slug);
-    if (taken.has(basename.toLowerCase())) basename = `${basename} (${post.slug})`;
-    taken.add(basename.toLowerCase());
-    const path = `${root}/${basename}.md`;
+    let basename = fileName(front.title || slug);
+    if (taken.has(`${home}/${basename}`.toLowerCase())) basename = `${basename} (${slug})`;
+    taken.add(`${home}/${basename}`.toLowerCase());
+    const path = `${home}/${basename}.md`;
     if (existing(post.slug, path)) {
       plan.skipped.push(post.slug);
       continue;
     }
-    const dir = `${root}/attachments/${post.slug}`;
+    const dir = `${home}/attachments/${slug}`;
     const names = new Set((post.images || []).map((image) => image.name));
     const rewritten = outsideCode(body, (prose) =>
       prose.replace(MARKDOWN_IMAGE, (whole, alt, target) =>
         names.has(target) ? `![[${dir}/${target}|${alt.replace(/\\([\\\[\]])/g, "$1")}]]` : whole
       )
     );
-    const frontmatter = { slug: post.slug, ...front };
+    const frontmatter = { slug, ...front };
     for (const key of ["share_image", "mood_image"])
       if (typeof frontmatter[key] === "string" && names.has(frontmatter[key])) frontmatter[key] = `[[${dir}/${frontmatter[key]}]]`;
     plan.create.push({
@@ -513,14 +554,16 @@ function markdownOf(post) {
 /** The images of a post the API answered with, each with a URL to fetch it from. */
 function imagesOf(post, { site, slug }) {
   const list = (post && post.images) || [];
+  const page = postURL(slug, site); // .../news/<slug>/
+  const base = page.slice(0, page.indexOf("/news/")), own = parseKey(slug).slug;
   return list.map((image) => {
     const name = typeof image === "string" ? image : image.name;
-    const url = (image && image.url) || `${String(site).replace(/\/+$/, "")}/assets/images/news/${slug}/${encodeURIComponent(name)}`;
+    const url = (image && image.url) || `${base}/assets/images/news/${own}/${encodeURIComponent(name)}`;
     return { name, url };
   });
 }
 
 module.exports = {
-  SLUG, IMAGE_TYPES, PICTURE_TYPES, PIECE_BYTES, NewsError, StaleCache,
+  SLUG, SITES, DEFAULT_SITE, siteOf, keyOf, parseKey, postURL, siteFolder, IMAGE_TYPES, PICTURE_TYPES, PIECE_BYTES, NewsError, StaleCache,
   slugify, slugOf, imageName, prepare, planImport, newPostNote, fileName, client, uploadImage, markdownOf, imagesOf, parseJSON, unreachable
 };

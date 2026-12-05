@@ -7,6 +7,8 @@
 // and runs the commands its buttons name; test/panel.test.mjs checks it
 // under plain Node.
 
+const { postURL } = require("./core.js");
+
 // The server's states (lib/tools.mjs, NEWS_STATES), in words.
 const SERVER = {
   draft: "draft",
@@ -227,7 +229,7 @@ function panelModel({ file, isNews, folder, signedIn, slug, site, server, local,
   model.outcome = last ? { outcome: last.outcome, message: last.message || null, at: last.at || null } : null;
 
   const onSite = !!post && (post.publishedRevision !== null && post.publishedRevision !== undefined);
-  model.link = onSite ? post.url || `${String(site).replace(/\/+$/, "")}/news/${slug}/` : null;
+  model.link = onSite ? post.url || postURL(slug, site) : null;
   model.preview = preview || (post && post.preview) || null;
 
   const moving = MOVING.has(state);

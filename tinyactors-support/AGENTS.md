@@ -332,10 +332,18 @@ The maintainer's rules (2026-11-27), and what they rest on:
 
 ## News
 
-The site's news is written in Obsidian and published here
+The sites' news is written in Obsidian and published here
 ([ADR 0023](../docs/adr/0023-news-published-from-obsidian.md)). A post is
 a Markdown note, its language `website/docs/news-markdown.md`; the
 server turns it into the site's XML and publishes it.
+
+- **Sites.** Every site of the website kit with news is in `SITES`
+  (`lib/news/post.mjs`: its origin and directory; the plugin's
+  `obsidian/src/core.js` has the origins, and a test holds them equal).
+  A post's key is its slug on tinyactors.dev and `<site>.<slug>` on any
+  other (`tinyscript.first-release`); a slug has no dot. In the vault,
+  `News/<site>/` holds a site's notes. The `site` processor builds each
+  site a post touches and deploys each site the commit changed.
 
 - **Three charts on the `"ecmascript"` datamodel**, their logic in
   modules beside each other in `lib/news/` (a module above the chart's

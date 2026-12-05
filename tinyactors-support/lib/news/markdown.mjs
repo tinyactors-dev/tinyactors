@@ -160,8 +160,9 @@ export function meta(fields, fileSlug, problems) {
 // **strong**, [text](https://...). `allow`: which elements may appear
 // (a heading takes em and code only; a link's text, em and code).
 // Problems go to `problems` with `line`.
-// `where` names the place in a refusal; `pages` maps a site path to its
-// page id, so a link to the site names the page (`to`).
+// `where` names the place in a refusal; `pages` is the site's origin and
+// its paths' page ids ({origin, paths}), so a link to the site names the
+// page (`to`).
 export function inline(text, line, problems, allow = { em: true, strong: true, code: true, link: true }, where, pages) {
   const here = where ? ` in ${where}` : '';
   let out = '', i = 0;
@@ -253,10 +254,10 @@ export function inline(text, line, problems, allow = { em: true, strong: true, c
 
 // A link to a page of the site, as {to, section}, or null.
 function sitePage(href, pages) {
-  if (!pages || href.indexOf(SITE_ORIGIN + '/') !== 0) return null;
-  const rest = href.slice(SITE_ORIGIN.length), hash = rest.indexOf('#');
+  if (!pages || href.indexOf(pages.origin + '/') !== 0) return null;
+  const rest = href.slice(pages.origin.length), hash = rest.indexOf('#');
   const path = hash < 0 ? rest : rest.slice(0, hash), section = hash < 0 ? '' : rest.slice(hash + 1);
-  const id = Object.prototype.hasOwnProperty.call(pages, path) ? pages[path] : null;
+  const id = Object.prototype.hasOwnProperty.call(pages.paths, path) ? pages.paths[path] : null;
   return id ? { to: id, section } : null;
 }
 
@@ -343,7 +344,9 @@ function blocks(lines, start, problems) {
 // was first published), author: {name, src, href}, images: {name: anything}
 // (what was uploaded), sections: the ids of the published revision's
 // sections, kept by position, pages: {path: page id} of the site (a link
-// to one of them names the page)}.
+// to one of them names the page), origin: the site's (tinyactors.dev's
+// by default), audiences: the ids of its audiences the post is for (the
+// site's site.xml; tinyactors.dev's by default)}.
 // Answers {meta, problems, xml (null with problems), images (the names it
 // shows, in order, then its mood image: what the site gets), sections (their ids)}.
 export function convert(text, options) {
@@ -354,7 +357,7 @@ export function convert(text, options) {
   const m = meta(fm.fields, opts.slug, problems);
   const uploaded = opts.images || {};
   const kept = opts.sections || [];
-  const pages = opts.pages || null;
+  const pages = opts.pages ? { origin: opts.origin || SITE_ORIGIN, paths: opts.pages } : null;
   const shown = [], ids = [];
   let lede = null;
   const sections = [];
@@ -457,7 +460,7 @@ export function convert(text, options) {
     `<page xmlns="${NAMESPACE}" id="news-${m.slug}" path="/news/${m.slug}/">`,
     `  <title>${escapeXML(m.title)}</title>`,
     `  <description>${escapeXML(m.description)}</description>`,
-    `  <purpose kind="${m.kind}" for="${AUDIENCES}"/>`,
+    `  <purpose kind="${m.kind}" for="${opts.audiences || AUDIENCES}"/>`,
     ...(m.shareImage ? [`  <share src="../images/news/${m.slug}/${m.shareImage}"${shareShown ? '' : ` alt="${escapeXML(m.title)}"`}/>`] : []),
     ...(m.moodImage ? [`  <mood src="../images/news/${m.slug}/${m.moodImage}"/>`] : []),
     '  <hero>',

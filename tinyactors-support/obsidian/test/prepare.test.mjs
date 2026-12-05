@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tfile, cacheFor, parse, dump, vault } from "./harness.mjs";
 
 const require = createRequire(import.meta.url);
-const { prepare, planImport, newPostNote, slugify, imageName, NewsError } = require("../src/core.js");
+const { prepare, planImport, newPostNote, slugify, imageName, NewsError, SITES, siteOf, keyOf, postURL } = require("../src/core.js");
 
 const isNews = (f) => f.path.startsWith("News/");
 function run(path, text, paths = []) {
@@ -146,4 +146,32 @@ test("a drawing (.svg) goes out as image/svg+xml, written into the page by the s
   const out = run("News/x.md", front(base) + "\n![[charts/Updater flow.svg|The updater's states]]\n", ["charts/Updater flow.svg"]);
   assert.deepEqual(out.images.map((i) => [i.name, i.contentType]), [["updater-flow.svg", "image/svg+xml"]]);
   assert.match(out.markdown, /^!\[The updater's states\]\(updater-flow\.svg\)$/m);
+});
+
+test("the folder names the site: News/tinyscript/ publishes to tinyscript, its keys and links say so", async () => {
+  assert.equal(siteOf("News/Core 0.6.0.md", "News/"), "tinyactors");
+  assert.equal(siteOf("News/tinyscript/First release.md", "News"), "tinyscript");
+  assert.equal(siteOf("News/unknown/x.md", "News"), "tinyactors");
+  assert.equal(keyOf("tinyscript", "first-release"), "tinyscript.first-release");
+  assert.equal(postURL("tinyscript.first-release"), "https://tinyscript.tinyactors.dev/news/first-release/");
+  assert.equal(postURL("core-0-6", "http://localhost:4000/"), "http://localhost:4000/news/core-0-6/");
+
+  // a link to a post of another site is that post's whole URL; to one of its own, its path
+  const v = vault(["News/tinyscript/x.md", "News/tinyscript/Second.md", "News/Core 0.6.0.md"]);
+  const site = (f) => siteOf(f.path, "News");
+  const slugFor = (f) => keyOf(site(f), slugify(f.basename));
+  const text = front(base) + "\nSee [[Second]] and [[Core 0.6.0]].\n";
+  const out = prepare({ file: v.files.get("News/tinyscript/x.md"), text, cache: cacheFor(text) },
+    { resolve: v.resolve, parse, dump, isNews: (f) => f.path.startsWith("News/"), slugFor, siteOf: site });
+  assert.match(out.markdown, /See \[Second\]\(\/news\/second\/\) and \[Core 0\.6\.0\]\(https:\/\/tinyactors\.dev\/news\/core-0-6-0\/\)\./);
+
+  // import puts a tinyscript post in its folder
+  const plan = planImport([{ slug: "tinyscript.first-release", markdown: '---\ntitle: "First release"\n---\n\nHi.\n', images: [] }],
+    { folder: "News", existing: () => false, parse, dump });
+  assert.equal(plan.create[0].path, "News/tinyscript/First release.md");
+  assert.match(plan.create[0].content, /^slug: "first-release"$/m);
+
+  // the plugin and the server agree on the sites
+  const server = await import("../../lib/news/post.mjs");
+  assert.deepEqual(SITES, Object.fromEntries(Object.entries(server.SITES).map(([k, v]) => [k, v.origin])));
 });

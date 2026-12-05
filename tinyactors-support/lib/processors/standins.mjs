@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { convert } from '../news/markdown.mjs';
-import { author } from '../news/post.mjs';
+import { author, parseKey } from '../news/post.mjs';
 import { splitMessage } from './github.mjs';
 
 export class FakeGitHub {
@@ -230,7 +230,7 @@ export class FakeSite {
         const problems = [];
         for (const job of data.jobs) {
           if (job.action === 'unpublish') { files[job.slug] = null; continue; }
-          const converted = convert(job.markdown, { slug: job.slug, date: job.day, author: author(job.author ?? job.writer),
+          const converted = convert(job.markdown, { slug: parseKey(job.slug).slug, date: job.day, author: author(job.author ?? job.writer),
             images: Object.fromEntries(job.images.map((i) => [i.name, i])), sections: job.sections });
           if (converted.problems.length) problems.push(...converted.problems.map((p) => ({ slug: job.slug, ...p })));
           files[job.slug] = { xml: converted.xml, images: job.images.map((i) => i.name), title: job.title };

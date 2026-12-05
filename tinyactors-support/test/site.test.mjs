@@ -139,3 +139,38 @@ test('a deploy without the Cloudflare token is refused; the pages are read from 
   assert.match(refused.data.problems[0].message, /CLOUDFLARE_API_TOKEN/);
   assert.deepEqual(pagesOf(join(w.seed, 'website', 'content')), { '/guides/hibernation/': 'guide-hibernation' });
 });
+
+test("a post keyed <site>.<slug> is written, built and deployed in that site's directory, for its audiences", async () => {
+  const w = world();
+  const tinyscript = join(w.seed, 'website', 'sites', 'tinyscript');
+  mkdirSync(join(tinyscript, 'content', 'pages'), { recursive: true });
+  mkdirSync(join(tinyscript, 'content', 'images'), { recursive: true });
+  writeFileSync(join(tinyscript, 'content', 'site.xml'),
+    '<site xmlns="https://www.tinyactors.dev/ns/site"><audiences><audience id="embedder"/><audience id="script-author"/></audiences></site>\n');
+  writeFileSync(join(tinyscript, 'content', 'pages', 'architecture.xml'),
+    '<?xml version="1.0"?>\n<page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">\n</page>\n');
+  writeFileSync(join(tinyscript, 'content', 'images', 'bob.jpg'), 'bob');
+  writeFileSync(join(tinyscript, 'published-urls.txt'), '/\n');
+  git(w.seed, 'add', '.');
+  git(w.seed, 'commit', '--quiet', '-m', 'the tinyscript site');
+  git(w.seed, 'push', '--quiet', w.origin, 'main');
+
+  const note = NOTE.replace('slug: hibernating-carts', 'slug: first-release')
+    .replace('https://tinyactors.dev/guides/hibernation/#a-store-and-a-bound', 'https://tinyscript.tinyactors.dev/architecture/');
+  const jobs = [{ ...job(undefined, note), slug: 'tinyscript.first-release', url: 'https://tinyscript.tinyactors.dev/news/first-release/' }];
+  const prepared = await w.site.processor('site.prepare', { jobs, commit: commitOf(jobs) });
+  assert.equal(prepared.event, 'site.prepared', JSON.stringify(prepared));
+  const checkout = join(w.root, 'checkout'), site = join(checkout, 'website', 'sites', 'tinyscript');
+  const xml = readFileSync(join(site, 'content', 'news', 'first-release.xml'), 'utf8');
+  assert.match(xml, /<page xmlns="[^"]+" id="news-first-release" path="\/news\/first-release\/">/);
+  assert.match(xml, /<purpose kind="news" for="embedder script-author"\/>/, "the site's audiences");
+  assert.match(xml, /<link to="architecture">/, "a link to the post's own site names its page");
+  assert.equal(readFileSync(join(site, 'content', 'images', 'news', 'first-release', 'cart-states.png'), 'utf8'), 'cart png');
+  assert.equal(readFileSync(join(site, 'published-urls.txt'), 'utf8'), '/\n/news/first-release/\n');
+  assert.equal(existsSync(join(checkout, 'website', 'content', 'news', 'first-release.xml')), false, 'nothing in tinyactors.dev');
+  assert.equal((await w.site.processor('site.push', {})).event, 'site.pushed');
+  assert.equal((await w.site.processor('site.deploy', {})).event, 'site.deployed');
+  assert.equal(existsSync(join(checkout, 'website', 'sites', 'deployed')), true, 'tinyscript deployed (its deploy writes ../deployed)');
+  assert.equal(existsSync(join(checkout, 'deployed')), false, 'tinyactors.dev not deployed');
+  assert.deepEqual(Site.sitesOf(['website/content/news/a.xml', 'website/sites/tinyscript/content/news/b.xml', 'README.md']), ['tinyactors', 'tinyscript']);
+});

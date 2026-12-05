@@ -20,7 +20,7 @@
 // token's grant; the gateway adds it to the request, and charts trust it.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { imageRefusal, MAX_IMAGE_BYTES, validSlug } from './news/post.mjs';
+import { imageRefusal, MAX_IMAGE_BYTES, validKey } from './news/post.mjs';
 import { drawingRefusal } from './news/drawing.mjs';
 import { imageName } from './news/markdown.mjs';
 
@@ -369,7 +369,7 @@ export class Gateway {
   // A post: for a maintainer its Markdown, images, state and last problems;
   // for anyone else a published post's description.
   async getNews(slug, caller) {
-    const post = validSlug(slug) ? this.catalog.news(slug) : null;
+    const post = validKey(slug) ? this.catalog.news(slug) : null;
     const writer = this.#newsWriter(caller);
     if (!post || (!writer && post.publishedRevision === null)) return { status: 404, result: { answer: 'refused', reason: `no post ${slug}` } };
     if (writer) return { status: 200, result: { answer: 'post', ...shown(post) } };
@@ -385,7 +385,7 @@ export class Gateway {
   unpublishNews(slug, caller) { return this.#newsroom('news.unpublish', { slug }, caller); }
 
   async previewNews(slug, caller) {
-    const post = validSlug(slug) ? this.catalog.news(slug) : null;
+    const post = validKey(slug) ? this.catalog.news(slug) : null;
     if (!post || (!this.#newsWriter(caller) && post.publishedRevision === null)) return { status: 404, result: { answer: 'refused', reason: `no post ${slug}` } };
     return { status: 200, result: { answer: 'preview', slug, revision: post.revision, ...post.preview } };
   }
