@@ -1121,6 +1121,12 @@ printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
 # An AwaitExpression's early errors are syntax errors, not profile gaps.
+# A rest parameter ends its list: a comma after it is an early error, in every kind of function.
+for source in 'function f(...a,) {}' 'var g = async function*(...a,) {};' '(...a,) => 1;' 'class C { m(...a,) {} }'; do
+    printf '%s\n' "$source" > "$scratch/rest-comma.js"
+    if "$binary" run "$scratch/rest-comma.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -qx 'tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it' "$scratch/error"
+done
 for source in 'await;' 'new await 1;' '(await 1) = 1;' 'async function f() { (await 1) += 1; }' \
     'aw\\u0061it 1;'; do
     printf "$source"'\n' > "$scratch/await.js"

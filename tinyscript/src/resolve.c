@@ -1102,10 +1102,38 @@ static bool ta_module_await(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+/* A rest parameter is the list's last, with no comma after it (15.1, FormalParameters: a
+ * FunctionRestParameter ends the list; the grammar's trailing comma follows only a FormalParameter). */
+static bool ta_rest_comma(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE || view->symbol != TA_GRAMMAR_formal_parameters) return false;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage child = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    bool rest = false;
+    for (bool more = tinyparse_tree_cursor_goto_first_child(cursor); more; more = tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_TOKEN_COMMA && rest) {
+            ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+                "a rest parameter must be last, with no comma after it", walk->request->source, tinyparse_tree_cursor_start_byte(cursor)});
+            return true;
+        }
+        if (symbol == TA_GRAMMAR_rest_parameter) rest = true;
+        else if (symbol == TA_GRAMMAR_formal_parameter) {
+            tinyparse_tree_cursor_storage inner = child;
+            rest = tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner) &&
+                (ta_symbol(syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_rest_pattern ||
+                 ta_symbol(syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_rest_parameter);
+        }
+    }
+    return false;
+}
+
 static bool ta_enter(ta_resolve_walk *walk)
 {
     ta_node_view view = ta_view(walk);
     if (ta_module_await(walk, &view)) return false;
+    if (ta_rest_comma(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (ta_identifier_node(view.symbol)) ta_visit_identifier(walk, &view);
