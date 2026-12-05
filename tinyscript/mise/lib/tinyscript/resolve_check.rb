@@ -21,6 +21,11 @@ module Tinyscript
 
     # The scanner's categories, each with why the pass differs (docs/compiler.md, "Resolving names").
     SCANNER = {
+      'class-body' => 'scanner: its class body starts at a comment before the "{"; the pass gives the "{". ' \
+                      'The token compiler finds the brace from there, the new lowering wants the brace.',
+      'lexical-class' => 'scanner bug: a decorated class: the scanner marks the token after the class node\'s first ' \
+                         'token, which is the decorator\'s "@", so the class\'s name is not marked lexical.',
+      'lexical-without-binding' => 'scanner bug: the same decorated class: the decorator\'s name is marked lexical instead.',
       'lexical-for-head' => 'scanner: marks no let or const of a for-in or for-of head; the token compiler ' \
                             'reads the keyword itself. The new lowering wants the binding\'s kind.',
       'call-not-a-reference' => 'scanner bug: a word before "(" that is no reference (a method\'s or a ' \
