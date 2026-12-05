@@ -41,7 +41,9 @@ static ta_tinyscript_bytes engine_bytes(replay_bytes bytes)
 static void diagnose(const driver *state, ta_tinyscript_diagnostic diagnostic, const char *stage)
 {
     if (diagnostic.message == NULL || diagnostic.source >= state->replay->source_count) {
-        fprintf(stderr, "%s failed\n", stage);
+        /* Whatever the diagnostic holds, so a failure without a place still says what failed. */
+        fprintf(stderr, "%s failed: %s (source %u, byte %u)\n", stage, diagnostic.message ? diagnostic.message : "no message",
+                diagnostic.source, diagnostic.offset);
         return;
     }
     const replay_source *source = &state->replay->sources[diagnostic.source];

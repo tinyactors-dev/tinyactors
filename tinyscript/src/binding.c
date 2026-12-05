@@ -8,9 +8,6 @@
 static const uint32_t TA_OWNER_MODULE = UINT32_MAX - 1;
 static const uint32_t TA_OWNER_CLOSURE = UINT32_C(0x80000000);
 /* The deepest nesting of functions and classes the inventory follows. */
-/* Functions and classes nested in one another, as deep as the lowering's walk goes (TA_TREE_FRAMES);
- * deeper is a LIMIT. The walk holds a table this deep, in the arena. */
-enum { TA_SCAN_DEPTH = 4096 };
 
 /* What a source's read needs: the compilation, the program, the source, the owners its top-level code
  * has (a module's steps, or a script's entries: one, or two with its declare entry), and the byte an
@@ -470,10 +467,12 @@ typedef struct {
     const ta_resolved_source *resolved;
     uint32_t owner; /* The top-level code's. */
     uint32_t *closure_of; /* Per resolve function: one plus the closure a class made for it, 0 for none. */
-    ta_scope_entry scopes[TA_SCAN_DEPTH];
-    uint32_t depth;
-    ta_class_entry classes[TA_SCAN_DEPTH];
-    uint32_t class_depth;
+    /* The functions and classes the walk is inside, innermost last: grown in the arena as deep as
+     * the source nests (ta_walk_room), so a shallow source costs a few entries. */
+    ta_scope_entry *scopes;
+    uint32_t depth, scope_capacity;
+    ta_class_entry *classes;
+    uint32_t class_depth, class_capacity;
     bool first; /* The source's first walk: its facts as well as its closures. */
 } ta_closure_walk;
 
@@ -481,6 +480,29 @@ static ta_place ta_walk_place(const ta_closure_walk *walk, uint32_t offset)
 {
     return ta_tree_place(walk->scan->compilation, walk->tree, offset);
 }
+
+/* Room for one more entry on the walk's function stack (or, with classes, its class stack), doubled in
+ * the arena when full; false, with a LIMIT at place, when the workspace has no room. */
+typedef struct { ta_closure_walk *walk; const ta_place *place; bool classes; } ta_walk_room_request;
+
+static bool ta_walk_room(ta_walk_room_request request)
+{
+    ta_closure_walk *walk = request.walk;
+    uint32_t depth = request.classes ? walk->class_depth : walk->depth;
+    uint32_t *capacity = request.classes ? &walk->class_capacity : &walk->scope_capacity;
+    if (depth < *capacity) return true;
+    size_t entry = request.classes ? sizeof(ta_class_entry) : sizeof(ta_scope_entry);
+    uint32_t grown = *capacity ? *capacity * 2 : 16;
+    void *old = request.classes ? (void *)walk->classes : (void *)walk->scopes;
+    void *table = grown > *capacity ? ta_grow_table(walk->scan->program->scratch, (ta_bytes){old, depth * entry}, grown * entry) : NULL;
+    if (table == NULL) return ta_limit(request.place, request.classes ? "classes nest deeper than the compilation workspace allows" :
+        "functions nest deeper than the compilation workspace allows");
+    if (request.classes) walk->classes = table;
+    else walk->scopes = table;
+    *capacity = grown;
+    return true;
+}
+
 
 /* The innermost function whose own code holds offset: a method's key is its parent's. */
 static uint32_t ta_innermost(const ta_closure_walk *walk, uint32_t offset)
@@ -724,7 +746,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
 {
     ta_program *program = walk->scan->program;
     ta_place place = ta_walk_place(walk, ta_node_start(node));
-    if (walk->class_depth == TA_SCAN_DEPTH) return ta_limit(&place, "classes nest deeper than 4096 levels");
+    if (!ta_walk_room((ta_walk_room_request){walk, &place, true})) return false;
     ta_class_plan *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_class_plan));
     if (!plan) return ta_error(&place, "class exceeds workspace");
     *plan = (ta_class_plan){.next = program->classes, .source = walk->tree->source, .start = ta_node_start(node)};
@@ -815,7 +837,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     ta_program *program = scan->program;
     const ta_resolved_function found = walk->resolved->functions[function];
     ta_place place = ta_walk_place(walk, found.start);
-    if (walk->depth == TA_SCAN_DEPTH) return ta_limit(&place, "functions nest deeper than 4096 levels");
+    if (!ta_walk_room((ta_walk_room_request){walk, &place, false})) return false;
     ta_scope_entry entry = {.function = function, .end = found.end,
         .parameters = found.form == TA_FORM_METHOD ? found.parameters : 0};
     if (walk->closure_of[function]) {
@@ -825,7 +847,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         /* A field's value that is itself a function is one node: its initializer, entered above, makes
          * the function's closure. */
         if (found.form == TA_FORM_NONE) return true;
-        if (walk->depth == TA_SCAN_DEPTH) return ta_limit(&place, "functions nest deeper than 4096 levels");
+        if (!ta_walk_room((ta_walk_room_request){walk, &place, false})) return false;
         entry = (ta_scope_entry){.function = function, .end = found.end};
     }
     if (found.parent == TA_RESOLVE_NONE && found.form == TA_FORM_DECLARATION && walk->owner == TA_OWNER_MODULE) {
