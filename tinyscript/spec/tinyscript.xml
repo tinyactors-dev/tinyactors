@@ -2229,7 +2229,7 @@ return -1;</body></method>
     <module path="src/bigint.c" layer="runtime" needs="build/instructions.inc src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
     <module path="src/wire.c" layer="runtime" needs="src/wire.h build/instructions.inc src/common.c">Bounded CBOR encoding and decoding for the host message protocol.</module>
-    <module path="src/wire.h" layer="runtime" needs="src/internal.h">Internal typed records for the host message codec.</module>
+    <module path="src/wire.h" layer="runtime" needs="src/internal.h src/host-protocol.inc">Internal typed records for the host message codec.</module><module path="src/host-protocol.inc" layer="generated">The host protocol's frame kinds, frame validation rules, built-in methods and status values, written from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run protocol-generate) and checked in; make spec fails when it is stale.</module>
     <module path="src/common.c" layer="runtime" needs="src/internal.h">Supplied memory and byte handling.</module>
     <module path="src/internal.h" layer="runtime" needs="include/tinyscript.h">Private compiler and runtime declarations.</module>
     <module path="tools/main.c" layer="host" needs="include/tinyscript.h src/wire.h src/bigint.h src/number.h src/compiler.c src/wasm.c src/common.c src/bigint.c src/number.c src/string.c src/wire.c src/interpreter.c src/realm.c">Directory and file resolution, CLI dispatch, platform effects.</module>
