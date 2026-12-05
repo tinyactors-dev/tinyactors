@@ -499,8 +499,9 @@ module Kit
         run('npm', 'ci', '--no-audit', '--no-fund', chdir: dir) unless dir.join('node_modules/.package-lock.json').file?
         FileUtils.mkdir_p(out.join('examples', name))
         # its modules and charts, and those under a charts/ beside them,
-        # and the data a page fetches beside its module (.json, .snapshot)
-        files = dir.glob('{*,charts/**/*}.{mjs,scxml}') + dir.glob('*.{json,snapshot}').reject { |file| file.basename.to_s.start_with?('package') }
+        # and the data a page fetches beside its module (.json, .xml,
+        # .snapshot, .wasm)
+        files = dir.glob('{*,charts/**/*}.{mjs,scxml}') + dir.glob('*.{json,xml,snapshot,wasm}').reject { |file| file.basename.to_s.start_with?('package') }
         files.each do |file|
           target = out.join('examples', name, file.relative_path_from(dir))
           FileUtils.mkdir_p(target.dirname)

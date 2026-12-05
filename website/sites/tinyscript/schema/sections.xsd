@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The content model of what the image browser on /docs/anatomy/ shows
+  beside a section's bytes (examples/anatomy/sections.xml): the images it
+  opens, and for each region of an image, in the order tinyscript writes
+  them, what it holds and the C that writes, reads and uses it, each
+  excerpt with its file, function and first line at the pinned commit.
+  mise run images writes it with render/sections.xq; mise run validate
+  checks it.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://tinyscript.tinyactors.dev/ns/sections"
+           targetNamespace="https://tinyscript.tinyactors.dev/ns/sections"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="sections">
+    <xs:annotation><xs:documentation>
+      The images and the regions, read from tinyscript's sources at
+      commit `pin`. A region is named once; every image is a file of the
+      example beside this document.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="text"/>
+        <xs:element ref="image" maxOccurs="unbounded"/>
+        <xs:element ref="section" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="pin" use="required">
+        <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{40}"/></xs:restriction></xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: each region once :) count(section) = count(distinct-values(section/@name))"/>
+      <xs:assert test="(: the header first: every image starts with it :) section[1]/@name = 'header'"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="image">
+    <xs:annotation><xs:documentation>
+      An image the browser opens: its file beside the page's module and the
+      program it was compiled from (`source`, a path in the repository).
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:attribute name="file" use="required">
+        <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[a-z0-9-]+\.wasm"/></xs:restriction></xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="source" type="text" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="section">
+    <xs:annotation><xs:documentation>
+      A region: its name (a standard section's, `tinyscript.*` or
+      `header`), when it is present (`kind`, and `when`, the C's own test),
+      what it holds, then the code: what writes it, what reads it, and what
+      uses what the reader keeps.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="holds" type="text"/>
+        <xs:element ref="code" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="name" type="text" use="required"/>
+      <xs:attribute name="kind" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="always"/>
+            <xs:enumeration value="when-used"/>
+            <xs:enumeration value="debug"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="detail" type="text" use="required"/>
+      <xs:attribute name="when" type="text"/>
+      <xs:assert test="(: something writes every region :) exists(code[@role = 'write'])"/>
+      <xs:assert test="(: a region that is not always there says when :) (@kind = 'always') = empty(@when)"/>
+      <xs:assert test="(: tinyscript reads each of its own sections: an unknown one refuses the image :) not(starts-with(@name, 'tinyscript.')) or exists(code[@role = 'read'])"/>
+      <xs:assert test="(: writers, then readers, then users :) every $i in 2 to count(code) satisfies index-of(('write', 'read', 'use'), code[$i - 1]/@role) le index-of(('write', 'read', 'use'), code[$i]/@role)"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="code">
+    <xs:annotation><xs:documentation>
+      An excerpt of tinyscript's C, its lines as they are: the file, the
+      function it is in, and the line it starts at.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:simpleContent>
+        <xs:extension base="text">
+          <xs:attribute name="role" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="write"/>
+                <xs:enumeration value="read"/>
+                <xs:enumeration value="use"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="file" use="required">
+            <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="src/[a-z0-9-]+\.c"/></xs:restriction></xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="function">
+            <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[a-z_][a-z0-9_]*"/></xs:restriction></xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="line" type="xs:positiveInteger" use="required"/>
+        </xs:extension>
+      </xs:simpleContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

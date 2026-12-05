@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Write the image browser's images and sections.xml (examples/anatomy/): programs compiled with -g by tinyscript at the commit site.xml's <spec> pins, built with clang, and what writes, reads and uses each section, read from its C with sxml's tree-sitter. The test fails while they are stale"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.images!

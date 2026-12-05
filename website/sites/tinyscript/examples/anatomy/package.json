@@ -1,0 +1,7 @@
+{
+  "name": "tinyscript-anatomy",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "description": "The image browser on /docs/anatomy/: image.mjs decodes a tinyscript image section by section and field by field; page.mjs draws it beside sections.xml, the C that writes, reads and uses each section; main.mjs decodes every image in Node.js (the site's test checks it prints output.txt). mise run images writes the images and sections.xml."
+}

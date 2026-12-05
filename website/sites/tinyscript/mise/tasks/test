@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
-#MISE sources=["content/**/*", "data/**/*", "research/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE sources=["content/**/*", "data/**/*", "research/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt,xml,wasm,ts}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
 #MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
@@ -15,6 +15,9 @@
 #    (mise run workloads), and its measuring code, run in Node.js
 #    (examples/playground/main.mjs), prints output.txt: QuickJS and V8
 #    agree on every workload, and an endless loop is stopped.
+# 5. The image browser: its images and sections.xml are those tinyscript
+#    writes at the pinned commit (mise run images), and image.mjs decodes
+#    every byte of every image (examples/anatomy/main.mjs, output.txt).
 
 require_relative '../site'
 require_relative '../../../../kit/lib/checks'
@@ -52,6 +55,16 @@ out, ok = site.capture('node', 'main.mjs', chdir: playground)
 failures << "examples/playground/main.mjs failed:\n#{out}" unless ok
 failures << "examples/playground/main.mjs printed what output.txt does not hold:\n#{out}" unless out == playground.join('output.txt').read
 puts "tinyscript: the playground's default engines agree with V8 on every workload, and every engine stops an endless loop" if ok
+
+anatomy = site.anatomy_dir
+site.images.each do |file, bytes|
+  failures << "examples/anatomy/#{file} is stale: mise run images" unless anatomy.join(file).file? && anatomy.join(file).binread == bytes
+end
+failures << 'examples/anatomy/sections.xml is stale: mise run images' unless site.sections_file.read == site.sections_xml
+out, ok = site.capture('node', 'main.mjs', chdir: anatomy)
+failures << "examples/anatomy/main.mjs failed:\n#{out}" unless ok
+failures << "examples/anatomy/main.mjs printed what output.txt does not hold:\n#{out}" unless out == anatomy.join('output.txt').read
+puts "tinyscript: the image browser's #{Tinyscript::Site::IMAGES.size} images are the pinned commit's, and every byte of them decodes" if ok
 
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

@@ -166,6 +166,84 @@ module Tinyscript
       puts "tinyscript: the image's regions in #{anatomy_file.relative_path_from(root)}"
     end
 
+    # The image browser on /docs/anatomy/ (examples/anatomy/): real images,
+    # compiled with -g (so every section a program can have is there) by
+    # tinyscript at the pinned commit, and sections.xml, what writes, reads
+    # and uses each section (render/sections.xq over the same sources).
+    # Each image is a program's path in the repository, by its file.
+    IMAGES = {
+      'checkout.wasm' => 'website/sites/tinyscript/examples/anatomy/checkout',
+      'bigint.wasm' => 'tinyscript/examples/bigint',
+      'deadline.wasm' => 'tinyscript/bench/deadline.js'
+    }.freeze
+
+    def anatomy_dir = examples.join('anatomy')
+    def sections_file = anatomy_dir.join('sections.xml')
+    def sections_schema = root.join('schema/sections.xsd')
+
+    # tinyscript, tinyparse and the build's Ruby at the pinned commit, and
+    # the compiler built from them with clang (Tinyscript.make, the host
+    # target): build/pin/<commit>/, made once per commit.
+    def pin_dir = build.join('pin', spec['commit'])
+
+    def compiler!
+      compiler = pin_dir.join('tinyscript/build/tinyscript')
+      return compiler if compiler.file?
+
+      spec!
+      FileUtils.rm_rf(pin_dir)
+      FileUtils.mkdir_p(pin_dir)
+      archive = build.join('pin.tar')
+      run('git', 'archive', '--format=tar', "--output=#{archive}", spec['commit'], 'tinyscript', 'tinyparse', 'mise', 'mise.toml', chdir: Kit::REPO)
+      require 'rubygems/package'
+      File.open(archive, 'rb') do |io|
+        Gem::Package::TarReader.new(io).each do |entry|
+          target = pin_dir.join(entry.full_name)
+          if entry.directory? then FileUtils.mkdir_p(target)
+          elsif entry.file?
+            FileUtils.mkdir_p(target.dirname)
+            target.binwrite(entry.read)
+            target.chmod(entry.header.mode & 0o777)
+          end
+        end
+      end
+      archive.delete
+      make = 'require "tinyscript"; Tinyscript.make("build/tinyscript", build: "build")'
+      run('ruby', '-I', pin_dir.join('tinyscript/mise/lib').to_s, '-I', pin_dir.join('mise/lib').to_s, '-e', make, chdir: Kit::REPO)
+      compiler
+    end
+
+    # Each image's bytes, compiled now.
+    def images
+      compiler = compiler!
+      out = build.join('images')
+      FileUtils.mkdir_p(out)
+      IMAGES.to_h do |file, source|
+        program = source.start_with?('tinyscript/') ? pin_dir.join(source) : Kit::REPO.join(source)
+        text, ok = capture(compiler.to_s, 'compile', '-g', '--out', out.join(file).to_s, program.to_s)
+        fail!("tinyscript compile #{source}:\n#{text}") unless ok
+        [file, out.join(file).binread]
+      end
+    end
+
+    def sections_xml
+      compiler!
+      src = pin_dir.join('tinyscript/src')
+      files = src.glob('*.c').map { |file| file.basename.to_s }.sort.join(' ')
+      out, ok = capture('sxml', 'xquery', '--allow-file-access', "--param=src=#{src}", "--param=files=#{files}",
+                        "--param=pin=#{spec['commit']}", "--param=images=#{IMAGES.map { |file, source| "#{file}=#{source}" }.join(' ')}",
+                        'render/sections.xq')
+      fail!("render/sections.xq failed:\n#{out}") unless ok
+      %(<?xml version="1.0" encoding="UTF-8"?>\n<!-- Written by mise run images from tinyscript's C at the pinned commit: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*\?>\s*/, '')})
+    end
+
+    def images!
+      FileUtils.mkdir_p(anatomy_dir)
+      images.each { |file, bytes| anatomy_dir.join(file).binwrite(bytes) }
+      sections_file.write(sections_xml)
+      puts "tinyscript: #{IMAGES.size} images and what reads their sections in #{anatomy_dir.relative_path_from(root)}"
+    end
+
     # A data file of the kit's bars.xsd: what it is, then its rows, with
     # the task that writes it.
     def bars_xml(element, attributes, about, body, task)
@@ -279,7 +357,7 @@ module Tinyscript
     # theirs (the kit's), and the specification against its own schema.
     def sources
       spec!
-      super.merge(spec_schema => [spec_file], research_schema => [research_file])
+      super.merge(spec_schema => [spec_file], research_schema => [research_file], sections_schema => [sections_file])
     end
 
     # The competitor research the comparison pages are written from, and
