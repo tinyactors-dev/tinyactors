@@ -1,0 +1,57 @@
+{
+	"name": "@earendil-works/pi-images",
+	"version": "0.1.1",
+	"description": "Decode, fit and encode images in WebAssembly: streamed rows, scaled JPEG decoding, EXIF orientation, memory freed with the instance",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./pi-images.wasm": "./pi-images.wasm",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"pi-images.wasm",
+		"README.md",
+		"LICENSE",
+		"THIRD-PARTY.md"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"build": "node scripts/build.ts",
+		"fixtures": "cargo run --locked --release -p generate -- fixtures",
+		"check": "biome check --write --error-on-warnings && tsc --noEmit -p tsconfig.check.json && cargo fmt --all --check && cargo clippy --locked --all-targets --workspace -- -D warnings",
+		"test": "node --test --test-concurrency=1 'test/*.test.ts'",
+		"test:workerd": "node --test test/workerd/workerd.test.ts",
+		"test:browser": "node --test test/browser/browser.test.ts",
+		"bench": "node --expose-gc bench/bench.ts",
+		"digests": "node scripts/digests.ts",
+		"notices": "node scripts/notices.ts"
+	},
+	"keywords": [
+		"image",
+		"resize",
+		"webassembly",
+		"exif"
+	],
+	"author": "Earendil Works",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/earendil-works/pi-images.git"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.5",
+		"@silvia-odwyer/photon": "0.3.3",
+		"@types/node": "22.19.19",
+		"miniflare": "4.20260730.0",
+		"typescript": "7.0.2"
+	}
+}
