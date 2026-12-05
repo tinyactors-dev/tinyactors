@@ -433,6 +433,37 @@ bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return false;
 }
 
+uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
+{
+    ta_function *function = lowering->body->function;
+    uint32_t slot = UINT32_MAX;
+    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
+        if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
+            slot = lowering->spare[i];
+            lowering->spare[i] = lowering->spare[--lowering->spare_count];
+        }
+    if (slot == UINT32_MAX) {
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+        slot = function->parameter_count + function->local_count;
+        function->local_types[function->local_count++] = type;
+    }
+    if (lowering->taken_count < TA_MAX_LOCALS) lowering->taken[lowering->taken_count++] = slot;
+    return slot;
+}
+
+/* Whether a frame's statement gives back its temporaries when it closes: an expression, a return or
+ * a throw statement of a statement list, whose temporaries nothing after it reads. */
+static bool ta_tree_statement_scoped(const ta_tree_lowering *lowering)
+{
+    if (lowering->frame_count < 2) return false;
+    uint16_t symbol = lowering->frames[lowering->frame_count - 1].symbol;
+    uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    return (symbol == TA_GRAMMAR_expression_statement || symbol == TA_GRAMMAR_return_statement ||
+            symbol == TA_GRAMMAR_throw_statement) &&
+        (parent == TA_GRAMMAR_statement_block || parent == TA_GRAMMAR_program || parent == TA_GRAMMAR_switch_case ||
+         parent == TA_GRAMMAR_switch_default);
+}
+
 /* Enters the node: a frame for it, and its case's enter. */
 static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
@@ -448,7 +479,7 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     if (entry == NULL) return ta_tree_refuse(lowering, node);
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count++];
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
-        .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN};
+        .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
 }
 
@@ -464,6 +495,11 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
     uint32_t made = lowering->value_count - children;
     for (uint32_t i = 0; i < made; ++i) lowering->values[frame->values + i] = lowering->values[children + i];
     lowering->value_count = frame->values + made;
+    if (ta_tree_statement_scoped(lowering)) {
+        for (uint32_t i = frame->taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
+            lowering->spare[lowering->spare_count++] = lowering->taken[i];
+        lowering->taken_count = frame->taken;
+    }
     return true;
 }
 

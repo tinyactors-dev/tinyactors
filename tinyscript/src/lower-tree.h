@@ -50,6 +50,7 @@ struct ta_tree_frame {
     uint8_t visit; /* ta_tree_visit; enter may change it. */
     uint8_t field; /* With TA_TREE_FIELD: the field whose child alone is walked. */
     bool leaving; /* Its children are done. */
+    uint32_t taken; /* The temporaries taken when it was entered (ta_tree_take_temporary). */
 };
 
 typedef bool (*ta_tree_step)(ta_tree_lowering *lowering, ta_tree_frame *frame);
@@ -111,7 +112,7 @@ typedef struct {
 enum { TA_TREE_DEAD_READS = 8 };
 
 /* The pattern temporaries a finished destructuring gave back, for the next one to take. */
-enum { TA_TREE_SPARE = 64 };
+enum { TA_TREE_SPARE = 256 };
 
 struct ta_tree_lowering {
     ta_compilation *compilation;
@@ -158,8 +159,12 @@ struct ta_tree_lowering {
     uint32_t dead_read_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
-    uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern uses any more (lower-tree-pattern.c). */
+    uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
     uint32_t spare_count;
+    /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
+     * those it took when it is lowered (ta_tree_close). */
+    uint32_t taken[TA_MAX_LOCALS];
+    uint32_t taken_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
@@ -327,6 +332,9 @@ uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
 /* Where a node's first token starts, past the comments the grammar puts first in it: a method's
  * closure is made at its parameters' first token (the resolve pass's ta_leading_start). */
+/* A frame local of the type for a value an expression keeps a while: a spare one of the type (a
+ * slot a finished statement or pattern gave back), else a new one; UINT32_MAX when the frame is full. */
+uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type);
 uint32_t ta_tree_token_start(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
 /* Moves to the node's first child that is no comment or space: a key's leaf after a comment in it.
  * False, unmoved, when it has none. */

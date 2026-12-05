@@ -13,10 +13,7 @@
 /* A frame local no binding names. UINT32_MAX when the frame is full. */
 static uint32_t ta_class_temporary(ta_tree_lowering *lowering, uint8_t type)
 {
-    ta_function *function = lowering->body->function;
-    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
-    function->local_types[function->local_count] = type;
-    return function->parameter_count + function->local_count++;
+    return ta_tree_take_temporary(lowering, type);
 }
 
 /* Refuses at node, a part of the class the class's own case read: the first refusal stands. */

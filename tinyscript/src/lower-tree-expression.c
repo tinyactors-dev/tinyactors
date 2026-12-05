@@ -620,10 +620,7 @@ static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, 
 /* A frame local of the function no binding names: a temporary of the lowering. */
 static uint32_t ta_tree_temporary(ta_tree_lowering *lowering, uint8_t type)
 {
-    ta_function *function = lowering->body->function;
-    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
-    function->local_types[function->local_count] = type;
-    return function->parameter_count + function->local_count++;
+    return ta_tree_take_temporary(lowering, type);
 }
 
 /* A constant of the null, true and false keywords: null is the word 0 of its own type. */
