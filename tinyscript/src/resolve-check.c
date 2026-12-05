@@ -201,7 +201,7 @@ static uint32_t ta_module_name(const ta_resolved_source *resolved, ta_bytes name
 {
     for (uint32_t b = resolved->scope_count ? resolved->scopes[0].first_binding : TA_RESOLVE_NONE; b != TA_RESOLVE_NONE;
          b = resolved->bindings[b].next)
-        if (ta_equal(resolved->bindings[b].name, name)) return b;
+        if (ta_resolve_same_name(resolved->bindings[b].name, name)) return b;
     return TA_RESOLVE_NONE;
 }
 
@@ -251,7 +251,7 @@ static bool ta_own_name(const ta_resolved_source *resolved, uint32_t function, t
     for (uint32_t b = resolved->scopes[scope].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
         const ta_resolved_binding *binding = &resolved->bindings[b];
         if ((binding->kind == TA_BIND_PARAMETER || binding->kind == TA_BIND_SELF || binding->kind == TA_BIND_VAR) &&
-            ta_equal(binding->name, name)) return true;
+            ta_resolve_same_name(binding->name, name)) return true;
     }
     return false;
 }
@@ -268,7 +268,7 @@ static void ta_check_captures(const ta_check *check)
         for (uint32_t t = ta_first_token(check, function->start); t < check->tokens->count; ++t) {
             const ta_token *token = &check->tokens->tokens[t];
             if (token->offset >= function->end) break;
-            if (token->kind != TA_WORD || ta_after_dot(check, token) || !ta_equal(token->text, binding->name) ||
+            if (token->kind != TA_WORD || ta_after_dot(check, token) || !ta_resolve_same_name(token->text, binding->name) ||
                 token->offset == binding->start) continue; /* A function declaration's name lies in its own span. */
             uint32_t inner = ta_function_holding(resolved, token->offset);
             if (inner == owner || inner == TA_RESOLVE_NONE) continue;

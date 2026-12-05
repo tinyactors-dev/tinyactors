@@ -258,7 +258,7 @@ test "$("$binary" run tests/regexp-string.js)" = 0
 test "$("$binary" run tests/regexp-guest.js)" = 0
 test "$("$binary" run tests/regexp-resume.js)" = 0
 test "$("$binary" run tests/regexp-property.js)" = 0
-test "$("$binary" run tests/unicode-identifiers.js)" = 27
+test "$("$binary" run tests/unicode-identifiers.js)" = 35
 test "$("$binary" run tests/debugger.js)" = 0
 # U+2028 and U+2029 separate a keyword from the next statement.
 printf 'export function main(){ debugger\342\200\250debugger\342\200\251return 5; }\n' > "$scratch/asi-debugger.js"

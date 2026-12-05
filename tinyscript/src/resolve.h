@@ -174,6 +174,10 @@ typedef struct {
  * start; the first entry at start is found. */
 uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
 
+/* Whether two identifiers' texts are the same name: the same code points once their escapes are
+ * read (ECMA-262 12.7.1), so b\u{63} is bc. Text without a backslash is compared as bytes. */
+bool ta_resolve_same_name(ta_bytes left, ta_bytes right);
+
 #ifdef TA_RESOLVE_CHECK
 /* The differential check (src/resolve-check.c), in a build with TA_RESOLVE_CHECK only: a difference
  * between the pass's facts and the scanner's, at a byte of a source, with each side's value. */

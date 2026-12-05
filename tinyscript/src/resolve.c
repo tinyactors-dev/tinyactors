@@ -414,13 +414,32 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+bool ta_resolve_same_name(ta_bytes left, ta_bytes right)
+{
+    if (ta_equal(left, right)) return true;
+    bool escaped = false;
+    for (size_t at = 0; at < left.length && !escaped; ++at) escaped = left.data[at] == '\\';
+    for (size_t at = 0; at < right.length && !escaped; ++at) escaped = right.data[at] == '\\';
+    if (!escaped) return false;
+    size_t left_at = 0;
+    size_t right_at = 0;
+    while (left_at < left.length && right_at < right.length) {
+        uint32_t left_point;
+        uint32_t right_point;
+        if (!ta_identifier_point(left, &left_at, &left_point) ||
+            !ta_identifier_point(right, &right_at, &right_point) || left_point != right_point)
+            return false;
+    }
+    return left_at == left.length && right_at == right.length;
+}
+
 /* The binding a name finds from the current scope outward, or TA_RESOLVE_NONE. */
 static uint32_t ta_lookup(const ta_resolve_walk *walk, ta_bytes name)
 {
     const ta_resolved_source *out = walk->out;
     for (uint32_t scope = walk->scope; scope != TA_RESOLVE_NONE; scope = out->scopes[scope].parent)
         for (uint32_t b = out->scopes[scope].first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
-            if (ta_equal(out->bindings[b].name, name)) return b;
+            if (ta_resolve_same_name(out->bindings[b].name, name)) return b;
     return TA_RESOLVE_NONE;
 }
 
