@@ -145,33 +145,44 @@ if test "$update" = yes; then
     # Keep the entries this run did not cover, replace the rest with its failures.
     { LC_ALL=C comm -23 "$output/expected.txt" "$output/tests.txt"; cat "$output/failed.txt"; } |
         LC_ALL=C sort -u > "$output/expected.new"
-    # Group by directory, each group headed by a comment with its reasons.
+    # Group by directory, each group headed by a comment with its reasons. A group
+    # this run did not touch keeps its old header; one it ran whole is recomputed;
+    # one it ran in part gets its new count and the reasons of the tests it ran.
     awk -F '\t' '
-        FNR == NR { reason[$1] = $3; detail[$1] = $5; next }
+        FILENAME == ARGV[1] {
+            if ($0 ~ /^# [^:]+: [0-9]+ failing/) { g = $0; sub(/^# /, "", g); sub(/:.*/, "", g); header[g] = $0 }
+            next
+        }
+        FILENAME == ARGV[2] { reason[$1] = $3; detail[$1] = $5; next }
+        FILENAME == ARGV[3] { n = split($0, part, "/"); ran[n >= 3 ? part[1] "/" part[2] : part[1]] = 1; next }
         {
             n = split($0, part, "/")
             group = n >= 3 ? part[1] "/" part[2] : part[1]
             if (group != current) { flush(); current = group }
             members[++size] = $0
-            r = ($0 in reason) ? reason[$0] : "not run"
-            classes[r]++
+            if ($0 in reason) { classes[reason[$0]]++; covered++ } else missing++
             d = detail[$0]
             sub(/:[0-9]+:/, ":", d)
             if (d != "") details[d]++
         }
         function flush(   i, text, r, best, top) {
             if (size == 0) return
-            text = ""
-            for (r in classes) text = text (text == "" ? "" : ", ") r " " classes[r]
-            best = 0; top = ""
-            for (r in details) if (details[r] > best) { best = details[r]; top = r }
-            printf "# %s: %d failing (%s)%s\n", current, size, text, top == "" ? "" : "; most often " top
+            if (!(current in ran) && (current in header)) {
+                print header[current]
+            } else {
+                text = ""
+                for (r in classes) text = text (text == "" ? "" : ", ") r " " classes[r]
+                best = 0; top = ""
+                for (r in details) if (details[r] > best) { best = details[r]; top = r }
+                if (missing > 0) text = covered " run now: " (text == "" ? "none" : text) "; " missing " not run"
+                printf "# %s: %d failing (%s)%s\n", current, size, text, top == "" ? "" : "; most often " top
+            }
             for (i = 1; i <= size; i++) print members[i]
             print ""
-            size = 0; split("", classes); split("", details)
+            size = 0; covered = 0; missing = 0; split("", classes); split("", details)
         }
         END { flush() }
-    ' "$output/results.tsv" "$output/expected.new" > "$output/expected.grouped"
+    ' "$list" "$output/results.tsv" "$output/tests.txt" "$output/expected.new" > "$output/expected.grouped"
     {
         echo "# test262 tests Tinyscript fails in strict mode, at the commit pin.txt names."
         echo "# run.sh fails when a test not listed here fails or a listed test passes;"
