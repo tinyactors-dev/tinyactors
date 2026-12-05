@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Callgrind's instructions per workload: the workspace against REF (default origin/tinyscript), changes over 0.1 % flagged"
+#MISE description="Callgrind's instructions per workload: the workspace against REF (default the workspace's base), changes over 0.1 % flagged"
 #USAGE long_about """
 #USAGE Counts the instructions Tinyscript retires on every workload of mise run callgrind (the
 #USAGE Makefile's BENCHMARKS) with Callgrind, for REF and for the workspace, and prints a table:
@@ -9,8 +9,11 @@
 #USAGE
 #USAGE   mise run callgrind:compare
 #USAGE   mise run callgrind:compare 40f885fd
+#USAGE
+#USAGE The default is the commit the workspace is based on, so that the table shows the
+#USAGE workspace's own change only, whatever landed on origin since.
 #USAGE """
-#USAGE arg "[ref]" default="origin/tinyscript" help="the commit to compare with"
+#USAGE arg "[ref]" default="base" help="the commit to compare with"
 #USAGE flag "--build <dir>" help="the workspace's build directory (default build/callgrind)"
 #USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
@@ -26,10 +29,14 @@ begin
 
   index = ARGV.index('--build')
   build = index ? ARGV.slice!(index, 2).last : 'build/callgrind'
-  reference = ARGV.first || 'origin/tinyscript'
+  reference = ARGV.first || 'base'
   git = workspace.git
   Tinyscript::Workspace.fetch(git) if reference == 'origin/tinyscript'
-  commit = git.commit(reference == 'origin/tinyscript' ? Tinyscript::Workspace::REMOTE_REF : reference)
+  commit = case reference
+           when 'base' then workspace.base
+           when 'origin/tinyscript' then git.commit(Tinyscript::Workspace::REMOTE_REF)
+           else git.commit(reference)
+           end
 
   cache = workspace.repository.parent.join("cg-#{commit}")
   unless cache.join('tinyscript/Makefile').file?
