@@ -50,7 +50,7 @@ enum { TA_ARRAY_VISITORS = sizeof ta_array_visitors / sizeof ta_array_visitors[0
     <!-- A lowered member is a native function's guest half: a function of its own, which the compiler links
          only into a program whose call can reach it (lower-builtin.c, d-library-bodies). -->
     <xsl:variable name="lowered" select="(array-visitors/method[@lowered = 'true'], $separate)"/>
-    <xsl:for-each select="$lowered"><xsl:variable name="source" select="'function ' || @name || '(list:any, callback:any, option:any):any {&#xA;' || string(body) || '&#xA;return undefined;&#xA;}'"/><xsl:value-of select="'static const char ta_lowered_' || @name || '[] = {' || string-join(string-to-codepoints($source) ! string(.), ',') || ',0};&#xA;'"/></xsl:for-each>
+    <xsl:for-each select="$lowered"><xsl:variable name="source" select="(if (helpers) then string(helpers) || '&#xA;' else '') || 'function ' || @name || '(list:any, callback:any, option:any):any {&#xA;' || string(body) || '&#xA;return undefined;&#xA;}'"/><xsl:value-of select="'static const char ta_lowered_' || @name || '[] = {' || string-join(string-to-codepoints($source) ! string(.), ',') || ',0};&#xA;'"/></xsl:for-each>
     <!-- A lowered member the wider visitor calls by its name is linked with that visitor, as its body where the
          program names a member that reaches it (a name that starts with member: replace reaches @@replace, and
          replaceAll does too) and as its stub elsewhere: a call through a computed key the program never names, which

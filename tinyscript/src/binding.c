@@ -1301,16 +1301,36 @@ static bool ta_link_library(ta_compilation *compilation, ta_program *program, co
     if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return false;
     uint32_t index = compilation->source_count++;
     ta_bytes generated = ta_text(ta_lowered_visitors[link->lowered].source), header = ta_text(link->header);
-    size_t line = 0;
+    /* The body's module-level helpers come first; the driver's own first line, which the header
+     * replaces, is the line that opens its function. */
+    ta_bytes opening = ta_text(ta_lowered_visitors[link->lowered].name);
+    size_t start = 0;
+    while (start < generated.length &&
+           !(generated.length - start > 9 + opening.length && ta_equal((ta_bytes){generated.data + start, 9}, ta_text("function ")) &&
+             ta_equal((ta_bytes){generated.data + start + 9, opening.length}, opening) && generated.data[start + 9 + opening.length] == '(')) {
+        while (start < generated.length && generated.data[start] != '\n') ++start;
+        if (start < generated.length) ++start;
+    }
+    size_t line = start;
     while (line < generated.length && generated.data[line] != '\n') ++line;
-    size_t length = header.length + generated.length - line;
+    size_t length = start + 1 + header.length + generated.length - line;
     uint8_t *text = ta_allocate(&compilation->arena, length, 1);
     if (!text) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0, {0}});
         return false;
     }
-    ta_copy(text, header.data, header.length);
-    length = header.length;
+    /* Ahead of time, the helpers are the module's functions, made once. A linked image reads a
+     * direct function reference as its program's (d-linked-images), so in code compiled at run
+     * time they are declared inside the driver's function, made at each call. */
+    if (program->linked) {
+        ta_copy(text, header.data, header.length);
+        text[header.length] = '\n';
+        ta_copy(text + header.length + 1, generated.data, start);
+    } else {
+        ta_copy(text, generated.data, start);
+        ta_copy(text + start, header.data, header.length);
+    }
+    length = start + header.length + (program->linked ? 1 : 0);
     for (size_t at = line; at < generated.length; ++at) {
         /* Without its indentation: a shorter text lets the parser's pool reuse the chunks it freed. */
         if (generated.data[at] == ' ' && text[length - 1] == '\n') continue;

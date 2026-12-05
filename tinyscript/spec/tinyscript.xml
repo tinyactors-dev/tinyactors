@@ -1760,84 +1760,6 @@ if (option === 13) {
   return p;
 }
 const intrinsic = promiseOperation(5, undefined, undefined);
-const append = (list, value) =&gt; {
-  Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
-  return undefined;
-};
-const settle = (p, value, state) =&gt; {
-  const slots = promiseOperation(3, p, undefined);
-  slots[0] = state; slots[1] = value;
-  for (let k = 3; k &lt; slots.length; k += 3) promiseOperation(2, [0, slots[k], slots[k + 1], slots[k + 2], value, state === 2], undefined);
-  slots.length = 3;
-  return undefined;
-};
-const resolveWith = (p, x) =&gt; {
-  if (x === p) { settle(p, new TypeError("A promise cannot be resolved with itself"), 2); return undefined; }
-  if ((typeof x !== "object" || x === null) &amp;&amp; typeof x !== "function") { settle(p, x, 1); return undefined; }
-  let then = undefined;
-  try { then = x.then; } catch (error) { settle(p, error, 2); return undefined; }
-  if (typeof then !== "function") { settle(p, x, 1); return undefined; }
-  promiseOperation(2, [1, p, x, then], undefined);
-  return undefined;
-};
-const resolving = (p) =&gt; {
-  const done = [false];
-  return [(resolution) =&gt; {
-    if (done[0]) return undefined;
-    done[0] = true;
-    resolveWith(p, resolution);
-    return undefined;
-  }, (reason) =&gt; {
-    if (done[0]) return undefined;
-    done[0] = true;
-    settle(p, reason, 2);
-    return undefined;
-  }];
-};
-const capability = (C) =&gt; {
-  if (C === intrinsic) {
-    const p = promiseOperation(4, C, undefined);
-    const functions = resolving(p);
-    return [p, functions[0], functions[1]];
-  }
-  if (!promiseOperation(6, C, undefined)) throw new TypeError("Promise capability requires a constructor");
-  const record = [undefined, undefined, undefined];
-  record[0] = new C((resolve, reject) =&gt; {
-    if (record[1] !== undefined || record[2] !== undefined) throw new TypeError("Promise executor already called");
-    record[1] = resolve; record[2] = reject;
-    return undefined;
-  });
-  if (typeof record[1] !== "function" || typeof record[2] !== "function") throw new TypeError("Promise resolve or reject function is not callable");
-  return record;
-};
-const species = (o) =&gt; {
-  const C = o.constructor;
-  if (C === undefined) return intrinsic;
-  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("object.constructor is not an object");
-  const S = C[speciesKey];
-  if (S === undefined || S === null) return intrinsic;
-  if (promiseOperation(6, S, undefined)) return S;
-  throw new TypeError("object.constructor[Symbol.species] is not a constructor");
-};
-const perform = (p, fulfilled, rejected, record) =&gt; {
-  const slots = promiseOperation(3, p, undefined);
-  const onFulfilled = typeof fulfilled === "function" ? fulfilled : undefined;
-  const onRejected = typeof rejected === "function" ? rejected : undefined;
-  if (slots[0] === 0) { append(slots, record); append(slots, onFulfilled); append(slots, onRejected); }
-  else promiseOperation(2, [0, record, onFulfilled, onRejected, slots[1], slots[0] === 2], undefined);
-  slots[2] = true;
-  return record === undefined ? undefined : record[0];
-};
-const coerce = (C, x) =&gt; {
-  if (promiseOperation(3, x, undefined) !== undefined &amp;&amp; x.constructor === C) return x;
-  const record = capability(C);
-  invokeCallback(undefined, record[1], x);
-  return record[0];
-};
-const requireObject = (C) =&gt; {
-  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("Promise method called on a non-object");
-  return C;
-};
 if (option === 0) {
   while (true) {
     const job = promiseOperation(1, undefined, undefined);
@@ -1979,7 +1901,84 @@ try {
   if (remaining[0] === 0) finish();
 } catch (error) { invokeCallback(undefined, record[2], error); }
 return record[0];
-</body></method>
+</body><helpers>function append(list, value) {
+  Object.defineProperty(list, list.length, {value: value, writable: true, enumerable: true, configurable: true});
+  return undefined;
+}
+function settle(p, value, state) {
+  const slots = promiseOperation(3, p, undefined);
+  slots[0] = state; slots[1] = value;
+  for (let k = 3; k &lt; slots.length; k += 3) promiseOperation(2, [0, slots[k], slots[k + 1], slots[k + 2], value, state === 2], undefined);
+  slots.length = 3;
+  return undefined;
+}
+function resolveWith(p, x) {
+  if (x === p) { settle(p, new TypeError("A promise cannot be resolved with itself"), 2); return undefined; }
+  if ((typeof x !== "object" || x === null) &amp;&amp; typeof x !== "function") { settle(p, x, 1); return undefined; }
+  let then = undefined;
+  try { then = x.then; } catch (error) { settle(p, error, 2); return undefined; }
+  if (typeof then !== "function") { settle(p, x, 1); return undefined; }
+  promiseOperation(2, [1, p, x, then], undefined);
+  return undefined;
+}
+function resolving(p) {
+  const done = [false];
+  return [(resolution) =&gt; {
+    if (done[0]) return undefined;
+    done[0] = true;
+    resolveWith(p, resolution);
+    return undefined;
+  }, (reason) =&gt; {
+    if (done[0]) return undefined;
+    done[0] = true;
+    settle(p, reason, 2);
+    return undefined;
+  }];
+}
+function capability(C) {
+  if (C === promiseOperation(5, undefined, undefined)) {
+    const p = promiseOperation(4, C, undefined);
+    const functions = resolving(p);
+    return [p, functions[0], functions[1]];
+  }
+  if (!promiseOperation(6, C, undefined)) throw new TypeError("Promise capability requires a constructor");
+  const record = [undefined, undefined, undefined];
+  record[0] = new C((resolve, reject) =&gt; {
+    if (record[1] !== undefined || record[2] !== undefined) throw new TypeError("Promise executor already called");
+    record[1] = resolve; record[2] = reject;
+    return undefined;
+  });
+  if (typeof record[1] !== "function" || typeof record[2] !== "function") throw new TypeError("Promise resolve or reject function is not callable");
+  return record;
+}
+function species(o) {
+  const C = o.constructor;
+  if (C === undefined) return promiseOperation(5, undefined, undefined);
+  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("object.constructor is not an object");
+  const S = C[speciesKey];
+  if (S === undefined || S === null) return promiseOperation(5, undefined, undefined);
+  if (promiseOperation(6, S, undefined)) return S;
+  throw new TypeError("object.constructor[Symbol.species] is not a constructor");
+}
+function perform(p, fulfilled, rejected, record) {
+  const slots = promiseOperation(3, p, undefined);
+  const onFulfilled = typeof fulfilled === "function" ? fulfilled : undefined;
+  const onRejected = typeof rejected === "function" ? rejected : undefined;
+  if (slots[0] === 0) { append(slots, record); append(slots, onFulfilled); append(slots, onRejected); }
+  else promiseOperation(2, [0, record, onFulfilled, onRejected, slots[1], slots[0] === 2], undefined);
+  slots[2] = true;
+  return record === undefined ? undefined : record[0];
+}
+function coerce(C, x) {
+  if (promiseOperation(3, x, undefined) !== undefined &amp;&amp; x.constructor === C) return x;
+  const record = capability(C);
+  invokeCallback(undefined, record[1], x);
+  return record[0];
+}
+function requireObject(C) {
+  if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("Promise method called on a non-object");
+  return C;
+}</helpers></method>
     <method name="asyncGeneratorJob" path="AsyncGenerator.next" lowered="true" result="dynamic" direct="false"><body>const state = promiseOperation(8, list, undefined);
 if (state === undefined) {
   const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefined);
