@@ -385,9 +385,7 @@ static bool ta_declarator(ta_reader *reader, ta_body *body, bool writable)
     if (!ta_identifier(reader, &name)) return false;
     ta_binding *pending = ta_local(body, name);
     bool predeclared = pending && pending->declaration == reader->position;
-    if ((pending && !predeclared) ||
-        ta_callable(body->program, reader->source_index, name) != UINT32_MAX ||
-        ta_equal(name, ta_text("console")) ||
+    if ((pending && !predeclared) || ta_equal(name, ta_text("console")) ||
         (body->function->arguments_main && ta_equal(name, body->function->parameters[0])))
         return ta_error(reader, "shadowing is outside the initial profile");
     uint32_t declaration = reader->position; /* One-based binding identifier. */
