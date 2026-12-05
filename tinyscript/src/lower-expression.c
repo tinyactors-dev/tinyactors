@@ -335,8 +335,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     }
     if (ta_is(token, "delete")) {
         ++reader->position;
+        /* Strict code: deleting a non-configurable property throws (13.5.1.2). */
         expression->operators[expression->count++] = (ta_operator){.kind = TA_DELETE_EXPRESSION, .precedence = 11,
-            .base = expression->depth, .opcode = ta_strict_delete(reader, body)};
+            .base = expression->depth, .opcode = 1};
         return true;
     }
     bool identifier = token.identifier || ta_is(token, "undefined") || ta_is(token, "NaN") || ta_is(token, "Infinity");
@@ -359,24 +360,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         return true;
     }
     ta_operator *deletion = identifier ? ta_delete_subject(reader, expression, expression->count, reader->position + 1) : NULL;
-    if (deletion) {
-        if (deletion->opcode) return ta_early_error(reader, "cannot delete an unqualified identifier in strict code");
-        const ta_binding *binding = ta_local(body, token.text);
-        ta_binding session;
-        if ((binding && !binding->global) || (!binding && ta_session_binding(reader, token.text, &session)))
-            ta_integer(&body->writer, 0);
-        else {
-            uint32_t name;
-            if (!ta_intern_string(reader, body, token, &name, NULL)) return false;
-            ta_environment_op(body, name, TA_ENV_DELETE);
-            ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TRUTH);
-        }
-        deletion->function = 1;
-        ++reader->position;
-        expression->types[expression->depth++] = TA_BOOLEAN;
-        expression->wants_operand = false;
-        return true;
-    }
+    if (deletion) return ta_early_error(reader, "cannot delete an unqualified identifier in strict code");
     if (ta_is_new_target(reader->source->tokens, reader->position, reader->source->count)) {
         const ta_binding *target = ta_local(body, ta_text("new.target"));
         if (!target) return ta_early_error(reader, "new.target requires an enclosing function");

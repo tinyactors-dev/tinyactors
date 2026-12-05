@@ -32,6 +32,7 @@ typedef struct {
     int argument_count;
     char **arguments;
     uint32_t debug;
+    int script; /* Compile the entry as a Script (ECMA-262 16.1), not as a module. */
 } command;
 
 static ta_tinyscript_bytes text(const char *string)
@@ -173,9 +174,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     }
     void *workspace = malloc(COMPILE_BYTES);
     void *output = malloc(ARTIFACT_BYTES);
+    /* A Script is the program's main entry: the CLI starts it as it starts a module's main. */
+    const ta_tinyscript_script script = {.source = 0, .export_name = text("main")};
     ta_tinyscript_compile_request request = {
         .sources = set.sources, .source_count = set.count, .debug = options->debug,
         .workspace = {workspace, COMPILE_BYTES, 0}, .resolve = load_source, .resolve_context = &set,
+        .scripts = options->script ? &script : NULL, .script_count = options->script ? 1 : 0,
     };
     ta_tinyscript_compile_result result = {.image = {output, ARTIFACT_BYTES, 0}};
     ta_tinyscript_status status = workspace == NULL || output == NULL ? TA_TINYSCRIPT_LIMIT :
@@ -499,8 +503,8 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
 
 static void help(void)
 {
-    puts("Usage: tinyscript run <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--entrypoint file] [--out path] <file|directory>\n"
+    puts("Usage: tinyscript run [--script] <file|directory|image.wasm> [-- args...]\n"
+         "       tinyscript compile [-g] [--script] [--entrypoint file] [--out path] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help");
 }
@@ -515,6 +519,7 @@ static int parse_command(command *options, int compiling)
             break;
         }
         if (compiling && strcmp(argument, "-g") == 0) options->debug = 1;
+        else if (strcmp(argument, "--script") == 0) options->script = 1;
         else if (compiling && strcmp(argument, "--entrypoint") == 0 && index + 1 < options->argument_count)
             options->entry = options->arguments[++index];
         else if (compiling && strcmp(argument, "--out") == 0 && index + 1 < options->argument_count)

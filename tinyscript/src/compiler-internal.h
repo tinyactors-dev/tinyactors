@@ -562,7 +562,6 @@ bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr);
 bool ta_initialize_fields(ta_reader *r, ta_body *body, const ta_class_field *fields, bool instance);
 ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uint32_t count, uint32_t after);
 uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uint32_t count, uint32_t after);
-bool ta_strict_delete(const ta_reader *reader, const ta_body *body);
 bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr);
 const ta_lexical *ta_nonarrow_scope(const ta_body *body);
 bool ta_class_method(ta_reader *r, ta_body *body, ta_operator *marker);
