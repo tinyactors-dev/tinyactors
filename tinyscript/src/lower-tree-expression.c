@@ -2164,7 +2164,9 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
     if (ta_tree_called(lowering, &frame->node) || ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
-    uint32_t site = ta_tree_site(lowering, &frame->node);
+    /* A read reports where V8 does: at a name's property (o.name), at a key's [ (the tail's start). */
+    tinyparse_tree_cursor_storage property = frame->node;
+    uint32_t site = ta_tree_site(lowering, ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ? &property : &frame->node);
     lowering->values[chain->values] = slot < 0 ? ta_tree_member_read(lowering, chain, site) :
         ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
             .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){receiver, key, ta_tree_word(&lowering->ir, slot)}, 3}});
