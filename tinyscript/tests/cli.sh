@@ -1174,6 +1174,25 @@ for target in 'this' 'eval' 'arguments' 'total()' 'cart?.total' '(new.target)'; 
     echo "function f() { $target++; }" > "$scratch/update-invalid.js"
     if "$binary" run --script "$scratch/update-invalid.js" 2> /dev/null; then exit 1; fi
 done
+# An assignment's target: parentheses looked through; undefined's write throws at run time; a
+# literal, a call, an optional chain, this or a parenthesized pattern is a SyntaxError.
+cat > "$scratch/assignment-targets.js" <<'SOURCE'
+let total = 1, tax = 2;
+const order = { total: 1 }, declined = [];
+(total) = 5;
+((order.total)) = 6;
+(order["total"]) += 1;
+[total, tax] = [tax, total];
+try { undefined = 1; } catch (error) { declined.push(error.name); }
+try { undefined++; } catch (error) { declined.push(error.name); }
+console.log(total, tax, order.total, declined.join());
+SOURCE
+test "$("$binary" run --script "$scratch/assignment-targets.js")" = '2 5 7 TypeError,TypeError'
+for target in '(1) += 1' 'total() = 2' 'order?.total = 2' 'this = 2' '([total]) = [2]' '[total] += 2'; do
+    echo "function f() { $target; }" > "$scratch/assignment-invalid.js"
+    if "$binary" run --script "$scratch/assignment-invalid.js" 2> "$scratch/assignment-invalid.err"; then exit 1; fi
+    grep -q 'syntax error' "$scratch/assignment-invalid.err"
+done
 # delete super.name and delete super[key] throw a ReferenceError after evaluating the key, which
 # is not converted (p1-lower-expressions).
 cat > "$scratch/delete-super.js" <<'SOURCE'

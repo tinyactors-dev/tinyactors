@@ -489,6 +489,14 @@ static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * held in a frame local (a const, a name in its temporal dead zone, a cell or a global is refused). */
 static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_tree_name *name)
 {
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_kw_undefined) {
+        /* undefined = v: the global's, which is not writable: its write throws a TypeError. */
+        uint32_t key;
+        if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
+            (ta_literal){.kind = TA_WORD, .text = ta_text("undefined")}}, &key)) return false;
+        *name = (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
+        return true;
+    }
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
     *name = ta_tree_resolve(lowering, node);
     if (name->kind == TA_TREE_NAME_NONE) *name = ta_tree_module_name(lowering, node);
@@ -1035,6 +1043,57 @@ static bool ta_tree_destructure(ta_tree_lowering *lowering, const tinyparse_tree
 }
 
 /* An assignment frame's state[1]: what the left side is. */
+/* An assignment's or an update's target with the parentheses and TypeScript's assertions around it
+ * looked through: (x), ((o.p)), (x as T), <T>x. */
+static bool ta_tree_unwrap_target(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *target)
+{
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)target);
+        tinyparse_tree_cursor_storage inner = *target, operator = *target;
+        if (symbol == TA_GRAMMAR_parenthesized_expression) {
+            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner)) return false;
+            while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
+                if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return false;
+        } else if (symbol == TA_GRAMMAR_update_expression && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator)) {
+            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &inner)) return false; /* x as T */
+        } else if (symbol == TA_GRAMMAR_type_assertion) {
+            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_expression, &inner)) return false; /* <T>x */
+        } else return true;
+        *target = inner;
+    }
+}
+
+static bool ta_tree_tail_first(const ta_tree_lowering *lowering, tinyparse_tree_cursor *cursor);
+
+/* A simple assignment target (13.15.1, 13.4.1), unwrapped: a name but eval and arguments (undefined
+ * included: its write throws at run time), or a member access. Anything else (this, new.target, a
+ * call, an optional chain, a literal, a parenthesized pattern) is an early error, reported. */
+static bool ta_tree_simple_target(ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *target)
+{
+    if (!ta_tree_unwrap_target(lowering, target)) return false;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)target);
+    if (symbol == TA_GRAMMAR_kw_undefined) return true;
+    if (symbol == TA_GRAMMAR_identifier) {
+        if (ta_tree_name_is(lowering, target, ta_text("eval")) || ta_tree_name_is(lowering, target, ta_text("arguments")))
+            return ta_tree_early_error(lowering, target, "eval or arguments assigned in strict code");
+        return true;
+    }
+    if (symbol != TA_GRAMMAR_member_or_call) return ta_tree_early_error(lowering, target, "invalid assignment target");
+    tinyparse_tree_cursor_storage tail = *target;
+    bool callable = false;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        tinyparse_tree_cursor_storage first = tail;
+        if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return false;
+        ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
+        if (opening == TA_GRAMMAR_TOKEN_QUESTION_DOT)
+            return ta_tree_early_error(lowering, target, "optional chain as an assignment target");
+        callable = opening != TA_GRAMMAR_TOKEN_DOT && opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET && opening != TA_GRAMMAR_non_null_bang;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    return !callable || ta_tree_early_error(lowering, target, "call as an assignment target");
+}
+
 /* TA_TREE_TARGET_NONE: no assignment at all, the node the parser keeps around an expression a comment
  * precedes (x = /\* c *\/ 1 has right: assignment_expression of the comment and left: 1); its value is
  * the expression's. */
@@ -1054,13 +1113,18 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
     /* A member target (o.p, o[k], o.a.b) is written on leaving (ta_tree_member_assignment); [a, b] = v
      * and ({a} = v) are destructuring assignments, bound by ta_tree_bind on leaving. */
     ta_grammar_symbol target = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left);
-    uint32_t kind = target == TA_GRAMMAR_member_or_call ? TA_TREE_TARGET_MEMBER :
-        target == TA_GRAMMAR_array || target == TA_GRAMMAR_object ? TA_TREE_TARGET_PATTERN : TA_TREE_TARGET_LOCAL;
-    if (kind == TA_TREE_TARGET_LOCAL && !ta_tree_writable(lowering, &left, &name)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&operator);
     size_t row = 0, rows = sizeof ta_assignment_operators / sizeof ta_assignment_operators[0];
     while (row < rows && ta_assignment_operators[row].symbol != symbol) ++row;
-    if (row == rows || (kind == TA_TREE_TARGET_PATTERN && ta_assignment_operators[row].opcode != 0)) return false;
+    if (row == rows) return false;
+    /* [a, b] = v and {a} = v unparenthesized with = alone; any other target is a simple one. */
+    uint32_t kind = TA_TREE_TARGET_PATTERN;
+    if (target != TA_GRAMMAR_array && target != TA_GRAMMAR_object) {
+        if (!ta_tree_simple_target(lowering, &left)) return false;
+        kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) == TA_GRAMMAR_member_or_call ?
+            TA_TREE_TARGET_MEMBER : TA_TREE_TARGET_LOCAL;
+    } else if (ta_assignment_operators[row].opcode != 0) return ta_tree_early_error(lowering, &left, "invalid assignment target");
+    if (kind == TA_TREE_TARGET_LOCAL && !ta_tree_writable(lowering, &left, &name)) return false;
     frame->state[0] = (uint32_t)row;
     frame->state[1] = kind;
     frame->visit = TA_TREE_FIELD;
@@ -1284,10 +1348,12 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
         return kept.count == 1 && ta_tree_push(lowering, kept.nodes[0]);
     }
     if (frame->state[1] == TA_TREE_TARGET_MEMBER)
-        return ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_member_assignment(lowering, frame, &left);
+        return ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_unwrap_target(lowering, &left) &&
+            ta_tree_member_assignment(lowering, frame, &left);
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_tree_name name;
-    if (values.count != 1 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
+    if (values.count != 1 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) || !ta_tree_unwrap_target(lowering, &left))
+        return false;
     if (frame->state[1] == TA_TREE_TARGET_PATTERN) return ta_tree_destructure(lowering, &left, values.nodes[0]);
     if (!ta_tree_writable(lowering, &left, &name)) return false;
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
@@ -1371,47 +1437,6 @@ static bool ta_tree_member_update(ta_tree_lowering *lowering, const tinyparse_tr
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = TA_DYNAMIC})}, 3}}));
 }
 
-/* An update's target (13.4.1): the parentheses and TypeScript's assertions around it looked through.
- * A name but eval and arguments, or a member access, is one; anything else (this, new.target, a call,
- * an optional chain, a literal) is an early error, reported. */
-static bool ta_tree_update_target(ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *argument)
-{
-    for (;;) {
-        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)argument);
-        tinyparse_tree_cursor_storage inner = *argument, operator = *argument;
-        if (symbol == TA_GRAMMAR_parenthesized_expression) {
-            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner)) return false;
-            while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
-                if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return false;
-        } else if (symbol == TA_GRAMMAR_update_expression && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator)) {
-            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &inner)) return false; /* x as T */
-        } else if (symbol == TA_GRAMMAR_type_assertion) {
-            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_expression, &inner)) return false; /* <T>x */
-        } else break;
-        *argument = inner;
-    }
-    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)argument);
-    if (symbol == TA_GRAMMAR_identifier) {
-        if (ta_tree_name_is(lowering, argument, ta_text("eval")) || ta_tree_name_is(lowering, argument, ta_text("arguments")))
-            return ta_tree_early_error(lowering, argument, "eval or arguments updated in strict code");
-        return true;
-    }
-    if (symbol != TA_GRAMMAR_member_or_call) return ta_tree_early_error(lowering, argument, "invalid update target");
-    tinyparse_tree_cursor_storage tail = *argument;
-    bool callable = false;
-    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
-    do {
-        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
-        tinyparse_tree_cursor_storage first = tail;
-        if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return false;
-        ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
-        if (opening == TA_GRAMMAR_TOKEN_QUESTION_DOT)
-            return ta_tree_early_error(lowering, argument, "optional chain as an update target");
-        callable = opening != TA_GRAMMAR_TOKEN_DOT && opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET && opening != TA_GRAMMAR_non_null_bang;
-    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
-    return !callable || ta_tree_early_error(lowering, argument, "call as an update target");
-}
-
 /* ++ and -- of a local, a cell or a module binding of number or dynamic type: prefix or postfix by the operator's place. */
 static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -1425,7 +1450,7 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
         return ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument);
     }
     child = frame->node;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument) || !ta_tree_update_target(lowering, &argument)) return false;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument) || !ta_tree_simple_target(lowering, &argument)) return false;
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_member_or_call) {
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
         bool before = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
