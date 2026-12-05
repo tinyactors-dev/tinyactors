@@ -8,8 +8,8 @@
     <headline>JavaScript that asks your application before it acts</headline>
     <lede>tinyscript compiles JavaScript and TypeScript to a standard WebAssembly module and runs it with a small interpreter inside your application. Every clock read and message goes through your code.</lede>
     <stats>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
     </stats>
     <actions>
       <action to="reference">Read the reference</action>
@@ -25,7 +25,7 @@
       <claim>
         <statement>Effects cross a message boundary</statement>
         <p>The runtime parks an invocation on a request and resumes it on a validated reply with the same request number.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Effects</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Effects</source>
       </claim>
     </claims>
   </section>
@@ -48,7 +48,7 @@
       <claim>
         <statement>All 18 workloads, with how to rerun them</statement>
         <p>The results list every workload, QuickJS-ng beside upstream QuickJS, and the commands that reproduce the counts.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
       </claim>
     </claims>
   </section>
@@ -61,12 +61,12 @@
       <claim>
         <statement>Fuel bounds a call</statement>
         <p>The interpreter counts fuel, so that an application can bound how long a call may run.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
       </claim>
       <claim>
         <statement>Memory comes from the caller</statement>
         <p>The compiler works in one block of memory the request supplies. An invocation owns an arena, which a tracing collector compacts.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Heap and identity</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Heap and identity</source>
       </claim>
     </claims>
   </section>
@@ -79,7 +79,7 @@
       <claim>
         <statement>Custom sections carry the rest</statement>
         <p>Sections such as <code>tinyscript.abi</code> and <code>tinyscript.positions</code> say how exports take values and where each call and throw is in the source.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
       </claim>
     </claims>
   </section>
@@ -92,7 +92,7 @@
       <claim>
         <statement>A type is a hint, not a promise</statement>
         <p>Reading <code>session.attempt</code> on a parameter typed <code>{ id: number, attempt: number }</code> tries the second own slot first, and looks the property up normally when the key there differs.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/README.md">tinyscript, <code>README.md</code></source>
       </claim>
     </claims>
   </section>

@@ -113,6 +113,7 @@
     <link to="architecture">Architecture</link>
     <link to="reference">Reference</link>
     <link to="glossary">Glossary</link>
+    <link to="playground">Playground</link>
     <link to="news">News</link>
   </nav>
 
@@ -120,6 +121,7 @@
     <page src="pages/home.xml"/>
     <page src="pages/architecture.xml"/>
     <page src="pages/glossary.xml"/>
+    <page src="pages/playground.xml"/>
     <page src="pages/news.xml"/>
     <page src="pages/404.xml"/>
     <posts src="news/"/>
@@ -145,6 +147,17 @@
       <file name="logo-mark-dark.svg" src="brand/logo-mark.svg" from="site"/>
     </brand>
     <vendor>
+      <!-- QuickJS compiled to WebAssembly, for the playground, at the
+           version its lockfile pins (examples/playground). -->
+      <package id="quickjs-emscripten-core" name="quickjs-emscripten-core" from="live" files="LICENSE dist/*.mjs">
+        <import name="quickjs-emscripten-core" path="dist/index.mjs"/>
+      </package>
+      <package id="quickjs-singlefile-browser-release-sync" name="@jitl/quickjs-singlefile-browser-release-sync" from="live" files="LICENSE dist/*.mjs">
+        <import name="@jitl/quickjs-singlefile-browser-release-sync" path="dist/index.mjs"/>
+      </package>
+      <package id="quickjs-ffi-types" name="@jitl/quickjs-ffi-types" from="live" files="LICENSE dist/*.mjs">
+        <import name="@jitl/quickjs-ffi-types" path="dist/index.mjs"/>
+      </package>
       <package id="highlight.js" name="@highlightjs/cdn-assets" files="LICENSE es/core.min.js es/languages/{xml,javascript,typescript,python,c,bash,yaml,ini,json,markdown}.min.js"/>
       <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
       <package id="lucide" name="lucide-static" files="LICENSE"/>
@@ -155,6 +168,6 @@
   <!-- The specification the reference is made from, on the branch
        tinyscript is developed on. -->
   <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="tinyscript"
-        commit="cf16b49be65fe039b38c80ac5631b90cb48bd166"
+        commit="0c5984ec45040151fa4d9133cc0011950fbb90a0"
         src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

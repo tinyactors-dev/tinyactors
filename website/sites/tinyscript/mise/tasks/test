@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
-#MISE sources=["content/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE sources=["content/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
 #MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
@@ -11,6 +11,10 @@
 # 2. The build, then Kit::Checks (website/kit/lib/checks.rb).
 # 3. The reference: one row for every feature of the specification, so a
 #    feature the specification adds is never left off the site.
+# 4. The playground: its workloads are those of the pinned commit
+#    (mise run workloads), and its measuring code, run in Node.js
+#    (examples/playground/main.mjs), prints output.txt: QuickJS and V8
+#    agree on every workload, and an endless loop is stopped.
 
 require_relative '../site'
 require_relative '../../../../kit/lib/checks'
@@ -34,6 +38,15 @@ features = site.spec_file.read.scan(/<feature\s/).size
 rows = site.out.glob('reference/*/index.html').sum { |file| file.read.scan(/<tr>/).size - 1 }
 failures << "the reference lists #{rows} features, the specification has #{features}" unless rows == features
 puts "tinyscript: the reference lists #{rows} of #{features} features"
+
+current = "#{JSON.pretty_generate(site.workloads)}\n"
+failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
+playground = site.examples.join('playground')
+site.run('npm', 'ci', '--no-audit', '--no-fund', chdir: playground) unless playground.join('node_modules/.package-lock.json').file?
+out, ok = site.capture('node', 'main.mjs', chdir: playground)
+failures << "examples/playground/main.mjs failed:\n#{out}" unless ok
+failures << "examples/playground/main.mjs printed what output.txt does not hold:\n#{out}" unless out == playground.join('output.txt').read
+puts "tinyscript: the playground's #{out.lines.size - 1} workloads agree in QuickJS and V8, and an endless loop stops" if ok
 
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

@@ -1,0 +1,18 @@
+scalar: 8999955000050000
+checksum: -874234160
+calls: 8999955000050000
+reconnect: 2450000
+deadline: 29500500
+fragments: 12675
+deduplicate: 12800
+offsets: 6400
+recent: 568
+backlog: 999424
+policy: 50445000
+callbacks: 50445000
+closures: 49992500
+reduction: 356943
+requests: 31876120
+telemetry: 47168
+dispatch: 2061506
+endless loop: stopped (InternalError: interrupted)

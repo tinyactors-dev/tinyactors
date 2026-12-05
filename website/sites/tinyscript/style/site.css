@@ -3,3 +3,21 @@
 /* The reference's area tables (four columns): a feature's notes are sentences, so its column
    wraps in body text; the kit's cells are measurements, set in one line. */
 .reference .table td:nth-child(3):nth-last-child(2) { white-space: normal; font-family: var(--font-sans); font-size: var(--fs-14); min-width: 36ch; line-height: 1.5; }
+
+/* The playground (examples/playground/page.mjs): controls in a row, the
+   program in an editor, each engine's result in the kit's table, and the
+   Callgrind counts as three figures. */
+.bench { display: grid; gap: var(--space-4); }
+.bench__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.bench__picker, .bench__runs { font: var(--type-body-sm); color: var(--fg-1); background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); }
+.bench__picker { flex: 1 1 280px; min-width: 0; }
+.bench__runs { width: 5em; }
+.bench__runs-label { font: var(--type-body-sm); color: var(--fg-2); display: inline-flex; align-items: center; gap: var(--space-2); }
+.bench__editor { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--fs-13); line-height: 1.55; color: var(--code-fg); background: var(--surface-code); border: 1px solid var(--border-1); border-radius: var(--radius-2); padding: var(--space-4); resize: vertical; tab-size: 4; }
+.bench__status { margin: 0; font: var(--type-body-sm); color: var(--fg-2); min-height: 1.5em; }
+.bench__results:has(tbody:empty) { display: none; }
+.bench__counted { font: var(--type-body-sm); color: var(--fg-2); border-top: 1px solid var(--border-1); padding-top: var(--space-4); }
+.bench__counted p { margin: 0; }
+.bench__counted dl { margin: var(--space-3) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.bench__counted dt { font: var(--type-body-sm); color: var(--fg-3); }
+.bench__counted dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-18); color: var(--fg-1); font-variant-numeric: tabular-nums; }

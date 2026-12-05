@@ -1,0 +1,14 @@
+{
+  "name": "tinyscript-playground",
+  "private": true,
+  "type": "module",
+  "description": "The playground's engines: QuickJS compiled to WebAssembly, its browser build vendored into the site (site.xml, <vendor from=\"live\">) and its Node.js build for main.mjs",
+  "dependencies": {
+    "quickjs-emscripten-core": "0.32.0",
+    "@jitl/quickjs-ffi-types": "0.32.0",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0"
+  },
+  "devDependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0"
+  }
+}

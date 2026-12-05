@@ -6,7 +6,7 @@
 
   <reference>
     <headline>Glossary</headline>
-    <p>The words tinyscript uses for its compiler, its images and its interpreter. <link href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">How the compiler works</link> uses each in context.</p>
+    <p>The words tinyscript uses for its compiler, its images and its interpreter. <link href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">How the compiler works</link> uses each in context.</p>
     <glossary>
       <term id="boxing"><name>boxing</name><text>Converting a value from its native representation, such as a number, to a dynamic word. Unboxing is the reverse.</text></term>
       <term id="case"><name>case</name><text>A grammar symbol and the steps that lower its node. The cases are also the coverage check, so the compiler accepts exactly what it has a case for.</text></term>

@@ -31,7 +31,7 @@
       <claim>
         <statement>The compiler is the only way in</statement>
         <p>There is no second evaluator that reads source or walks a syntax tree; <code>new Function</code> reaches the same compiler at run time.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
       </claim>
     </claims>
   </section>
@@ -60,7 +60,7 @@
       <claim>
         <statement>Known types use native lanes</statement>
         <p>A heterogeneous value uses a tagged i64 word, while known single-type paths continue to use native lanes.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Runtime-typed JavaScript values</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Runtime-typed JavaScript values</source>
       </claim>
     </claims>
   </section>
@@ -74,7 +74,7 @@
       <claim>
         <statement>A miss falls back to JavaScript</statement>
         <p>A prediction verifies the live own key at the suggested slot, and a miss takes ordinary lookup or assignment.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Ordinary records</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Ordinary records</source>
       </claim>
     </claims>
   </section>
@@ -88,7 +88,7 @@
       <claim>
         <statement>Register blocks halved the numeric loop</statement>
         <p>Before register blocks, the numeric loop retired 150,900,935 instructions; after them, 72,903,466.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code>, What changed</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code>, What changed</source>
       </claim>
     </claims>
   </section>
@@ -102,7 +102,7 @@
       <claim>
         <statement>Realms are isolated and caller-owned</statement>
         <p>A prepared module is shared across isolated caller-owned realms, and an export call in one realm sees that realm's object identities.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Retained realms</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Retained realms</source>
       </claim>
     </claims>
   </section>
@@ -117,7 +117,7 @@
       <claim>
         <statement>A construct without a case is an error</statement>
         <p>The compiler reports <code>UNSUPPORTED</code> with <code>not lowered yet:</code> and what it met, instead of guessing.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code>, Why this design</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code>, Why this design</source>
       </claim>
     </claims>
     <actions>
