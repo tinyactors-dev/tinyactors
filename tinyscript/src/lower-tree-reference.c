@@ -41,6 +41,17 @@ static uint32_t ta_tree_tail_key(ta_tree_lowering *lowering, const tinyparse_tre
     return ta_tree_reference_value(lowering, &field);
 }
 
+/* The slot the receiver's shape predicts for a tail's `.name` (the resolve pass's members table), or -1. */
+static int32_t ta_tree_tail_slot(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
+{
+    tinyparse_tree_cursor_storage property = *tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return -1;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t member = ta_resolve_find((ta_resolve_table){resolved->members, resolved->member_count, sizeof *resolved->members},
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&property));
+    return member == TA_RESOLVE_NONE ? -1 : (int32_t)resolved->members[member].ordinal;
+}
+
 bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *target,
                               ta_tree_reference *reference)
 {
@@ -48,17 +59,25 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
     tinyparse_tree_cursor_storage head = *target, tail = *target;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     uint32_t object = ta_tree_reference_value(lowering, &head), key = 0;
+    int32_t slot = -1;
     if (object == 0 || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
     uint32_t site = ta_tree_site(lowering, target);
     do {
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
-        /* Every tail before the last is read: o.a.b reads o.a, then b is the key. */
-        if (key != 0) {
+        /* Every tail before the last is read: o.a.b reads o.a, then b is the key; o.a by its slot when
+         * o's shape lists a. */
+        if (key != 0 && slot >= 0) {
+            uint32_t read[] = {object, key, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN})};
+            object = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
+                .type = TA_DYNAMIC, .site = site, .arguments = {read, 3}});
+        } else if (key != 0) {
             uint32_t read[] = {object, key};
             object = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
                 .type = TA_DYNAMIC, .site = site, .arguments = {read, 2}});
         }
         key = ta_tree_tail_key(lowering, &tail);
+        slot = key != 0 && lowering->ir.nodes[key].type == TA_STRING && lowering->ir.nodes[key].kind == TA_IR_I32_CONST ?
+            ta_tree_tail_slot(lowering, &tail) : -1;
         if (key == 0 || object == 0) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
     if (key == 0) return false;
