@@ -331,6 +331,10 @@ bool ta_walk_next(ta_node_walk *walk, bool skip);
 /* A name a binding may not take in strict code (ECMA-262 13.1.1). */
 bool ta_reserved_binding(ta_bytes name);
 const ta_ts_declaration *ta_type_name_lookup(const ta_source_facts *source, ta_bytes name, uint32_t offset);
+/* The representation an annotation naming a TypeScript enum takes (lower-tree-enum.c): TA_NUMBER
+ * when every member of the enum declared around offset is a number constant, TA_STRING when every
+ * one is a string constant; 0 when the name is no such enum. */
+uint8_t ta_enum_annotation(const ta_source_facts *facts, ta_bytes name, uint32_t offset);
 
 /* hints.c: types from TypeScript annotations, and function signatures. */
 /* The representation the annotation node gives (a type_annotation or return_type_annotation); a type

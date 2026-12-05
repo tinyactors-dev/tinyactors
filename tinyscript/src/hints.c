@@ -70,6 +70,9 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
     ta_bytes name = ta_node_text(reading->tree, head);
     if (ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head)) || ta_equal(name, ta_text("Record")) ||
         ta_shape_utility(name) || (arguments == NULL && ta_equal(name, ta_text("Function")))) return TA_DYNAMIC;
+    /* An enum's name: its members' representation, when they share one (d-typescript-enums). */
+    uint8_t enumeration = arguments == NULL ? ta_enum_annotation(reading->tree->facts, name, ta_node_start(head)) : 0;
+    if (enumeration != 0) return enumeration;
     for (size_t at = 0; at < sizeof collections / sizeof collections[0]; ++at) {
         if (!ta_equal(name, ta_text(collections[at].name))) continue;
         return arguments == NULL ? collections[at].kind : ta_generic_collection(reading, arguments, collections[at].kind);

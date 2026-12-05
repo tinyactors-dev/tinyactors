@@ -675,6 +675,33 @@ uint32_t ta_tree_enum_member_read(ta_tree_lowering *lowering, const tinyparse_tr
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->enum_object - 1, .type = TA_DYNAMIC}), key}, 2}});
 }
 
+uint8_t ta_enum_annotation(const ta_source_facts *facts, ta_bytes name, uint32_t offset)
+{
+    if (facts == NULL || facts->tree_facts == NULL) return 0;
+    const ta_tree_enums *table = &facts->tree_facts->enums;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    uint32_t group = UINT32_MAX;
+    for (uint32_t index = 0; index < table->count; ++index) {
+        const ta_tree_enum *declaration = &table->enums[index];
+        if (!ta_equal(declaration->name, name) || !ta_enum_encloses(resolved, declaration->scope, offset)) continue;
+        if (group == UINT32_MAX || declaration->start < offset) group = declaration->merged;
+    }
+    if (group == UINT32_MAX) return 0;
+    uint8_t kind = TA_ENUM_RUNTIME;
+    bool first = true;
+    for (uint32_t index = 0; index < table->count; ++index) {
+        const ta_tree_enum *declaration = &table->enums[index];
+        if (declaration->merged != group) continue;
+        for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m) {
+            uint8_t member = table->members[m].kind;
+            if (member == TA_ENUM_RUNTIME || (!first && member != kind)) return 0;
+            kind = member;
+            first = false;
+        }
+    }
+    return first ? 0 : kind == TA_ENUM_NUMBER ? TA_NUMBER : TA_STRING;
+}
+
 static const ta_tree_case ta_tree_enum_rows[] = {
     {TA_GRAMMAR_enum_declaration, TA_TREE_OPAQUE, NULL, ta_tree_enum_declaration},
     {TA_GRAMMAR_enum_body, TA_TREE_OPAQUE, NULL, NULL},

@@ -475,6 +475,8 @@ if "$binary" run "$scratch/const-enum.ts" > "$scratch/error" 2>&1; then exit 1; 
 grep -q 'syntax error: a const enum has no member of that name' "$scratch/error"
 "$binary" run tests/enum-initializers.ts > "$scratch/enums.out"
 cmp "$scratch/enums.out" tests/enum-initializers.expected
+"$binary" run tests/enum-types.ts > "$scratch/enums.out"
+cmp "$scratch/enums.out" tests/enum-types.expected
 printf '%s\n' 'enum Fee { Late = Later, Later = 4 }' 'console.log(Fee.Late);' > "$scratch/enum-forward.ts"
 if "$binary" run "$scratch/enum-forward.ts" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'syntax error: an enum member initializer cannot name a member declared after it' "$scratch/error"
