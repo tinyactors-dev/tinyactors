@@ -238,13 +238,15 @@ module Tinyscript
     # base takes the new version, or a three-way merge where the workspace
     # changed it too (conflict markers, reported, where both did); the
     # specification is target's with the updates applied again (none after
-    # a landing: `landed`), and README.md's table is generated again.
+    # a landing: `landed`, the updates it holds, are gone; one written while
+    # it ran stays), and README.md's table is generated again.
     # Answers the paths left in conflict.
     def rebase!(target, landed: false)
       old = @base
       conflicts = []
       check_specification unless landed
-      clear_updates if landed
+      # Only the updates that landed: one written while the land ran stays.
+      landed.each { |file| file.delete if file.exist? } if landed
       git.changed_paths(old, target).each do |path|
         next if [Spec::DOCUMENT, Spec::README].include?(path)
 

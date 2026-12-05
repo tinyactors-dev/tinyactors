@@ -96,7 +96,7 @@ module Tinyscript
 
       @out.puts "land: pushed #{commit} #{@message.lines.first.strip}"
       sync_checkout(commit)
-      conflicts = @workspace.rebase!(commit, landed: true)
+      conflicts = @workspace.rebase!(commit, landed: updates)
       @out.puts "land: the workspace is now based on #{commit[0, 12]}#{conflicts.empty? ? '' : "; conflicts left in #{conflicts.join(', ')}"}"
       commit
     end
