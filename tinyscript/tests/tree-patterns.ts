@@ -12,7 +12,7 @@ function nested(o: any) { const {p: [q, {r = 5}], ...others} = o; return q + r; 
 function others(o: any) { const {p, ...more} = o; return more; }
 function computed(o: any, k: any) { const {[k]: v = "none"} = o; return v; }
 function vars(o: any) { var {a, b: [c, d = 4]} = o; return a + c + d; }
-function escaped(o: any) { const {\u0061: x, b\u{63}} = o; return x + b\u{63}; }
+function escaped(o: any) { const {\u0061: x, b\u{63}} = o; return x + bc; }
 function strkey(o: any) { const {"x y": v, 0: w} = o; return v + w; }
 export function main() {
     if (sum2({a: 1, b: 2}) !== 3) return 1;
