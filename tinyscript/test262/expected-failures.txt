@@ -15399,8 +15399,6 @@ language/block-scope/syntax/redeclaration/var-redeclaration-attempt-after-genera
 language/block-scope/syntax/redeclaration/var-redeclaration-attempt-after-let.js
 
 # language/comments: 10 failing (compile-error 1, unsupported 2, runtime-error 7); most often unsupported runtime operation: eval
-language/comments/S7.4_A1_T1.js
-language/comments/S7.4_A2_T1.js
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 language/comments/hashbang/eval-indirect.js
