@@ -1423,4 +1423,173 @@
     <item path="while" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/while" spec="https://tc39.es/ecma262/multipage/ecmascript-language-statements-and-declarations.html#sec-while-statement"/>
     <item path="with" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/with" spec="https://tc39.es/ecma262/multipage/ecmascript-language-statements-and-declarations.html#sec-with-statement"/>
   </area>
+  <area name="web">
+    <item path="AbortController" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortController" spec="https://dom.spec.whatwg.org/#interface-abortcontroller"/>
+    <item path="AbortController.AbortController" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortController/AbortController" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortcontroller-abortcontroller①"/>
+    <item path="AbortController.abort" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortController/abort" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortcontroller-abortcontroller①"/>
+    <item path="AbortController.abort.reason_parameter" standard="true" spec="https://dom.spec.whatwg.org/#abortsignal-abort-reason"/>
+    <item path="AbortController.signal" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortController/signal" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortcontroller-signal②"/>
+    <item path="AbortSignal" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal" spec="https://dom.spec.whatwg.org/#interface-AbortSignal"/>
+    <item path="AbortSignal.abort_event" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/abort_event" spec="https://dom.spec.whatwg.org/#eventdef-abortsignal-abort https://dom.spec.whatwg.org/#abortsignal-onabort"/>
+    <item path="AbortSignal.abort_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/abort_static" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortsignal-abort①"/>
+    <item path="AbortSignal.abort_static.reason_parameter" standard="true" spec="https://dom.spec.whatwg.org/#abortsignal-abort-reason"/>
+    <item path="AbortSignal.aborted" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/aborted" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortsignal-aborted①"/>
+    <item path="AbortSignal.any_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/any_static" spec="https://dom.spec.whatwg.org/#dom-abortsignal-any"/>
+    <item path="AbortSignal.reason" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/reason" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortsignal-reason①"/>
+    <item path="AbortSignal.throwIfAborted" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/throwIfAborted" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortsignal-throwifaborted①"/>
+    <item path="AbortSignal.timeout_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/AbortSignal/timeout_static" spec="https://dom.spec.whatwg.org/#ref-for-dom-abortsignal-timeout①"/>
+    <item path="DOMException" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException" spec="https://webidl.spec.whatwg.org/#idl-DOMException"/>
+    <item path="DOMException.DOMException" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/DOMException" spec="https://webidl.spec.whatwg.org/#dom-domexception-domexception"/>
+    <item path="DOMException.code" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/code" spec="https://webidl.spec.whatwg.org/#dom-domexception-code"/>
+    <item path="DOMException.message" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/message" spec="https://webidl.spec.whatwg.org/#dom-domexception-message"/>
+    <item path="DOMException.name" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/name" spec="https://webidl.spec.whatwg.org/#dom-domexception-name"/>
+    <item path="DOMException.serializable_object" standard="true" spec="https://html.spec.whatwg.org/multipage/structured-data.html#serializable-objects"/>
+    <item path="Headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Headers.@@iterator" standard="true" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Headers.Headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/Headers" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers①"/>
+    <item path="Headers.append" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/append" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-append①"/>
+    <item path="Headers.delete" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/delete" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-delete①"/>
+    <item path="Headers.entries" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/entries" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Headers.forEach" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/forEach" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Headers.get" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/get" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-get①"/>
+    <item path="Headers.getSetCookie" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/getSetCookie" spec="https://fetch.spec.whatwg.org/#dom-headers-getsetcookie"/>
+    <item path="Headers.has" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/has" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-has①"/>
+    <item path="Headers.iterate_combined_duplicates" standard="true" spec="https://fetch.spec.whatwg.org/#concept-header-list-get"/>
+    <item path="Headers.iterate_lexicographically" standard="true" spec="https://fetch.spec.whatwg.org/#convert-header-names-to-a-sorted-lowercase-set"/>
+    <item path="Headers.keys" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/keys" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Headers.set" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/set" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers-set①"/>
+    <item path="Headers.values" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/values" spec="https://fetch.spec.whatwg.org/#headers-class"/>
+    <item path="Request" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request" spec="https://fetch.spec.whatwg.org/#request-class"/>
+    <item path="Request.Request" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/Request" spec="https://fetch.spec.whatwg.org/#dom-request"/>
+    <item path="Request.Request.cross_origin_stripped" standard="true" spec="https://fetch.spec.whatwg.org/#dom-request"/>
+    <item path="Request.Request.options_parameter" standard="true" spec="https://fetch.spec.whatwg.org/#requestinit"/>
+    <item path="Request.Request.options_parameter.attributionReporting" standard="false" deprecated="true"/>
+    <item path="Request.Request.options_parameter.body" standard="true" spec="https://fetch.spec.whatwg.org/#bodyinit-unions"/>
+    <item path="Request.Request.options_parameter.body.accepts_readablestream" standard="true" spec="https://fetch.spec.whatwg.org/#concept-body-stream"/>
+    <item path="Request.Request.options_parameter.browsingTopics" standard="false" deprecated="true"/>
+    <item path="Request.Request.options_parameter.duplex" standard="true" experimental="true" spec="https://fetch.spec.whatwg.org/#dom-requestinit-duplex"/>
+    <item path="Request.Request.options_parameter.keepalive" standard="true" spec="https://fetch.spec.whatwg.org/#dom-requestinit-keepalive"/>
+    <item path="Request.Request.options_parameter.priority" standard="true" spec="https://fetch.spec.whatwg.org/#dom-requestinit-priority"/>
+    <item path="Request.Request.options_parameter.privateToken" standard="true" experimental="true" spec="https://wicg.github.io/trust-token-api/#dom-requestinit-privatetoken"/>
+    <item path="Request.Request.options_parameter.referrer" standard="true" spec="https://fetch.spec.whatwg.org/#dom-requestinit-referrer"/>
+    <item path="Request.Request.options_parameter.targetAddressSpace" standard="true" experimental="true" spec="https://wicg.github.io/local-network-access/#dom-requestinit-targetaddressspace"/>
+    <item path="Request.Request.response_body_readablestream" standard="true" spec="https://fetch.spec.whatwg.org/#dom-body-body"/>
+    <item path="Request.arrayBuffer" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/arrayBuffer" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-arraybuffer①"/>
+    <item path="Request.blob" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/blob" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-blob①"/>
+    <item path="Request.body" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/body" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-body①"/>
+    <item path="Request.bodyUsed" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/bodyUsed" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-bodyused①"/>
+    <item path="Request.bytes" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/bytes" spec="https://fetch.spec.whatwg.org/#dom-body-bytes"/>
+    <item path="Request.cache" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/cache" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-cache②"/>
+    <item path="Request.cache.only-if-cached" standard="true" spec="https://fetch.spec.whatwg.org/#dom-requestcache-only-if-cached"/>
+    <item path="Request.clone" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/clone" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-clone①"/>
+    <item path="Request.credentials" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/credentials" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-credentials②"/>
+    <item path="Request.credentials.default_same-origin" standard="true" spec="https://fetch.spec.whatwg.org/#concept-request-credentials-mode"/>
+    <item path="Request.destination" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/destination" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-destination①"/>
+    <item path="Request.destination.speculationrules" standard="true" spec="https://html.spec.whatwg.org/multipage/speculative-loading.html#speculation-rules"/>
+    <item path="Request.destination.text" standard="true" experimental="true" spec="https://fetch.spec.whatwg.org/#concept-request-destination"/>
+    <item path="Request.duplex" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/duplex" spec="https://fetch.spec.whatwg.org/#dom-request-duplex"/>
+    <item path="Request.formData" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/formData" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-formdata①"/>
+    <item path="Request.headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/headers" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-headers②"/>
+    <item path="Request.integrity" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/integrity" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-integrity②"/>
+    <item path="Request.isHistoryNavigation" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/isHistoryNavigation" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-ishistorynavigation①"/>
+    <item path="Request.isReloadNavigation" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/isReloadNavigation" spec="https://fetch.spec.whatwg.org/#dom-request-isreloadnavigation"/>
+    <item path="Request.json" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/json" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-json①"/>
+    <item path="Request.keepalive" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/keepalive" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-keepalive②"/>
+    <item path="Request.method" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/method" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-method②"/>
+    <item path="Request.mode" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/mode" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-mode②"/>
+    <item path="Request.mode.navigate_mode" standard="true" spec="https://fetch.spec.whatwg.org/#dom-requestmode-navigate"/>
+    <item path="Request.redirect" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/redirect" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-redirect②"/>
+    <item path="Request.referrer" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/referrer" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-referrer①"/>
+    <item path="Request.referrerPolicy" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/referrerPolicy" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-referrerpolicy②"/>
+    <item path="Request.signal" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/signal" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-signal②"/>
+    <item path="Request.targetAddressSpace" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/targetAddressSpace" spec="https://wicg.github.io/local-network-access/#dom-request-targetaddressspace"/>
+    <item path="Request.text" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/text" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-text①"/>
+    <item path="Request.textStream" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/textStream" spec="https://fetch.spec.whatwg.org/#dom-body-textstream"/>
+    <item path="Request.url" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Request/url" spec="https://fetch.spec.whatwg.org/#ref-for-dom-request-url③"/>
+    <item path="Response" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response" spec="https://fetch.spec.whatwg.org/#response-class"/>
+    <item path="Response.Response" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/Response" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response①"/>
+    <item path="Response.Response.accept_readablestream" standard="true" spec="https://fetch.spec.whatwg.org/#bodyinit"/>
+    <item path="Response.Response.body_parameter_optional" standard="true" spec="https://fetch.spec.whatwg.org/#dom-response"/>
+    <item path="Response.arrayBuffer" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/arrayBuffer" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-arraybuffer①"/>
+    <item path="Response.blob" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/blob" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-blob①"/>
+    <item path="Response.body" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/body" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-body①"/>
+    <item path="Response.body.readable_byte_stream" standard="true" spec="https://fetch.spec.whatwg.org/#body"/>
+    <item path="Response.bodyUsed" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/bodyUsed" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-bodyused①"/>
+    <item path="Response.bytes" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/bytes" spec="https://fetch.spec.whatwg.org/#dom-body-bytes"/>
+    <item path="Response.clone" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/clone" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-clone①"/>
+    <item path="Response.error_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/error_static" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-error①"/>
+    <item path="Response.formData" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/formData" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-formdata①"/>
+    <item path="Response.headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/headers" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-headers①"/>
+    <item path="Response.json" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/json" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-json①"/>
+    <item path="Response.json_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/json_static" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-json①"/>
+    <item path="Response.ok" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/ok" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-ok②"/>
+    <item path="Response.redirect_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/redirect_static" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-redirect①"/>
+    <item path="Response.redirected" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/redirected" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-redirected①"/>
+    <item path="Response.status" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/status" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-status①"/>
+    <item path="Response.statusText" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/statusText" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-statustext①"/>
+    <item path="Response.text" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/text" spec="https://fetch.spec.whatwg.org/#ref-for-dom-body-text①"/>
+    <item path="Response.textStream" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/textStream" spec="https://fetch.spec.whatwg.org/#dom-body-textstream"/>
+    <item path="Response.type" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/type" spec="https://fetch.spec.whatwg.org/#dom-response-type"/>
+    <item path="Response.url" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Response/url" spec="https://fetch.spec.whatwg.org/#ref-for-dom-response-url①"/>
+    <item path="TextDecoder" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder" spec="https://encoding.spec.whatwg.org/#interface-textdecoder"/>
+    <item path="TextDecoder.TextDecoder" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder/TextDecoder" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textdecoder①"/>
+    <item path="TextDecoder.decode" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder/decode" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textdecoder-decode①"/>
+    <item path="TextDecoder.encoding" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder/encoding" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textdecoder-encoding①"/>
+    <item path="TextDecoder.fatal" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder/fatal" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textdecoder-fatal①"/>
+    <item path="TextDecoder.ignoreBOM" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextDecoder/ignoreBOM" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textdecoder-ignorebom①"/>
+    <item path="TextDecoder.worker_support" standard="true" spec="https://encoding.spec.whatwg.org/#interface-textdecoder"/>
+    <item path="TextEncoder" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextEncoder" spec="https://encoding.spec.whatwg.org/#interface-textencoder"/>
+    <item path="TextEncoder.TextEncoder" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextEncoder/TextEncoder" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textencoder①"/>
+    <item path="TextEncoder.encode" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextEncoder/encode" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textencoder-encode①"/>
+    <item path="TextEncoder.encodeInto" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextEncoder/encodeInto" spec="https://encoding.spec.whatwg.org/#ref-for-dom-textencoder-encodeinto①"/>
+    <item path="TextEncoder.encoding" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/TextEncoder/encoding" spec="https://encoding.spec.whatwg.org/#dom-textencoder-encoding"/>
+    <item path="TextEncoder.worker_support" standard="true" spec="https://encoding.spec.whatwg.org/#interface-textencoder"/>
+    <item path="URL" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL" spec="https://url.spec.whatwg.org/#url"/>
+    <item path="URL.URL" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/URL" spec="https://url.spec.whatwg.org/#dom-url-url"/>
+    <item path="URL.canParse_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/canParse_static" spec="https://url.spec.whatwg.org/#dom-url-canparse"/>
+    <item path="URL.createObjectURL_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/createObjectURL_static" spec="https://w3c.github.io/FileAPI/#dfn-createObjectURL"/>
+    <item path="URL.hash" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/hash" spec="https://url.spec.whatwg.org/#dom-url-hash"/>
+    <item path="URL.host" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/host" spec="https://url.spec.whatwg.org/#dom-url-host"/>
+    <item path="URL.hostname" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/hostname" spec="https://url.spec.whatwg.org/#dom-url-hostname"/>
+    <item path="URL.href" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/href" spec="https://url.spec.whatwg.org/#dom-url-href"/>
+    <item path="URL.origin" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/origin" spec="https://url.spec.whatwg.org/#dom-url-origin"/>
+    <item path="URL.parse_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/parse_static" spec="https://url.spec.whatwg.org/#dom-url-parse"/>
+    <item path="URL.password" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/password" spec="https://url.spec.whatwg.org/#dom-url-password"/>
+    <item path="URL.pathname" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/pathname" spec="https://url.spec.whatwg.org/#dom-url-pathname"/>
+    <item path="URL.pathname.encodes_trailing_space_in_opaque_path" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/pathname#pathname_with_opaque_path" spec="https://url.spec.whatwg.org/#cannot-be-a-base-url-path-state"/>
+    <item path="URL.port" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/port" spec="https://url.spec.whatwg.org/#dom-url-port"/>
+    <item path="URL.protocol" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/protocol" spec="https://url.spec.whatwg.org/#dom-url-protocol"/>
+    <item path="URL.revokeObjectURL_static" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/revokeObjectURL_static" spec="https://w3c.github.io/FileAPI/#dfn-revokeObjectURL"/>
+    <item path="URL.search" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/search" spec="https://url.spec.whatwg.org/#dom-url-search"/>
+    <item path="URL.searchParams" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/searchParams" spec="https://url.spec.whatwg.org/#dom-url-searchparams"/>
+    <item path="URL.toJSON" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/toJSON" spec="https://url.spec.whatwg.org/#dom-url-tojson"/>
+    <item path="URL.toString" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/toString" spec="https://url.spec.whatwg.org/#URL-stringification-behavior"/>
+    <item path="URL.username" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URL/username" spec="https://url.spec.whatwg.org/#dom-url-username"/>
+    <item path="URLSearchParams" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams" spec="https://url.spec.whatwg.org/#urlsearchparams"/>
+    <item path="URLSearchParams.@@iterator" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="URLSearchParams.URLSearchParams" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/URLSearchParams" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="URLSearchParams.URLSearchParams.USVString" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams-init-init"/>
+    <item path="URLSearchParams.URLSearchParams.record" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams-init-init"/>
+    <item path="URLSearchParams.URLSearchParams.sequence" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams-init-init"/>
+    <item path="URLSearchParams.append" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/append" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-append"/>
+    <item path="URLSearchParams.delete" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/delete" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-delete"/>
+    <item path="URLSearchParams.delete.value_parameter" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-delete-name-value-value"/>
+    <item path="URLSearchParams.entries" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/entries" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="URLSearchParams.forEach" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/forEach" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="URLSearchParams.get" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/get" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-get"/>
+    <item path="URLSearchParams.getAll" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/getAll" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-getall"/>
+    <item path="URLSearchParams.has" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/has" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-has"/>
+    <item path="URLSearchParams.has.value_parameter" standard="true" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-has-name-value-value"/>
+    <item path="URLSearchParams.keys" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/keys" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="URLSearchParams.set" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/set" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-set"/>
+    <item path="URLSearchParams.size" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/size" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-size"/>
+    <item path="URLSearchParams.sort" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/sort" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-sort"/>
+    <item path="URLSearchParams.toString" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/toString" spec="https://url.spec.whatwg.org/#urlsearchparams-stringification-behavior"/>
+    <item path="URLSearchParams.values" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/URLSearchParams/values" spec="https://url.spec.whatwg.org/#dom-urlsearchparams-urlsearchparams"/>
+    <item path="atob" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/atob" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob-dev"/>
+    <item path="atob.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob-dev"/>
+    <item path="btoa" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/btoa" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa-dev"/>
+    <item path="btoa.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa-dev"/>
+    <item path="structuredClone" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/structuredClone" spec="https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone"/>
+  </area>
 </inventory>
