@@ -282,6 +282,8 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     ta_tinyscript_compile_result result;
     ta_tinyscript_status status;
     for (;;) {
+        /* The sources read last time are given back below, and reading may move the table. */
+        request.sources = set.sources;
         status = compile_once(&request, &sizes, &result);
         /* Only a buffer that ran out is grown; a limit of the image format or of a function's frame
          * (a LIMIT that names something else) stands. */
