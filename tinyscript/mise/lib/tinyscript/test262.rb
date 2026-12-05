@@ -26,6 +26,27 @@ module Tinyscript
       directory
     end
 
+    # test262/skips.xml as rows [kind, name, reason, explanation], read with sxml (skips.xq),
+    # the table run.sh and run-one.sh skip by.
+    def skips(root, sxml:)
+      root = Pathname.new(root)
+      output, errors, status = Open3.capture3(sxml, 'xquery', "--context-item=#{root.join('test262/skips.xml')}",
+                                              root.join('test262/skips.xq').to_s)
+      raise "could not read test262/skips.xml: #{errors}" unless status.success?
+
+      output.lines(chomp: true).map { |line| line.split("\t", 4) }
+    end
+
+    # The reason of the first row of skips that selects the test (its path and its frontmatter's
+    # flags:, features:, includes:), as run-one.sh finds it; nil when none does.
+    def skip(skips, test, front)
+      lists = { 'flag' => front[:flags], 'feature' => front[:features], 'include' => front[:includes] }
+      row = skips.find do |kind, name|
+        kind == 'path' ? (test == name || test.start_with?("#{name}/")) : lists.fetch(kind, []).include?(name)
+      end
+      row&.at(2)
+    end
+
     # The tests under the paths (globs under test/, default DIRECTORIES), sorted, every `every`-th.
     def tests(checkout, paths: DIRECTORIES, every: 1)
       list = paths.flat_map do |path|

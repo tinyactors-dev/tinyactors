@@ -206,7 +206,7 @@ module Tinyscript
       end
     end
 
-    # A test's frontmatter, as test262/frontmatter.awk reads it: { flags:, includes:, negative: }.
+    # A test's frontmatter, as test262/frontmatter.awk reads it: { flags:, includes:, features:, negative: }.
     def self.frontmatter(text)
       block = text[%r{/\*---(.*?)---\*/}m, 1].to_s
       values = Hash.new { |hash, key| hash[key] = [] }
@@ -214,18 +214,16 @@ module Tinyscript
       block.each_line(chomp: true) do |line|
         if (match = line.match(/\A([A-Za-z_]+):(.*)\z/))
           key = match[1]
-          values[key].concat(match[2].sub(/#.*/, '').scan(/[A-Za-z0-9_.$\/-]+/)) if %w[flags includes].include?(key)
+          values[key].concat(match[2].sub(/#.*/, '').scan(/[A-Za-z0-9_.$\/-]+/)) if %w[flags includes features].include?(key)
           values['negative'] << 'yes' if key == 'negative'
-        elsif %w[flags includes].include?(key) && (match = line.match(/\A *- *(.*)\z/))
+        elsif %w[flags includes features].include?(key) && (match = line.match(/\A *- *(.*)\z/))
           values[key].concat(match[1].scan(/[A-Za-z0-9_.$\/-]+/))
         elsif line.match?(/\A\S/)
           key = nil
         end
       end
-      { flags: values['flags'], includes: values['includes'], negative: !values['negative'].empty? }
+      { flags: values['flags'], includes: values['includes'], features: values['features'], negative: !values['negative'].empty? }
     end
-
-    PROBE_SKIPS = %w[noStrict raw CanBlockIsTrue].freeze
 
     # The probe: each test's own code and each harness file it includes, compiled apart.
     def probe
@@ -238,6 +236,7 @@ module Tinyscript
       lock = Mutex.new
       queue = Queue.new
       tests.each { |test| queue << test }
+      skips = Test262.skips(@root, sxml: Tinyscript.sxml(@workspace))
       results = Queue.new
       Array.new(@jobs) do |worker|
         Thread.new do
@@ -251,7 +250,7 @@ module Tinyscript
             source = checkout.join('test', test)
             text = File.read(source, encoding: 'UTF-8')
             front = self.class.frontmatter(text)
-            next if front[:negative] || (front[:flags] & PROBE_SKIPS).any?
+            next if front[:negative] || Test262.skip(skips, test, front)
 
             names = %w[assert.js sta.js]
             names << 'doneprintHandle.js' if front[:flags].include?('async')
