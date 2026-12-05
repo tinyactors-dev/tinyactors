@@ -3563,7 +3563,7 @@ return p;</body></method>
           <check kind="suite">test262's for-of, for-in and try tests pass in strict mode, except listed failures.</check>
         </done-when>
       </packet>
-      <packet id="p2-library" status="todo" after="p2-collections" gates="g-test262 g-instructions g-corpus" decisions="d-native-flags">
+      <packet id="p2-library" status="done" after="p2-collections" gates="g-test262 g-instructions g-corpus" decisions="d-native-flags" landed="638506cb">
         <title>Map, Set, Date, Math and Number complete</title>
         <covers feature="built-in:Map"/>
         <covers feature="built-in:Set"/>
@@ -3651,7 +3651,7 @@ return p;</body></method>
         <then>Each is complete, in the order the census ranks them.</then>
         <work>
           <step>Split into one packet per built-in when this packet starts.</step>
-        <step>Add Annex B's String methods with the member tables' alias for trimLeft and trimRight (d-annex-b).</step><step>Annex B.3.4: a var in a catch block that names a simple catch parameter assigns to the catch binding (d-annex-b-catch-var).</step><step>Properties of strings in v-mode regular expressions (RGI_Emoji and the others of UTS #51), which report UNSUPPORTED.</step><step>new String(object) converts its argument through guest code as String(object) does; a module namespace object may be a prototype, so concat and the array searches see its exports (p2-native-coercion left both).</step><step>new Number(object) converts its argument through guest code as Number(object) does, and Number.prototype.toString converts an object radix (p2-library found both on the construct path).</step></work>
+        <step>Add Annex B's String methods with the member tables' alias for trimLeft and trimRight (d-annex-b).</step><step>Annex B.3.4: a var in a catch block that names a simple catch parameter assigns to the catch binding (d-annex-b-catch-var).</step><step>Properties of strings in v-mode regular expressions (RGI_Emoji and the others of UTS #51), which report UNSUPPORTED.</step><step>new String(object) converts its argument through guest code as String(object) does; a module namespace object may be a prototype, so concat and the array searches see its exports (p2-native-coercion left both).</step><step>new Number(object) converts its argument through guest code as Number(object) does, and Number.prototype.toString converts an object radix (p2-library found both on the construct path).</step><step>Date's remaining test262 failures (127 in built-ins/Date, mostly valueOf ordering and guest conversion methods), a Date subclass constructed with no arguments, and a Date argument whose valueOf or toString is the guest's own, which p2-library refuses with a reason.</step></work>
         <done-when>
           <check kind="suite">test262's tests of each pass in strict mode, except listed failures.</check>
         </done-when>
@@ -3669,7 +3669,7 @@ return p;</body></method>
           <step>Move the adapter into a library with its own tests.</step>
           <step>Drive the job queue between events, so a session keeps pending jobs across them.</step>
           <step>Run tinyactors-test's scenarios against it.</step>
-        <step>Store every change a session makes to its global, not only enumerable data properties: an overwritten built-in, a non-enumerable property and a deleted one survive a wake (p1-state's read_globals keeps enumerable ones).</step><step>Give the adapter's run_status, run and http_form at most three parameters as it moves into the library.</step><step>Close the resident gap g-memory measures: p1-state's harness counted about 6.7 KB of malloc per resident session of an order chart (bench/memory gave 43.6 to 64.0 KB before p1-sessions, QuickJS 0.66 to 2.45 KB); rerun bench/memory, alone, and remove what a resident session holds beyond its values.</step></work>
+        <step>Store every change a session makes to its global, not only enumerable data properties: an overwritten built-in, a non-enumerable property and a deleted one survive a wake (p1-state's read_globals keeps enumerable ones).</step><step>Give the adapter's run_status, run and http_form at most three parameters as it moves into the library.</step><step>Close the resident gap g-memory measures: p1-state's harness counted about 6.7 KB of malloc per resident session of an order chart (bench/memory gave 43.6 to 64.0 KB before p1-sessions, QuickJS 0.66 to 2.45 KB); rerun bench/memory, alone, and remove what a resident session holds beyond its values.</step><step>bench/memory builds again at HEAD: sessions.c no longer compiles against tests/scxml.c (chart_instance, message_data), found by p2-async at 9498e786.</step></work>
         <done-when>
           <check kind="suite">tinyactors-test's scenarios and the W3C suite pass on it.</check>
           <check kind="measure">g-memory holds at 100,000 sessions under core's stress gate.</check>
