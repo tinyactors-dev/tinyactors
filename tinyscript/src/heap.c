@@ -96,8 +96,10 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
  * entry of a RegExp made at run time, a Uint8Array's store, a DOMException's name and message. Out of line, so the common record pays one test. */
 static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const ta_object *object)
 {
-    /* A Date's time value is a Number; a collection's box traces its primitive as any box does. */
-    if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION) return;
+    /* A Date's time value is a Number; a collection's box traces its primitive as any box does; a
+     * TextEncoder and a TextDecoder hold no reference. */
+    if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION ||
+        object->value.ordinary.brand == TA_BRAND_TEXTENCODER || object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return;
     if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
         uint32_t store = ((const ta_byte_box *)object->value.ordinary.record)->store;
         if (store) ta_mark_id(trace, store);

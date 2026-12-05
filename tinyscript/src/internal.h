@@ -51,6 +51,8 @@ enum {
     TA_TYPEDARRAY = 256, /* Method owner of %TypedArray%.prototype's natives; Uint8Arrays carry the
                           * ordinary object value tag. */
     TA_DOMEXCEPTION = 257, /* Method owner of DOMException.prototype's getters (builtin-web.c). */
+    TA_TEXTENCODER = 258, /* Method owners of TextEncoder.prototype's and TextDecoder.prototype's */
+    TA_TEXTDECODER = 259, /* methods (builtin-encoding.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */

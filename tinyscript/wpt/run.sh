@@ -4,8 +4,8 @@
 #
 #   wpt/run.sh [options] [suite...]
 #
-# A suite (suites.txt) is a pinned data file, a JSON array, and a driver whose check(data, index)
-# answers "ok" or what went wrong for one entry. Each entry runs as a program of its own, so a
+# A suite (suites.txt) is a pinned data file, a JSON array or a script declaring a constant, and a
+# driver whose check(data, index) answers "ok" or what went wrong for one entry. Each entry runs as a program of its own, so a
 # refusal or a crash fails that entry only. With no suite named, every suite runs. Options:
 #   --build DIR    Tinyscript's build directory (default build/wpt-run, or $BUILD);
 #                  results go to DIR/wpt/
@@ -48,13 +48,19 @@ for suite in "$@"; do
     test -n "$line" || { echo "run.sh: no suite $suite" >&2; exit 2; }
     file=$(echo "$line" | awk '{ print $2 }')
     driver=$(echo "$line" | awk '{ print $3 }')
+    constant=$(echo "$line" | awk '{ print $4 }')
     shared=$output/$suite
     mkdir -p "$shared"
-    { printf 'export default '; cat "$data/$file"; printf ';\n'; } > "$shared/data.js"
+    if test -n "$constant"; then
+        { cat "$data/$file"; printf '\nexport default %s;\n' "$constant"; } > "$shared/data.js"
+    else
+        { printf 'export default '; cat "$data/$file"; printf ';\n'; } > "$shared/data.js"
+    fi
     cp "$here/$driver" "$shared/driver.js"
     mkdir -p "$shared/count"
     ln -s ../data.js "$shared/count/data.js"
-    printf 'import data from "./data.js";\nexport function main() { return data.length; }\n' > "$shared/count/index.js"
+    ln -s ../driver.js "$shared/count/driver.js"
+    printf 'import data from "./data.js";\nimport * as driver from "./driver.js";\nexport function main() { return driver.count ? driver.count(data) : data.length; }\n' > "$shared/count/index.js"
     count=$("$TINYSCRIPT" run "$shared/count")
     index=0
     while test "$index" -lt "$count"; do

@@ -359,8 +359,8 @@
     <feature name="Headers" area="web-platform" catalog="web/Headers" global-type="function" status="planned">From the Fetch standard, "Headers class"; a built-in of d-web-platform, not built yet.</feature>
     <feature name="Request" area="web-platform" catalog="web/Request" global-type="function" status="planned">From the Fetch standard, "Request class"; a built-in of d-web-platform, not built yet.</feature>
     <feature name="Response" area="web-platform" catalog="web/Response" global-type="function" status="planned">From the Fetch standard, "Response class"; a built-in of d-web-platform, not built yet.</feature>
-    <feature name="TextDecoder" area="web-platform" catalog="web/TextDecoder" global-type="function" status="planned">From the Encoding standard, "Interface TextDecoder"; a built-in of d-web-platform, not built yet.</feature>
-    <feature name="TextEncoder" area="web-platform" catalog="web/TextEncoder" global-type="function" status="planned">From the Encoding standard, "Interface TextEncoder"; a built-in of d-web-platform, not built yet.</feature>
+    <feature name="TextDecoder" area="web-platform" catalog="web/TextDecoder" global-type="function" native-length="0" prototype-kind="record" constructible="true" status="partial" evidence="tests/encoding.js">The Encoding standard's TextDecoder for UTF-8, UTF-16LE and UTF-16BE, with the fatal and ignoreBOM options and streaming decode; every label of the standard resolves, and the other encodings are refused as unsupported, by name. Tested with the Web Platform Tests' encoding/resources/encodings.js (wpt/run.sh), whose entries for the other encodings are expected to fail. An instance is a branded record: a 136-byte record (its encoding, flags and decoder state) and a 24-byte handle slot.</feature>
+    <feature name="TextEncoder" area="web-platform" catalog="web/TextEncoder" global-type="function" native-length="0" prototype-kind="record" constructible="true" status="implemented" evidence="tests/encoding.js">The Encoding standard's TextEncoder: encode and encodeInto, to UTF-8, and the encoding getter, over Object.prototype with @@toStringTag "TextEncoder". An instance is a branded record with no state of its own: a 112-byte record and a 24-byte handle slot.</feature>
     <feature name="URL" area="web-platform" catalog="web/URL" global-type="function" status="planned">From the URL standard, "URL class"; a built-in of d-web-platform, not built yet.</feature>
     <feature name="URLSearchParams" area="web-platform" catalog="web/URLSearchParams" global-type="function" status="planned">From the URL standard, "Interface URLSearchParams"; a built-in of d-web-platform, not built yet.</feature>
     <feature name="structuredClone" area="web-platform" catalog="web/structuredClone" global-type="function" status="planned">From the HTML standard, "structuredClone"; a built-in of d-web-platform, not built yet.</feature>
@@ -818,6 +818,15 @@
     <member area="web" path="DOMException.name" getter-name="get name" status="implemented" evidence="tests/web.js">The name it was made with.</member>
     <member area="web" path="DOMException.message" getter-name="get message" status="implemented" evidence="tests/web.js">The message it was made with.</member>
     <member area="web" path="DOMException.code" getter-name="get code" status="implemented" evidence="tests/web.js">The legacy code of its name in WebIDL's names table, 0 for a name the table does not hold.</member>
+    <member area="web" path="TextEncoder.TextEncoder" status="implemented" evidence="tests/encoding.js">new TextEncoder(): an encoder of UTF-8; calling it without new is a TypeError.</member>
+    <member area="web" path="TextEncoder.encoding" getter-name="get encoding" status="implemented" evidence="tests/encoding.js">"utf-8".</member>
+    <member area="web" path="TextEncoder.encode" status="implemented" prototype-length="0" evidence="tests/encoding.js">The input's UTF-8 as a new Uint8Array, the input converted to a string ("" by default) whose lone surrogates become U+FFFD.</member>
+    <member area="web" path="TextEncoder.encodeInto" status="implemented" prototype-length="2" evidence="tests/encoding.js">As much of the source's UTF-8 as fits the destination Uint8Array, whole code points only; {read, written}, in code units read and bytes written.</member>
+    <member area="web" path="TextDecoder.TextDecoder" status="partial" evidence="tests/encoding.js">new TextDecoder(label = "utf-8", {fatal, ignoreBOM}): every label of the Encoding standard resolves, trimmed and in any case; a label of no encoding, or of replacement, is a RangeError. Only UTF-8, UTF-16LE and UTF-16BE are decoded: any other encoding is refused as unsupported, by name. An option that is an accessor is refused.</member>
+    <member area="web" path="TextDecoder.encoding" getter-name="get encoding" status="implemented" evidence="tests/encoding.js">The encoding's name in lower case: "utf-8", "utf-16le" or "utf-16be".</member>
+    <member area="web" path="TextDecoder.fatal" getter-name="get fatal" status="implemented" evidence="tests/encoding.js">Whether a decoding error throws a TypeError instead of giving U+FFFD.</member>
+    <member area="web" path="TextDecoder.ignoreBOM" getter-name="get ignoreBOM" status="implemented" evidence="tests/encoding.js">Whether a leading byte order mark is kept in the output.</member>
+    <member area="web" path="TextDecoder.decode" status="partial" prototype-length="0" evidence="tests/encoding.js">The input's bytes decoded, after those a call with {stream: true} left; the decoder's state carries across a stream, and the end of a call without stream flushes it. The input is a Uint8Array or undefined; another buffer is refused, since there is no ArrayBuffer, DataView or other typed array yet.</member>
   </member-coverage>
   <array-visitors>
     <species>function makeResult(list:any, length:number):any {
@@ -2191,6 +2200,7 @@ return -1;</body></method>
     <module path="src/builtin-date.c" layer="runtime" needs="src/builtin.h">Built-in Date: time values and their fields, local time through the realm's time-zone table, the constructor and the clock effect's reply, the prototype's methods, parsing and the string forms.</module>
     <module path="src/builtin-typedarray.c" layer="runtime" needs="src/builtin.h">Built-in Uint8Array over %TypedArray%: byte stores the views share, the constructor, the prototype's methods and getters, and from and of.</module>
     <module path="src/builtin-web.c" layer="runtime" needs="src/builtin.h">Web-platform built-ins: DOMException (WebIDL) and atob and btoa (HTML, Infra's forgiving-base64).</module>
+    <module path="src/builtin-encoding.c" layer="runtime" needs="src/builtin.h">Web-platform built-ins of the Encoding standard: TextEncoder and TextDecoder, for UTF-8, UTF-16LE and UTF-16BE.</module>
     <module path="src/builtin-symbol.c" layer="runtime" needs="src/builtin.h src/collection.c src/common.c src/object.c src/value.c">Built-in Symbol: well-known and registered symbols and symbol operations.</module>
     <module path="src/builtin-global.c" layer="runtime" needs="src/builtin.h src/builtin-number.c src/common.c src/object.c src/own-property.c src/property.c src/string.c src/value.c">The global object and bindings: globalThis, the script environment, intrinsic and original bindings, URI escapes.</module>
     <module path="src/string.c" layer="runtime" needs="build/instructions.inc src/internal.h src/common.c">Decode source literals into little-endian UTF-16 code units and encode host-facing UTF-8. Preserve lone surrogate code units in JavaScript and replace them at the host UTF-8 boundary. URI functions reject malformed scalar escapes. Annex B escape and unescape operate on individual code units.</module>
@@ -2710,6 +2720,15 @@ return -1;</body></method>
     <entry id="831" name="GET_DOMEXCEPTION_NAME"/>
     <entry id="832" name="GET_DOMEXCEPTION_MESSAGE"/>
     <entry id="833" name="GET_DOMEXCEPTION_CODE"/>
+    <entry id="834" name="GLOBAL_TEXTENCODER"/>
+    <entry id="835" name="GLOBAL_TEXTDECODER"/>
+    <entry id="836" name="PROTO_TEXTENCODER_ENCODE"/>
+    <entry id="837" name="PROTO_TEXTENCODER_ENCODEINTO"/>
+    <entry id="838" name="PROTO_TEXTDECODER_DECODE"/>
+    <entry id="839" name="GET_TEXTENCODER_ENCODING"/>
+    <entry id="840" name="GET_TEXTDECODER_ENCODING"/>
+    <entry id="841" name="GET_TEXTDECODER_FATAL"/>
+    <entry id="842" name="GET_TEXTDECODER_IGNOREBOM"/>
     <entry id="961" name="STATIC_JSON_PARSE"/>
     <entry id="962" name="STATIC_JSON_STRINGIFY"/>
   </native-abi>

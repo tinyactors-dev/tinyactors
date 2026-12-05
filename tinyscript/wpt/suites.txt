@@ -1,3 +1,6 @@
-# The suites wpt/run.sh runs: a name, the pinned data file (a JSON array) under build/wpt, and the
-# driver under wpt/ whose check(data, index) answers "ok" or what went wrong for one entry.
+# The suites wpt/run.sh runs: a name, the pinned data file under build/wpt, the driver under wpt/
+# whose check(data, index) answers "ok" or what went wrong for one entry, and, for a data file that
+# is a script, the name of the constant it declares. A data file without one is a JSON array. A
+# driver with a count(data) says how many entries the data holds; else each element is one.
 base64 fetch/data-urls/resources/base64.json base64.js
+labels encoding/resources/encodings.js labels.js encodings_table

@@ -169,9 +169,10 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * of a subclass of Map, Set, WeakMap, WeakSet or WeakRef is a boxed record whose primitive is the
  * collection, which the collection's methods take in its place (ta_collection_value). A
  * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store. A TA_BRAND_DOMEXCEPTION
- * record is a ta_exception_box. */
+ * record is a ta_exception_box. A TA_BRAND_TEXTENCODER record is a plain ta_record, a
+ * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
-       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION };
+       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -204,6 +205,24 @@ typedef struct {
     ta_record ordinary;
     ta_binary64 name, message;
 } ta_exception_box;
+
+/* A decoder's state between the calls of a stream (Encoding 9.1.1, 14.2.1): UTF-8's code point so far,
+ * the bytes it needs and has seen and the next byte's bounds; UTF-16's lead surrogate in code_point
+ * (0 for none) and its lead byte (-1 for none). */
+typedef struct {
+    uint32_t code_point;
+    uint8_t needed, seen, lower, upper;
+    int16_t lead_byte;
+} ta_decoder_state;
+
+/* A TextDecoder (Encoding 7.2): an ordinary record, its encoding (an index of the standard's
+ * encodings), its flags and its decoder's state. */
+typedef struct {
+    ta_record ordinary;
+    ta_decoder_state decoder;
+    uint8_t encoding;
+    bool fatal, ignore_bom, bom_seen, do_not_flush;
+} ta_decoder_box;
 
 /* A private name (ECMA-262 6.2.12) is a symbol no guest code can name: a class evaluation makes
  * one per private identifier its body declares and keeps it in a cell of the class scope. Its
@@ -270,6 +289,7 @@ static inline size_t ta_record_size(const ta_object *object)
     if (object->value.ordinary.boxed) return sizeof(ta_boxed_record);
     if (object->value.ordinary.brand == TA_BRAND_GENERATOR) return sizeof(ta_generator_record);
     if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) return sizeof(ta_exception_box);
+    if (object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return sizeof(ta_decoder_box);
     return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
 }
 
@@ -744,6 +764,18 @@ void ta_exception_field(const ta_tinyscript_executor *state, ta_binary64 receive
 /* atob, btoa, a call of DOMException without new, and DOMException.prototype's getters. */
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_web_call;
 bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* The storage of a string of length UTF-16 units, which the caller writes, and the string made of it,
+ * pushed as a native's result (a string of one unit or none is the canonical reference). */
+ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length);
+bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage);
+
+/* builtin-encoding.c */
+/* TextEncoder.prototype or TextDecoder.prototype (native is the constructor), pushed. */
+bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* new TextEncoder() and new TextDecoder(label, options); the call's receiver is the new target. */
+bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* TextEncoder's and TextDecoder's methods and getters, and a call of either without new. */
+bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-typedarray.c */
 /* %TypedArray%.prototype and Uint8Array.prototype over it; Uint8Array.prototype's handle pushed. */
@@ -755,6 +787,11 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
 /* [[Set]] of an integer index on a Uint8Array (10.4.5.5): the value converted to a byte and stored
  * when the index is in range, ignored when it is not. */
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
+/* The Uint8Array a value is, or NULL. */
+ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 value);
+/* A new Uint8Array of length zero bytes with the prototype (Uint8Array.prototype when it is not an
+ * object), pushed; its record, or NULL when it failed (a RangeError for a length out of range). */
+ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype);
 /* A Uint8Array's elements joined by commas, pushed: Array.prototype.toString's answer for it. */
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
 /* Uint8Array's and its prototype's BYTES_PER_ELEMENT. */

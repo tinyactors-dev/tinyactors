@@ -167,7 +167,7 @@ static const char ta_base64_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 /* The storage of a string of length units, which the caller writes into its data, pushed as the
  * native's result once ta_finish_units has the units; NULL when it failed. Strings of one unit or
  * none are the canonical references. */
-static ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length)
+ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length)
 {
     ta_arena *arena = ta_heap_arena(state);
     ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
@@ -180,7 +180,7 @@ static ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length)
     return storage;
 }
 
-static bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage)
+bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage)
 {
     if (storage->length == 0) return ta_push_slot(state, ta_pack_value(TA_STRING, INT32_MIN));
     if (storage->length == 2)

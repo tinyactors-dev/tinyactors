@@ -131,6 +131,7 @@ test "$("$binary" run "$scratch/stringify.js")" = '0'
 test "$("$binary" run tests/date.js)" = 0
 test "$("$binary" run tests/uint8array.js)" = 0
 test "$("$binary" run tests/web.js)" = 0
+test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
 test "$("$binary" run tests/console.js)" = '1 a 2 true null undefined
 Ann is 42 years, 3.5%%, 7 extra 8
