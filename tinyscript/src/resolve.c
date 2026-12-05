@@ -138,8 +138,10 @@ static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint
 {
     const ta_resolve_frame *frame = &walk->frames[walk->depth];
     *scope = walk->scope;
+    /* A using declarator's name is an identifier, not a binding target. */
     if (view->parent == TA_GRAMMAR_binding_target ||
-        (view->field == TA_GRAMMAR_FIELD_shorthand && view->parent == TA_GRAMMAR_pattern_property)) {
+        (view->field == TA_GRAMMAR_FIELD_shorthand && view->parent == TA_GRAMMAR_pattern_property) ||
+        (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_variable_declarator)) {
         if (frame->context == TA_CONTEXT_NONE) return TA_CONTEXT_NONE;
         if (frame->context == 1 + TA_BIND_VAR) *scope = ta_variable_scope(walk, walk->scope);
         return frame->context;

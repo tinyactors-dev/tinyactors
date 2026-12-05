@@ -438,6 +438,7 @@ early_error 'export function main() { let a, b; [...a, b] = []; return 0; }' 'Re
 early_error 'export function main() { let a, b; ({...a, b} = {}); return 0; }' 'Rest element must be last element'
 test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
+test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run tests/iterator-close.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
