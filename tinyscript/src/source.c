@@ -249,12 +249,12 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
 }
 
 tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
-                                const ta_grammar_table **grammar)
+                                ta_tree_parsed *parsed)
 {
     tinyparse_parser *parser = NULL;
-    ta_tinyscript_diagnostic diagnostic;
-    if (ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&parser, &diagnostic}) != TA_TINYSCRIPT_OK) return NULL;
-    *grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
+    parsed->status = ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&parser, &parsed->diagnostic});
+    if (parsed->status != TA_TINYSCRIPT_OK) return NULL;
+    parsed->grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
     return parser;
 }
 

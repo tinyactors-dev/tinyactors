@@ -358,10 +358,15 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
     ta_tree_source *held = unit->held;
     if (held->parser != NULL && held->source == source) return true;
     ta_tree_release(held);
-    const ta_grammar_table *grammar = NULL;
-    tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &grammar);
-    if (parser == NULL) return false;
-    *held = (ta_tree_source){parser, {tinyparse_parser_tree(parser), grammar}, source};
+    ta_tree_parsed parsed = {0};
+    tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
+    if (parser == NULL) {
+        /* It parsed once, in the scan: what fails now is a limit, which the diagnostic names. */
+        parsed.diagnostic.source = source;
+        ta_fail(unit->compilation, parsed.status, parsed.diagnostic);
+        return false;
+    }
+    *held = (ta_tree_source){parser, {tinyparse_parser_tree(parser), parsed.grammar}, source};
     return true;
 }
 

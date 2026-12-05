@@ -423,9 +423,17 @@ typedef struct ta_tree_source {
     uint32_t source;
 } ta_tree_source;
 
-/* source.c: parses a source again for lowering; NULL when it cannot. */
+/* What parsing a source again gives besides its parser: its grammar, or why it failed. */
+typedef struct {
+    const ta_grammar_table *grammar;
+    ta_tinyscript_status status;
+    ta_tinyscript_diagnostic diagnostic; /* Its source is the caller's to set. */
+} ta_tree_parsed;
+
+/* source.c: parses a source again for lowering; NULL when it cannot, with parsed's status and diagnostic
+ * saying why (a parser workspace spent by the trees already held is a LIMIT). */
 tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
-                                const ta_grammar_table **grammar);
+                                ta_tree_parsed *parsed);
 
 /* Compiles the function from its tree: true when its code is written. On false the compilation has
  * failed: "not lowered yet: <construct>" at the construct, or the status a step set. held keeps the
