@@ -140,7 +140,7 @@ static uint32_t ta_pattern_is(ta_pattern_walk *walk, uint32_t slot, uint8_t tag)
 }
 
 /* An interned string's constant, typed string. */
-static uint32_t ta_pattern_string(ta_pattern_walk *walk, ta_token token)
+static uint32_t ta_pattern_string(ta_pattern_walk *walk, ta_literal token)
 {
     uint32_t offset;
     if (!ta_intern_string((ta_emitter){walk->lowering->place, walk->lowering->body}, (ta_string_request){.literal = token}, &offset)) return 0;

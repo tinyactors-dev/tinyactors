@@ -26,13 +26,21 @@ static bool ta_tree_math_chain(const ta_tree_lowering *lowering)
         lowering->frames[lowering->frame_count - 2].state[1] == TA_TREE_CHAIN_MATH;
 }
 
-/* A literal's token: the scanner's, at the node's first byte. */
-static bool ta_tree_literal(ta_tree_lowering *lowering, const ta_tree_frame *frame, ta_token *token)
+/* A literal as written at the node: a number, a string (quoted) or a regular expression; false
+ * for any other node. */
+static bool ta_tree_literal(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_literal *literal)
 {
-    uint32_t site = ta_tree_site(lowering, &frame->node);
-    if (site == 0) return false;
-    *token = lowering->place->source->tokens[site - 1];
-    return token->offset == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node);
+    uint8_t kind = symbol == TA_GRAMMAR_number ? TA_LITERAL_NUMBER : symbol == TA_GRAMMAR_string ? TA_LITERAL_STRING :
+        symbol == TA_GRAMMAR_regex ? TA_LITERAL_REGEX : TA_WORD;
+    *literal = (ta_literal){.text = ta_tree_text(lowering, node), .kind = kind};
+    return kind != TA_WORD && literal->text.length != 0;
+}
+
+/* Whether a number literal is a BigInt's: its digits end with n (12.9.3). */
+static bool ta_tree_bigint_text(ta_bytes text)
+{
+    return text.length > 1 && text.data[text.length - 1] == 'n';
 }
 
 /* A BigInt literal (ECMA-262, 12.9.3 and 12.9.3.1: a decimal, 0x, 0o or 0b literal, with numeric
@@ -83,10 +91,10 @@ static bool ta_tree_bigint(ta_tree_lowering *lowering, ta_bytes text)
 
 static bool ta_tree_number(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_token token;
+    ta_literal token;
     double value;
-    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_NUMBER) return false;
-    if (ta_bigint_token(token)) return ta_tree_bigint(lowering, token.text);
+    if (!ta_tree_literal(lowering, &frame->node, &token) || token.kind != TA_LITERAL_NUMBER) return false;
+    if (ta_tree_bigint_text(token.text)) return ta_tree_bigint(lowering, token.text);
     if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return false;
     return ta_tree_push(lowering, ta_ir_f64_const(&lowering->ir, (ta_ir_f64_const_fields){.f64 = value}));
 }
@@ -95,9 +103,9 @@ static bool ta_tree_number(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * pattern ta_collect_regexes compiled before lowering, found by its source and flags. */
 static bool ta_tree_regex(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_token token;
+    ta_literal token;
     ta_regex_request request;
-    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request))
+    if (!ta_tree_literal(lowering, &frame->node, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request))
         return false;
     ta_compiled_pattern *pattern = ta_pattern_at(lowering->program, request);
     if (pattern == NULL) return false;
@@ -109,9 +117,9 @@ static bool ta_tree_regex(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 static bool ta_tree_string(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_token token;
+    ta_literal token;
     uint32_t offset;
-    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_STRING ||
+    if (!ta_tree_literal(lowering, &frame->node, &token) || token.kind != TA_LITERAL_STRING ||
         !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = token}, &offset)) return false;
     return ta_tree_push(lowering, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}));
 }
@@ -1789,7 +1797,7 @@ static bool ta_tree_input_argument(ta_tree_lowering *lowering, const tinyparse_t
 static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = frame->node, tail, first, argument;
-    ta_token token;
+    ta_literal token;
     ta_regex_request request;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     tail = head;
@@ -1807,8 +1815,7 @@ static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame
     tinyparse_tree_cursor_storage close = argument;
     if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&close) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&close) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) return false;
-    ta_tree_frame literal = {.node = head};
-    if (!ta_tree_literal(lowering, &literal, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request) ||
+    if (!ta_tree_literal(lowering, &head, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request) ||
         (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
     ta_regex_table table;
     if (!ta_compile_regex((ta_regex_request){request.pattern, request.ignore_case, false, 0}, &lowering->program->data, &table) ||
@@ -2092,7 +2099,7 @@ static bool ta_tree_member_node(const ta_tree_lowering *lowering, tinyparse_tree
 
 /* One fixed key of a literal's layout: a shorthand name, or a pair's name or string with a value
  * that takes no name from it and does not set the prototype. false for any other member. */
-static bool ta_tree_layout_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *object_member, ta_token *token)
+static bool ta_tree_layout_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *object_member, ta_literal *token)
 {
     tinyparse_tree_cursor_storage member = *object_member;
     if (!ta_tree_member_node(lowering, &member)) return false;
@@ -2110,11 +2117,7 @@ static bool ta_tree_layout_key(ta_tree_lowering *lowering, const tinyparse_tree_
         *token = (ta_literal){.kind = TA_WORD, .text = ta_tree_text(lowering, &key)};
         return true;
     }
-    uint32_t site = ta_tree_site(lowering, &key);
-    if (symbol != TA_GRAMMAR_string || site == 0) return false;
-    *token = lowering->place->source->tokens[site - 1];
-    return token->kind == TA_LITERAL_STRING &&
-        token->offset == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&key);
+    return symbol == TA_GRAMMAR_string && ta_tree_literal(lowering, &key, token);
 }
 
 /* The image's layout of a literal whose keys are all fixed, distinct names or strings, at most
@@ -2133,7 +2136,7 @@ static uint32_t ta_tree_object_layout(ta_tree_lowering *lowering, const ta_tree_
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
     do {
         if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_object_member) continue;
-        ta_token token;
+        ta_literal token;
         if (fields == TA_LITERAL_FIELDS || !ta_tree_layout_key(lowering, &child, &token) ||
             !ta_intern_string((ta_emitter){lowering->place, lowering->body},
                 (ta_string_request){.literal = token, .decoded_units = &names[fields]}, &references[fields]) ||
@@ -2268,8 +2271,8 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
             return ta_tree_early_error(lowering, &parameters, "A setter takes exactly one parameter"), false;
     }
     uint32_t site = ta_tree_site(lowering, method), name = ta_tree_method_key(lowering, &key);
-    uint32_t at = ta_tree_site(lowering, &parameters);
-    uint32_t id = at == 0 ? 0 : lowering->place->source->tokens[at - 1].closure;
+    uint32_t id = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&parameters), lowering->body->owner});
     if (name == 0 || id == 0) return false;
     uint32_t closure = ta_tree_member_closure(lowering, &(ta_tree_member_site){method, id});
     if (closure == 0) return false;

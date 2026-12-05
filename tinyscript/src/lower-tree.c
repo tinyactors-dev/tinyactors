@@ -69,10 +69,10 @@ static bool ta_tree_function_symbol(ta_grammar_symbol symbol)
         symbol == TA_GRAMMAR_arrow_function;
 }
 
-bool ta_tree_scan(const ta_resolve_request *request, ta_tokens *tokens)
+bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 {
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));
-    tokens->tree_facts = facts;
+    source->tree_facts = facts;
     if (facts == NULL) {
         ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
         return false;
@@ -97,10 +97,8 @@ ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cur
 
 uint32_t ta_tree_site(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
-    ta_place at = *lowering->place;
-    at.position = 0;
-    uint32_t token = ta_token_at_byte(&at, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
-    return token < at.source->count ? token + 1 : 0;
+    (void)lowering;
+    return tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node) + 1u;
 }
 
 ta_ir_children ta_tree_values(const ta_tree_lowering *lowering, const ta_tree_frame *frame)
@@ -500,7 +498,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
 {
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
-    ta_place *reader = error->reader;
+    ta_place *reader = error->place;
     ta_bytes what = error->what ? ta_text(error->what) : (ta_bytes){0};
     if (!error->what) {
         tinyparse_string name = tinyparse_tree_symbol_name(error->syntax->tree, tinyparse_tree_cursor_kind(cursor));
@@ -512,8 +510,7 @@ bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_c
     ta_copy(message, prefix.data, prefix.length);
     if (what.length) ta_copy(message + prefix.length, what.data, what.length);
     message[prefix.length + what.length] = 0;
-    reader->position = 0;
-    reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte(cursor));
+    reader->offset = tinyparse_tree_cursor_start_byte(cursor);
     return ta_error(reader, message);
 }
 
@@ -630,8 +627,8 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_lexical *lexical = body->lexical;
     /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). */
     if (source->script && !body->generic_source) return ta_tree_script(unit, reader, body);
-    const ta_tokens *tokens = reader->source;
-    if (tokens->tree_facts == NULL || !ta_tree_hold(unit, source->source))
+    const ta_source_facts *facts = reader->source;
+    if (facts->tree_facts == NULL || !ta_tree_hold(unit, source->source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
     ta_tree_source *held = unit->held;
     ta_tree_unlowered error = {reader, &held->syntax, NULL};
@@ -660,7 +657,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     for (bool widened_all = false;;) {
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
-            .syntax = &held->syntax, .resolved = &tokens->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
+            .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
             compilation->sources[source->source].text.length}, .cases = cases, .frame_capacity = TA_TREE_FRAMES,
             .value_capacity = TA_TREE_VALUES, .widening = &widening, .generic = &generic};
         widening.asked = false;
@@ -670,8 +667,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         ta_restore_emission(body, &mark);
         if (lowering.early) { /* An early error, or a refusal with its reason, stands whatever the types. */
             compilation->status = TA_TINYSCRIPT_OK;
-            reader->position = 0;
-            reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
+            reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);
             return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
         }
         function->result_type = widening.result || generic.result ? TA_DYNAMIC : result;

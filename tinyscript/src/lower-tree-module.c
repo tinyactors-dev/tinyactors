@@ -390,7 +390,7 @@ static bool ta_module_default(ta_module_walk *walk, const tinyparse_tree_cursor_
     const ta_place *reader = lowering->place;
     const ta_module_binding *module = ta_own_binding(lowering->program, reader->source_index, ta_text("default"));
     /* A named function or class is a declaration, not the binding's value. */
-    if (module == NULL || reader->source->tokens[module->begin].offset !=
+    if (module == NULL || module->begin !=
         tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node)) return ta_module_statement(walk, node);
     tinyparse_tree_cursor_storage uncovered = *node;
     if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
@@ -497,9 +497,9 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
 {
     ta_place *reader = target->reader;
     ta_body *body = target->body;
-    const ta_tokens *tokens = reader->source;
+    const ta_source_facts *facts = reader->source;
     uint32_t source = reader->source_index;
-    if (tokens->tree_facts == NULL || !ta_tree_hold(unit, source))
+    if (facts->tree_facts == NULL || !ta_tree_hold(unit, source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
     ta_tree_source *held = unit->held;
     ta_tree_unlowered error = {reader, &held->syntax, NULL};
@@ -515,7 +515,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
     for (;;) {
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
-            .syntax = &held->syntax, .resolved = &tokens->tree_facts->resolved, .function = TA_RESOLVE_NONE,
+            .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .function = TA_RESOLVE_NONE,
             .text = {compilation->sources[source].text.data, compilation->sources[source].text.length}, .cases = cases,
             .frame_capacity = TA_MODULE_FRAMES, .value_capacity = TA_MODULE_VALUES, .widening = &widening};
         widening.asked = false;
@@ -524,8 +524,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         ta_restore_emission(body, &mark);
         if (lowering.early) {
             compilation->status = TA_TINYSCRIPT_OK;
-            reader->position = 0;
-            reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
+            reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);
             return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
         }
         compilation->status = TA_TINYSCRIPT_OK;

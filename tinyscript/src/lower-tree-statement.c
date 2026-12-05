@@ -123,12 +123,67 @@ static bool ta_tree_break_between(const ta_tree_lowering *lowering, uint32_t sta
     return ta_has_line_break(lowering->text, start, end);
 }
 
-/* The first token at or after byte, as an index of the source's tokens. */
-static uint32_t ta_tree_token(const ta_tree_lowering *lowering, uint32_t byte)
+/* A token of the source: a leaf of its tree that is not trivia and not empty. */
+typedef struct { uint32_t start, end; } ta_tree_token;
+
+static bool ta_tree_token_leaf(const ta_tree_lowering *lowering, const tinyparse_tree_cursor *cursor)
 {
-    ta_place at = *lowering->place;
-    at.position = 0;
-    return ta_token_at_byte(&at, byte);
+    return tinyparse_tree_cursor_end_byte(cursor) > tinyparse_tree_cursor_start_byte(cursor) &&
+        !ta_trivia_symbol(ta_symbol(lowering->syntax, cursor));
+}
+
+/* The next node in a walk of the tree from the cursor that does not enter it: its next sibling, or
+ * its parent's; false past the last. */
+static bool ta_tree_walk_past(tinyparse_tree_cursor *cursor)
+{
+    while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+    return true;
+}
+
+/* The source's first token that starts at or after byte; false when none does. */
+static bool ta_tree_token_from(const ta_tree_lowering *lowering, uint32_t byte, ta_tree_token *token)
+{
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, lowering->syntax->tree);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    for (;;) {
+        uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
+        bool skipped = end <= byte || end == start || ta_trivia_symbol(ta_symbol(lowering->syntax, cursor));
+        if (!skipped && tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        if (!skipped && start >= byte) {
+            *token = (ta_tree_token){start, end};
+            return true;
+        }
+        if (!ta_tree_walk_past(cursor)) return false;
+    }
+}
+
+/* The end of the node's last token: the node reaches over the whitespace after it. */
+static uint32_t ta_tree_last_token_end(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage storage = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    uint32_t last = tinyparse_tree_cursor_start_byte(cursor), depth = 0;
+    for (;;) {
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) {
+            ++depth;
+            continue;
+        }
+        if (ta_tree_token_leaf(lowering, cursor) && tinyparse_tree_cursor_end_byte(cursor) > last)
+            last = tinyparse_tree_cursor_end_byte(cursor);
+        for (;;) {
+            if (depth == 0) return last;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return last;
+            --depth;
+        }
+    }
+}
+
+static bool ta_tree_token_is(const ta_tree_lowering *lowering, ta_tree_token token, char spelled)
+{
+    return token.end == token.start + 1 && token.end <= lowering->text.length && lowering->text.data[token.start] == (uint8_t)spelled;
 }
 
 static bool ta_tree_terminated(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -143,12 +198,10 @@ static bool ta_tree_terminated(const ta_tree_lowering *lowering, const tinyparse
         } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     /* Where no semicolon was written, the tree's nodes reach over the whitespace to the next token,
      * so the statement's text ends with the last token before that one. */
-    const ta_tokens *tokens = lowering->place->source;
-    uint32_t next = ta_tree_token(lowering, tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)node));
-    if (next >= tokens->count || ta_is(tokens->tokens[next], "}")) return true;
-    if (next == 0) return false;
-    ta_token last = tokens->tokens[next - 1];
-    return ta_tree_break_between(lowering, last.offset + (uint32_t)last.text.length, tokens->tokens[next].offset);
+    ta_tree_token next;
+    uint32_t last = ta_tree_last_token_end(lowering, node);
+    if (!ta_tree_token_from(lowering, last, &next) || ta_tree_token_is(lowering, next, '}')) return true;
+    return ta_tree_break_between(lowering, last, next.start);
 }
 
 /* A statement that ends with a semi: an early error where no semicolon would be inserted. */
@@ -168,12 +221,11 @@ static bool ta_tree_restricted(ta_tree_lowering *lowering, ta_tree_frame *frame)
      * keyword's line. A tree that holds `return\n1` as one statement, where ECMA-262 inserts a
      * semicolon, is refused; under a grammar that splits it, the check passes. */
     const tinyparse_tree_cursor *node = (const tinyparse_tree_cursor *)&frame->node;
-    const ta_tokens *tokens = lowering->place->source;
-    uint32_t word = ta_tree_token(lowering, tinyparse_tree_cursor_start_byte(node));
-    if (word + 1 >= tokens->count) return true;
-    ta_token keyword = tokens->tokens[word], next = tokens->tokens[word + 1];
-    if (next.offset >= tinyparse_tree_cursor_end_byte(node) || ta_is(next, ";")) return true;
-    if (!ta_tree_break_between(lowering, keyword.offset + (uint32_t)keyword.text.length, next.offset)) return true;
+    ta_tree_token keyword, next;
+    if (!ta_tree_token_from(lowering, tinyparse_tree_cursor_start_byte(node), &keyword) ||
+        !ta_tree_token_from(lowering, keyword.end, &next)) return true;
+    if (next.start >= tinyparse_tree_cursor_end_byte(node) || ta_tree_token_is(lowering, next, ';')) return true;
+    if (!ta_tree_break_between(lowering, keyword.end, next.start)) return true;
     /* throw takes its value on its own line (ECMA-262 14.14); return and break do not, and their
      * value or label is a statement of its own, which the tree did not make: refused. */
     return frame->symbol == TA_GRAMMAR_throw_statement ? ta_tree_early_error(lowering, &frame->node, "line break after throw") : false;

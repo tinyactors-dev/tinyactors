@@ -185,8 +185,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
     const ta_resolved_source *resolved = lowering->resolved;
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
     uint32_t end = tinyparse_tree_cursor_end_byte(cursor);
-    uint32_t capacity = fn->source.end - fn->source.body + (fn->arrow ? 4u : fn->fields ? 1u : 0u);
-    if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
+    uint32_t capacity = fn->capture_capacity;
     uint32_t count = 0;
     ta_ir *ir = &lowering->ir;
     for (uint32_t r = ta_tree_first_reference(resolved, tinyparse_tree_cursor_start_byte(cursor));
@@ -233,17 +232,16 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
     return closure;
 }
 
-/* The nested function whose closure the node makes: the scanner's, at the node's first token. */
+/* The nested function whose closure the node makes: the binding pass's, made at the node's start
+ * in this body. */
 static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t *id)
 {
-    uint32_t site = ta_tree_site(lowering, node);
-    if (site == 0) return NULL;
-    ta_token token = lowering->place->source->tokens[site - 1];
-    if (!token.closure || token.class_end || token.offset != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node))
-        return NULL;
-    ta_lexical *fn = lowering->program->closures[token.closure - 1];
-    if (fn->owner != lowering->body->owner) return NULL;
-    *id = token.closure;
+    uint32_t closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), lowering->body->owner});
+    if (closure == 0) return NULL;
+    ta_lexical *fn = lowering->program->closures[closure - 1];
+    if (fn->source.callable_kind >= TA_JS_CLASS) return NULL;
+    *id = closure;
     return fn;
 }
 
@@ -483,21 +481,7 @@ static uint32_t ta_tree_intrinsic(ta_tree_lowering *lowering, const ta_ir_call_i
 static bool ta_tree_arrow_names_arguments(const ta_tree_lowering *lowering)
 {
     const ta_lexical *lexical = lowering->body->lexical;
-    if (lexical == NULL || !lexical->arrow) return false;
-    const ta_program *program = lowering->program;
-    const ta_function *function = &lexical->source;
-    const ta_tokens *source = program->sources[function->source];
-    uint32_t first = function->parameter_forms ? function->parameter_head : function->body;
-    for (uint32_t index = first; index < function->end && index < source->count; ++index) {
-        ta_token token = source->tokens[index];
-        if (token.closure && !program->closures[token.closure - 1]->arrow) {
-            index = program->closures[token.closure - 1]->after - 1;
-            continue;
-        }
-        if (token.identifier && ta_is(token, "arguments") && (index == first || !ta_is(source->tokens[index - 1], ".")))
-            return true;
-    }
-    return false;
+    return lexical != NULL && lexical->arrow && lexical->arrow_arguments;
 }
 
 /* A function that names arguments makes its arguments object in its prologue, before its

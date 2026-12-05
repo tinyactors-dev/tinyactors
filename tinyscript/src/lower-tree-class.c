@@ -142,7 +142,6 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
     const ta_lexical *lexical = unit->lexical;
     if (lexical == NULL || lexical->arrow) return TA_TREE_MEMBER_NONE;
     const ta_function *source = &lexical->source;
-    const ta_tokens *tokens = unit->reader->source;
     /* A field's initializer or a static block: a function of its own (15.7.10, 15.7.11), its node
      * found from the start of its value or of its block's brace. An anonymous class as a field's
      * value takes the key as its name: the initializer's parameter (ta_class_value names it). */
@@ -159,36 +158,37 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
         if (!ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_declaration}, &class_node) &&
             !ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_expression}, &class_node))
             return TA_TREE_MEMBER_NONE;
-        ta_place at = *unit->reader;
-        at.position = 0;
-        if (tokens->tokens[ta_token_at_byte(&at, source->text_start)].default_constructor) {
+        if (source->body == 0) { /* A default constructor: the class itself. */
             *node = class_node;
             return TA_TREE_MEMBER_DEFAULT;
         }
     } else if (!lexical->method) return TA_TREE_MEMBER_NONE;
-    if (source->body == 0 || source->body > tokens->count) return TA_TREE_MEMBER_NONE;
-    if (!ta_class_method_at(unit->syntax, tokens->tokens[source->body - 1].offset, node)) return TA_TREE_MEMBER_NONE;
+    if (source->body == 0 || !ta_class_method_at(unit->syntax, source->body, node)) return TA_TREE_MEMBER_NONE;
     return source->callable_kind >= TA_JS_CLASS ? TA_TREE_MEMBER_CONSTRUCTOR : TA_TREE_MEMBER_METHOD;
 }
 
 /* Whether a field's initializer is an anonymous function, whose name the field's key becomes
- * (15.7.10, ClassFieldDefinitionEvaluation through NamedEvaluation): its first token, past
- * parentheses, opens a closure that ends with the initializer and has no name of its own. */
+ * (15.7.10, ClassFieldDefinitionEvaluation through NamedEvaluation): its value, past parentheses,
+ * is a function expression or an arrow with no name of its own. */
 static bool ta_class_names_value(const ta_tree_lowering *lowering, const ta_class_field *field)
 {
     if (!field->initializer || field->kind == TA_FIELD_BLOCK) return false;
     const ta_program *program = lowering->program;
     if (program->closures[field->initializer - 1]->named_class) return false; /* Named before its statics. */
     const ta_function *initializer = &program->closures[field->initializer - 1]->source;
-    const ta_token *tokens = lowering->place->source->tokens;
-    uint32_t first = initializer->body, end = initializer->end;
-    while (first < end && ta_is(tokens[first], "(") && ta_is(tokens[end - 1], ")")) {
-        ++first;
-        --end;
+    tinyparse_tree_cursor_storage value;
+    if (!ta_class_initializer_at(lowering->syntax, initializer->text_start, &value)) return false;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&value;
+    while (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_parenthesized_expression) {
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        while (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
+               ta_trivia_symbol(ta_symbol(lowering->syntax, cursor)))
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
     }
-    if (first >= end || !tokens[first].closure) return false;
-    const ta_lexical *nested = program->closures[tokens[first].closure - 1];
-    return nested->after == end && nested->source.name.length == 0;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+    if (symbol == TA_GRAMMAR_arrow_function) return true;
+    tinyparse_tree_cursor_storage name = value;
+    return symbol == TA_GRAMMAR_function_expression && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name);
 }
 
 /* A placement's fields defined on a receiver (InitializeInstanceElements, 7.3.34, and the static
@@ -598,11 +598,18 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .body = {(uint32_t[]){setup[0], setup[1], choice}, 3}});
 }
 
-/* The closure id the scanner put on the node's first token. */
+/* The closure the binding pass made at the node's start in this body (0 for none). */
 static uint32_t ta_class_closure_id(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
-    uint32_t site = ta_tree_site(lowering, node);
-    return site == 0 ? 0 : lowering->place->source->tokens[site - 1].closure;
+    return ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), lowering->body->owner});
+}
+
+/* The plan of the class at node: its fields and its constructor's closure. */
+static const ta_class_plan *ta_class_plan_of(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    return ta_class_at(lowering->program, lowering->place->source_index,
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
 }
 
 /* A private name's value (its symbol, TA_INTRINSIC_PRIVATE_NAME's) where #x is read: o.#x, #x in o,
@@ -724,8 +731,7 @@ static bool ta_class_method(ta_tree_lowering *lowering, const tinyparse_tree_cur
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters)) return false;
     uint32_t id = ta_class_closure_id(lowering, &parameters);
     if (id == 0) return false;
-    uint8_t form = lowering->place->source->tokens[ta_tree_site(lowering, &parameters) - 1].form;
-    if (form == TA_FORM_CLASS_CTOR || form == TA_FORM_DERIVED_CTOR) return true; /* The class's own closure. */
+    if (lowering->program->closures[id - 1]->source.callable_kind >= TA_JS_CLASS) return true; /* The class's own closure. */
     uint32_t flags = 0;
     tinyparse_tree_cursor_storage child = *method;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
@@ -765,13 +771,11 @@ static bool ta_class_method(ta_tree_lowering *lowering, const tinyparse_tree_cur
 static uint32_t ta_class_constructor(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *class_node,
                                      const tinyparse_tree_cursor_storage *body)
 {
-    const ta_token *tokens = lowering->place->source->tokens;
-    uint32_t site = ta_tree_site(lowering, class_node);
-    if (site == 0) return 0;
-    const ta_token *head = &tokens[site - 1];
-    if (head->default_constructor) return ta_tree_member_closure(lowering, &(ta_tree_member_site){NULL, head->default_constructor});
-    if (!head->constructor_token) return 0;
-    uint32_t id = tokens[head->constructor_token].closure;
+    const ta_class_plan *plan = ta_class_plan_of(lowering, class_node);
+    if (plan == NULL) return 0;
+    if (plan->default_constructor) return ta_tree_member_closure(lowering, &(ta_tree_member_site){NULL, plan->default_constructor});
+    uint32_t id = plan->constructor;
+    if (id == 0) return 0;
     tinyparse_tree_cursor_storage member = *body;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&member;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
@@ -1095,9 +1099,10 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
             if (statement != 0 && !ta_class_add(site, statement)) return false;
         }
     }
+    const ta_class_plan *plan = ta_class_plan_of(lowering, site->node);
+    if (plan == NULL) return false;
     uint32_t head = ta_tree_site(lowering, site->node);
-    if (head == 0) return false;
-    ta_class_lists lists = {lowering->place->source->tokens[head - 1].fields, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+    ta_class_lists lists = {plan->fields, UINT32_MAX, UINT32_MAX, UINT32_MAX,
         {UINT32_MAX, UINT32_MAX}};
     if (!ta_class_make_lists(lowering, site, &lists)) return ta_class_refuse(lowering, site->node);
     if (!ta_class_private_names(lowering, site, &lists)) return false;
