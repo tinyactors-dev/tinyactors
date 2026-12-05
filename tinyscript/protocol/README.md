@@ -36,7 +36,7 @@ Your host adapter should handle:
 - `console.write([v])` -> `[1, id, null]`
 - `echo([v])` -> `[1, id, v]` (preserving minimal CBOR, `-0`, BigInt tags 2/3, UTF-8)
 - Any other method -> `[2, id, {"name": "...", "message": "..."}]` (thrown reply)
-- Reject all malformed frames (empty, wrong version, `requestId = 0`, wrong arity, trailing bytes, non-minimal heads, indefinite lengths, duplicate map keys, invalid UTF-8)
+- Reject all malformed frames (empty, wrong version, `request ID 0`, wrong arity, trailing bytes, non-minimal heads, indefinite lengths, duplicate map keys, invalid UTF-8)
 
 Run the harness against your host adapter:
 

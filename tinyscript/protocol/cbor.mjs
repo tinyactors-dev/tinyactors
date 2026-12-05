@@ -309,9 +309,9 @@ export function decodeRequestFrame(bytes) {
   const [version, requestID, method, args] = frame;
   if (version !== 1) throw new CBORError(`unsupported protocol version: ${version}`);
   if (typeof requestID !== "number" && typeof requestID !== "bigint") {
-    throw new CBORError("requestId must be an unsigned integer");
+    throw new CBORError("the request ID must be an unsigned integer");
   }
-  if (BigInt(requestID) < 1n) throw new CBORError("requestId must be >= 1");
+  if (BigInt(requestID) < 1n) throw new CBORError("the request ID must be >= 1");
   if (typeof method !== "string" || method.length === 0) {
     throw new CBORError("method must be a non-empty UTF-8 text string");
   }
@@ -339,9 +339,9 @@ export function decodeV2EngineFrame(bytes) {
     if (frame.length !== 4) throw new CBORError(`request frame kind ${kind} must have 4 elements`);
     const [, requestID, method, args] = frame;
     if (typeof requestID !== "number" && typeof requestID !== "bigint") {
-      throw new CBORError("requestId must be an unsigned integer");
+      throw new CBORError("the request ID must be an unsigned integer");
     }
-    if (BigInt(requestID) < 1n) throw new CBORError("requestId must be >= 1");
+    if (BigInt(requestID) < 1n) throw new CBORError("the request ID must be >= 1");
     if (typeof method !== "string" || method.length === 0) {
       throw new CBORError("method must be a non-empty UTF-8 text string");
     }
@@ -349,7 +349,7 @@ export function decodeV2EngineFrame(bytes) {
     return { kind, requestID, method, args };
   }
   if (kind === 4) {
-    if (frame.length !== 3) throw new CBORError("notification frame must have 3 elements (no requestId)");
+    if (frame.length !== 3) throw new CBORError("notification frame must have 3 elements (no request ID)");
     const [, method, args] = frame;
     if (typeof method !== "string" || method.length === 0) {
       throw new CBORError("method must be a non-empty UTF-8 text string");

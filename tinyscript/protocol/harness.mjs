@@ -85,7 +85,7 @@ function verifyHostReplyRule(replyHex, expectedRequestID, rule, version) {
     throw new Error(`reply must be a 3-element CBOR array, got ${JSON.stringify(frame)}`);
   }
   const [tag, requestID, payload] = frame;
-  assertEqual(Number(requestID), expectedRequestID, "reply requestId");
+  assertEqual(Number(requestID), expectedRequestID, "reply request ID");
   if (rule === "clock-ms") {
     assertEqual(tag, replyTag, "clock.now reply tag");
     if (typeof payload !== "number" || !Number.isInteger(payload) || payload < -8640000000000000 || payload > 8640000000000000) {
