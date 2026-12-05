@@ -317,9 +317,8 @@ static bool ta_write_callable_text(ta_tinyscript_executor *state, ta_binary64 re
         uint32_t id = (uint32_t)receiver.bits;
         if (!id || id >= TA_NATIVE_COUNT) return false;
         name = ta_text(ta_native_methods[id].name);
-    } else if (state->module->source_text && !ta_bound_at(state, receiver)) {
-        uint32_t slot = ta_function_target(state, ta_unpack_scalar(receiver));
-        ta_bytes source = state->module->source_text[slot];
+    } else if (!ta_bound_at(state, receiver)) {
+        ta_bytes source = ta_function_info(state, receiver).source;
         if (source.length) {
             ta_buffer *out = writer->output;
             ta_buffer tail = {out->data + out->length, out->capacity - out->length, 0};

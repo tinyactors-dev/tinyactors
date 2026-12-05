@@ -389,8 +389,10 @@ typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descri
 
 typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_members;
 
-/* What the image says about a guest function, by its table slot. */
-typedef struct { uint8_t callable_kind, source_arity; uint32_t name_offset; } ta_guest_function;
+/* What its image says about a guest function value (ta_function_info): its kind (0: none, or a
+ * bound function), its source arity, its name's literal reference, and its source text when the
+ * image keeps it (UTF-8; empty otherwise). A function compiled at run time reads its own image. */
+typedef struct { uint8_t callable_kind, source_arity; uint32_t name; ta_bytes source; } ta_guest_function;
 
 /* The heap and the image (object.c, prepare.c, realm.c). */
 ta_ordered_table *ta_symbol_registry(ta_tinyscript_executor *state);
@@ -421,7 +423,6 @@ typedef struct {
 enum { TA_NATIVE_JOURNAL_WORDS = 10 };
 _Static_assert(sizeof(ta_native_journal) == TA_NATIVE_JOURNAL_WORDS * sizeof(uint32_t), "the journal's words");
 ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state);
-ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot);
 ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uint8_t expected,
                                             const ta_tinyscript_value *value);
 
@@ -522,6 +523,12 @@ bool ta_to_numeric(ta_tinyscript_executor *state, ta_binary64 *value);
 
 /* builtin-function.c */
 uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref);
+ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binary64 function);
+/* A guest function value: a program's (ta_function_target) or one compiled at run time. */
+bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref);
+/* linked.c: a function value compiled at run time (a linked image's closure): true, with what its
+ * image says about it in info (may be NULL). */
+bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info);
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args);
 const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, ta_binary64 function);

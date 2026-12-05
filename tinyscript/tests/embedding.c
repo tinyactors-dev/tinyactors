@@ -1093,9 +1093,9 @@ static int runtime_compiler(regions memory)
             "an executor with a realm open is not closed");
         passed = passed && check(run_to_end(realm, "again", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
             "the refused close leaves the realm's compiled code");
-        passed = passed && check(run_to_end(realm, "trapping", 0, &out) == TA_TINYSCRIPT_TRAP &&
+        passed = passed && check(run_to_end(realm, "throwing", 0, &out) == TA_TINYSCRIPT_THROWN &&
             run_to_end(realm, "again", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
-            "after a trap in compiled code, the next call runs the program's export");
+            "after a run that ends with what compiled code threw, the next call runs the program's export");
         passed = passed && check(run_to_end(realm, "stringify", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a compiled library body that constructs prepares and reads the program's literal keys");
         if (!round) passed = passed && paced_compile(realm, &count);

@@ -124,8 +124,7 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
     if (ta_tag_kind(value.bits) == TA_NATIVE)
         return (uint32_t)value.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)value.bits]].constructible;
     if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(value));
-    return slot && ta_module_function(state, slot).callable_kind >= TA_JS_CONSTRUCTOR;
+    return ta_function_info(state, value).callable_kind >= TA_JS_CONSTRUCTOR;
 }
 
 /* The next queued job, or undefined once the queue is empty, which then lets the queue go. */

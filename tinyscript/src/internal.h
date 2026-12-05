@@ -318,6 +318,7 @@ typedef struct {
     const ta_tinyscript_compile_request *request;
     ta_tinyscript_compile_result *result;
     uint32_t literal_base;
+    uint32_t arity; /* The least frame width: a linked image's program's, whose calls it takes. */
     bool linked;
     ta_wrapped_function wrapped;
 } ta_compile_call;

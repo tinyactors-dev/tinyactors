@@ -10,6 +10,11 @@ uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref)
     return closure && closure->count == closure->capacity ? closure->function : 0;
 }
 
+bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref)
+{
+    return ta_function_target(state, ref) != 0 || ta_linked_function(state, ta_pack_value(TA_FUNCTION, ref), NULL);
+}
+
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_CELL_NEW)
@@ -302,15 +307,14 @@ bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binar
 static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     double ref = ta_unpack_scalar(*receiver);
-    uint32_t slot = ta_function_target(state, ref);
-    if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_guest_function function = ta_module_function(state, slot);
+    if (!ta_guest_function_value(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_guest_function function = ta_function_info(state, *receiver);
     if (!function.callable_kind) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_closure *closure = ref < 0 ? ta_closure_at(state, ref) : NULL;
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
     record->prototype = ta_function_proto_ref();
-    if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, function.source_arity), ta_pack_value(TA_STRING, function.name_offset)))
+    if (!ta_function_header(state, record, ta_pack_value(TA_NUMBER, function.source_arity), ta_pack_value(TA_STRING, function.name)))
         return false;
     if (function.callable_kind >= TA_JS_CONSTRUCTOR) {
         ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = receiver->bits};
@@ -342,7 +346,7 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
     if (closure) closure->properties = record->identity;
     else {
         ta_record *registry = ta_get_function_registry(state);
-        if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(slot), .value = backing.bits}, ta_heap_arena(state)))
+        if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(ref), .value = backing.bits}, ta_heap_arena(state)))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     *receiver = backing;
@@ -536,9 +540,8 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
         ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
-    if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    return ta_module_function(state, slot).callable_kind >= TA_JS_CONSTRUCTOR ||
+    if (!ta_guest_function_value(state, ta_unpack_scalar(callee))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_function_info(state, callee).callable_kind >= TA_JS_CONSTRUCTOR ||
            ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
 }
 
@@ -559,8 +562,7 @@ bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, t
 {
     if (!ta_constructor_prototype(state, callee, prototype)) return false;
     if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
-    return slot && ta_module_function(state, slot).callable_kind == TA_JS_ASYNC_GENERATOR ?
+    return ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR ?
         ta_async_generator_prototype_base(state, prototype) : ta_generator_prototype_base(state, prototype);
 }
 
@@ -574,8 +576,7 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
     if (!ta_require_constructor(state, callee) ||
         (callee.bits != new_target.bits && !ta_require_constructor(state, new_target))) return false;
     if (ta_tag_kind(callee.bits) == TA_NATIVE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
-    if (ta_module_function(state, slot).callable_kind == TA_JS_DERIVED)
+    if (ta_function_info(state, callee).callable_kind == TA_JS_DERIVED)
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_binary64 prototype;
     return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);

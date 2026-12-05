@@ -607,10 +607,17 @@ ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state)
     return &state->native.journal;
 }
 
-/* The slot names a guest function (ta_guest_function_reference, ta_function_target). */
-ta_guest_function ta_module_function(const ta_tinyscript_executor *state, uint32_t slot)
+ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binary64 function)
 {
-    const ta_prepared_function *function = &state->module->slot_functions[state->module->tables[0].slots[slot] - 1];
-    return (ta_guest_function){.callable_kind = function->callable_kind, .source_arity = function->source_arity,
-        .name_offset = function->name_offset};
+    ta_guest_function info = {0};
+    if (ta_tag_kind(function.bits) != TA_FUNCTION) return info;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(function));
+    if (!slot) {
+        ta_linked_function(state, function, &info);
+        return info;
+    }
+    const ta_tinyscript_module *module = state->module;
+    const ta_prepared_function *fn = &module->slot_functions[module->tables[0].slots[slot] - 1];
+    return (ta_guest_function){fn->callable_kind, fn->source_arity, fn->name_offset,
+        module->source_text ? module->source_text[slot] : (ta_bytes){0}};
 }

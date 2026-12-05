@@ -502,7 +502,7 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
             key->bits = (uint32_t)value;
             return true;
         case TA_FUNCTION:
-            if (!ta_function_target(state, value)) return false;
+            if (!ta_guest_function_value(state, value)) return false;
             key->bits = (uint32_t)(int32_t)value;
             return true;
         case TA_NATIVE:
