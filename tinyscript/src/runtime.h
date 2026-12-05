@@ -207,6 +207,10 @@ typedef struct {
     uint32_t link_count, link_capacity;
     size_t bytes; /* The entries' blocks, at most the executor's compile_cache_bytes. */
     uint32_t next_base; /* Where the next entry's literal references start; never reused. */
+    /* Each entry's literal references, ascending (entries' bases only grow): the collector marks
+     * those a session's values hold (ta_heap.literals). */
+    ta_heap_literal_range *ranges;
+    uint32_t range_count, range_capacity;
     ta_linked_entry *library; /* The library image (ta_linked_library), while the cache keeps it. */
     /* The bridge frame's function: it restores the module in its local 0 on return (instruction
      * 2) or rethrows there (3, its catch-all's target). */
@@ -451,7 +455,9 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);
 bool ta_linked_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position);
 /* function_slot and dispatch_slot of a value no program slot names. */
 bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary64 value);
-/* After a collection of the running session: its links to code it can no longer reach go. */
+/* Around a collection: the cache's literal ranges given to the trace, then the session's links
+ * to code it can no longer reach dropped. */
+void ta_linked_collecting(const ta_tinyscript_executor *state, ta_heap *heap);
 void ta_linked_collected(ta_tinyscript_executor *state);
 void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session);
 /* Gives every entry, instance and link of the executor's cache back to its allocator. */

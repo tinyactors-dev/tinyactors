@@ -1775,6 +1775,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     }
     if (spill && state->packing && spill->pinned_used)
         heap.pinned = (ta_heap_block){spill->pinned_main ? spill->main : spill->tail->start, spill->pinned_used};
+    if (__builtin_expect(state->linked != NULL, 0)) ta_linked_collecting(state, &heap);
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     /* The slots the image fills name its own objects, which are never traced (ta_mark_id): only the

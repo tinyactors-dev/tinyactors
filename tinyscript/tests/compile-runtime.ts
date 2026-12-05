@@ -19,10 +19,26 @@ export function again(seed: number): number {
     return call(seed, 3);
 }
 
-// Drops the function the session kept.
+// Drops the function the session kept, for numbers whose low 32 bits are the first compiled
+// source's literal references (its range starts at 0x60000000): a number retains no code.
 export function drop(seed: number): number {
-    kept = undefined;
+    const numbers: number[] = [];
+    for (let i = 0; i < 64; i++) numbers.push(2 + (0x60000000 + 8 * i) * Math.pow(2, -51));
+    kept = numbers;
     return seed;
+}
+
+// Keeps only what compiled code made: a literal string, and an object with its literal keys (one
+// short, one past four units, which borrows the image's text).
+export function keepText(seed: number): number {
+    kept = compile("", "return ['a literal of compiled code', {ab: 1, 'a longer key': 2}];")();
+    return seed;
+}
+
+// What keepText kept, read after a collection: the session kept the code whose literals it holds.
+export function readText(seed: number): number {
+    const [text, object] = kept as [string, object];
+    return text === "a literal of compiled code" && Object.keys(object).join() === "ab,a longer key" ? seed : 0;
 }
 
 // Compiled code that reads the realm's built-ins, makes an object with a literal key, returns a
