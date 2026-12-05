@@ -118,6 +118,11 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
+/* The same for a binding of the resolve pass (a var hoisted to the function's start). */
+uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type);
+/* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, as the token compiler's ta_truth
+ * chooses it by the value's type; 0 when the type has no truth here. */
+uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
 
 /* What a binding does with the names of its target (lower-tree-pattern.c): declares them, as var,
  * let, const, a parameter or a catch parameter, or assigns to targets that exist, as an assignment

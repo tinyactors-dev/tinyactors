@@ -176,7 +176,11 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
 
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type)
 {
-    uint32_t binding = ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), true);
+    return ta_tree_declare_binding(lowering, ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), true), type);
+}
+
+uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type)
+{
     ta_function *function = lowering->body->function;
     if (binding == TA_RESOLVE_NONE || lowering->local_count >= TA_MAX_LOCALS ||
         function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
@@ -308,7 +312,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_ir *ir = &lowering->ir;
     /* The result: an annotation's, or what the returns gave (d-summaries: a callee compiled before
      * its callers settles it). A body that can end without a return gives undefined. */
-    bool ends = ir->nodes[ir->nodes[statements].last].kind == TA_IR_RETURN;
+    bool ends = ir->nodes[ir->nodes[statements].last].kind == TA_IR_RETURN || ir->nodes[statements].type == TA_IR_NEVER;
     if (function->infer_result) {
         uint8_t type = lowering->returns ? lowering->returns : TA_VOID;
         if (!ends && type != TA_VOID) type = TA_DYNAMIC;
