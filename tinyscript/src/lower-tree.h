@@ -119,6 +119,7 @@ struct ta_tree_lowering {
     uint32_t value_count, value_capacity;
     ta_tree_local locals[TA_MAX_LOCALS];
     uint32_t local_count;
+    uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
     tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */
@@ -193,6 +194,8 @@ uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value);
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
 /* A block's function declarations, made as the block is entered (14.2.3); false when one fails. */
 bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame);
+/* The own body of a function that names arguments: its generic entry called through dispatch. */
+uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering);
 
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */

@@ -440,6 +440,53 @@ static uint32_t ta_tree_intrinsic(ta_tree_lowering *lowering, const ta_ir_call_i
     return ta_ir_call_intrinsic(&lowering->ir, *call);
 }
 
+/* Whether an arrow's own code names arguments, its arrows included (as ta_names_arguments asks of
+ * other functions): the enclosing function's object, which no capture carries yet. */
+static bool ta_tree_arrow_names_arguments(const ta_tree_lowering *lowering)
+{
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (lexical == NULL || !lexical->arrow) return false;
+    const ta_program *program = lowering->program;
+    const ta_function *function = &lexical->source;
+    const ta_tokens *source = program->sources[function->source];
+    uint32_t first = function->parameter_forms ? function->parameter_head : function->body;
+    for (uint32_t index = first; index < function->end && index < source->count; ++index) {
+        ta_token token = source->tokens[index];
+        if (token.closure && !program->closures[token.closure - 1]->arrow) {
+            index = program->closures[token.closure - 1]->after - 1;
+            continue;
+        }
+        if (token.identifier && ta_is(token, "arguments") && (index == first || !ta_is(source->tokens[index - 1], ".")))
+            return true;
+    }
+    return false;
+}
+
+/* A function that names arguments makes its arguments object in its prologue, before its
+ * parameters are bound (10.2.11 step 22; CreateUnmappedArgumentsObject, 10.4.4.6): the lanes the
+ * call supplied, in an array the object is made from. Only a generic entry has the lanes. */
+static bool ta_tree_arguments_object(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *code, uint32_t *prologue)
+{
+    ta_body *body = lowering->body;
+    lowering->arguments = 0;
+    if (ta_tree_arrow_names_arguments(lowering))
+        return ta_tree_unsupported(lowering, code, "an arrow naming its function's arguments is not lowered yet");
+    const ta_function *source = body->generic_source ? body->generic_source : body->function;
+    if (!source->names_arguments) return true;
+    if (!body->generic_source) /* A host generator: the embedder's call has no lanes. */
+        return ta_tree_unsupported(lowering, code, "a host generator naming arguments is not lowered yet");
+    ta_ir *ir = &lowering->ir;
+    uint32_t list = ta_tree_rest_array(lowering, 0, prologue);
+    uint32_t slot = ta_tree_frame_slot(lowering, TA_DYNAMIC);
+    if (list == 0 || slot == UINT32_MAX) return false;
+    ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
+        .value = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARGUMENTS_FROM_ARRAY,
+            .type = TA_DYNAMIC, .arguments = {&list, 1}})}));
+    lowering->arguments = slot + 1;
+    return !ir->failed;
+}
+
+
 /* A guest's call of a generator (its generic entry) returns the generator object at
  * generator_start (27.5.3.1), after its parameters are bound; next resumes the body after it. The
  * frame keeps three locals in a row: the generator's handle, a value and a resume kind
@@ -519,6 +566,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
             .variable = TA_BOOLEAN, .value = ta_tree_cell_new(lowering, argument)}));
         *local = (ta_tree_local){local->binding, slot, TA_DYNAMIC, true};
     }
+    if (!ta_tree_arguments_object(lowering, body, prologue)) return false;
     if (!ta_tree_parameters(lowering, body, prologue)) return false;
     if (!ta_tree_generator_start(lowering, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
@@ -801,6 +849,33 @@ static bool ta_tree_yield(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_NUMBER, .value = yielded}),
                          resumed, ta_ir_local_get(ir, value)};
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {steps, 3}}));
+}
+
+/* The own body of a function that names arguments, which a call by its name runs (the embedder's,
+ * or a direct call): a call of its generic entry through the dispatch driver, whose lanes the
+ * arguments object is made from (ta_tree_arguments_object). */
+uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
+{
+    ta_program *program = lowering->program;
+    ta_body *body = lowering->body;
+    const ta_function *function = body->function;
+    uint32_t arity = program->arity;
+    if (function->parameter_count > arity || arity + 3 > TA_MAX_LOCALS || !ta_address_definition(program, body->owner)) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t arguments[TA_MAX_LOCALS + 3];
+    arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    arguments[1] = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(TA_FIRST_GUEST_SLOT + body->owner),
+        .type = TA_FUNCTION}), 0);
+    for (uint32_t index = 0; index < arity; ++index)
+        arguments[2 + index] = index < function->parameter_count ?
+            ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = function->parameter_types[index]}), 0) :
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    arguments[2 + arity] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)function->parameter_count, .type = TA_BOOLEAN});
+    uint32_t result = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .arguments = {arguments, arity + 3}});
+    uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = result});
+    ir->result = TA_DYNAMIC;
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&returned, 1}});
 }
 
 static const ta_tree_case ta_tree_function_rows[] = {
