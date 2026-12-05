@@ -14,9 +14,16 @@
     <xsl:param name="instructions" as="xs:string*"/>
     <xsl:sequence select="if ($name = $instructions) then 'TA_OP_' || upper-case(translate($name, '.', '_')) else 'TA_' || upper-case($name)"/>
   </xsl:function>
+  <xsl:function name="wasm:symbol" as="xs:string">
+    <!-- An operator's grammar symbol, spelled as tools/grammar-symbols.xq spells it: a word as the grammar's keyword, division as Div (the token the grammar tells from a regular expression), punctuation as TOKEN_ and a word per character. -->
+    <xsl:param name="text" as="xs:string"/>
+    <xsl:variable name="words" select="map { '=': 'EQUALS', '+': 'PLUS', '-': 'MINUS', '*': 'ASTERISK', '/': 'SLASH', '%': 'PERCENT', '!': 'EXCLAMATION', '~': 'TILDE', '?': 'QUESTION', '&amp;': 'AMPERSAND', '|': 'BAR', '^': 'CARET', '&lt;': 'LESS', '&gt;': 'GREATER' }"/>
+    <xsl:sequence select="if ($text = '/') then 'TA_GRAMMAR_Div' else if (matches($text, '^[a-z]+$')) then 'TA_GRAMMAR_kw_' || $text else 'TA_GRAMMAR_TOKEN_' || string-join(string-to-codepoints($text) ! $words(codepoints-to-string(.)), '_')"/>
+  </xsl:function>
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
     <xsl:text>/* Generated from spec/tinyscript.xml. */
+#include "grammar-symbols.h"
 enum ta_operand { TA_NONE, TA_INDEX, TA_SIGNED, TA_SIGNED64, TA_SINGLE, TA_DOUBLE, TA_BLOCK, TA_MEMORY, TA_INDIRECT, TA_HANDLERS, TA_LABELS };
 enum ta_opcode {
 </xsl:text>
@@ -342,16 +349,17 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
       <xsl:value-of select="'    [' || wasm:opcode(@name, $instruction-names) || '] = true,&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-static const struct { const char *text; uint8_t opcode, precedence; } ta_binary_operators[] = {
+/* The token compiler finds an operator by its text, the lowering from the tree by its grammar symbol. */
+static const struct { const char *text; uint8_t opcode, precedence; uint16_t symbol; } ta_binary_operators[] = {
 </xsl:text>
     <xsl:for-each select="operators/binary">
-      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || '&quot;, ' || wasm:opcode(@opcode, $instruction-names) || ', ' || @precedence || ' },&#xA;'"/>
+      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || '&quot;, ' || wasm:opcode(@opcode, $instruction-names) || ', ' || @precedence || ', ' || wasm:symbol(@text) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-static const struct { const char *text; uint8_t opcode; } ta_assignment_operators[] = {
+static const struct { const char *text; uint8_t opcode; uint16_t symbol; } ta_assignment_operators[] = {
 </xsl:text>
     <xsl:for-each select="operators/assignment[not(@opcode)], operators/binary[@compound = 'true'], operators/assignment[@opcode]">
-      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || (if (self::binary) then '=' else '') || '&quot;, ' || (if (@opcode) then wasm:opcode(@opcode, $instruction-names) else '0') || ' },&#xA;'"/>
+      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || (if (self::binary) then '=' else '') || '&quot;, ' || (if (@opcode) then wasm:opcode(@opcode, $instruction-names) else '0') || ', ' || wasm:symbol(@text || (if (self::binary) then '=' else '')) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 static const struct { uint8_t result, compare; uint32_t intrinsic; } ta_bigint_operations[256] = {
