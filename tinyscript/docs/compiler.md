@@ -3,32 +3,31 @@
 Tinyscript runs JavaScript and TypeScript inside an application, for example
 the expressions and scripts of a statechart. Its compiler turns source text
 into a WebAssembly module, which this document calls an *image*, and
-Tinyscript's interpreter runs that image. The compiler is part of the
-library: an application calls it before it runs anything, and a program
-reaches it again at run time when it builds code with `new Function`.
+Tinyscript's interpreter runs that image. The compiler is the only way code
+reaches the interpreter: there is no second evaluator that reads source or
+walks a syntax tree. It is part of the library: an application calls it
+before it runs anything, and a program reaches it again at run time when it
+builds code with `new Function`.
 
 This document explains how the compiler works, from the source text to the
 image the interpreter runs. It assumes you know JavaScript and have a rough
 idea of what a compiler does. It does not assume you know WebAssembly or
-Tinyscript's code.
-
-The compiler is being rebuilt in December 2026. The [last section](#status)
-says which parts already work as described and which parts are still being
-built. Code names such as `ta_compile_module` refer to functions in
-`tinyscript/src/`.
+Tinyscript's code. Code names such as `ta_compile_module` refer to functions
+in `tinyscript/src/`.
 
 ## The whole path in one picture
 
 ```
  source text (.js, .ts)
-      │  tinyparse, with parsers generated from grammar/*.scm
+      │  tinyparse, with parsers generated from its standard grammars
       ▼
  syntax tree ── one per source file
+      │  scan: the program's functions, imports and declarations
       │  resolve pass: scopes, bindings, captured variables, the call graph
       ▼
- side tables, keyed by tree node
+ side tables, keyed by the start byte of a tree node
       │  for each function, callees first:
-      │    build the IR → place conversions → write bytes
+      │    walk its tree → build the IR → place conversions → write bytes
       ▼
  function bodies in WebAssembly, with a summary for each function
       │  link direct calls, add the generated drivers, write the sections
@@ -39,9 +38,8 @@ built. Code names such as `ta_compile_module` refer to functions in
  prepared image ── run by the interpreter, one realm per session
 ```
 
-Every stage has one job, and each hands the next stage a data structure,
-never text to read again. The stage after the tree reads the tree. The stage
-after the IR reads the IR. Only the last step writes bytes.
+Each stage hands the next one a data structure: the tree, the side tables,
+the IR. Only the last step of a function writes bytes.
 
 ## What goes in and what comes out
 
@@ -53,8 +51,7 @@ An application compiles with `ta_tinyscript_compile` (declared in
   have yet, with a canonical relative path;
 - **scripts**: classic, non-module scripts to compile as entries;
 - **layouts**, also called hints: the field order the application expects
-  for a record, such as an SCXML event. The compiler uses it to predict
-  where a field lives, and the runtime checks each prediction;
+  for a record, such as an SCXML event (see "Object shapes");
 - **session variables**: names the host keeps in each session, such as an
   SCXML chart's `<data>` elements, each with a slot and a read-only flag;
 - **a workspace**: one block of memory the compiler works in and gives
@@ -64,8 +61,10 @@ The result is an image or a diagnostic: a message, the source, and the byte
 offset. The status is one of these:
 
 - `INVALID`: the program is not valid JavaScript;
-- `UNSUPPORTED`: Tinyscript cannot run this construct yet, and says so
-  instead of guessing;
+- `UNSUPPORTED`: Tinyscript does not compile this construct, and says so
+  instead of guessing. The message is `not lowered yet: ` followed by what
+  it met: a grammar symbol such as `for_of_statement`, an operator such as
+  `.`, or a kind of function such as `generator function`;
 - `LIMIT`: a workspace or a table was too small.
 
 The command-line tool (`tools/main.c`) wraps the same call: `tinyscript
@@ -86,23 +85,25 @@ WebAssembly:
 
 ## Parsing: one tree per source
 
-The parsers are not written by hand. The grammar of JavaScript is
-`grammar/javascript.scm`, and TypeScript's adds `typescript-base.scm` and
-`typescript.scm`. At build time, `tools/generate-parser.c` runs the
-tinyparse parser generator over them and writes C parsers. The compiler
-picks a parser by file extension and parses each source into a syntax
-tree: every node has a grammar symbol, such as `binary_expression`, and
-named fields, such as `left`, `operator` and `right`.
+The parsers are not written by hand. They are generated from tinyparse's
+standard grammars: `tinyparse/grammars/std/javascript/grammar.scm`, and for
+TypeScript `std/typescript/grammar.scm` over it, plus one extension of
+Tinyscript's own, `grammar/typescript.scm`, whose header says why it is not
+in tinyparse. At build time `tools/generate-parser.c` runs the tinyparse
+parser generator over them and writes C parsers. The compiler picks a
+parser by file extension and parses each source into a syntax tree: every
+node has a grammar symbol, such as `binary_expression`, and named fields,
+such as `left`, `operator` and `right`.
 
-These grammars are, today, modified copies of the standard grammars that
-come with tinyparse (`tinyparse/grammars/std/javascript` and
-`std/typescript`). The modifications fill gaps in those grammars, so they
-are moving into tinyparse itself, and Tinyscript will then generate its
-parsers from the standard grammars (packet `p1-grammar-upstream`).
+A generated parser carries its grammar as static, constant tables in
+tinyparse's own layout, with every cache the engine would build at its
+first parse already filled. Loading a grammar only hands out an address, so
+it costs a compile no workspace and no time, which matters for code
+compiled at run time.
 
 The compiler names symbols and fields by generated enums, not by their
-text. At build time `tools/generate-parser.c` writes each grammar's
-names and node types, and `tools/grammar-symbols.xq` turns them into
+text. At build time `tools/generate-parser.c` writes each grammar's names
+and node types, and `tools/grammar-symbols.xq` turns them into
 `build/grammar-symbols.h`: one constant per name, such as
 `TA_GRAMMAR_binary_expression` or `TA_GRAMMAR_FIELD_left`, shared by
 JavaScript and TypeScript where both grammars have the name, and a table
@@ -118,6 +119,25 @@ is matched against the sources the compiler already has, and otherwise
 the resolver is asked for it. The built-in modules `tinyscript:host` and
 `tinyscript:compiler` are part of the library. Each module's top level
 runs after its dependencies' top levels, depth first from the entry.
+
+## The scan
+
+Right after a source is parsed, the scan (`ta_scan` in `src/source.c`)
+walks its tree once and records what the rest of the compilation needs
+about the program as a whole:
+
+- **the functions**: every function, method and class, with its
+  parameters, whether it is a generator or async, and where its body is;
+  each becomes an entry of the program's function table;
+- **the imports and exports**, and the module's top-level declarations;
+- **TypeScript's declarations**: the type aliases and interfaces that
+  annotations name;
+- **a token list** of the source, which gives each call and throw its
+  *site* (the position an error reports) and each literal its text.
+
+The scan also runs the resolve pass on the same tree, described next. Then
+the tree is freed: a function's tree is parsed again when the function
+compiles ("Memory while compiling").
 
 ## Values and their representations
 
@@ -147,9 +167,11 @@ The compiler decides a representation for each variable, each parameter
 and each function's result:
 
 - TypeScript annotations give it directly.
-- A function with no annotations has its parameters and result inferred:
-  a function whose returns are all numbers returns `f64`.
-- When inference cannot prove one type, the value is dynamic.
+- A function with no annotations has its parameters and result inferred.
+  An unannotated parameter is first tried as a number; a function whose
+  returns are all numbers returns `f64`.
+- When a guess turns out wrong, the value is widened to dynamic and the
+  function is compiled again ("Compiling a function").
 
 The run time must work whichever choice the compiler made: a wrong guess
 costs speed, never a wrong answer.
@@ -157,8 +179,8 @@ costs speed, never a wrong answer.
 ## Resolving names
 
 Before a function is lowered, the compiler has to know what every name in
-it means. This is the job of the *resolve pass*, which walks the tree
-once. A name is looked up in this order:
+it means. This is the job of the *resolve pass*, which runs during the scan.
+A name is looked up in this order:
 
 1. **a local** of the function, including its parameters;
 2. **a module binding**: a top-level `let`, `const`, `var`, `function` or
@@ -181,8 +203,8 @@ The resolve pass also records:
 - a class's members;
 - **the call graph**: which functions call which, by name.
 
-Its results go into side tables keyed by tree node. The tree itself is
-not changed.
+Names are compared by their code points, not their raw text, so `b\u{63}`
+and `bc` are the same name (`ta_resolve_same_name`).
 
 The pass is `ta_resolve` (`src/resolve.c`, its tables in `src/resolve.h`).
 It walks the tree three times, each walk a loop over a cursor with a stack
@@ -192,29 +214,21 @@ at its largest. The second declares: scopes, bindings, functions, classes
 and class elements. The third resolves: each identifier that is not a
 declaration, a label or a type finds its binding from the innermost scope
 outward, a binding used from another function is captured, and a name
-called is a call. A node has no id of its own in tinyparse's tree, so a
-table entry starts with its node's start byte, and every table is in
-document order: `ta_resolve_find` finds an entry by binary search.
-TypeScript's types and declarations that are erased hold no reference and
-are not walked.
+called is a call. TypeScript's types and declarations that are erased hold
+no reference and are not walked.
 
-The tables live in the compilation's arena. Until the new lowering reads
-them, the pass runs only in the differential check: a build with
-`TA_RESOLVE_CHECK` runs it on each source right after the scanner, reports
-the differences, and releases the tables, so the arena is as it was.
-`mise run resolve-check` runs that build on every source the gates
-compile, test262 included. A difference is a finding, not a failure: each
-kind is either the pass's, fixed, or the scanner's, recorded in
-`mise/lib/tinyscript/resolve_check.rb` with why. The scanner's are its
-known gaps: a word before `(` that is a key counts as a call, `f?.()`,
-`` f`…` `` and `(f)()` do not, a local shadowing a module function
-calls the function, a nested function's own `let` or a key still
-captures an outer binding, a decorated class's name is not marked
-lexical (the decorator's is), a class body starts at a comment before its
-brace, and a `for (const x of …)` head is marked lexical by the token
-compiler, not the scanner.
+Its results are side tables; the tree itself is not changed. A node has no
+id of its own in tinyparse's tree, so a table entry starts with its node's
+start byte, and every table is in document order: `ta_resolve_find` finds
+an entry by binary search. The tables stay for the whole compilation; the
+walk's own stack of frames is given back when the pass returns.
 
-### Object shapes
+`mise run resolve-check` builds the compiler with `TA_RESOLVE_CHECK` and
+compares the pass's facts with the scan's on every source the gates
+compile, test262 included. The kinds of difference it knows are listed,
+with the reason for each, in `mise/lib/tinyscript/resolve_check.rb`.
+
+## Object shapes
 
 A *shape* is the order of an object's fields, as far as the compiler can
 see it. Shapes make property access fast. When the compiler knows that
@@ -224,11 +238,11 @@ checks that slot 2 of this object really holds `total`, and when it does
 not, it falls back to an ordinary property lookup. A wrong shape costs
 time, never a wrong answer.
 
-#### What a shape fact is
+### Where shapes come from
 
-A shape fact is an ordered list of at most 32 field names, and for each
-field, the shape of its own value when that is known. The compiler gets
-these lists from three places:
+A shape is an ordered list of at most 32 field names, and for each field,
+the shape of its own value when that is known. The compiler gets these
+lists from three places:
 
 - **TypeScript types.** An object type `{ id: string; total: number }`, a
   `type` alias or an `interface` that names one, an intersection `A & B`
@@ -239,84 +253,95 @@ these lists from three places:
   whose type is itself one of these has a nested shape.
 - **Object literals.** `{ id, total: 0 }` lists its fields in order, up
   to the first computed key, spread or `__proto__`. A field whose value is
-  another literal has a nested shape. The same list decides the literal's
-  construction: a literal of one to 32 named fields is built by one
-  `shape_literal` call.
+  another literal has a nested shape.
 - **The host.** An application can supply a layout for a top-level
-  function's parameter or for a realm binding (the request's
-  `layouts`). SCXML describes `_event` this way. A host layout has no
-  nested shapes, and it wins over a TypeScript type for the same read.
+  function's parameter or for a realm binding (the request's `layouts`).
+  SCXML describes `_event` this way. A host layout has no nested shapes,
+  and it wins over a TypeScript type for the same read.
 
-Constructors are not a source yet. A class whose constructor assigns
-`this.id` and then `this.total` has an obvious shape, and `new Order()`
-could carry it. The new compiler keeps the old one's behavior, not its
-bytes (decision `d-behavior-not-bytes`), so this new prediction can come
-with the new lowering (`p1-lower-expressions`), measured. The table of
-shape sources keeps a place for it.
+A class's constructor is not a source: the fields it assigns to `this` do
+not give `new Order()` a shape.
 
-A shape attaches to:
+A shape attaches to a binding (a `let`, `const` or `var` with a type
+annotation or an object literal as its whole initializer), to a parameter
+(by its annotation, or by the host's layout), and to each step of a member
+chain: in `order.customer.name`, the read of `customer` gets the nested
+shape of that field, so `name` is predicted too. Each step is checked on
+its own receiver at run time. A shape is used where a field is read or
+written by a plain name: `order.total`, `order.total = 1` and
+`order.total += 1`.
 
-- **a binding**: a `let`, `const` or `var` declared in a function, with a
-  type annotation that is one of the types above, or with an object
-  literal as its whole initializer. A closure that captures the binding
-  sees the same shape, because it refers to the same binding.
-- **a parameter**: by its annotation, or by the host's layout for a
-  top-level function.
-- **a member chain**: in `order.customer.name`, the read of `customer`
-  gets the nested shape of that field, so `name` is predicted too. Each
-  step is checked on its own receiver at run time.
+### How shapes are kept and used
 
-A shape is used where a field is read or written by a plain name:
-`order.total`, `order.total = 1` and `order.total += 1`. A call
-(`order.total()`) and a logical assignment (`order.total ??= 1`) look the
-field up by name.
-
-#### Where the resolve pass keeps it
-
-The resolve pass already finds every binding and every member access, so
-it computes the shapes as well. Three side tables hold them:
+The resolve pass has three tables for shapes:
 
 | Table | One entry per | Holds |
 |---|---|---|
-| shapes | shape source | its kind (type, literal, host, and later constructor), its tree node, and the host's layout for a host shape |
+| shapes | shape source | its kind (type, literal or host), its tree node, and the host's layout for a host shape |
 | bindings | binding | among the binding's facts, its shape, or none |
 | members | member expression whose receiver has a shape | the field's ordinal, and the nested shape for the next step of the chain |
 
-An ordinal is the index of a name in the shape's field list. The pass
-computes it by walking the shape's source: the members of an object type,
-then the types it intersects or extends, in source order, with an explicit
-stack of at most 32 entries and a step budget, so a cyclic or
-diamond-shaped type ends. A field the list does not reach (past 32, or
-after a spread) has no ordinal.
+An ordinal is the index of a name in the shape's field list, computed by
+walking the shape's source with an explicit stack of at most 32 entries
+and a step budget, so a cyclic or diamond-shaped type ends. Lowering reads
+the members table at a member expression and writes the prediction. It
+does not compute shapes itself.
 
-Lowering reads the members table at a member expression and writes the
-prediction. It does not compute shapes itself.
+In the IR a predicted read is a call of the intrinsic `shape_read` with
+the receiver, the field's name and the slot; a predicted write is
+`shape_write`, and an object literal of one to 32 named fields is built by
+one `shape_literal` call. The check and the fallback live in the
+intrinsics, and the interpreter recognizes them and caches their lookups.
 
-#### Field access in the IR
+The shapes and members tables are not filled yet. Until they are, a member
+access is an ordinary lookup by name, and a member access whose receiver
+has a type annotation or a host layout is `not lowered yet`.
 
-The IR keeps the intrinsic calls. A predicted read is a `call_intrinsic`
-of `shape_read` whose children are the receiver, the field's name (an
-interned string) and the slot, both `i32_const`. A predicted write is
-`shape_write` with the value as a fourth child, and a literal is
-`shape_literal` with one child per field. The representation pass boxes
-the receiver and the value from the intrinsic's signature, as for any
-intrinsic.
+## Lowering from the tree
 
-The alternative was a node kind per access, `field_read` and
-`field_write`, with its own emitter steps. It would write the same call:
-the check and the fallback live in the intrinsic, and the interpreter
-already recognizes these intrinsics and caches their lookups. New node
-kinds earn their place only when a shape is trusted without the check
-and a field read becomes a plain load from the object. That is decided
-at `p1-baseline`, with the measurements that justify it.
+To *lower* a function is to turn its part of the syntax tree into IR. The
+lowering is a walk over the function's subtree driven by a table of
+*cases*, one per grammar symbol (`src/lower-tree.h`):
 
-The pass does not fill the shapes and members tables yet; they come with
-the new lowering of member expressions (`p1-lower-expressions`). Its
-differential check will then compare the ordinal it predicts for each
-member expression with the slot the token compiler writes there
-(`ta_shape_slot` in src/hints.c, called from src/lower-expression.c), and
-classify every difference: a bug of the pass, fixed, or a prediction the
-new lowering wants differently, recorded.
+- A case names a symbol, what to do on entering its node, and what to do
+  on leaving it. Either step may be empty.
+- The walk (`ta_tree_lower`) goes over the subtree with an explicit stack
+  of frames, never recursion. Each node leaves its values on a stack of
+  results: an expression leaves one IR node, a statement one or none, a
+  piece of punctuation none. A node's leave step reads its children's
+  values (`ta_tree_values`) and pushes its own (`ta_tree_push`); a node
+  with no leave step passes its children's values up as they are, as a
+  parenthesized expression does.
+- The cases live in one array per family of constructs, each in a file of
+  its own: `lower-tree-expression.c`, `lower-tree-statement.c`,
+  `lower-tree-pattern.c` and `lower-tree-function.c`, plus the frame's own
+  rows for punctuation and comments in `lower-tree.c`.
+  `ta_tree_case_table` puts them together into one table by symbol. A
+  family adds a construct by adding a row; nobody edits a shared switch.
+- The same rows are the coverage. Before it lowers a function, the
+  compiler checks that every node of the function's subtree has a case
+  (`ta_tree_covered`). The first node without one is the compile error
+  `not lowered yet: <symbol>`. A case may also refuse what it cannot lower
+  (its step returns false), and the error then names that node.
+
+Cases share helpers the frame provides:
+
+- `ta_tree_resolve` says what a name means at that point: a local, a cell,
+  or a top-level function called directly.
+- `ta_tree_declare` and `ta_tree_declare_binding` give a binding a frame
+  local of a type; `ta_tree_name_read` and `ta_tree_name_write` read and
+  write it, through its cell when it is captured.
+- `ta_tree_bind` (`lower-tree-pattern.c`) binds a destructuring pattern.
+  Declarations, parameters, `catch`, the heads of `for-in` and `for-of`,
+  and `=` with a pattern on its left all call it. Object patterns throw a
+  `TypeError` on `null` and `undefined`; array patterns drive the
+  iterator protocol in guest code and close the iterator when something
+  inside the pattern throws (but not when opening it fails).
+- `lower-tree-reference.c` writes names and member references for
+  whatever writes to them: a name with its escapes decoded
+  (`ta_tree_name_is`, `ta_tree_name_string`), and the object and key of a
+  member target of any depth (`ta_tree_member_reference`), each property
+  but the last read once.
 
 ## The intermediate representation
 
@@ -354,16 +379,16 @@ In this IR:
   string or record (i32), dynamic (a tagged i64) or void. A node that
   never completes, a branch, a `return` or a `throw`, is `never`.
 - **Control flow is structured**, as in WebAssembly: `block`, `loop`,
-  `if` and `try_table`. A branch names the block it leaves by reference.
-  The emitter counts how deep the block is when it writes the bytes, so
-  moving code into another block cannot break a branch. A label's node is
-  made before the branches inside it, which name it.
+  `if`, `br_table` and `try_table`. A branch names the block it leaves by
+  reference. The emitter counts how deep the block is when it writes the
+  bytes, so moving code into another block cannot break a branch. A
+  label's node is made before the branches inside it, which name it.
 - **A call names its target**: one of the library's intrinsics, such as
   `property_read` or `cell_new`, or another function of the program, by
   its definition.
-- **A call or a throw remembers its source position** (its *site*, a
-  token of the source), so a failing call or a throw can report its line
-  and column. A conversion the compiler inserted has none.
+- **A call or a throw remembers its site**, so a failing call or a throw
+  can report its line and column. A conversion the compiler inserted has
+  none.
 
 The nodes sit in one flat array in the compilation's workspace and refer
 to each other by index, never by pointer: each links to its parent, its
@@ -378,53 +403,55 @@ the compiler repeats, such as boxing a number or calling the dispatch
 driver, are declared there too, as *fragments*: trees with parameters.
 `spec/ir.xsl` generates the kinds' enum, the tables the emitter and the
 printer run, and a builder function for each kind and each fragment
-(`build/ir.inc`); `src/ir.c` holds the pass, the emitter and the printer.
+(`build/ir.inc`); `src/ir.c` holds the representation pass, the emitter
+and the printer.
 
-Three steps turn a function's tree into bytes:
+## Compiling a function
 
-1. **Build** the IR from the function's part of the syntax tree. Each
-   JavaScript construct becomes the nodes that do what it means.
+Three steps turn a function into bytes:
+
+1. **Build** the IR by walking the function's tree ("Lowering from the
+   tree"). Each JavaScript construct becomes the nodes that do what it
+   means.
    - `a ?? b` becomes "keep `a` unless it is `null` or `undefined`, then
      use `b`".
    - `for (const x of items)` becomes a loop that asks `items` for its
      iterator, calls `next`, and closes the iterator when the loop is
-     left early.
+     left early, by `break`, `return` or a throw.
+   - A `switch` over dense integer cases becomes a `br_table`.
 2. **Place conversions.** The representation pass compares each node's
    representation with what the node that uses it expects, and inserts
    boxing or unboxing where they differ: a box fragment where a tagged
    value is wanted, an unbox where a number or an i32 is wanted from one,
-   a `drop` where a statement left a value. When an inference turns out
-   wrong, for example a function that returned only numbers returns a
-   string on one path, the compiler widens the representation and runs
-   this pass again on the same IR.
+   a `drop` where a statement left a value.
 3. **Write the bytes** in one walk. The emitter resolves labels to branch
    depths, gives an intrinsic its import slot the first time it is used,
    and leaves room for each direct call's target.
 
-## Compiling functions one at a time
+When a case finds that a binding needs a wider representation than the
+one it was given, for example a local first assigned a number and later a
+string, it asks for the binding to be widened (`ta_tree_widen`). The
+function is then lowered again from its tree with that binding dynamic.
+If a lowering fails with nothing to widen, it is tried once more with
+every inferred parameter dynamic. Only then is the function an error
+(`ta_tree_function` in `src/lower-tree.c`).
+
+## Functions in order: callees first
 
 Each function is compiled on its own. It needs only one thing from the
 functions it calls: their *summary*, the representation of each parameter
 and of the result. So the compiler works through the call graph callees
-first. When it reaches a function, every function that function calls
-already has a summary.
+first (`ta_compile_functions` in `src/compiler.c`), with a work list
+rather than recursion. When it reaches a function, every function that
+function calls already has a summary.
 
 Functions that call each other in a cycle, such as a recursive function
-or two mutually recursive ones, cannot all go first. They take dynamic
-parameters and results, which is always correct. A cycle whose
-annotations say otherwise keeps its annotations.
+or two mutually recursive ones, cannot all go first. A call back into a
+function still being compiled uses the representation that function
+assumed, and is checked when that function finishes.
 
 Modules work the same way, one level up. They compile in dependency
-order. Each keeps the summaries of its exports and drops its tree.
-
-At any moment the compiler holds:
-
-- one source's tree;
-- one function's IR;
-- the table of summaries.
-
-This matters because the compiler also runs inside a running program,
-for `new Function`, and its memory there is the program's memory.
+order, and each keeps the summaries of its exports.
 
 This follows the compiler in chapter 5 of *Structure and Interpretation
 of Computer Programs*: each procedure is compiled on its own into an
@@ -455,25 +482,24 @@ After the last function, the compiler:
 
 ## What is generated, and from what
 
-A guiding rule of the project: what can be generated from compact data is
-generated, because generated code is correct everywhere once its
-generator is correct. The specification, `spec/tinyscript.xml`, declares
-the tables. The build generates C from it with sxml, an XML toolchain,
-and `spec/validate.xq` checks each declaration first.
+What can be generated from compact data is generated, because generated
+code is correct everywhere once its generator is correct. The
+specification, `spec/tinyscript.xml`, declares the tables. The build
+generates C from it with sxml, an XML toolchain, and `spec/validate.xq`
+checks each declaration first.
 
 | Generated | From | By |
 |---|---|---|
 | the instruction set and the pseudo-opcodes beside it, intrinsics, native methods and error names (`build/instructions.inc`) | the specification | `spec/instructions.xsl` |
 | the library's array methods (`build/array-visitors.inc`) | the specification | `spec/array-visitors.xsl` |
 | Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
-| the JavaScript and TypeScript parsers | `grammar/*.scm` | `tools/generate-parser.c` |
-| the grammar's symbol and field enums | the grammar | being built (`p1-tree`) |
+| the JavaScript and TypeScript parsers, with their grammars as static tables | tinyparse's standard grammars and `grammar/typescript.scm` | `tools/generate-parser.c` |
+| the grammar's symbol and field enums (`build/grammar-symbols.h`) | the generated parsers' names | `tools/grammar-symbols.xq` |
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
 | the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value, iterable and coercion drivers, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
-| the static calls the lowering inlines (`Object.keys`, `BigInt.asIntN`, ...) and the instructions an inlined branch body may hold (`build/instructions.inc`) | the specification's members and instructions | `spec/instructions.xsl` |
-| the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c`; `mise run estree` compares it with acorn over test262 |
+| the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c` (`ta_estree_write`) |
 
 Code whose choices depend on the source program stays C. A template that
 could express those choices would be C written in XML.
@@ -508,78 +534,53 @@ text, so the same code is compiled once.
 ## Memory while compiling
 
 The compiler allocates nothing of its own. Everything comes from the
-workspace in the request:
+workspace in the request. When the workspace runs out, the result is
+`LIMIT` with a message that names what ran out. The command-line tool
+gives the compiler 16 MiB. Compiling at run time starts with 16 MiB and
+retries once with 64 MiB.
 
-- the parser's tree;
-- the program's tables;
-- the code and data being written;
-- the scratch space each function's IR uses.
-
-When the workspace runs out, the result is `LIMIT` with a message that
-names what ran out. The command-line tool gives the compiler 16 MiB.
-Compiling at run time starts with 16 MiB and retries once with 64 MiB.
-
-The parser gets half of the workspace that is left when the first source
-is scanned. It loads the grammar there (0.63 MB for JavaScript), then
-parses each source in turn. Today each tree is walked into tokens and
-freed at once (`ta_scan` in src/source.c), and the next parse reuses its
-memory, so the parser's peak is the largest tree plus the grammar. Only
-the tokens live for the whole compilation.
-
-A function may have at most 256 locals, which covers its parameters, its
-variables and the compiler's own temporaries. Temporaries go back to a
-free list when the statement that used them ends.
-
-### Lifetimes in the new compiler
-
-A compilation works in one block of memory, its *arena*. The arena is
-used from both ends, like two stacks that grow toward each other: the
-*bottom* grows upward and the *top* grows downward. Memory is given
-back only in the reverse of the order it was taken, so each thing the
-compiler keeps must live at the end that matches how long it lives.
+A compilation works in one block of memory, its *arena*, used from both
+ends like two stacks that grow toward each other: the *bottom* grows
+upward and the *top* grows downward. Memory is given back only in the
+reverse of the order it was taken, so each thing the compiler keeps lives
+at the end that matches how long it lives:
 
 | Lifetime | What lives there | Where |
 |---|---|---|
-| the compilation | the tokens, the resolve pass's tables and facts | the bottom, taken before any function compiles, each table at its final size after a counting pass |
-| a source | its syntax tree | outside the arena, in tinyparse's own memory; one source's tree is kept at a time |
-| a function | the walk's stacks and the function's IR | the top, released when the function is done |
-| a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, released before it |
+| the compilation | the program's tables, the tokens, the resolve pass's tables, the code being written | the bottom |
+| a source | its syntax tree | the parser's memory, half of the workspace left when the first source is scanned; one source's tree at a time |
+| a function | the walk's stacks and the function's IR | the top, given back when the function is done |
+| a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, given back before it |
 
-**The bottom.** The resolve pass runs while a source is scanned, while its
-tree is still alive, and only for a source that has a function the new
-lowering covers. After the scan nothing else takes the bottom except
-the code the old compiler writes, which grows there while one of its
-functions compiles. Taking the bottom in the middle of a function breaks
-that function.
-
-**The tree.** The scan frees each tree when it is done. When lowering
-reaches the first function of a source that the new lowering covers, it
-parses that source again and keeps the tree until a function of another
-source needs one, or until the compilation ends. The tree is never
-copied into the arena.
+**The tree.** The scan parses each source, walks it and frees it, so the
+parser's peak is the largest tree. When lowering reaches a function, it
+parses the function's source again (`ta_tree_hold` in `src/lower-tree.c`)
+and keeps that tree until a function of another source needs one, or the
+compilation ends. The tree is never copied into the arena.
 
 **The top.** A function takes its memory from the top and gives it back
-when it ends; a pass inside it does the same, above it. This only works
-if nothing else grows at the top while a function holds it. A
-program-wide table that may grow during a function (the functions, the
-literals, the shapes) is therefore reserved before the function starts,
-or grows only after its IR is released. Where that cannot be arranged,
-the function's memory stays taken until the compilation ends: at most
-one IR per function, never a wrong result. Code that lowers from the tree
-keeps everything it needs for one function in the lowering's own state
-and does not allocate at the bottom.
+when it ends; a pass inside it does the same, above it. Nothing else grows
+at the top while a function holds it: a program-wide table that may grow
+during a function (the functions, the literals, the shapes) is reserved
+before the function starts, or grows only after its IR is given back.
+Lowering keeps what it needs for one function in its own state and does
+not allocate at the bottom.
+
+A function may have at most 256 locals, which covers its parameters, its
+variables and the compiler's own temporaries. A function nested deeper
+than 256 frames of the walk, or whose expressions leave more than 1024
+values at once, is `not lowered yet`.
 
 ### What a tree costs
 
 Measured on 2026-12-05, on an Intel Xeon at 2.30 GHz with 4 CPUs and 15
 GiB of memory, Linux 6.18, clang 22 at `-O2`, with other work running on
 the machine. The numbers come from a copy of the command-line tool's
-compile path with counters added (not committed): the parser's memory
-and the workspace are filled with a known byte before compiling, and the
-highest byte that changed is the peak. A tree's size is what its parser
-reserved, less the grammar and a first parser's set-up, which a warm-up
-parse pays before the measured one. Times are from `clock_gettime`,
-the median of 7 runs.
+compile path with counters added (not committed): the parser's memory is
+filled with a known byte before parsing, and the highest byte that changed
+is the peak. A tree's size is what its parser reserved, less a first
+parser's set-up, which a warm-up parse pays before the measured one. Times
+are from `clock_gettime`, the median of 7 runs.
 
 | Source | Bytes | Nodes | Tree | Per node | Per source byte | Parse |
 |---|---|---|---|---|---|---|
@@ -590,185 +591,44 @@ the median of 7 runs.
 
 A tree costs about 290 bytes per node and about 94 bytes per byte of
 source, though a node's record is 40 bytes. The rest is what the parser
-reserves while it parses and keeps until it is freed; how it divides
-between abandoned alternatives and arrays copied as they grow is not
-measured.
+reserves while it parses and keeps until it is freed. So a source needs
+about 100 times its size in parser memory: the command-line tool's 16 MiB,
+8 MiB of it for the parser, fits a source of about 75 KB, and xstate's
+file needs a workspace of 56 MiB.
 
-The whole compile of xstate's file (72 sources, 326,662 bytes, 119,912
-nodes, an image of 1,065,170 bytes):
+A small run-time compile, the wrapper `ta_linked_build` makes for
+`compile("a, b", "return a * 10 + b;")`, touches about 39 KB of its
+workspace and takes about 0.2 ms, measured the same day: the grammar costs
+it nothing, and what it touches is the parse and the compiler's own work.
 
-| | Tree freed after scanning (today) | Every tree kept to the end |
-|---|---|---|
-| Parser's peak | 27,193,776 B | 41,491,904 B |
-| Smallest workspace that compiles it | 56 MiB (48 fails) | 80 MiB (72 fails) |
-| Compile time, 128 MiB workspace | 228 ms (parsing 36 ms) | 232 ms (parsing 39 ms) |
+## Tools for working on the compiler
 
-The compiler outside the parser touched 9.9 MB of the workspace. zod's
-and pi-durable's files parse, but their compiles stop at an import the
-command-line tool cannot supply, so only their trees are measured.
-
-Compiling at run time opens a new parser each time. The generated parsers
-carry their grammars as static const tables in tinyparse's own layout,
-every cache the engine would build at the first parse already filled, so
-javascript_load and typescript_load only hand out an address: the grammar
-takes nothing from the workspace and no time. Until 2026-12-05 the
-generated parser held a packed image that tinyparse decoded into the
-workspace at every compile. Measured that day on the machine above, a
-build of each side, other work running:
-
-| | Packed image, decoded per compile | Static tables |
-|---|---|---|
-| Workspace a run-time compile touches (the wrapper ta_linked_build makes for compile("a, b", "return a * 10 + b;"), 16 MiB workspace) | 968,899 B | 39,425 B |
-| That compile, median of 41 | 0.87 ms | 0.19 ms |
-| tinyscript run of a module making 1 run-time compile: CPU, median of 101 | 11.35 ms | 2.77 ms |
-| the same, Callgrind | 95,894,855 instructions | 6,496,408 |
-| 200 run-time compiles: wall, median of 11 | 191 to 196 ms | 40.4 to 40.5 ms |
-| the same, Callgrind | 2,043,096,924 instructions | 421,469,850 |
-| The command-line tool's start (run of an empty module): CPU, median of 101 | 2.90 ms | 2.29 ms |
-| the same, Callgrind | 9,516,869 instructions | 2,466,555 |
-| Minor page faults at that start | 702 | 966 |
-| The tool's .data.rel.ro / .rodata / .text | 1,361,136 / 788,564 / 1,480,849 B | 3,352,032 / 470,468 / 1,469,649 B |
-
-The first compile in a process cost about 9 ms before: decoding the image
-was the smaller part; the engine then built its caches (each node's first
-bytes, each token's matcher program, the start rule's program) in the
-workspace, again for every compile. Now they are built when the parser is
-generated. The tables hold pointers, so they live in .data.rel.ro: about
-2 MB more of it, relocated once when the program loads (49,000 more
-relocations, 264 more pages touched at start), shared by every compile
-and every instance in the process. Images are unchanged.
-
-What this means for keeping a source's tree while it compiles:
-
-- **Memory.** Keeping one source's tree until its functions are compiled
-  does not raise the parser's peak: today's peak is already the largest
-  tree. It only keeps that memory from the functions' own work while
-  they compile. Keeping every tree is what costs more (+53 % for
-  xstate).
-- **Time.** Keeping trees costs nothing measurable: 2 % here, within the
-  spread of the runs.
-- **Size.** A source needs about 100 times its size in parser memory. The
-  command-line tool's 16 MiB (8 MiB for the parser, all of it for the parse now that the grammar takes none) fits a source of
-  about 75 KB; xstate's file needs 56 MiB. A smaller tree pays off
-  wherever large sources compile, kept or not.
-- **Run-time compiles.** The grammar costs a run-time compile nothing: it is
-  constant data the parser reads in place (above). What a small compile
-  touches, about 39 KB, is the parse and the compiler's own work.
-
-## Status
-
-The design above is where the compiler is going, and it is half there.
-Since 5 December 2026 two compilers are in the build:
-
-- **The new lowering** covers a growing set of grammar symbols. A
-  function whose whole body it covers is lowered from its tree through the
-  IR (`src/lower-tree.c` and one file per family of constructs,
-  `src/lower-tree-*.c`), using the resolve pass's facts (`src/resolve.c`).
-  At first that is only the simplest functions: parameters, `let` and
-  `const`, literals, arithmetic, comparison, `return` and direct calls.
-  `mise run oracle` compiles every test source both ways and compares what
-  it prints and throws. Building with `-DTA_TOKEN_LOWERING_ONLY` turns the
-  new lowering off.
-- **The old token compiler** lowers every other function, and works as
-  follows.
-
-- **It does not lower from the tree.** `ta_scan_one` (src/source.c) walks
-  each tree into an array of tokens, keeping some of its structure as
-  flags on the tokens. The lowering code (src/lower-*.c) then re-reads the
-  tokens with `ta_reader`, matching their text. It has an operator
-  precedence table of its own (`ta_binary_operators`, generated from the
-  specification's `<operators>` and keyed by the operator's text), though
-  the grammar already decided precedence. It has done this since the first version.
-- **It hardly uses the IR yet.** The IR exists (`src/ir.c`,
-  `build/ir.inc`, checked by `tests/ir.c` against the bytes the lowering
-  writes). One lowering file builds IR: `src/lower-assignment.c`
-  (`??=`, `||=`, `&&=`) builds a tree while it reads tokens, and the
-  emitter writes it. A value the token compiler left on the operand
-  stack is a `stack` node, and the right-hand side, which the token
-  compiler still writes, is a `pause` node: the emitter returns there and
-  goes on after it when called again, once the pass has boxed the value
-  the token compiler wrote. Both kinds are a bridge and go with the token
-  compiler. The rest of lowering writes WebAssembly bytes directly:
-  - Branch depths are written by hand.
-  - Boxing is inserted by moving bytes already written
-    (`ta_insert_conversion`, `ta_box_prior_arm`).
-  - When a guess about a representation fails, the function is compiled
-    again from its tokens, and an undo log (`ta_emission_undo`) discards
-    what the failed attempt wrote.
-- **It finds callees by scanning tokens** for a name followed by `(`.
-- **It keeps no tree.** Each source's tree is freed as soon as it has
-  been walked into tokens; the new lowering parses a source again when it
-  reaches one of its functions ("Lifetimes in the new compiler").
-
-Because each construct is read from text one form at a time, some
-constructs worked in some forms and not in others.
-
-The rebuild replaces this in steps, each in a packet of the plan (phase
-`p1c` in `spec/tinyscript.xml`, shown in the README's Plan table):
-
-| Packet | What it does |
-|---|---|
-| `p1-ir` | declares the IR's node kinds in the specification and generates its builders, printer and emitter, with the representation pass and fragments |
-| `p1-emitter-proof` | moves one lowering file onto the IR and checks that every image stays the same, byte for byte |
-| `p1-tree` | generates the grammar's symbol and field enums, and measures what a kept tree costs in memory and time |
-| `p1-grammar-tables` | makes tinyparse generate the grammar as constant tables, so a run-time compile loads nothing |
-| `p1-grammar-upstream` | moves the grammar fixes into tinyparse's standard grammars |
-| `p1-drivers`, `p1-tables` | generate the drivers and the operator tables |
-| `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source; it first settles what an object shape is in the new compiler |
-| `p1-lower-expressions` to `p1-lower-modules` | lower from the tree through the IR, one family of constructs after another |
-| `p1-summaries` | compiles callees first against summaries, replacing recompilation |
-| `p1-retire` | deletes the token compiler |
-| `p1-estree` | generates the ESTree projection |
-| `p1-baseline` | measures instructions and memory against QuickJS-ng, which every workload must beat; this is where object shapes become more than runtime-checked hints |
-
-During the migration both compilers are in the build. A function whose
-constructs the new lowering covers is compiled the new way, and any other
-the old way. An *oracle mode* compiles every test source both ways and
-compares what the programs print and throw, so each step is checked
-against the compiler it replaces as well as against QuickJS-ng.
-
-The new compiler keeps the old one's behavior, not its internals. The
-images it writes may differ: locals can be numbered differently, throw
-sites marked in another order, conversions placed elsewhere. What must
-hold is what a program does: the tests, the transcripts, the W3C suite,
-test262 with no new failure, and the corpus printing what QuickJS-ng
-prints, error positions included. The new lowering compiles whole
-functions from the tree and does not mix with the old compiler's code
-inside a function.
-
-### Seeing which images a change touched
-
-A step that should not change output, such as moving code into
-generated tables (`p1-drivers`, `p1-tables`), can check that it did not
-with `mise run images [REF]`; `p1-emitter-proof` used it to prove the IR
-and its emitter. It is a diagnostic, not a gate: a lowering step changes
-images and is judged by what programs do. It
-compiles the same inputs with the compiler of REF (by default the commit
-the workspace started from) and with the workspace's, and compares every
-image byte for byte:
-
-- `tests/*.js`, `tests/*.ts`, `bench/*.js` and each directory under
-  `tests/` with an `index.js` or `index.ts`, through the command-line tool
-  (`compile -g`);
-- every transcript, the corpus's included, through the replay driver,
-  which compiles a transcript's sources as the transcript runs them;
-- the SCXML fixtures and every chart of the W3C suite, through the SCXML
-  datamodel, which adds session variables and scripts.
-
-Each side builds its own library and drivers. The drivers' calls of
-`ta_tinyscript_compile` and `ta_tinyscript_compile_with` go through
-`tests/image-dump.c`, which writes each image, or each refusal with its
-diagnostic, under `build/images/out/` (`ref/` and `workspace/`), so that
-a difference can be read with `tinyscript disassemble`. The task lists
-each difference and exits with 1 when there is one. Code compiled at run time,
-by `new Function`, is not compared.
+- `tinyscript disassemble IMAGE` prints an image's functions and
+  instructions.
+- `mise run images [REF]` compiles the same inputs with the compiler of
+  REF (by default the commit the workspace started from) and with the
+  workspace's, and compares every image byte for byte: the test and
+  benchmark sources through the command-line tool, every transcript
+  through the replay driver, and the SCXML fixtures and W3C charts through
+  the SCXML datamodel. Each image, or each refusal with its diagnostic, is
+  written under `build/images/out/` (`ref/` and `workspace/`), so a
+  difference can be read with `tinyscript disassemble`. It is a diagnostic
+  for a change that should not alter output, such as moving code into
+  generated tables; a change to lowering alters images and is judged by
+  what programs do. Code compiled at run time is not compared.
+- `mise run resolve-check` checks the resolve pass ("Resolving names").
+- `mise run estree` compares the ESTree form of every test262 test with
+  acorn's; `tests/estree-known.txt` lists the known differences, each a
+  place where the grammar reads the source differently.
+- `mise run callgrind:compare` counts the instructions each benchmark
+  runs, on two builds side by side.
 
 ## Why this design
 
-**A tree, because the parser already builds one.** Reading tokens again
-re-derives what the grammar settled. Every construct needs its own
-reading code, and each reading code covers only the forms its author
-thought of.
+**A tree, because the parser already builds one.** The grammar has
+settled precedence, nesting and every form a construct can take. Lowering
+from the tree reads those decisions instead of deriving them again, and a
+construct is lowered the same way in every form the grammar gives it.
 
 **An IR, because some decisions come after the code that depends on
 them.** Whether a value must be boxed depends on who uses it, and the
@@ -785,36 +645,34 @@ and preparation already builds register blocks.
 
 **Summaries, because representation inference crosses functions.** A
 function's best representation depends on its callees. Compiling callees
-first against summaries reaches the same answers without compiling any
-body twice.
+first against their summaries reaches the same answers without compiling
+a caller's body again for each callee.
 
-**Not a one-pass compiler.** Tinyscript's sibling project staticjs chose
-a streaming one-pass compiler with no tree. It infers nothing across
-functions, so it needs no tree. Tinyscript infers across calls, already
-compiled bodies twice to do it, has the parser's tree for free, and must
-run fewer instructions than QuickJS-ng. The IR is also where constant
-folding, removing dead branches and inlining will go.
+**A table of cases, because the language is large.** Each construct is a
+row in its family's file, and the rows are also the coverage check, so
+what the compiler accepts is exactly what it has a case for, and anything
+else is a clear error rather than a guess.
 
-The decisions behind each choice are recorded in `spec/tinyscript.xml`:
-
-- `d-generate-first`;
-- `d-compiler-first`;
-- `d-tree-input`;
-- `d-typed-ir`;
-- `d-summaries`;
-- `d-ir-generated`;
-- `d-old-compiler-oracle`;
-- `d-shapes-timing` and `d-shape-facts`;
-- `d-staticjs-precedent`.
+**Not a one-pass compiler.** Tinyscript's sibling project staticjs uses a
+streaming one-pass compiler with no tree. It infers nothing across
+functions, so it needs no tree. Tinyscript infers across calls, has the
+parser's tree for free, and must run fewer instructions than QuickJS-ng.
+The IR is also where constant folding, removing dead branches and
+inlining go.
 
 ## Words used here
 
 - **image**: a compiled program, a WebAssembly module with Tinyscript's
   custom sections.
+- **lowering**: turning a function's syntax tree into IR.
+- **case**: a grammar symbol and the steps that lower its node; the cases
+  of all families are also the coverage check.
 - **representation**: how a value is stored: number, boolean, handle,
   dynamic or void.
 - **boxing**: converting a typed value to a tagged dynamic word.
   **Unboxing** is the reverse.
+- **widening**: giving a binding the dynamic representation and lowering
+  its function again.
 - **intrinsic**: a function of the Tinyscript library that compiled code
   imports and calls, such as reading a property.
 - **driver**: a function the compiler adds to every image that needs it,
@@ -823,6 +681,7 @@ The decisions behind each choice are recorded in `spec/tinyscript.xml`:
   generated.
 - **summary**: what a function's callers need from it: its parameters'
   and result's representations.
+- **site**: the source position a call or a throw reports.
 - **cell**: a heap object holding a variable that a closure captures.
 - **shape**: the order of an object's fields as the compiler predicts it; the
   run time checks each prediction.
