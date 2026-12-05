@@ -493,6 +493,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .writer = {&program->code, false}};
             ta_place reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable((ta_emitter){&reader, &body}, source, fn)) return false;
+            if (lexical && lexical->implicit_derived) fn->argument_reach = 0; /* It passes them all to super. */
             size_t start = program->code.length;
             if (!ta_tree_function(unit, &reader, &body)) return false;
             fn->code = (ta_bytes){program->code.data + start, program->code.length - start};

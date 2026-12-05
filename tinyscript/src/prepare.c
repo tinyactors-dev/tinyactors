@@ -445,7 +445,9 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         uint32_t slot = ta_unsigned(&entries);
         uint8_t kind = ta_byte(&entries);
         uint32_t arity = ta_unsigned(&entries), offset = ta_unsigned(&entries);
-        if (entries.failed || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
+        /* Version 1 has no argument reach: every argument is read, so a wide spread call refuses. */
+        uint8_t reach = module->callable_version >= 2 ? ta_byte(&entries) : 0;
+        if (entries.failed || reach > TA_SOURCE_PARAMETERS + 1 || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
             slot >= module->tables[0].length || (kind < TA_JS_CALLABLE || kind > TA_JS_DERIVED) ||
             arity > TA_SOURCE_PARAMETERS || offset > module->data.length || module->data.length - offset < 4)
             return false;
@@ -458,6 +460,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         fn->callable_kind = kind;
         fn->source_arity = (uint8_t)arity;
         fn->name_offset = offset;
+        fn->argument_reach = reach;
     }
     return true;
 }
@@ -650,5 +653,5 @@ ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binar
     const ta_tinyscript_module *module = state->module;
     const ta_prepared_function *fn = &module->slot_functions[module->tables[0].slots[slot] - 1];
     return (ta_guest_function){fn->callable_kind, fn->source_arity, fn->name_offset,
-        module->source_text ? module->source_text[slot] : (ta_bytes){0}};
+        module->source_text ? module->source_text[slot] : (ta_bytes){0}, fn->argument_reach};
 }

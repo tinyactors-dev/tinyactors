@@ -298,7 +298,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     if (image->table_count > TA_FIRST_GUEST_SLOT) {
         ta_name(&body, ta_text("tinyscript.functions"));
-        ta_write_byte(&body, 1);
+        ta_write_byte(&body, 2); /* 2: each callable's argument reach follows its name. */
         for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
             uint32_t ref = image->table_functions[slot];
             if (!ref) continue;
@@ -307,6 +307,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
             ta_write_byte(&body, fn->callable_kind);
             ta_write_unsigned(&body, fn->source_arity);
             ta_write_unsigned(&body, fn->name_offset - image->literal_base);
+            ta_write_byte(&body, fn->argument_reach);
         }
         ta_section(&module, 0, &body);
     }

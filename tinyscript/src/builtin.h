@@ -557,8 +557,9 @@ typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_me
 
 /* What its image says about a guest function value (ta_function_info): its kind (0: none, or a
  * bound function), its source arity, its name's literal reference, and its source text when the
- * image keeps it (UTF-8; empty otherwise). A function compiled at run time reads its own image. */
-typedef struct { uint8_t callable_kind, source_arity; uint32_t name; ta_bytes source; } ta_guest_function;
+ * image keeps it (UTF-8; empty otherwise), and its argument reach (ta_prepared_function). A function
+ * compiled at run time reads its own image. */
+typedef struct { uint8_t callable_kind, source_arity; uint32_t name; ta_bytes source; uint8_t argument_reach; } ta_guest_function;
 
 /* The heap and the image (object.c, prepare.c, realm.c). */
 ta_ordered_table *ta_symbol_registry(ta_tinyscript_executor *state);
@@ -742,6 +743,7 @@ bool ta_define_class_method(ta_tinyscript_executor *state);
 /* builtin-array.c */
 bool ta_array_number_span(ta_tinyscript_executor *state);
 bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
+bool ta_function_parameter_list(ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_generic_array_iterator(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t mode);
 bool ta_array_from_arguments(ta_tinyscript_executor *state, ta_native_arguments args, bool constructor);
 bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length);

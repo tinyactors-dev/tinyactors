@@ -104,6 +104,10 @@ typedef struct {
     ta_bytes name;
     uint32_t name_offset;
     uint8_t callable_kind, source_arity;
+    /* The arguments a call can pass it that it reads, plus one: its formals; 0 for every argument (it
+     * names arguments, has a rest parameter or is an implicit derived constructor). A spread call
+     * wider than the frame drops the rest (d-wide-spread). */
+    uint8_t argument_reach;
     /* The adapter's arguments start coercion_depth values below the top: bit 0 of coercion_mask that
      * value, bit 1 the next. */
     uint8_t coercion_depth, coercion_mask;
@@ -180,6 +184,7 @@ struct ta_tinyscript_module {
     bool memory_writable;
     uint32_t import_count;
     uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
+    uint8_t callable_version; /* tinyscript.functions: 1 without argument reaches, 2 with them. */
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
     ta_bytes regexp_records; /* tinyscript.regexp after its version: each program, checked at prepare. */
     const uint32_t *regexp_offsets; /* Each program's offset in regexp_records and its length. */

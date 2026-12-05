@@ -623,6 +623,39 @@ static bool ta_list_join(ta_tinyscript_executor *state, ta_binary64 receiver, ta
     return ta_join_text_parts(state, first);
 }
 
+/* Function or its kin called with more arguments than the frame holds (d-wide-spread): the call's
+ * own list, which no guest code sees, becomes its parameters joined with commas, as
+ * CreateDynamicFunction joins them (20.2.1.1.1 steps 8-11), then its body; the result is its new
+ * length, 2. Join converts each parameter as ToString does, in order; undefined and null, which join
+ * writes as empty, refuse, and so do more parameters than a function can have. */
+bool ta_function_parameter_list(ta_tinyscript_executor *state, ta_binary64 list)
+{
+    ta_array *packed = ta_packed_array(state, list);
+    if (!packed || packed->length < 2) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint32_t length = packed->length;
+    if (length - 1 > TA_SOURCE_PARAMETERS) return ta_unsupported(state, "a function with more than 16 parameters");
+    for (uint32_t i = 0; i + 1 < length; ++i) {
+        uint8_t kind = ta_tag_kind(packed->elements.values[i]);
+        if (kind == TA_VOID || kind == TA_NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    /* The body and then the joined parameters wait on the value stack, where the collector sees them.
+     * Setting the length leaves the length there too. */
+    if (!ta_push_slot(state, (ta_binary64){.bits = packed->elements.values[length - 1]}) ||
+        !ta_array_set_length(state, packed, length - 1)) return false;
+    ta_pop(state);
+    if (!ta_list_join(state, list, ta_pack_value(TA_VOID, 0))) return false;
+    packed = ta_packed_array(state, list); /* Joining may have moved it. */
+    if (!packed || !ta_array_set_length(state, packed, 0)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_pop(state);
+    for (unsigned i = 0; i < 2; ++i) {
+        ta_binary64 value = ta_pop_slot(state); /* The parameters, then the body. */
+        if (!ta_push(state, ta_unpack_scalar(list)) || !ta_push_slot(state, value) ||
+            !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+        ta_pop(state);
+    }
+    return ta_push(state, 2);
+}
+
 /* toString (23.1.3.36): join when `join` is the built-in, Object.prototype.toString when it is
  * not callable. */
 static bool ta_list_to_string(ta_tinyscript_executor *state, ta_binary64 receiver)

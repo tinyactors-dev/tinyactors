@@ -799,7 +799,8 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         return !section->failed && module->layout_records.length != 0;
     }
     if (ta_equal(name, ta_text("tinyscript.functions"))) {
-        if (module->callable_records.data || ta_byte(section) != 1) return false;
+        module->callable_version = ta_byte(section);
+        if (module->callable_records.data || module->callable_version < 1 || module->callable_version > 2) return false;
         module->callable_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed && module->callable_records.length != 0;
     }

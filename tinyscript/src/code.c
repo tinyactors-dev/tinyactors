@@ -230,6 +230,8 @@ bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function 
 {
     entry->callable_kind = source->async_generator ? TA_JS_ASYNC_GENERATOR : source->async ? TA_JS_ASYNC : source->generator ? TA_JS_GENERATOR : source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
     entry->source_arity = (uint8_t)ta_parameter_length(source);
+    entry->argument_reach = source->names_arguments || source->rest_parameter || source->parameter_count > TA_SOURCE_PARAMETERS ? 0 :
+        (uint8_t)(source->parameter_count + 1);
     entry->text_start = source->text_start;
     entry->text_end = source->text_end;
     ta_literal name = {.kind = TA_WORD, .text = source->name};

@@ -1147,16 +1147,84 @@ console.log(made(() =&gt; class Payment extends Payment {}), made(() =&gt; class
   </case>
   <case id="derived-return-in-catching-try">
     <description>A derived constructor checks its result once its body has ended, so no catch in it can catch the TypeError: a return in a try with a catch clause is refused by name until the check moves past the catch. A base class's is not refused.</description>
-    <file name="derived.js"><![CDATA[
+    <file name="derived.js">
 class Base {}
 class Order extends Base { constructor() { super(); try { return 0; } catch (e) { return; } } }
 console.log(typeof new Order());
-]]></file>
-    <file name="base.js"><![CDATA[
+</file>
+    <file name="base.js">
 class Payment { constructor() { try { return 0; } catch (e) {} } }
 console.log(typeof new Payment());
-]]></file>
+</file>
     <command args="run derived.js"><exit>failure</exit><contains stream="output">a return in a derived constructor's try with a catch clause</contains></command>
     <command args="run base.js"><stdout>object</stdout></command>
+  </case>
+  <case id="wide-spread-guest-callee">
+  <description>A spread call with more arguments than the frame holds reaches a function that reads only its formals, through bind and new too: the rest are evaluated and dropped.</description>
+  <file name="wide.js">function g(a) { return a; }
+class C { constructor(a) { this.a = a; } }
+export function main() {
+  const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i);
+  console.log(g(...xs), g.bind(null, 7)(...xs), new C(...xs).a);
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>0 7 0
+0</stdout></command>
+  </case>
+  <case id="wide-spread-arguments-refused">
+  <description>A spread call wider than the frame refuses a function that names arguments: it could read every one.</description>
+  <file name="wide.js">function h() { return arguments.length; }
+export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return h(...xs); }</file>
+  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  </case>
+  <case id="wide-spread-rest-refused">
+  <description>A spread call wider than the frame refuses a function with a rest parameter.</description>
+  <file name="wide.js">function r(...rest) { return rest.length; }
+export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return r(...xs); }</file>
+  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  </case>
+  <case id="wide-spread-implicit-derived-refused">
+  <description>A spread construct wider than the frame refuses an implicit derived constructor, which passes every argument to super.</description>
+  <file name="wide.js">class A { constructor(a) { this.a = a; } }
+class B extends A {}
+export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(i); return new B(...xs).a; }</file>
+  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">execution resource limit exceeded</contains></command>
+  </case>
+  <case id="wide-spread-function">
+  <description>Function and its kin take a spread list wider than the frame whole (zod's doc.js compiles its factory so): its parameters joined with commas, then its body.</description>
+  <file name="wide.js">export function main() {
+  const keys = [], values = [];
+  for (let i = 0; i &lt; 16; i++) { keys.push("k" + i); values.push(i); }
+  const F = Function;
+  const factory = new F(...keys, "return function (x) { return x + k0 + k15; };");
+  console.log(typeof factory, factory.length, factory(...values)(100));
+  const G = Object.getPrototypeOf(function* () {}).constructor;
+  console.log(G(...keys, "yield k15;")(...values).next().value);
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>function 16 115
+15
+0</stdout></command>
+  </case>
+  <case id="wide-spread-function-too-many-parameters">
+  <description>Function given more parameter names than a function can have is refused, not a SyntaxError.</description>
+  <file name="wide.js">export function main() {
+  const keys = []; for (let i = 0; i &lt; 20; i++) keys.push("k" + i);
+  const F = Function;
+  return new F(...keys, "return k0;")();
+}</file>
+  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">a function with more than 16 parameters</contains></command>
+  </case>
+  <case id="wide-spread-replacer">
+  <description>A replacer gets each capture it names, 7 and 15 of them: the library's spread call passes as many as it reads.</description>
+  <file name="wide.js">export function main() {
+  console.log("abcdefgh".replace(/(a)(b)(c)(d)(e)(f)(g)/, (m, a, b, c, d, e, f, g) =&gt; g));
+  console.log("abcdefghijklmnop".replace(/(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)/,
+    (m, a, b, c, d, e, f, g, h, i, j, k, l, mm, n, o) =&gt; o + n));
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>gh
+onp
+0</stdout></command>
   </case>
 </cases>

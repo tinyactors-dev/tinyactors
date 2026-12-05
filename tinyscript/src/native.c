@@ -1,10 +1,36 @@
 /* Native calls: argument counts and the dispatch of built-in functions and methods. */
 #include "runtime.h"
 
-/* New call frames report a limit for an oversized list. Older images
- * used a truncating import and keep that behavior. */
+/* A spread call's list wider than the frame (d-wide-spread). */
+typedef struct {
+    ta_binary64 list, callee;
+    uint32_t width;
+} ta_wide_list;
+
+/* The arguments a call passes when its list is wider than its frame: Function and its kin take the
+ * list whole, rewritten to its parameters and its body (ta_function_parameter_list); a guest function
+ * that reads only its formals takes as many as it reads, after a bound function's own (the rest are
+ * evaluated and dropped, as they would be passed and never read). Every other callee refuses. */
+static bool ta_wide_arguments(ta_tinyscript_executor *state, const ta_wide_list *wide)
+{
+    ta_binary64 callee = wide->callee;
+    uint32_t bound = 0;
+    for (const ta_bound_function *function; (function = ta_bound_at(state, callee)) != NULL; callee = function->target)
+        bound += function->count;
+    if (!bound && ta_tag_kind(callee.bits) == TA_NATIVE && ta_tag_kind(wide->list.bits) == TA_ARRAY &&
+        ((uint32_t)callee.bits == TA_NATIVE_GLOBAL_FUNCTION || ta_source_constructor(callee)))
+        return ta_function_parameter_list(state, wide->list);
+    uint32_t reach = ta_function_info(state, callee).argument_reach;
+    uint32_t read = reach > bound + 1 ? reach - 1 - bound : 0;
+    if (!reach || read > wide->width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_push(state, read);
+}
+
+/* New call frames report a limit for an oversized list, unless the callee takes it
+ * (ta_wide_arguments). Older images used a truncating import and keep that behavior. */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked)
 {
+    ta_binary64 callee = checked ? state->hot.values[--state->hot.value_count] : ta_pack_value(TA_VOID, 0);
     uint32_t width = checked ? (uint32_t)(int32_t)ta_pop(state) : TA_SOURCE_PARAMETERS;
     if (width > TA_SOURCE_PARAMETERS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 list = state->hot.values[--state->hot.value_count];
@@ -23,7 +49,7 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked)
         length = ta_pop(state);
     }
     /* Other supported built-ins have no indexed data properties. */
-    if (checked && length >= (double)width + 1) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (checked && length >= (double)width + 1) return ta_wide_arguments(state, &(ta_wide_list){list, callee, width});
     uint32_t retained = !(length > 0) ? 0 : length >= width ? width : (uint32_t)length;
     return ta_push(state, retained);
 }
@@ -522,6 +548,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         /* The program's width, or a linked image's wider window: a program function takes no more
          * arguments than its width, as the program's own apply with more is refused. */
         uint32_t wanted = fn->type->count - 4u;
+        /* More than it takes, from a wider image: a function that reads only its formals gets those. */
+        if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;
         if (count > wanted || base + wanted + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
         state->hot.values[base] = construct ? receiver : frame[0];

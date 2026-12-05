@@ -2970,7 +2970,7 @@ return -1;</body></method>
     <signature name="own-property-output" arguments="i32 i32 i64 i64" result="void" extension="object"/>
     <signature name="define-descriptor" arguments="i64 i64 i64 i64 i64 i64 i64 i64 i32 i32" result="i64" extension="object"/>
     <signature name="counted-frame" arguments="i64 i64 i32" result="i64" extension="object" frame="true"/>
-    <signature name="bounded-list-length" arguments="i64 i32" result="i32" extension="object"/>
+    <signature name="bounded-list-length" arguments="i64 i32 i64" result="i32" extension="object"/>
     <signature name="value-to-void" arguments="i64" result="void" extension="host"/>
   </wasm-signatures>
   <!-- preserves-intrinsics operations cannot run guest callbacks, suspend to the
