@@ -298,6 +298,12 @@ uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place
 /* The cell holding super's home object (13.3.7.1): a method's last closure cell, or the one an
  * arrow captured from it; 0 where there is none. */
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
+/* Where a node's first token starts, past the comments the grammar puts first in it: a method's
+ * closure is made at its parameters' first token (the resolve pass's ta_leading_start). */
+uint32_t ta_tree_token_start(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
+/* Moves to the node's first child that is no comment or space: a key's leaf after a comment in it.
+ * False, unmoved, when it has none. */
+bool ta_tree_first_token_child(const ta_syntax *syntax, tinyparse_tree_cursor *cursor);
 /* The lexical function whose this an arrow's is: the nearest enclosing function that is no arrow
  * (the body's own when it is none); NULL at the top level. */
 const ta_lexical *ta_tree_this_function(const ta_tree_lowering *lowering);

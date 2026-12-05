@@ -793,11 +793,11 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .body = {(uint32_t[]){setup[0], setup[1], choice}, 3}});
 }
 
-/* The closure the binding pass made at the node's start in this body (0 for none). */
+/* The closure the binding pass made at the node's first token in this body (0 for none). */
 static uint32_t ta_class_closure_id(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     return ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
-        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), lowering->body->owner});
+        ta_tree_token_start(lowering->syntax, node), lowering->body->owner});
 }
 
 /* The plan of the class at node: its fields and its constructor's closure. */
@@ -853,7 +853,7 @@ static uint32_t ta_class_key(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t site = ta_tree_site(lowering, key);
     tinyparse_tree_cursor_storage child = *key;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
-    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    if (!ta_tree_first_token_child(lowering->syntax, cursor)) return 0;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
     uint32_t value = 0;
     if (symbol == TA_GRAMMAR_private_property_identifier) return ta_class_private_key(lowering, &child);

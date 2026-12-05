@@ -89,7 +89,14 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 
 bool ta_tree_child(const ta_tree_lowering *lowering, ta_grammar_field field, tinyparse_tree_cursor_storage *node)
 {
-    return ta_goto_field(lowering->syntax, (tinyparse_tree_cursor *)node, field);
+    tinyparse_tree_cursor_storage child = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!ta_goto_field(lowering->syntax, cursor, field)) return false;
+    /* A comment before the field's node can carry its field (extends, a comment, B): the node is after it. */
+    while (ta_trivia_symbol(ta_symbol(lowering->syntax, cursor)))
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    *node = child;
+    return true;
 }
 
 ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -128,6 +135,28 @@ static uint32_t ta_tree_binding(const ta_tree_lowering *lowering, uint32_t start
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
                                                             sizeof *resolved->references}, start);
     return reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+}
+
+bool ta_tree_first_token_child(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    tinyparse_tree_cursor_storage child = *(tinyparse_tree_cursor_storage *)cursor;
+    tinyparse_tree_cursor *at = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(at)) return false;
+    while (ta_trivia_symbol(ta_symbol(syntax, at)))
+        if (!tinyparse_tree_cursor_goto_next_sibling(at)) return false;
+    *(tinyparse_tree_cursor_storage *)cursor = child;
+    return true;
+}
+
+uint32_t ta_tree_token_start(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage at = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at;
+    while (tinyparse_tree_cursor_goto_first_child(cursor)) {
+        while (ta_trivia_symbol(ta_symbol(syntax, cursor)))
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return tinyparse_tree_cursor_end_byte(cursor);
+    }
+    return tinyparse_tree_cursor_start_byte(cursor);
 }
 
 ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)

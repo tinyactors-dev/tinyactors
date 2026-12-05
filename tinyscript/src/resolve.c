@@ -268,6 +268,11 @@ static ta_inferred ta_inferred_name(const ta_resolve_walk *walk, ta_grammar_symb
         if (!tinyparse_tree_cursor_goto_parent(cursor)) return (ta_inferred){0};
         ta_grammar_symbol owner = ta_symbol(syntax, cursor);
         if (owner == TA_GRAMMAR_parenthesized_expression) continue;
+        /* The node the parser keeps around an expression a comment precedes, = /\* c *\/ () => 0: an
+         * assignment with no operator, which names nothing itself. */
+        tinyparse_tree_cursor_storage operator = storage;
+        if (owner == TA_GRAMMAR_assignment_expression && !ta_goto_field(syntax, (tinyparse_tree_cursor *)&operator, TA_GRAMMAR_FIELD_operator))
+            continue;
         if (role != TA_GRAMMAR_FIELD_value && !(owner == TA_GRAMMAR_assignment_expression && role == TA_GRAMMAR_FIELD_right))
             return (ta_inferred){0};
         if (owner == TA_GRAMMAR_variable_declarator) key = TA_GRAMMAR_FIELD_name;

@@ -1105,8 +1105,7 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
 {
     tinyparse_tree_cursor_storage left = frame->node, operator = frame->node;
     ta_tree_name name;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator)) {
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator)) {
         frame->state[1] = TA_TREE_TARGET_NONE;
         return true;
     }
@@ -2697,7 +2696,7 @@ static bool ta_tree_layout_key(ta_tree_lowering *lowering, const tinyparse_tree_
     }
     tinyparse_tree_cursor_storage key = member;
     if (kind != TA_GRAMMAR_pair || ta_tree_anonymous(lowering, &member) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_key, &key) ||
-        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&key)) return false;
+        !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&key)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&key);
     if (ta_tree_proto_key(lowering, &key, symbol)) return false;
     if (symbol == TA_GRAMMAR_identifier_name) {
@@ -2840,7 +2839,7 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
             }
         } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&head));
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
-    if (!keyed || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&key)) return false;
+    if (!keyed || !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&key)) return false;
     /* A private name keys a class's element only (15.4.1, PrivateBoundIdentifiers of an object literal). */
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&key) == TA_GRAMMAR_private_property_identifier)
         return ta_tree_early_error(lowering, &key, "A private name keys only a class's element"), false;
@@ -2862,7 +2861,7 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
     }
     uint32_t site = ta_tree_site(lowering, method), name = ta_tree_method_key(lowering, &key);
     uint32_t id = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
-        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&parameters), lowering->body->owner});
+        ta_tree_token_start(lowering->syntax, &parameters), lowering->body->owner});
     if (name == 0 || id == 0) return false;
     uint32_t closure = ta_tree_member_closure(lowering, &(ta_tree_member_site){method, id});
     if (closure == 0) return false;
@@ -2915,7 +2914,7 @@ static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *fra
     } else if (kind == TA_GRAMMAR_pair) {
         tinyparse_tree_cursor_storage name = member;
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_key, &name) ||
-            !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&name)) return false;
+            !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name);
         if (ta_tree_anonymous(lowering, &member)) intrinsic = TA_INTRINSIC_OBJECT_DEFINE_NAMED;
         if (ta_tree_proto_key(lowering, &name, symbol)) intrinsic = TA_INTRINSIC_OBJECT_LITERAL_PROTO;

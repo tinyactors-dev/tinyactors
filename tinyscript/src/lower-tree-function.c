@@ -261,6 +261,10 @@ static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tr
 {
     uint32_t closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
         tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), lowering->body->owner});
+    /* A node whose first child is a comment: made at its first token. */
+    if (closure == 0)
+        closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+            ta_tree_token_start(lowering->syntax, node), lowering->body->owner});
     if (closure == 0) return NULL;
     ta_lexical *fn = lowering->program->closures[closure - 1];
     if (fn->source.callable_kind >= TA_JS_CLASS) return NULL;

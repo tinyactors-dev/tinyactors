@@ -52,9 +52,10 @@ static ta_grammar_symbol ta_pattern_symbol(const ta_pattern_walk *walk, const ti
     return ta_symbol(walk->lowering->syntax, (const tinyparse_tree_cursor *)node);
 }
 
-static bool ta_pattern_first_child(tinyparse_tree_cursor_storage *node)
+/* The node's first child past comments, which the parser can put first in an element. */
+static bool ta_pattern_first_child(const ta_pattern_walk *walk, tinyparse_tree_cursor_storage *node)
 {
-    return tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)node);
+    return ta_tree_first_token_child(walk->lowering->syntax, (tinyparse_tree_cursor *)node);
 }
 
 /* A new frame local of the type: its slot, or UINT32_MAX when the frame is full. */
@@ -362,12 +363,12 @@ static void ta_pattern_unwrap(const ta_pattern_walk *walk, tinyparse_tree_cursor
     for (;;) {
         ta_grammar_symbol symbol = ta_pattern_symbol(walk, target);
         if (symbol == TA_GRAMMAR_binding_target) {
-            ta_pattern_first_child(target);
+            ta_pattern_first_child(walk, target);
             continue;
         }
         if (symbol != TA_GRAMMAR_parenthesized_expression || walk->kind != TA_TREE_BIND_ASSIGN) return;
         tinyparse_tree_cursor_storage inner = *target;
-        if (!ta_pattern_first_child(&inner)) return;
+        if (!ta_pattern_first_child(walk, &inner)) return;
         while (ta_pattern_symbol(walk, &inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
             if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return;
         ta_grammar_symbol within = ta_pattern_symbol(walk, &inner);
@@ -392,12 +393,12 @@ static bool ta_pattern_read_element(const ta_pattern_walk *walk, const tinyparse
     *element = (ta_pattern_element){.target = *node};
     ta_grammar_symbol symbol = ta_pattern_symbol(walk, node);
     if (symbol == TA_GRAMMAR_array_element) {
-        if (!ta_pattern_first_child(&element->target)) return false;
+        if (!ta_pattern_first_child(walk, &element->target)) return false;
         symbol = ta_pattern_symbol(walk, &element->target);
     }
     if (symbol == TA_GRAMMAR_pattern_element || symbol == TA_GRAMMAR_formal_parameter) {
         tinyparse_tree_cursor_storage first = *node;
-        if (!ta_pattern_first_child(&first)) return false;
+        if (!ta_pattern_first_child(walk, &first)) return false;
         ta_grammar_symbol head = ta_pattern_symbol(walk, &first);
         if (head == TA_GRAMMAR_rest_pattern || head == TA_GRAMMAR_rest_parameter) return ta_pattern_read_element(walk, &first, element);
         /* TypeScript's parameter puts decorators and modifiers before its pattern field. */
@@ -409,7 +410,7 @@ static bool ta_pattern_read_element(const ta_pattern_walk *walk, const tinyparse
     } else if (symbol == TA_GRAMMAR_rest_pattern || symbol == TA_GRAMMAR_rest_parameter) {
         element->rest = true;
         tinyparse_tree_cursor_storage child = *node;
-        if (!ta_pattern_first_child(&child)) return false;
+        if (!ta_pattern_first_child(walk, &child)) return false;
         while (ta_pattern_symbol(walk, &child) != TA_GRAMMAR_binding_target)
             if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child)) return false;
         element->target = child;
@@ -439,10 +440,10 @@ static bool ta_pattern_read_element(const ta_pattern_walk *walk, const tinyparse
 static bool ta_pattern_optional_chain(const ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *target)
 {
     tinyparse_tree_cursor_storage link = *target;
-    for (bool more = ta_pattern_first_child(&link); more; more = tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&link)) {
+    for (bool more = ta_pattern_first_child(walk, &link); more; more = tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&link)) {
         if (ta_pattern_symbol(walk, &link) != TA_GRAMMAR_call_tail) continue;
         tinyparse_tree_cursor_storage token = link;
-        if (ta_pattern_first_child(&token) && ta_pattern_symbol(walk, &token) == TA_GRAMMAR_TOKEN_QUESTION_DOT) return true;
+        if (ta_pattern_first_child(walk, &token) && ta_pattern_symbol(walk, &token) == TA_GRAMMAR_TOKEN_QUESTION_DOT) return true;
     }
     return false;
 }
@@ -565,7 +566,7 @@ static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
     ta_pattern_frame *frame = &walk->frames[walk->depth++];
     *frame = (ta_pattern_frame){.child = *node, .source = source, .first_key = walk->key_count,
         .array = symbol == TA_GRAMMAR_array_pattern || symbol == TA_GRAMMAR_array};
-    frame->has_child = ta_pattern_first_child(&frame->child);
+    frame->has_child = ta_pattern_first_child(walk, &frame->child);
     frame->list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     if (!frame->array) {
         /* An object pattern with a rest keeps its keys for it. */
@@ -574,7 +575,7 @@ static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
         while (more) {
             tinyparse_tree_cursor_storage inner = member;
             ta_grammar_symbol kind = ta_pattern_symbol(walk, &member);
-            if ((kind == TA_GRAMMAR_pattern_property || kind == TA_GRAMMAR_object_member) && ta_pattern_first_child(&inner)) {
+            if ((kind == TA_GRAMMAR_pattern_property || kind == TA_GRAMMAR_object_member) && ta_pattern_first_child(walk, &inner)) {
                 ta_grammar_symbol first = ta_pattern_symbol(walk, &inner);
                 if (first == TA_GRAMMAR_rest_pattern || first == TA_GRAMMAR_spread_element) frame->rest_keys = true;
             }
@@ -711,7 +712,7 @@ static uint32_t ta_pattern_key(ta_pattern_walk *walk, ta_pattern_frame *frame, c
 {
     ta_ir *ir = walk->ir;
     tinyparse_tree_cursor_storage inner = *key;
-    if (ta_pattern_symbol(walk, &inner) == TA_GRAMMAR_property_key && !ta_pattern_first_child(&inner)) return 0;
+    if (ta_pattern_symbol(walk, &inner) == TA_GRAMMAR_property_key && !ta_pattern_first_child(walk, &inner)) return 0;
     ta_grammar_symbol symbol = ta_pattern_symbol(walk, &inner);
     uint32_t value;
     if (symbol == TA_GRAMMAR_identifier_name || symbol == TA_GRAMMAR_identifier) {
@@ -762,7 +763,7 @@ static bool ta_pattern_property(ta_pattern_walk *walk, const tinyparse_tree_curs
     const ta_tree_lowering *lowering = walk->lowering;
     ta_pattern_frame *frame = &walk->frames[walk->depth - 1];
     tinyparse_tree_cursor_storage inner = *member, key = *member, value = *member;
-    if (!ta_pattern_first_child(&inner)) return false;
+    if (!ta_pattern_first_child(walk, &inner)) return false;
     ta_grammar_symbol first = ta_pattern_symbol(walk, &inner);
     if (first == TA_GRAMMAR_rest_pattern || first == TA_GRAMMAR_spread_element) {
         if (!ta_pattern_read_element(walk, &inner, element)) return false;

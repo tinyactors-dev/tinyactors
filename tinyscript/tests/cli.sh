@@ -1293,3 +1293,12 @@ try { refund({}); } catch (error) { kinds.push(error.constructor.name); }
 console.log(kinds.join(), charge(5, 1), refund({ total: 2 }));
 SOURCE
 test "$("$binary" run --script "$scratch/dead-parameters.js")" = 'ReferenceError,ReferenceError 5 2'
+# Comments anywhere in a class, a method's head, a parameter list, a key or before a function value.
+cat > "$scratch/comments.js" <<'SOURCE'
+class /* a */ Ledger /* b */ extends /* c */ Object /* d */ { /* e */ constructor /* f */ ( /* g */ ) /* h */ { super(); }
+    get /* i */ total /* j */ () { return 3; } static /* k */ kind /* l */ () { return "ledger"; } }
+const order = { get /* m */ id() { return 7; }, /* n */ amount: 2, line /* o */ () { return 1; } };
+let charge = /* p */ (a /* q */ = /* r */ 1, /* s */ { b /* t */ = 2 } = {}) /* u */ => a + b;
+console.log(new Ledger().total, Ledger.kind(), order.id, order.amount, order.line(), charge(), charge.name);
+SOURCE
+test "$("$binary" run --script "$scratch/comments.js")" = '3 ledger 7 2 1 3 charge'
