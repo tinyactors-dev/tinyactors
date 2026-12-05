@@ -518,7 +518,7 @@ the plan, so update both in one commit):
 | p1-lower-modules | todo | Modules and the entry's host forms lowered from the tree |
 | p1-summaries | todo | Functions compiled callees first, against summaries |
 | p1-retire | doing | The token compiler removed |
-| p1-estree | todo | The ESTree projection generated from a mapping in the spec |
+| p1-estree | done (8cb62966) | The ESTree projection generated from a mapping in the spec |
 | p1-baseline | todo | The new baseline: instructions and memory against QuickJS-ng |
 | p1-interpreter-cases | later | The interpreter's numeric cases generated from instruction semantics |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
