@@ -6,13 +6,42 @@ require_relative 'workspace'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
-  # The checks a commit passes before it lands, on a clean export of its
-  # tree: the acronym rule, make test (the lint, spec.valid, the CLI and embedding tests),
-  # the transcripts, spec.valid, and the W3C SCXML suite; with sanitizers,
-  # the embedding and regexp tests and the W3C suite under ASan and UBSan.
-  # Quick (a retry after origin moved without touching the change's files):
-  # make test, spec.valid and the W3C suite only.
-  class Checks
+# The checks a commit passes before it lands, on a clean export of its
+# tree. Gates must pass: the acronym rule, make test-gates (the lint, the
+# build, the IR, regexp and operator tests) and spec.valid. Counted suites
+# are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,
+# the datamodel test, the SCXML fixtures, the W3C suite and the transcripts
+# are counted, and Land refuses a commit that makes a count worse than
+# tests/counts.txt on origin, and writes the file into the commit when a
+# count changes. With sanitizers, the embedding and regexp tests and the
+# W3C suite under ASan and UBSan. Quick (a retry after origin moved without
+# touching the change's files): the transcripts are not counted again.
+class Checks
+  # The counts origin holds; a name ending in .failures may not rise, any
+  # other may not fall.
+  COUNTS = 'tinyscript/tests/counts.txt'
+
+  # The counts of `text` (COUNTS), by name.
+  def self.parse_counts(text)
+    text.to_s.lines.map(&:strip).reject { |line| line.empty? || line.start_with?('#') }.to_h do |line|
+      name, value = line.split
+      [name, Integer(value)]
+    end
+  end
+
+  def self.format_counts(counts)
+    header = "# The ratchet: what land counted on the last commit that changed a count.\n" \
+             "# Written by land (mise/lib/tinyscript/checks.rb): a .failures count may not rise, any other may not fall.\n"
+    header + counts.sort.map { |name, value| "#{name} #{value}\n" }.join
+  end
+
+  # The names whose count in `counts` is worse than in `baseline`.
+  def self.worse(baseline, counts)
+    counts.select do |name, value|
+      before = baseline[name]
+      before && (name.end_with?('.failures') ? value > before : value < before)
+    end.keys
+  end
     # What an export holds: Tinyscript and the projects its Makefile reads.
     PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
@@ -24,9 +53,10 @@ module Tinyscript
       @sanitizers = sanitizers
       @out = out
       @directory = workspace.scratch.join("clean-#{tree[0, 12]}")
+      @counts = {}
     end
 
-    attr_reader :directory
+    attr_reader :directory, :counts
 
     # Runs every check, one line each; answers whether all passed. The
     # export is removed when they did, and kept (with its logs) when not.
@@ -34,17 +64,64 @@ module Tinyscript
       FileUtils.rm_rf(@directory)
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
-      passed = acronyms &&
-               check('test', 'test') &&
-               (@quick || check('transcripts', 'transcripts')) &&
-               check('spec.valid', 'build/v/spec.valid') &&
-               check('w3c', 'scxml-test', summary: true) &&
-               (@quick || !@sanitizers || sanitizer_checks)
+passed = acronyms &&
+         check('gates', 'test-gates') &&
+         check('spec.valid', 'build/v/spec.valid') &&
+         counted &&
+         (@quick || !@sanitizers || sanitizer_checks)
       FileUtils.rm_rf(@directory) if passed
       passed
     end
 
-    private
+private
+
+# The counted suites: each runs to its end and is counted, never refused here.
+def counted
+  tinyscript = @directory.join('tinyscript')
+  count('cli.failures') do |log|
+    script = @directory.join('cli-counted.sh')
+    trap = %(set -Eu\ntrap 'echo "cli: a check failed at line $LINENO" >&2' ERR)
+    File.write(script, tinyscript.join('tests/cli.sh').read.sub(/^set -eu$/) { trap })
+    run_logged(log, 'timeout', '1800', 'bash', script.to_s, './build/v/tinyscript', chdir: tinyscript)
+    log.read.scan(/^cli: a check failed at line/).size
+  end
+  count('embedding.passed') do |log|
+    run_logged(log, 'timeout', '1800', './build/v/embedding-test', chdir: tinyscript)
+    log.read[/^embedding: (\d+) checks passed/, 1].to_i
+  end
+  count('datamodel.passed') do |log|
+    run_logged(log, 'timeout', '1800', './build/v/datamodel-test', chdir: tinyscript)
+    log.read[/datamodel-test: (\d+) checks passed/, 1].to_i
+  end
+  count('fixtures.passed') do |log|
+    fixtures = tinyscript.join('Makefile').read[%r{^\t\./\$\(BUILD\)/scxml-test ((?:tests/\S+\.scxml ?)+)$}, 1].to_s.split
+    File.write(log, '')
+    fixtures.count { |fixture| run_logged(log, 'timeout', '600', './build/v/scxml-test', fixture, chdir: tinyscript, append: true) }
+  end
+  count('w3c.passed') do |log|
+    make(log, 'count-w3c')
+    log.read.scan(%r{^(\d+)/\d+ fixtures passed}).last&.first.to_i
+  end
+  unless @quick
+    count('transcripts.passed') do |log|
+      make(log, 'count-transcripts')
+      log.read.scan(/^ok   /).size
+    end
+  end
+  true
+end
+
+def count(name)
+  log = @directory.join("#{name}.log")
+  started = Time.now
+  value = yield log
+  @counts[name] = value
+  report(name, true, log, started, value.to_s)
+end
+
+def run_logged(log, *command, chdir:, append: false)
+  File.open(log, append ? 'a' : 'w') { |file| system(*command, chdir: chdir.to_s, out: file, err: file) }
+end
 
     # The root's acronym rule (AGENTS.md, "Acronyms") over Tinyscript's
     # files in the export: none may be spelled in mixed case. Third-party

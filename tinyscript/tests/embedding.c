@@ -21,8 +21,12 @@ static ta_tinyscript_executor *executor(void)
     return shared;
 }
 
+/* How many checks passed: land counts them (the ratchet, tests/counts.txt). */
+static unsigned checks_passed;
+
 static int check(int truth, const char *description)
 {
+    if (truth) ++checks_passed;
     if (!truth) fprintf(stderr, "embedding: %s\n", description);
     return truth;
 }
@@ -2959,7 +2963,7 @@ static int unicode_boundary(void)
                  "reject malformed UTF-8 and replace unpaired UTF-16 on output");
 }
 
-int main(void)
+static int run_all(void)
 {
     static const uint8_t filename[] = "clock.js";
     static const uint8_t source[] =
@@ -3044,4 +3048,11 @@ int main(void)
     free(image);
     free(compilation);
     return 0;
+}
+
+int main(void)
+{
+    int status = run_all();
+    printf("embedding: %u checks passed\n", checks_passed);
+    return status;
 }

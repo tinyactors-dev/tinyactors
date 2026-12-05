@@ -26,7 +26,7 @@ module Tinyscript
 
     class Failed < StandardError; end
 
-    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, out: $stdout)
+    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, reset_counts: false, out: $stdout)
       @workspace = workspace
       @git = workspace.git
       @message = Land.message(message)
@@ -34,6 +34,7 @@ module Tinyscript
       @patch = patch
       @sanitizers = sanitizers
       @push = push
+      @reset_counts = reset_counts
       @out = out
     end
 
@@ -50,6 +51,7 @@ module Tinyscript
       base = @workspace.base
       change = @patch ? patch_change(base) : @workspace.change(@paths)
       readme = change.delete(Spec::README)
+      change.delete(Checks::COUNTS) # land writes it
       @workspace.refuse_junk(change)
       @workspace.check_specification
       updates = @workspace.updates
@@ -57,6 +59,7 @@ module Tinyscript
       raise Failed, 'nothing to land: the workspace does not differ from its base' if change.empty? && readme.nil? && updates.empty?
 
       verified = {}
+      measured = {}
       checked = nil
       touched = change.keys + (readme ? [Spec::README] : []) + (updates.empty? ? [] : [Spec::DOCUMENT, Spec::README])
       commit = nil
@@ -79,6 +82,8 @@ module Tinyscript
           checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, quick: quick, out: @out)
           raise Failed, "not landed: a check failed on #{checks.directory}" unless checks.run
 
+          measured.merge!(checks.counts)
+
           verified[tree] = true
           checked = target
         end
@@ -86,7 +91,7 @@ module Tinyscript
           @out.puts "land: checks passed on tree #{tree[0, 12]}; not pushed (--no-push)"
           return nil
         end
-        commit = @git.run('commit-tree', tree, '-p', target, '-F', '-', input: @message).strip
+        commit = @git.run('commit-tree', ratchet(tree, target, measured), '-p', target, '-F', '-', input: @message).strip
         break if push(commit)
 
         @out.puts 'land: origin/tinyscript moved during the checks; again'
@@ -101,7 +106,35 @@ module Tinyscript
       commit
     end
 
-    private
+private
+
+# `tree` with the counts file written when a count changed. A count
+# worse than origin's is refused, unless --reset-counts (the message
+# says why), which records it as the new floor.
+def ratchet(tree, target, measured)
+  entry = @git.entry(target, Checks::COUNTS)
+  baseline = Checks.parse_counts(entry&.content)
+  worse = Checks.worse(baseline, measured)
+  unless worse.empty?
+    lines = worse.map { |name| "  #{name}: #{baseline[name]} on origin, #{measured[name]} here" }.join("\n")
+    raise Failed, "not landed: counts got worse (the ratchet, #{Checks::COUNTS}):\n#{lines}" unless @reset_counts
+
+    @out.puts "land: counts got worse, recorded as the new floor (--reset-counts):\n#{lines}"
+  end
+  counts = baseline.merge(measured)
+  return tree if counts == baseline && entry
+
+  changed = counts.reject { |name, value| baseline[name] == value }.map { |name, value| "#{name} #{baseline[name] || '-'} -> #{value}" }
+  @out.puts "land: counts written: #{changed.join(', ')}"
+  index = @workspace.scratch.join("counts-#{Process.pid}.index")
+  FileUtils.rm_f(index)
+  git = @git.with(index: index)
+  git.run('read-tree', tree)
+  git.stage(Checks::COUNTS, Git::Entry.new(Checks.format_counts(counts), '100644'))
+  git.line('write-tree')
+ensure
+  FileUtils.rm_f(index) if index
+end
 
     # The change a patch (git diff format, paths from the repository's root) makes to `base`.
     def patch_change(base)

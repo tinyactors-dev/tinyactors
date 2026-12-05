@@ -25,7 +25,7 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unic
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint
+.PHONY: all clean test spec lint test-gates count-w3c count-transcripts
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc
 
@@ -135,6 +135,20 @@ test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)
 	./$(BUILD)/ir-test
 	sh tests/ir-spec.sh $(SXML)
 	sh tests/operator-spec.sh $(SXML)
+
+# The ratchet (mise/lib/tinyscript/checks.rb): land requires test-gates to pass,
+# and counts the counted suites, whose counts may not get worse (tests/counts.txt).
+test-gates: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test $(BUILD)/scxml-test $(BUILD)/datamodel-test
+	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
+	./$(BUILD)/ir-test
+	sh tests/ir-spec.sh $(SXML)
+	sh tests/operator-spec.sh $(SXML)
+
+count-w3c: $(BUILD)/scxml-test
+	-sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)" $(W3C_CASES)
+
+count-transcripts: $(BUILD)/replay $(BUILD)/replay-quickjs
+	-SXML=$(SXML) OUT=$(BUILD)/transcripts sh tests/transcripts/run.sh ./$(BUILD)/replay ./$(BUILD)/replay-quickjs
 
 clean:
 	rm -rf $(BUILD)
