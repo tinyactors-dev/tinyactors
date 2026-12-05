@@ -271,6 +271,8 @@ bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t
 /* await (27.7.5.3) of operand in an async body: the generator's yield, resumed by the promise
  * driver with the fulfilled value or thrown into with the reason. 0 outside an async body. */
 uint32_t ta_tree_await(ta_tree_lowering *lowering, uint32_t operand, uint32_t site);
+/* Whether the formal parameter at node is TypeScript's this parameter, erased (ta_this_parameter). */
+bool ta_tree_this_parameter(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into);
 
 /* lower-tree-class.c. What a nested function is to its class: a method (of a class, or of an

@@ -3129,7 +3129,8 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
         bool rest = false;
         tinyparse_tree_cursor_storage child = parameters;
         if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) do {
-            if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_formal_parameter) continue;
+            if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_formal_parameter ||
+                ta_tree_this_parameter(lowering, &child)) continue;
             ta_bytes text = ta_tree_text(lowering, &child);
             rest = rest || (text.length >= 3 && ta_equal((ta_bytes){text.data, 3}, ta_text("...")));
             ++count;

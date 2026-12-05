@@ -390,6 +390,11 @@ bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return !lowering->ir.failed;
 }
 
+bool ta_tree_this_parameter(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    return ta_this_parameter(&(ta_syntax_node){lowering->syntax, *node});
+}
+
 bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame)
 {
     if (!ta_tree_block_cells(lowering, &frame->node, 0)) return false;
@@ -611,7 +616,7 @@ static uint32_t ta_tree_parameter_zone(const ta_tree_lowering *lowering, const t
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return UINT32_MAX;
     uint32_t index = 0;
     do {
-        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameter) continue;
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameter || ta_tree_this_parameter(lowering, &parameters)) continue;
         if (index < source->parameter_count && ta_tree_parameter_form(source, index)) return tinyparse_tree_cursor_start_byte(cursor);
         ++index;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
@@ -635,7 +640,7 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     uint32_t index = 0;
     do {
-        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameter) continue;
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameter || ta_tree_this_parameter(lowering, &parameters)) continue;
         if (index >= source->parameter_count) return false;
         if (ta_tree_parameter_form(source, index)) {
             uint32_t slot = index + base;

@@ -375,15 +375,33 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     return true;
 }
 
+bool ta_this_parameter(const ta_syntax_node *parameter)
+{
+    ta_syntax_node pattern = *parameter;
+    return ta_node_symbol(parameter) == TA_GRAMMAR_formal_parameter && ta_node_field(&pattern, TA_GRAMMAR_FIELD_pattern) &&
+        ta_node_symbol(&pattern) == TA_GRAMMAR_kw_this;
+}
+
 static bool ta_read_parameters(ta_parameter_reading *reading, const ta_syntax_node *node)
 {
     ta_syntax_node parameters = *node;
     if (!ta_node_field(&parameters, TA_GRAMMAR_FIELD_parameters)) return true;
     if (ta_node_symbol(&parameters) == TA_GRAMMAR_identifier) return ta_read_parameter(reading, &parameters);
     ta_syntax_node parameter = parameters;
+    bool first = true;
     for (bool more = ta_node_first(&parameter); more; more = ta_node_next(&parameter)) {
         ta_grammar_symbol symbol = ta_node_symbol(&parameter);
         if (symbol != TA_GRAMMAR_formal_parameter && symbol != TA_GRAMMAR_rest_parameter) continue;
+        /* TypeScript's this parameter (f(this: Node, x)) types the receiver: erased, as an annotation is.
+         * Only a function's first may be one, and never an arrow's (tsc's TS2680, TS2730). */
+        if (ta_this_parameter(&parameter)) {
+            ta_place place = ta_tree_place(reading->request->compilation, reading->request->tree, ta_node_start(&parameter));
+            if (!first) return ta_early_error(&place, "A 'this' parameter must be the first parameter");
+            if (ta_node_symbol(node) == TA_GRAMMAR_arrow_function) return ta_early_error(&place, "An arrow function cannot have a 'this' parameter");
+            first = false;
+            continue;
+        }
+        first = false;
         if (!ta_read_parameter(reading, &parameter)) return false;
         if (reading->function->arguments_main) break;
     }

@@ -310,6 +310,8 @@ ta_place ta_tree_place(ta_compilation *compilation, const ta_source_tree *tree, 
 typedef struct { const ta_syntax *syntax; tinyparse_tree_cursor_storage storage; } ta_syntax_node;
 uint32_t ta_node_start(const ta_syntax_node *node);
 uint32_t ta_node_end(const ta_syntax_node *node);
+/* Whether a formal parameter is TypeScript's this parameter (f(this: Node)), which is erased. */
+bool ta_this_parameter(const ta_syntax_node *parameter);
 ta_grammar_symbol ta_node_symbol(const ta_syntax_node *node);
 ta_bytes ta_node_text(const ta_source_tree *tree, const ta_syntax_node *node);
 /* The node's child under field, or its first or next named child (one that is not a token or trivia):
