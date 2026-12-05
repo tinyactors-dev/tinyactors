@@ -557,7 +557,7 @@ bool ta_add_module_step(const ta_module_reader *reader, ta_module_step step)
     return true;
 }
 
-static void ta_append_binding(ta_program *p, ta_module_binding *b)
+void ta_append_binding(ta_program *p, ta_module_binding *b)
 {
     if (p->last_binding) p->last_binding->next = b;
     else p->bindings = b;

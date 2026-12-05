@@ -84,9 +84,12 @@ typedef struct {
     ta_function source;
     ta_class_field *fields;
     uint32_t site; /* One past the start byte of the node that makes it (ta_closure_at), 0 for none. */
-    uint32_t owner, after, capture_count, named_class;
+    uint32_t owner, after, capture_count, capture_capacity, named_class;
     ta_capture *captures;
     bool arrow, expression, declaration, implicit_derived, method, home, initializer, static_block;
+    uint8_t frame_uses; /* TA_FRAME_*: what its own code and its arrows' use of the frame. */
+    bool names_this; /* An arrow whose code, or its arrows', reads this. */
+    bool arrow_arguments; /* An arrow whose code, or its arrows', names arguments. */
 } ta_lexical;
 
 typedef struct ta_module_step {
@@ -174,6 +177,10 @@ typedef struct {
     bool names_string; /* The program names the String global. */
     bool names_number; /* The program names the Number global. */
     bool dynamic_visitors;
+    /* The prescan of the sources' leaves (binding.c): the most arguments a call may pass, and whether
+     * the program calls Number and names valueOf or toString. */
+    uint32_t scan_arity;
+    bool calls_number, names_conversion;
     bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
     ta_lexical **closures;
     uint32_t import_count;
@@ -344,6 +351,7 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);
 bool ta_add_module_step(const ta_module_reader *reader, ta_module_step step);
+void ta_append_binding(ta_program *program, ta_module_binding *binding);
 /* A module declaration's kind: const or not, exported, and var (hoisted). */
 typedef struct { bool writable, exported, hoisted; } ta_declaration_flags;
 bool ta_module_declaration(const ta_module_reader *reader, const ta_syntax_node *declaration, ta_declaration_flags flags);
@@ -352,15 +360,16 @@ bool ta_hoist_module_vars(const ta_module_reader *reader, const ta_syntax_node *
 /* binding.c */
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner);
-/* Whether a key's text (a name or a string literal) is name. */
-bool ta_class_named_key(ta_literal key, const char *name);
 static inline bool ta_private_identifier(ta_bytes text)
 {
     return text.length > 1 && text.data[0] == '#';
 }
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
-/* The one-based closure made at the node starting at offset of source: 0 for none. */
-uint32_t ta_closure_at(const ta_program *program, uint32_t source, uint32_t offset);
+/* Where a closure is made: the start byte of its node (a method's parameters) in a source, and its
+ * owner (UINT32_MAX: any). */
+typedef struct { uint32_t source, offset, owner; } ta_closure_site;
+/* The one-based closure made there: 0 for none. */
+uint32_t ta_closure_made_at(const ta_program *program, const ta_closure_site *site);
 /* A class's plan: its fields (with their initializer closures) and its constructor's closure, the
  * explicit one's or a default one's. */
 typedef struct ta_class_plan {
@@ -371,7 +380,6 @@ typedef struct ta_class_plan {
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
-bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
 typedef struct { uint32_t receiver, method, argument; uint8_t type; } ta_protocol_call;
@@ -397,7 +405,6 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 void ta_emit_type_name(ta_writer *writer, unsigned name);
 void ta_number_constant(ta_writer *writer, double value);
 bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message);
-bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 
 
 /* literal.c */
@@ -412,7 +419,6 @@ void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
 void ta_await_value(ta_body *body);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
-bool ta_mark_arguments(ta_program *program);
 void ta_generator_completion(ta_body *body);
 uint32_t ta_module_steps(const ta_program *program);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);

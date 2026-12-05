@@ -186,6 +186,10 @@ typedef struct {
     struct ta_tree_facts *tree_facts;
     ta_literal_site *literals;
     bool names_search, names_regexp;
+    bool async_generator; /* It has an async generator: async function* or an async * method. */
+    uint32_t promise; /* One past where it first names Promise or async; 0 for none. */
+    uint32_t asked; /* One past where it first asks for the wider visitor; 0 for none. */
+    uint32_t closure_first, closure_last; /* The program's closures its scan made. */
 } ta_source_facts;
 
 /* Private initial value in the final capture of a method with [[HomeObject]].
