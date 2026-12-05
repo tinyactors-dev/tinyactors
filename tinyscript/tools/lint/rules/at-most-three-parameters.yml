@@ -2,6 +2,8 @@
 # parameters, static helpers included, and so does every callback type it
 # declares (the root AGENTS.md, "At most three parameters"; this project's
 # AGENTS.md, "C rules"): group the rest in a struct passed by pointer.
+# A function whose signature a typedef fixes (QuickJS's JSCFunction) is
+# exempt by that signature (tools/lint/utils/fixed-signature.yml).
 # The rule covers all of Tinyscript's C: the library, the datamodel, the
 # tests, the benchmarks and the tools. The functions that predate it are
 # listed in tools/lint/baseline.txt with their parameter count, which only
@@ -25,3 +27,4 @@ rule:
   kind: function_declarator
   has:
     matches: four-or-more-parameters # tinyactors-core/tools/lint/utils/
+    not: {matches: fixed-signature} # tools/lint/utils/

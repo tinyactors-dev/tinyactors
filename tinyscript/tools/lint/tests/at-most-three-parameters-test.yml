@@ -4,8 +4,11 @@ valid:
   - "ta_status ta_linked_link(ta_realm *realm, const ta_link_request *request, uint32_t *function);"
   - "typedef ta_status (*ta_native)(ta_executor *executor, const ta_value *arguments, ta_value *out);"
   - "static void ta_free(void *context, void *pointer, size_t size) { }"
+  - "static JSValue console_log(JSContext *context, JSValueConst self, int count, JSValueConst *arguments) { return JS_UNDEFINED; }"
+  - "static char *normalize(JSContext *context, const char *base, const char *name, void *opaque) { return 0; }"
 invalid:
   - "static int ta_helper(int a, int b, int c, int d) { return 0; }"
   - "ta_status ta_record_primitive(ta_realm *realm, uint32_t a, uint32_t b, ta_value *out);"
   - "typedef int (*ta_callback)(void *context, int a, int b, int c);"
   - "typedef struct ta_hooks { int (*visit)(void *object, void *argument, int a, int b); } ta_hooks;"
+  - "static char *normalize(JSContext *context, const char *base, const char *name, int opaque) { return 0; }"

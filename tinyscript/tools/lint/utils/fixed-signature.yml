@@ -1,0 +1,22 @@
+# The parameter list of a function whose signature a typedef fixes, so its
+# parameters are not ours to group (the root AGENTS.md, "At most three
+# parameters": exempt by that typedef, not by name). It is matched by the
+# parameter types, whatever the function and its parameters are called.
+# tests/replay-quickjs.c, the transcripts' replay on QuickJS-ng, gives
+# QuickJS two kinds of callback
+# (tinyactors-core/third_party/quickjs-ng/quickjs.h):
+#
+#   - JSCFunction: (JSContext *, JSValueConst, int, JSValueConst *)
+#     (quickjs.h:464), a native function JS_NewCFunction makes;
+#   - JSModuleNormalizeFunc: (JSContext *, const char *, const char *,
+#     void *) (quickjs.h:1198), the module loader's normalizer.
+#
+# Add a typedef here, with its header line, before a function that it
+# fixes fails the rule.
+id: fixed-signature
+language: c
+rule:
+  kind: parameter_list
+  any:
+    - regex: '^\(\s*JSContext\s*\*\s*\w*\s*,\s*JSValueConst\s+\w*\s*,\s*int\s+\w*\s*,\s*JSValueConst\s*\*\s*\w*\s*\)$'
+    - regex: '^\(\s*JSContext\s*\*\s*\w*\s*,\s*const\s+char\s*\*\s*\w*\s*,\s*const\s+char\s*\*\s*\w*\s*,\s*void\s*\*\s*\w*\s*\)$'
