@@ -2,6 +2,7 @@
 #include "tinyscript.h"
 #include "wire.h"
 #include "bigint.h"
+#include "number.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -265,10 +266,22 @@ static int print_text(ta_tinyscript_bytes bytes)
     return bytes.length == 0 || fwrite(bytes.data, 1, bytes.length, stdout) == bytes.length;
 }
 
+/* A Number as ECMAScript's Number::toString writes it (NaN, Infinity, 0 for -0, 0.1), to stream. */
+static int write_number(double number, FILE *stream)
+{
+    uint8_t text[32];
+    size_t length = ta_number_ascii(number, text);
+    return fwrite(text, 1, length, stream) == length;
+}
+
+static int print_number(double number)
+{
+    return write_number(number, stdout) && putchar('\n') != EOF;
+}
+
 static int output_effect(ta_wire_value value)
 {
-    if (value.kind == TA_WIRE_NUMBER)
-        return printf("%.17g\n", value.number) >= 0;
+    if (value.kind == TA_WIRE_NUMBER) return print_number(value.number);
     if (value.kind == TA_WIRE_BYTES || value.kind == TA_WIRE_TEXT) return print_text(value.bytes) && putchar('\n') != EOF;
     if (value.kind != TA_WIRE_BIGINT_POSITIVE && value.kind != TA_WIRE_BIGINT_NEGATIVE) return 0;
     _Alignas(ta_bigint) uint8_t storage[sizeof(ta_bigint) + TA_BIGINT_BYTES + sizeof(uint32_t)];
@@ -312,7 +325,7 @@ static int print_value(ta_tinyscript_value value)
             }
             case TA_TINYSCRIPT_NULL_VALUE: good = puts("null") != EOF; break;
             case TA_TINYSCRIPT_UNDEFINED_VALUE: break;
-            default: good = printf("%.17g\n", value.number) >= 0; break;
+            default: good = print_number(value.number); break;
         }
     return good;
 }
@@ -360,8 +373,10 @@ static int print_promise(ta_tinyscript_invocation *invocation)
         } else if (status == TA_TINYSCRIPT_OK && settled.value.kind == TA_TINYSCRIPT_STRING_VALUE) {
             fputs(": ", stderr);
             print_units(settled.value.bytes);
-        } else if (status == TA_TINYSCRIPT_OK && settled.value.kind == TA_TINYSCRIPT_NUMBER_VALUE)
-            fprintf(stderr, ": %.17g", settled.value.number);
+        } else if (status == TA_TINYSCRIPT_OK && settled.value.kind == TA_TINYSCRIPT_NUMBER_VALUE) {
+            fputs(": ", stderr);
+            write_number(settled.value.number, stderr);
+        }
         fputc('\n', stderr);
         outcome = RESULT_FAILED;
     } else if (status == TA_TINYSCRIPT_OK) outcome = print_value(settled.value);
@@ -473,7 +488,8 @@ static int uncaught(ta_tinyscript_invocation *invocation)
             fputs(": ", stderr);
             print_units(value.bytes);
         } else if (read == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_NUMBER_VALUE) {
-            fprintf(stderr, ": %.17g", value.number);
+            fputs(": ", stderr);
+            write_number(value.number, stderr);
         }
         free(result.data);
     }

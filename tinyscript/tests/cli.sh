@@ -849,12 +849,12 @@ cmp "$scratch/expected-bigint" "$scratch/actual-bigint"
 # Covers signed zero, NaN, empty folds and source-order evaluation of extra arguments.
 cat > "$scratch/expected-math" <<'OUTPUT'
 0
--inf
--inf
-inf
--inf
-inf
--inf
+-Infinity
+-Infinity
+Infinity
+-Infinity
+Infinity
+-Infinity
 1
 -12
 4503599627370495
@@ -886,7 +886,7 @@ printf '🪲🪲🪲\n�x�\nABq\na\000b\010\013\014\n' > "$scratch/expected-s
 "$binary" compile --out "$scratch/build/" "$scratch/strings.js"
 "$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
 cmp "$scratch/expected-strings" "$scratch/actual-strings"
-printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\nABC\nABD\nAB\nABCABC\n6\n1\nABD\n🪲\n1\n55358\n57010\n55358\nnan\n0\n1\n9\nB\nempty\n' > "$scratch/expected-strings"
+printf '🪲\n2\n1\n1\n1\n0\n1\n2\nfirst\n�\n0\nABC\nABD\nAB\nABCABC\n6\n1\nABD\n🪲\n1\n55358\n57010\n55358\nNaN\n0\n1\n9\nB\nempty\n' > "$scratch/expected-strings"
 "$binary" compile --out "$scratch/build/" tests/strings.ts
 "$binary" run "$scratch/build/strings.wasm" > "$scratch/actual-strings"
 cmp "$scratch/expected-strings" "$scratch/actual-strings"
@@ -901,7 +901,7 @@ cat > "$scratch/expected-choices" <<'OUTPUT'
 2
 3
 3
--inf
+-Infinity
 -6
 -1
 5
@@ -920,12 +920,12 @@ cat > "$scratch/expected-choices" <<'OUTPUT'
 10
 0
 0
-nan
+NaN
 0
 3
 0
 5
--inf
+-Infinity
 OUTPUT
 "$binary" compile --out "$scratch/build/" tests/conditionals.js
 "$binary" run "$scratch/build/conditionals.wasm" > "$scratch/actual-choices"
@@ -1369,3 +1369,14 @@ for source in 'a: a: ;' 'a: { b: { a: ; } }' 'class C { static { yield; } }'; do
     if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
 done
+# The CLI prints a Number as Number::toString does: console.log's, main's result, an uncaught throw.
+printf 'const zero = 0;\nconsole.log(zero / zero);\nconsole.log(-0);\nconsole.log(1 / zero);\nconsole.log(0.1);\n' > "$scratch/numbers.js"
+test "$("$binary" run --script "$scratch/numbers.js")" = 'NaN
+0
+Infinity
+0.1'
+printf 'export function main() { return 0.1; }\n' > "$scratch/number-result.js"
+test "$("$binary" run "$scratch/number-result.js")" = 0.1
+printf 'throw 0.1;\n' > "$scratch/number-thrown.js"
+if "$binary" run --script "$scratch/number-thrown.js" 2> "$scratch/number-thrown.err"; then exit 1; fi
+grep -q 'uncaught exception: 0.1$' "$scratch/number-thrown.err"
