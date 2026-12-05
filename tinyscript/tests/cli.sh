@@ -1549,3 +1549,10 @@ const before = Number(swap("4"));
 console.log(quote(1, 3, 13), counter(), later(8)(), typeof undefined, before, Number(4));
 SOURCE
 test "$("$binary" run --script "$scratch/shadowed-globals.js")" = '1,3,13 7 8 undefined 4 replaced 4'
+# super in an arrow outside every method, and super() outside a derived constructor's, are early errors.
+for source in 'async () => super.x;' 'function f() { return () => super.x; }' 'async () => super();' \
+    'class A { m() { return () => super(); } }'; do
+    printf '%s\n' "$source" > "$scratch/early.js"
+    if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
+done

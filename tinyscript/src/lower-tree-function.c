@@ -231,10 +231,18 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             cell = ta_tree_instance_fields_cell(lowering);
             if (cell == 0) continue; /* The class has no instance fields. */
         } else if (which == 3) {
-            /* super's home: the method's own cell, which installing the method fills later. */
+            /* super's home: the method's own cell, which installing the method fills later. Outside
+             * every method (a function's, the top level's) super is an early error (15.3.1, 16.1.1). */
+            const ta_lexical *method = ta_tree_this_function(lowering);
+            if (method == NULL || !method->method)
+                return (void)ta_tree_early_error(lowering, site->node, "super outside a method"), 0;
             cell = ta_tree_home_cell(lowering);
             if (cell == 0) return 0;
         } else if (which == 4) {
+            const ta_lexical *constructor = ta_tree_this_function(lowering);
+            if (constructor == NULL || constructor->initializer || constructor->static_block ||
+                constructor->source.callable_kind != TA_JS_DERIVED)
+                return (void)ta_tree_early_error(lowering, site->node, "super() is only valid in a derived class constructor"), 0;
             const ta_lexical *lexical = lowering->body->lexical;
             if (lowering->body->generic_source == NULL || (lexical != NULL && lexical->arrow)) return 0;
             cell = ta_tree_cell_new(lowering, ta_ir_local_get(ir, (ta_ir_local_get_fields){
