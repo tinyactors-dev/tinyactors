@@ -30,5 +30,17 @@ declare variable $run := json-doc($data);
       return
         if ($o?kind = 'time') then <time engine="{$engine?id}" milliseconds="{$o?value}"/>
         else element { $o?kind } { attribute engine { $engine?id }, $o?value }
-    }</workload>
+    }</workload>,
+  for $profile in $run?profiles?*
+  return
+    <profile id="{$profile?id}" file="{$profile?file}">{
+      if (exists($profile?result)) then attribute result { $profile?result } else (),
+      <label>{$profile?label}</label>,
+      <description>{$profile?description}</description>,
+      for $engine in $run?engines?*
+      let $o := $profile?engines($engine?id)
+      return
+        if ($o?kind = 'time') then <time engine="{$engine?id}" milliseconds="{$o?value}"/>
+        else element { $o?kind } { attribute engine { $engine?id }, $o?value }
+    }</profile>
 }</report>

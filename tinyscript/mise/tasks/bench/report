@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Measure every workload on tinyscript, QuickJS-ng and quickjs-wasi and write bench/report.xml, checked against bench/report.xsd"
+#MISE description="Measure every workload and execution profile on tinyscript, QuickJS-ng and quickjs-wasi and write bench/report.xml, checked against bench/report.xsd"
 #USAGE long_about """
 #USAGE Runs each program of bench/workloads.xml (the Makefile's BENCHMARKS, in order) on three
 #USAGE engines on this machine, one after another, and writes the report tinyscript.tinyactors.dev
@@ -9,6 +9,10 @@
 #USAGE     compiled once, then the median of 11 warm calls of main(), alternating the engines;
 #USAGE   - quickjs-wasi (quickjs-ng compiled to WebAssembly) in Node.js, with bench/quickjs-wasi/run.mjs:
 #USAGE     the same protocol. A generator the C harness drives (driven="true") is skipped there.
+#USAGE
+#USAGE Then it runs the execution profiles of bench/profiles/README.md (one load and execute, the same
+#USAGE code 50 times, 100 sessions fed 10,000 events in random order) with bench/profiles.c and
+#USAGE bench/quickjs-wasi/profiles.mjs. Native code is built with the pinned clang.
 #USAGE
 #USAGE Every engine that runs a workload must return the same result. A workload tinyscript fails
 #USAGE is recorded as failed, not dropped. The machine, the compilers and the engines' versions are
@@ -97,6 +101,49 @@ workloads.each do |workload|
   puts "#{workload[:id]}: #{engines.map { |engine, o| "#{engine} #{o[:kind] == 'time' ? format('%.3f ms', o[:value]) : o[:kind]}" }.join(', ')}"
 end
 
+# The execution profiles (bench/profiles/README.md): orders.js loaded and run once, 50 times,
+# and in 100 sessions fed 10,000 events, on each engine.
+PROFILES = [
+  ['once', 'Load and execute once', 'Compile and prepare the program, open a session, call main(1) and run its promise jobs, then summary().'],
+  ['repeated', 'The same code 50 times', 'Load the program once, then call main(seed) and summary() for seeds 1 to 50.'],
+  ['sessions', '100 sessions, 10,000 events', 'Load the program once, open 100 sessions and deliver 10,000 events to them in a random order, each followed by its promise jobs, then summary() in every session.']
+].freeze
+Tinyscript.make("#{build}/benchmark/profiles", build: build)
+profiler = root.join(build, 'benchmark/profiles').to_s
+program = 'bench/profiles/orders.js'
+events = root.join(build, 'benchmark/events.txt')
+text, ok = capture('node', 'events.mjs', chdir: root.join('bench/profiles'))
+fail!("bench/profiles/events.mjs failed:\n#{text}") unless ok
+events.write(text)
+profiles = PROFILES.map do |id, label, description|
+  engines = {}
+  results = {}
+  { 'tinyscript' => [profiler, program, events.to_s, 'tinyscript', id],
+    'quickjs-ng' => [profiler, program, events.to_s, 'quickjs', id] }.each do |engine, command|
+    out, good = capture(*command)
+    if good
+      results[engine], ms = out.lines.map(&:strip)
+      engines[engine] = { kind: 'time', value: Float(ms) }
+    else
+      fail!("#{id}: QuickJS-ng failed, so the profile is wrong:\n#{out}") if engine == 'quickjs-ng'
+      engines[engine] = { kind: 'failed', value: out.strip.lines.last.to_s.sub(/\Aprofiles: (tinyscript: )?/, '').strip }
+    end
+  end
+  out, = capture('node', 'profiles.mjs', root.join(program).to_s, events.to_s, id, chdir: peer)
+  lines = out.lines.map(&:strip)
+  if lines.size == 2 && !lines.first.start_with?('{')
+    results['quickjs-wasi'] = lines.first
+    engines['quickjs-wasi'] = { kind: 'time', value: Float(lines.last) }
+  else
+    engines['quickjs-wasi'] = { kind: 'failed', value: (JSON.parse(lines.last.to_s)['error'] rescue out.strip) }
+  end
+  values = results.values.map { |r| Float(r) }.uniq
+  fail!("#{id}: the engines returned different results: #{results}") if values.size > 1
+  puts "#{id}: #{engines.map { |engine, o| "#{engine} #{o[:kind] == 'time' ? format('%.3f ms', o[:value]) : o[:kind]}" }.join(', ')}"
+  { id: id, label: label, description: description, file: program,
+    result: values.first && format('%.17g', values.first), engines: engines }
+end
+
 commit, = capture('git', 'rev-parse', 'HEAD')
 commit = commit.strip
 commit = workspace.base if workspace && !commit.match?(/\A\h{40}\z/)
@@ -119,7 +166,8 @@ data = {
     { id: 'quickjs-ng', name: 'QuickJS-ng', version: ng_version, runs: 'native', host: compiler },
     { id: 'quickjs-wasi', name: 'quickjs-wasi', version: wasi_version, runs: 'webassembly', host: "Node.js #{node_version.strip}" }
   ],
-  outcomes: outcomes
+  outcomes: outcomes,
+  profiles: profiles
 }
 
 work = root.join(build, 'benchmark')
@@ -132,4 +180,4 @@ fail!("bench/report.xq:\n#{out}") unless ok
 out, ok = capture(sxml, 'validate', '--schema=bench/report.xsd', report.to_s)
 fail!("the report is not valid against bench/report.xsd:\n#{out}") unless ok
 FileUtils.cp(report, root.join('bench/report.xml'))
-puts "bench:report: #{workloads.size} workloads on #{data[:engines].size} engines, in bench/report.xml"
+puts "bench:report: #{workloads.size} workloads and #{profiles.size} profiles on #{data[:engines].size} engines, in bench/report.xml"

@@ -5,7 +5,8 @@
 
   - <workloads> (bench/workloads.xml): each program the benchmark runs, its
     file and what it does, in the order of the Makefile's BENCHMARKS;
-  - <report> (bench/report.xml): one run of every workload on every engine
+  - <report> (bench/report.xml): one run of every workload and every execution
+    profile (bench/profiles/README.md) on every engine
     on one machine, written by the task and checked against this schema
     before it is kept. tinyscript.tinyactors.dev draws its speed bars from it.
 -->
@@ -93,11 +94,59 @@
           <xs:complexType>
             <xs:sequence>
               <xs:element name="label" type="text"/>
-              <xs:choice maxOccurs="unbounded">
+              <xs:group ref="outcomes"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
+            <xs:attribute name="file" type="file" use="required"/>
+            <xs:attribute name="result" type="text"/>
+            <xs:assert test="(: a time has a result :) empty(time) or exists(@result)"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="profile" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>
+            An execution profile (bench/profiles/README.md): one program run as a host runs
+            it, `label` and `description` saying how; each engine's time is the median of the
+            measurements of the whole profile, its load included, in milliseconds. `result` is
+            the sum of the program's summaries, which every engine that ran it returned.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="label" type="text"/>
+              <xs:element name="description" type="text"/>
+              <xs:group ref="outcomes"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
+            <xs:attribute name="file" type="file" use="required"/>
+            <xs:attribute name="result" type="text"/>
+            <xs:assert test="(: a time has a result :) empty(time) or exists(@result)"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="date" type="xs:date" use="required"/>
+      <xs:attribute name="commit" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token"><xs:pattern value="[0-9a-f]{40}"/></xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="dirty" type="xs:boolean" default="false"/>
+      <xs:assert test="(: tinyscript first :) engine[1]/@id = 'tinyscript'"/>
+      <xs:assert test="(: profiles are unique :) count(profile) = count(distinct-values(profile/@id))"/>
+      <xs:assert test="(: one outcome per engine :) every $w in (workload, profile) satisfies
+                       count($w/*[@engine]) = count(engine) and count(distinct-values($w/*/@engine)) = count(engine)"/>
+      <xs:assert test="(: workloads are unique :) count(workload) = count(distinct-values(workload/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="outcomes">
+    <xs:annotation><xs:documentation>
+      Each engine's outcome: its time, or why it has none.
+    </xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:choice maxOccurs="unbounded">
                 <xs:element name="time">
                   <xs:annotation><xs:documentation>
-                    The median of the measurements of one warm call of
-                    main(), in milliseconds.
+                    The median of the measurements, in milliseconds: of one warm
+                    call of main() for a workload, of a whole run for a profile.
                   </xs:documentation></xs:annotation>
                   <xs:complexType>
                     <xs:attribute name="engine" type="xs:IDREF" use="required"/>
@@ -134,33 +183,14 @@
                   </xs:complexType>
                 </xs:element>
               </xs:choice>
-            </xs:sequence>
-            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
-            <xs:attribute name="file" type="file" use="required"/>
-            <xs:attribute name="result" type="text"/>
-            <xs:assert test="(: a time has a result :) empty(time) or exists(@result)"/>
-          </xs:complexType>
-        </xs:element>
-      </xs:sequence>
-      <xs:attribute name="date" type="xs:date" use="required"/>
-      <xs:attribute name="commit" use="required">
-        <xs:simpleType>
-          <xs:restriction base="xs:token"><xs:pattern value="[0-9a-f]{40}"/></xs:restriction>
-        </xs:simpleType>
-      </xs:attribute>
-      <xs:attribute name="dirty" type="xs:boolean" default="false"/>
-      <xs:assert test="(: tinyscript first :) engine[1]/@id = 'tinyscript'"/>
-      <xs:assert test="(: one outcome per engine :) every $w in workload satisfies
-                       count($w/*[@engine]) = count(engine) and count(distinct-values($w/*/@engine)) = count(engine)"/>
-      <xs:assert test="(: workloads are unique :) count(workload) = count(distinct-values(workload/@id))"/>
-    </xs:complexType>
-  </xs:element>
+    </xs:sequence>
+  </xs:group>
 
   <xs:simpleType name="text">
     <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
   </xs:simpleType>
 
   <xs:simpleType name="file">
-    <xs:restriction base="xs:token"><xs:pattern value="bench/[a-z0-9-]+\.js"/></xs:restriction>
+    <xs:restriction base="xs:token"><xs:pattern value="bench/([a-z0-9-]+/)?[a-z0-9-]+\.js"/></xs:restriction>
   </xs:simpleType>
 </xs:schema>

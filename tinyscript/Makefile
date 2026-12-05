@@ -172,6 +172,9 @@ $(BUILD)/benchmark/%.o: $(QUICKJS)/%.c | $(BUILD)/benchmark
 $(BUILD)/benchmark/engines: bench/engines.c $(BUILD)/libtinyscript.a $(QUICKJS_OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -I$(QUICKJS) $^ -lm -pthread -o $@
 
+$(BUILD)/benchmark/profiles: bench/profiles.c $(BUILD)/libtinyscript.a $(QUICKJS_OBJ)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -I$(QUICKJS) $^ -lm -pthread -o $@
+
 .PHONY: transcripts
 $(BUILD)/replay: tests/replay.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) -Itests $(CFLAGS) $(WARN) tests/replay.c tests/transcripts/replay-data.c $(BUILD)/libtinyscript.a -lm -o $@
