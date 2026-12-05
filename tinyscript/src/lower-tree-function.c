@@ -872,8 +872,9 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (!entry->captured || entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_SELF) continue;
-        if (entry->pattern || (entry->kind != TA_BIND_VAR && entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST &&
-            entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION)) return false;
+        /* A name a pattern declares too (const { f } = o): binding it writes the cell (ta_tree_initialize). */
+        if (entry->kind != TA_BIND_VAR && entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST &&
+            entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION) return false;
         uint32_t again;
         if (!ta_tree_redeclare(lowering, binding, &again)) return false;
         if (again != UINT32_MAX) continue;

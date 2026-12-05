@@ -1648,3 +1648,20 @@ for source in 'async () => super.x;' 'function f() { return () => super.x; }' 'a
     if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
 done
+# A name a function's top-level pattern declares, captured by a closure: a cell the pattern writes.
+cat > "$scratch/captured-patterns.js" <<'SOURCE'
+function checker(rules) {
+    const { limit } = rules;
+    let [first, { fee }] = rules.pairs;
+    const early = () => late;
+    let caught = "none";
+    try { early(); } catch (error) { caught = error.constructor.name; }
+    const { late } = rules;
+    function within(amount, seen = []) { return amount <= limit && seen.length === 0; }
+    const total = () => first + fee;
+    first = 10;
+    return [within(3), total(), caught, early()].join();
+}
+console.log(checker({ limit: 5, pairs: [1, { fee: 2 }], late: "ok" }));
+SOURCE
+test "$("$binary" run --script "$scratch/captured-patterns.js")" = 'true,12,ReferenceError,ok'
