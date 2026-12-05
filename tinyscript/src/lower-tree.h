@@ -230,6 +230,9 @@ bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 /* Whether the function being lowered is eval code's (ta_wrapped_function.eval); through_arrows: or an
  * arrow inside it, which has eval code's new.target. */
 bool ta_tree_eval_code(const ta_tree_lowering *lowering, bool through_arrows);
+/* Whether this in the function being lowered is bound as a non-strict function binds it: a body
+ * Function made with no "use strict" directive, or an arrow in it (d-function-this). */
+bool ta_tree_sloppy_this(const ta_tree_lowering *lowering);
 /* A function's frame is full: a LIMIT naming its locals, at the node lowered now. UINT32_MAX. */
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
 /* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */

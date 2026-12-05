@@ -450,6 +450,47 @@ bool ta_tree_eval_code(const ta_tree_lowering *lowering, bool through_arrows)
     return function != TA_RESOLVE_NONE && lowering->resolved->functions[function].start == wrapped->function_start;
 }
 
+/* Whether the directive prologue of the text from at to end holds "use strict" (11.2.1): string
+ * literals each ended by a semicolon or a line break, with spaces and comments between. */
+static bool ta_tree_strict_directive(ta_bytes text, size_t at, size_t end)
+{
+    for (;;) {
+        while (at < end) { /* Spaces, line breaks and comments. */
+            uint8_t byte = text.data[at];
+            if (byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r' || byte == ';') { ++at; continue; }
+            if (byte == '/' && at + 1 < end && text.data[at + 1] == '/') {
+                while (at < end && text.data[at] != '\n') ++at;
+                continue;
+            }
+            if (byte == '/' && at + 1 < end && text.data[at + 1] == '*') {
+                at += 2;
+                while (at + 1 < end && !(text.data[at] == '*' && text.data[at + 1] == '/')) ++at;
+                at += 2;
+                continue;
+            }
+            break;
+        }
+        if (at >= end || (text.data[at] != '"' && text.data[at] != '\'')) return false;
+        uint8_t quote = text.data[at];
+        size_t close = at + 1;
+        while (close < end && text.data[close] != quote && text.data[close] != '\\' && text.data[close] != '\n') ++close;
+        if (close >= end || text.data[close] != quote) return false; /* An escape: no "use strict" directive. */
+        if (ta_equal((ta_bytes){text.data + at + 1, close - at - 1}, ta_text("use strict"))) return true;
+        at = close + 1;
+    }
+}
+
+bool ta_tree_sloppy_this(const ta_tree_lowering *lowering)
+{
+    const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
+    if (!wrapped->body_close || wrapped->eval || lowering->place->source_index != 0) return false;
+    uint32_t function = lowering->function;
+    while (function != TA_RESOLVE_NONE && lowering->resolved->functions[function].form == TA_FORM_ARROW)
+        function = lowering->resolved->functions[function].parent;
+    if (function == TA_RESOLVE_NONE || lowering->resolved->functions[function].start != wrapped->function_start) return false;
+    return !ta_tree_strict_directive(lowering->text, wrapped->body_open + 1, wrapped->body_close);
+}
+
 bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
 {
     if (ta_tree_message(lowering, node, message)) lowering->early_status = TA_TINYSCRIPT_UNSUPPORTED;

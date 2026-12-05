@@ -15,3 +15,18 @@ const bound = Function.bind(null, "q");
 console.log(bound("return q * 2")(4));
 try { Function("return x")(); } catch (e) { console.log(e.name); }
 console.log([1, 2, 3].map(new Function("v", "return v * 10")).join());
+// this in a Function body without "use strict": the global this for undefined or null, a primitive boxed
+// (d-function-this); a function nested in it is strict, as all Tinyscript code is.
+const r = [];
+r.push(Function("return this")() === globalThis);
+r.push(Function("'use strict'; return this")() === undefined);
+r.push(Function("/* c */ \"use strict\"; return this")() === undefined);
+r.push(typeof Function("return this").call(5), Function("return this").call(5) instanceof Number);
+r.push(Function("return this").call(null) === globalThis);
+const o = {};
+r.push(Function("return this").call(o) === o);
+r.push(Function("return (() => this)()")() === globalThis);
+r.push(Function("return function () { return this; }")()() === undefined);
+r.push(Function("'x'; 'use strict'; return this")() === undefined);
+r.push(Function("'use\\x20strict'; return this")() === globalThis);
+console.log(r.join());

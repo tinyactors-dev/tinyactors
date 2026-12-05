@@ -22,3 +22,4 @@ inject2 SyntaxError
 8
 ReferenceError
 10,20,30
+true,true,true,object,true,true,true,true,true,true,true

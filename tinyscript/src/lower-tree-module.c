@@ -289,8 +289,29 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_p
  * which is not lowered yet. */
 uint32_t ta_tree_this_value(ta_tree_lowering *lowering, uint32_t site)
 {
-    if (lowering->function != TA_RESOLVE_NONE) return ta_tree_class_this(lowering); /* A function's (lower-tree-class.c). */
     ta_ir *ir = &lowering->ir;
+    if (lowering->function != TA_RESOLVE_NONE) {
+        uint32_t value = ta_tree_class_this(lowering); /* A function's (lower-tree-class.c). */
+        if (value == 0 || !ta_tree_sloppy_this(lowering)) return value;
+        /* A Function body without "use strict" binds this as a non-strict function does (10.2.1.2
+         * OrdinaryCallBindThis, d-function-this): undefined or null is the global this, a primitive boxed. */
+        uint32_t kept = ta_tree_take_temporary(lowering, TA_DYNAMIC);
+        if (kept == UINT32_MAX) return 0;
+        uint8_t type = ir->nodes[value].type;
+        bool scalar = type == TA_NUMBER || type == TA_STRING || type == TA_BOOLEAN || type == TA_DYNAMIC || type == TA_NULL;
+        if (!scalar && (value = ta_ir_box(ir, value, site)) == 0) return 0;
+        uint32_t keep = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept, .variable = TA_DYNAMIC, .value = value});
+        uint32_t global = ta_ir_box(ir, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT,
+            .type = TA_RECORD, .site = site}), site);
+        uint32_t boxed = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_BOX, .type = TA_DYNAMIC,
+            .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC}),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_BOX_TO_OBJECT, .type = TA_BOOLEAN})}, 2}});
+        uint32_t chosen = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site,
+            .condition = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = kept, .site = site}),
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&global, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&boxed, 1}})});
+        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){keep, chosen}, 2}});
+    }
     if (!ta_tree_script_source(lowering))
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = site});
