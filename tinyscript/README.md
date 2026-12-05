@@ -478,6 +478,7 @@ the plan, so update both in one commit):
 | p0-test262 | done (af41fc2b) | test262 in strict mode, per feature |
 | p0-bench | todo | One instruction gate over every workload |
 | p0-memory | done (8b6964b0) | Bytes per session beside QuickJS |
+| p0-split-builtins | todo | Each built-in in files of its own |
 | p1-sessions-spike | done (9f3bdc94) | What a session needs, measured before the heap is frozen |
 | p1-split | done (6f740f40) | The compiler and interpreter in reviewable modules |
 | p1-heap-api | done (21be0935) | A frozen internal heap and object interface |
