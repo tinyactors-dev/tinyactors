@@ -51,6 +51,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     }
     if (id == TA_NATIVE_PROTO_FUNCTION_BIND) return ta_make_bound(state, receiver, args);
     if (id == TA_NATIVE_GLOBAL_FUNCTION) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (ta_source_constructor(ta_pack_value(TA_NATIVE, id))) return ta_refuse_source_constructor(state);
     if (id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) {
         if (!ta_callable(receiver)) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));

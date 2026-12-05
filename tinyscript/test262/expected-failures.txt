@@ -888,9 +888,6 @@ built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-cl
 # built-ins/AsyncFunction: 8 failing (runtime-error 8); most often unsupported runtime operation
 built-ins/AsyncFunction/AsyncFunction-construct.js
 built-ins/AsyncFunction/AsyncFunction-is-subclass.js
-built-ins/AsyncFunction/AsyncFunction-name.js
-built-ins/AsyncFunction/AsyncFunctionPrototype-prototype.js
-built-ins/AsyncFunction/AsyncFunctionPrototype-to-string.js
 built-ins/AsyncFunction/instance-construct-throws.js
 built-ins/AsyncFunction/is-a-constructor.js
 built-ins/AsyncFunction/proto-from-ctor-realm.js
@@ -908,10 +905,8 @@ built-ins/AsyncGeneratorFunction/invoked-as-function-multiple-arguments.js
 built-ins/AsyncGeneratorFunction/invoked-as-function-no-arguments.js
 built-ins/AsyncGeneratorFunction/invoked-as-function-single-argument.js
 built-ins/AsyncGeneratorFunction/is-a-constructor.js
-built-ins/AsyncGeneratorFunction/name.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
-built-ins/AsyncGeneratorFunction/prototype/constructor.js
 
 # built-ins/AsyncIteratorPrototype: 9 failing (wrong-output 4, runtime-error 5); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a CatchError to be thrown asynchronously but the function threw synchronously
 built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/invokes-return.js
@@ -2120,10 +2115,8 @@ built-ins/GeneratorFunction/invoked-as-function-multiple-arguments.js
 built-ins/GeneratorFunction/invoked-as-function-no-arguments.js
 built-ins/GeneratorFunction/invoked-as-function-single-argument.js
 built-ins/GeneratorFunction/is-a-constructor.js
-built-ins/GeneratorFunction/name.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
-built-ins/GeneratorFunction/prototype/constructor.js
 
 # built-ins/Iterator: 598 failing (unsupported 6, runtime-error 592); most often uncaught exception: TypeError: Value is not callable
 built-ins/Iterator/concat/arguments-checked-in-order.js
@@ -16455,9 +16448,6 @@ language/statementList/fn-block-with-labels.js
 
 # language/statements: 629 failing (5 run now: runtime-error 5; 624 not run); most often unsupported runtime operation: Proxy
 language/statements/async-function/cptn-decl.js
-language/statements/async-function/escaped-async.js
-language/statements/async-function/syntax-declaration-no-line-terminator.js
-language/statements/async-generator/yield-star-async-from-sync-iterator-inaccessible.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-null.js
 language/statements/await-using/gets-initializer-Symbol.dispose-after-Symbol.asyncDispose-is-undefined.js
 language/statements/await-using/gets-initializer-does-not-read-Symbol.dispose-if-Symbol.asyncDispose-exists.js

@@ -51,6 +51,9 @@ enum {
     TA_TEXTDECODER = 259, /* methods (builtin-encoding.c). */
     TA_ARRAYBUFFER = 260, /* Method owner of ArrayBuffer.prototype's methods (builtin-typedarray.c). */
     TA_DATAVIEW = 261, /* Method owner of DataView.prototype's methods (builtin-typedarray.c). */
+    TA_ASYNCFUNCTION = 262, /* Owners of %AsyncFunction%, %GeneratorFunction% and */
+    TA_GENERATORFUNCTION = 263, /* %AsyncGeneratorFunction% themselves (builtin-function.c): */
+    TA_ASYNCGENERATORFUNCTION = 264, /* each is its prototype's constructor, never a global. */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */

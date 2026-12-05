@@ -1146,6 +1146,8 @@ static inline bool ta_throw_pending(ta_tinyscript_executor *state, ta_binary64 v
 /* Ends the invocation as unsupported, with `reason` (a static string) as the outcome's message
  * (d-unsupported-reason). Out of line and cold: only refusals call it. */
 bool ta_unsupported(ta_tinyscript_executor *state, const char *reason);
+bool ta_source_constructor(ta_binary64 value);
+bool ta_refuse_source_constructor(ta_tinyscript_executor *state);
 /* A failed ta_own_source_for: a module namespace object refused by the path's name (namespace.c). */
 bool ta_own_source_refused(ta_tinyscript_executor *state, ta_binary64 receiver, const char *path);
 bool ta_module_namespace_integrity(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t method);

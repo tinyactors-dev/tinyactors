@@ -1228,7 +1228,7 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
 static bool ta_from_makes_array(ta_binary64 constructor)
 {
     uint8_t kind = ta_tag_kind(constructor.bits);
-    return !(kind == TA_FUNCTION || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
+    return !(kind == TA_FUNCTION || ta_source_constructor(constructor) || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
         (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible));
 }
 

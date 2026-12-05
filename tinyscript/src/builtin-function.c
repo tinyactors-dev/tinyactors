@@ -199,6 +199,9 @@ static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_bi
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_hidden_field(state, base, (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    ta_key back = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    back.read_only = true;
+    if (!ta_hidden_field(state, base, (ta_property_entry){.key = back, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GENERATOR_FUNCTION)})) return false;
     *prototype = ta_pack_value(TA_RECORD, base->identity);
     ta_record *generator_record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(generator)));
     field = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
@@ -212,7 +215,7 @@ static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_bi
 }
 
 /* %AsyncFunction.prototype% (27.7.3), the [[Prototype]] of every async function: over
- * Function.prototype, with its @@toStringTag "AsyncFunction". The function registry keeps it
+ * Function.prototype, with its constructor %AsyncFunction% and its @@toStringTag "AsyncFunction". The function registry keeps it
  * under index 2, which names no function. */
 static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary64 *prototype)
 {
@@ -227,6 +230,9 @@ static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_hidden_field(state, base, (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    ta_key back = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    back.read_only = true;
+    if (!ta_hidden_field(state, base, (ta_property_entry){.key = back, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ASYNC_FUNCTION)})) return false;
     *prototype = ta_pack_value(TA_RECORD, base->identity);
     registry = ta_get_function_registry(state);
     if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
@@ -280,6 +286,9 @@ static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state,
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_hidden_field(state, base, (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    ta_key back = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    back.read_only = true;
+    if (!ta_hidden_field(state, base, (ta_property_entry){.key = back, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ASYNC_GENERATOR_FUNCTION)})) return false;
     *prototype = ta_pack_value(TA_RECORD, base->identity);
     ta_record *generator_record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(generator)));
     field = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
@@ -290,6 +299,28 @@ static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state,
     if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return true;
+}
+
+/* Whether a value is %AsyncFunction%, %GeneratorFunction% or %AsyncGeneratorFunction%: constructors
+ * that compile source text, which no call or construct reaches yet (ta_refuse_source_constructor). */
+bool ta_source_constructor(ta_binary64 value)
+{
+    uint32_t id = (uint32_t)value.bits;
+    return ta_tag_kind(value.bits) == TA_NATIVE && id >= TA_NATIVE_ASYNC_FUNCTION && id <= TA_NATIVE_ASYNC_GENERATOR_FUNCTION;
+}
+
+bool ta_refuse_source_constructor(ta_tinyscript_executor *state)
+{
+    return ta_unsupported(state, "compiling source text through AsyncFunction, GeneratorFunction or AsyncGeneratorFunction, "
+                                 "which waits for the Function constructor");
+}
+
+/* The prototype one of those three constructors holds. */
+static bool ta_function_kind_prototype(ta_tinyscript_executor *state, unsigned native, ta_binary64 *prototype)
+{
+    if (native == TA_NATIVE_ASYNC_FUNCTION) return ta_async_function_prototype(state, prototype);
+    if (native == TA_NATIVE_GENERATOR_FUNCTION) return ta_generator_function_prototype(state, prototype);
+    return ta_async_generator_function_prototype(state, prototype);
 }
 
 /* Ordinary closures have no spare cell. Only a source method containing a
@@ -529,12 +560,21 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
     if (native >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     unsigned slot = ta_constructor_slots[native];
     if (!slot) {
+        ta_binary64 made = ta_pack_value(TA_VOID, 0);
+        if (ta_source_constructor(*receiver) && !ta_function_kind_prototype(state, native, &made)) return false;
         ta_record *registry = ta_get_function_registry(state);
         if (!registry || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
         ta_record *r = ta_new_record_at(state, ta_pop(state));
-        r->prototype = ta_function_proto_ref();
+        /* %AsyncFunction%, %GeneratorFunction% and %AsyncGeneratorFunction% inherit from Function
+         * itself and hold their prototype, fixed (27.7.2, 27.3.2, 27.4.2). */
+        r->prototype = ta_tag_kind(made.bits) == TA_RECORD ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION) : ta_function_proto_ref();
         ta_binary64 name = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native);
         if (!ta_function_header(state, r, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_methods[native].arity), .name = name})) return false;
+        ta_key fixed = ta_fixed_key(TA_FIELD_PROTOTYPE);
+        fixed.read_only = fixed.permanent = true;
+        if (ta_tag_kind(made.bits) == TA_RECORD && !ta_hidden_field(state, r, (ta_property_entry){.key = fixed, .value = made})) return false;
+        registry = ta_get_function_registry(state);
+        if (!registry) return false;
         *receiver = ta_record_ref(r);
         return ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(-(double)native), .value = receiver->bits}, ta_heap_arena(state)) ||
             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -561,6 +601,7 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
 {
     const ta_bound_function *bound;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
+    if (ta_source_constructor(callee)) return true;
     if (ta_proxy_object(state, callee)) return ta_unsupported(state, "constructing a Proxy (the construct trap is not built yet)");
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
         ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
@@ -697,6 +738,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
         return ta_construct_collection(state, id, first) && (!alternate || ta_box_collection(state, method, prototype));
     }
+    if (ta_source_constructor(method)) return ta_refuse_source_constructor(state);
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

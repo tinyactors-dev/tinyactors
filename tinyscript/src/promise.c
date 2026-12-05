@@ -137,7 +137,7 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
     const ta_bound_function *bound;
     while ((bound = ta_bound_at(state, value)) != NULL) value = bound->target;
     if (ta_tag_kind(value.bits) == TA_NATIVE)
-        return (uint32_t)value.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)value.bits]].constructible;
+        return ta_source_constructor(value) || ((uint32_t)value.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)value.bits]].constructible);
     if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
     return ta_function_info(state, value).callable_kind >= TA_JS_CONSTRUCTOR;
 }
