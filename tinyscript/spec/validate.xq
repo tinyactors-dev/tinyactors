@@ -4,6 +4,132 @@ declare function local:missing-include($module) {
   return $includes[not(. = $needs) and not(. = 'tinyparse.h' and $module/@uses = 'tinyparse')]
 };
 
+(: The type an element of an IR tree leaves (a type name, 'never', or '' when a parameter gives
+   it): its own, its kind's, a local's, an intrinsic's result, its opcode's, or its if's. :)
+declare function local:ir-type($element as element(), $container as element(), $root) as xs:string {
+  let $ir := $root/ir
+  let $kind := $ir/node[@name = local-name($element)]
+  let $fragment := $ir/fragment[@name = local-name($element)]
+  let $local := string($element/@local)
+  let $parameters := tokenize(string($container/self::driver/@parameters), ' ')
+  let $local-type :=
+    if ($local = '') then ''
+    else if ($container/local[@name = $local]) then string($container/local[@name = $local]/@type)
+    else if (matches($local, '^[0-9]+$') and exists($parameters)) then
+      (if (starts-with($parameters[1], '$')) then 'dynamic' else string($parameters[xs:integer($local) + 1]))
+    else ''
+  let $opcode := string($element/@opcode)
+  return
+    if ($element/self::box) then 'dynamic'
+    else if ($fragment) then string(($element/@type, $fragment/@result[. != 'given'])[1])
+    else if (empty($kind)) then ''
+    else if ($element/@type) then (if (starts-with($element/@type, '$')) then '' else string($element/@type))
+    else if (not($kind/@result = ('given', 'parent', 'variable'))) then string($kind/@result)
+    else if ($kind/@result = 'variable') then string(($element/@variable, $local-type)[1])
+    else if ($kind/@result = 'parent') then
+      (if ($element/parent::*) then local:ir-type($element/parent::*, $container, $root) else '')
+    else if ($element/self::local_get) then $local-type
+    else if ($element/self::call_intrinsic) then
+      let $result := $root/wasm-signatures/signature[@name = $root/wasm-intrinsics/intrinsic[@name = $element/@intrinsic]/@type]/@result
+      return map { 'i32': 'boolean', 'i64': 'dynamic', 'f64': 'number', 'void': 'void' }(string($result))
+    else if ($kind/@default = 'operand' and $opcode != '') then
+      let $operation := substring-after($opcode, '.')
+      return if (tokenize($operation, '_')[1] = ('eq', 'ne', 'lt', 'gt', 'le', 'ge', 'eqz')) then 'boolean'
+        else map { 'i32': 'boolean', 'i64': 'dynamic', 'f32': 'f32', 'f64': 'number' }(substring-before($opcode, '.'))
+    else string($kind/@default)
+};
+
+(: A type name's WebAssembly type: i32, i64, f64, void, never, or '' when unknown. :)
+declare function local:ir-wasm($type as xs:string, $root) as xs:string {
+  if ($type = ('never', 'void', '')) then $type else string(($root/export-abi/type[@name = $type]/@wasm, '')[1])
+};
+
+(: A body's statements: its element children, those of a when, unless or repeat in their place. :)
+declare function local:ir-statements($element as element()) as element()* {
+  for $child in $element/*[not(self::about or self::parameter or self::local)]
+  return if ($child/self::when or $child/self::unless or $child/self::repeat) then local:ir-statements($child) else $child
+};
+
+(: What is wrong with a tree of a fragment or a driver: elements that are no node kind, fragment or
+   construct; attributes a kind does not take, or a value of the wrong form; a node kind's
+   children, or a fragment's arguments, not matching it; a local, a label or a flag that is not
+   declared; a body whose statements leave a value, or whose last one leaves another type than
+   the body's; a branch's value of another type than its label's. :)
+declare function local:ir-tree-errors($container as element(), $root) as element()* {
+  let $ir := $root/ir
+  let $kinds := $ir/node
+  let $kind-names := $kinds/@name ! string(.)
+  let $fragments := $ir/fragment
+  let $types := $root/export-abi/type/@name ! string(.)
+  let $valued := $ir/representation[@name != 'handle']/@name ! string(.)
+  let $simple := $root/instructions/instruction[@operand = 'none']/@name ! string(.)
+  let $literal := '^(-?[0-9]+|TA_[A-Z0-9_]+)$'
+  let $parameters := $container/parameter
+  let $locals := $container/local/@name ! string(.)
+  let $tree := $container/*[not(self::about or self::parameter or self::local)]/descendant-or-self::*
+  let $labelled := $tree[@label][local-name() = ('block', 'loop', 'if')]
+  return (
+    $tree[not(local-name() = ($kind-names, $fragments/@name, 'use', 'repeat', 'box', 'when', 'unless', 'local_run'))],
+    $tree/self::use[*], $tree/self::box[count(*) ne 1], $tree/self::repeat[not(*)], $tree/self::local_run[*],
+    $tree[self::when or self::unless][not(@parameter = $parameters[@kind = 'flag']/@name)],
+    $tree/self::local_run[not(@type = ($valued, $types)) or not(matches(@first, $literal) or starts-with(@first, '$'))],
+    $tree[@local][not(starts-with(@local, '$') or matches(@local, '^[0-9]+$') or @local = $locals)],
+    $labelled[@label = (($labelled except .)/@label)],
+    $tree[self::br or self::br_if][not(@label = ancestor::*/@label)],
+    for $element in $tree[local-name() = $fragments/@name]
+    let $fragment := $fragments[@name = local-name($element)]
+    let $named := $fragment/parameter[@kind != 'node']/@name ! string(.)
+    where exists($element/@*[not(local-name() = ($named, 'type'))])
+       or not(every $name in $named satisfies exists($element/@*[local-name() = $name]))
+       or count($element/*) ne count($fragment/parameter[@kind = 'node'])
+       or exists(for $p in $fragment/parameter[@kind = 'flag'] return $element/@*[local-name() = $p/@name][not(. = ('true', 'false') or starts-with(., '$'))])
+    return $element,
+    for $element in $tree[local-name() = $kind-names]
+    let $kind := $kinds[@name = local-name($element)]
+    let $allowed := (tokenize(string($kind/@operands), ' '), 'type',
+      if ($kind/@name = 'i64_const') then ('tag', 'payload') else (),
+      if ($kind/@name = ('block', 'loop', 'if')) then 'label' else ())
+    (: An unless is the alternative of the when before it: its children are not counted again. :)
+    let $count := count(local:ir-statements($element)) - count($element/unless ! local:ir-statements(.))
+    let $named := $kind/child[not(@list = 'true')]
+    where exists($element/@*[not(local-name() = $allowed)])
+       or exists($element/@*[not(starts-with(., '$')) and not(
+            if (local-name() = 'opcode') then . = $simple
+            else if (local-name() = 'intrinsic') then . = $root/wasm-intrinsics/intrinsic/@name
+            else if (local-name() = ('type', 'tag', 'variable')) then . = ($valued, $types)
+            else if (local-name() = 'local') then matches(., $literal) or . = $locals
+            else if (local-name() = 'label') then true()
+            else matches(., $literal))])
+       or ($kind/@result = 'given' and local:ir-type($element, $container, $root) = '' and not($element/@type))
+       or ($kind/@name = ('local_set', 'local_tee') and not($element/@variable) and local:ir-type($element, $container, $root) = '')
+       or $count lt count($named[not(@optional = 'true')])
+       or ($count gt count($named) and not($kind/child[@list = 'true']))
+    return $element,
+    (: The stack: a body's statements leave nothing, its last its type; a branch carries its label's. :)
+    for $body in ($container/self::driver, $tree[local-name() = $kinds[child/@expects = 'body']/@name])
+    let $type := if ($body/self::driver) then string($body/@result) else local:ir-type($body, $container, $root)
+    let $statements := local:ir-statements($body)
+    let $last := $statements[last()]
+    let $want := local:ir-wasm($type, $root)
+    let $have := local:ir-wasm(local:ir-type($last, $container, $root), $root)
+    where exists($statements[. except $last][not(local:ir-wasm(local:ir-type(., $container, $root), $root) = ('void', 'never', ''))])
+       or ($want != '' and $have != '' and $have != 'never' and $have != $want)
+       or (empty($statements) and $want != 'void' and $want != '')
+    return $body,
+    for $if in $tree/self::if
+    let $want := local:ir-wasm(local:ir-type($if, $container, $root), $root)
+    where local:ir-wasm(local:ir-type($if/*[1], $container, $root), $root) = ('i64', 'f64', 'void')
+       or ($want != 'void' and $want != '' and not($if/else))
+    return $if,
+    for $branch in $tree/self::br[*]
+    let $target := $branch/ancestor::*[@label = $branch/@label][1]
+    let $want := if ($target/self::loop) then 'void' else local:ir-wasm(local:ir-type($target, $container, $root), $root)
+    let $have := local:ir-wasm(local:ir-type($branch/*, $container, $root), $root)
+    where $want != '' and $have != '' and $have != 'never' and $have != $want
+    return $branch
+  )
+};
+
 (: The intermediate representation's declarations (d-ir-generated): every name spelled once, every
    operand, representation, child kind and instruction a node kind names declared, its steps
    matching its children, and every fragment's tree made of declared kinds and parameters. :)
@@ -22,7 +148,7 @@ declare function local:ir-errors($root) as xs:string* {
   let $names := ($representations/@name, $operands/@name, $kinds/@name, $ir/fragment/@name) ! string(.)
   let $literal := '^(-?[0-9]+|TA_[A-Z0-9_]+)$'
   return (
-    (for $name in distinct-values($names) where count($names[. = $name]) gt 1 or $name = ('box', 'use', 'repeat')
+    (for $name in distinct-values($names) where count($names[. = $name]) gt 1 or $name = ('box', 'use', 'repeat', 'when', 'unless', 'local_run')
      return 'An IR name is spelled twice or reserved: ' || $name),
     (for $r in $representations[@name != 'handle']
      where not($root/export-abi/type[@name = $r/@name]/@wasm = $r/@wasm)
@@ -55,39 +181,32 @@ declare function local:ir-errors($root) as xs:string* {
         or ($open and not($open << $close))
         or exists($open/preceding-sibling::children)
      return 'An IR node kind''s steps do not match its children: ' || $kind/@name),
-    (for $fragment in $ir/fragment
-     let $parameters := $fragment/parameter
-     let $tree := $fragment/*[not(self::about or self::parameter)]/descendant-or-self::*
-     let $references := $tree/@*[starts-with(., '$')] ! substring(., 2)
-     where not(every $p in $parameters/@kind satisfies $p = ('node', 'type', 'i32', 'local', 'count'))
+    (for $container in ($ir/fragment, $ir/driver)
+     let $what := if ($container/self::driver) then 'driver' else 'fragment'
+     let $parameters := $container/parameter
+     let $tree := $container/*[not(self::about or self::parameter or self::local)]/descendant-or-self::*
+     let $references := ($tree/@*, $container/self::driver/@parameters)[starts-with(., '$')] ! substring(., 2)
+     where not(every $p in $parameters/@kind satisfies $p = ('node', 'type', 'i32', 'local', 'count', 'index', 'flag'))
+        or ($container/self::driver and $parameters/@kind = 'node')
         or count($parameters) ne count(distinct-values($parameters/@name))
         or not(every $r in $references satisfies $r = $parameters/@name)
         or not(every $u in $tree/self::use/@parameter satisfies $u = $parameters[@kind = 'node']/@name)
-        or not(every $c in $tree/self::repeat/@count satisfies
+        or not(every $c in ($tree/self::repeat/@count, $tree/self::local_run/@count) satisfies
                (matches($c, '^[0-9]+$') or substring($c, 2) = $parameters[@kind = 'count']/@name))
-     return 'An IR fragment uses an undeclared parameter: ' || $fragment/@name),
-    (for $fragment in $ir/fragment
-     let $tree := $fragment/*[not(self::about or self::parameter)]/descendant-or-self::*
-     let $bad := (
-       $tree[not(local-name() = ($kind-names, 'use', 'repeat', 'box'))],
-       $tree/self::use[*], $tree/self::box[count(*) ne 1], $tree/self::repeat[not(*)],
-       for $element in $tree[local-name() = $kind-names]
-       let $kind := $kinds[@name = local-name($element)]
-       let $allowed := (tokenize(string($kind/@operands), ' '), 'type', if ($kind/@name = 'i64_const') then ('tag', 'payload') else ())
-       let $count := count($element/*)
-       let $named := $kind/child[not(@list = 'true')]
-       where exists($element/@*[not(local-name() = $allowed)])
-          or exists($element/@*[not(starts-with(., '$')) and not(
-               if (local-name() = 'opcode') then . = $simple
-               else if (local-name() = 'intrinsic') then . = $root/wasm-intrinsics/intrinsic/@name
-               else if (local-name() = ('type', 'tag')) then . = ($valued, $types)
-               else matches(., $literal))])
-          or ($kind/@result = 'given' and not($kind/@default) and not($element/@type))
-          or $count lt count($named[not(@optional = 'true')])
-          or ($count gt count($named) and not($kind/child[@list = 'true']))
-       return $element)
+     return 'An IR ' || $what || ' uses an undeclared parameter: ' || $container/@name),
+    (for $driver in $ir/driver
+     let $types := tokenize(string($driver/@parameters), ' ')
+     let $locals := $driver/local/@name ! string(.)
+     where count($ir/driver[@name = $driver/@name]) gt 1
+        or not($driver/@result = ($valued, 'void', $root/export-abi/type/@name))
+        or not((count($types) = 1 and starts-with($types, '$')) or (exists($types) and (every $t in $types satisfies $t = ($valued, $root/export-abi/type/@name))))
+        or not(every $l in $driver/local/@type satisfies $l = ($valued, $root/export-abi/type/@name))
+        or count($locals) ne count(distinct-values($locals))
+     return 'An IR driver''s signature or locals are not declared types: ' || $driver/@name),
+    (for $container in ($ir/fragment, $ir/driver)
+     let $bad := local:ir-tree-errors($container, $root)
      where exists($bad)
-     return 'An IR fragment''s tree does not match its node kinds: ' || $fragment/@name || ' (' || local-name($bad[1]) || ')')
+     return 'An IR ' || (if ($container/self::driver) then 'driver''s' else 'fragment''s') || ' tree does not match its node kinds: ' || $container/@name || ' (' || local-name($bad[1]) || ')')
   )
 };
 
