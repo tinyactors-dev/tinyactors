@@ -165,7 +165,7 @@ console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) =&gt; 
     <description>A backtrack stack grows from the executor's allocator: a quantified alternation over 20,000 iterations.</description>
     <file name="backtrack.js">console.log(/^(?:ab|a)+$/.test("ab".repeat(20000)), "x".repeat(20000).replace(/(x|y)+/, "z"), /^\p{RGI_Emoji}+$/v.test("👍🏽".repeat(3000)));</file>
     <command args="run backtrack.js"><stdout>true z true</stdout></command>
-  </case>
+  </case><case id="long-join"><description>The CLI's program heap grows from its allocator, and a long join copies each unit once per level: strings of hundreds of kilobytes beside each other, and joins of 300,000 parts, as Node gives them.</description><file name="long-join.js">const parts = Array(300000).fill("ab"); console.log("ab".repeat(100000).length, "x".repeat(200000).length, parts.join("").length, parts.join(", ").length, new Float64Array(100000).fill(1.5).join().length);</file><command args="run long-join.js"><stdout>200000 200000 600000 1199998 399999</stdout></command></case>
   <case id="proxy-rest">
     <description>An object spread or rest of a Proxy is refused, not trapped: its ownKeys and getOwnPropertyDescriptor traps are guest calls.</description>
     <file name="proxy-rest.js">const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);</file>
