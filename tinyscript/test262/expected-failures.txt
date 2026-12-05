@@ -189,7 +189,7 @@ built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 420 failing (9 run now: runtime-error 9; 411 not run); most often unsupported runtime operation: BigInt64Array
+# built-ins/Array: 419 failing (30 run now: runtime-error 30; 389 not run); most often unsupported runtime operation
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -330,23 +330,22 @@ built-ins/Array/prototype/concat/Array.prototype.concat_large-typed-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_small-typed-array.js
-built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-function.js
 built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws.js
 built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
-built-ins/Array/prototype/concat/create-ctor-non-object.js
 built-ins/Array/prototype/concat/create-ctor-poisoned.js
 built-ins/Array/prototype/concat/create-proto-from-ctor-realm-array.js
 built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/concat/create-proxy.js
 built-ins/Array/prototype/concat/create-revoked-proxy.js
 built-ins/Array/prototype/concat/create-species-abrupt.js
-built-ins/Array/prototype/concat/create-species-non-ctor.js
 built-ins/Array/prototype/concat/create-species-non-extensible-spreadable.js
 built-ins/Array/prototype/concat/create-species-non-extensible.js
 built-ins/Array/prototype/concat/create-species-poisoned.js
 built-ins/Array/prototype/concat/create-species-with-non-configurable-property-spreadable.js
 built-ins/Array/prototype/concat/create-species-with-non-configurable-property.js
+built-ins/Array/prototype/concat/create-species-with-non-writable-property-spreadable.js
+built-ins/Array/prototype/concat/create-species-with-non-writable-property.js
 built-ins/Array/prototype/concat/create-species.js
 built-ins/Array/prototype/concat/is-concat-spreadable-get-err.js
 built-ins/Array/prototype/concat/is-concat-spreadable-get-order.js
