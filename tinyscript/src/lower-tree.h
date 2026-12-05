@@ -128,9 +128,10 @@ struct ta_tree_lowering {
     uint32_t function; /* The resolve pass's entry of the function being lowered. */
     /* Eval code's completion value (ta_tree_eval_code): the local each expression statement writes,
      * which the statements that start one again set to undefined, and the body returns. Inside a
-     * finally (finally_depth) nothing is written: a finally that completes normally keeps the value. */
+     * finally it is the finally's own local (ta_tree_finally_enter): a finally that completes
+     * normally keeps the try's value. */
     bool completes;
-    uint32_t completion, finally_depth;
+    uint32_t completion;
     ta_bytes text; /* The source's text. */
     const ta_tree_case *const *cases; /* By symbol. */
     ta_ir ir;

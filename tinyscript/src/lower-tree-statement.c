@@ -378,7 +378,21 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
     /* A for-of's own break closes its iterator: it leaves through the for-of's cleanup too. */
     uint32_t floor = !continues && ta_tree_cleanup(lowering, target) ? target - 1 : target;
     frame->visit = TA_TREE_NONE;
-    return ta_tree_push(lowering, ta_tree_jump(lowering, &(ta_tree_exit){.floor = floor, .label = label}));
+    uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = floor, .label = label});
+    /* Out of a finally, eval code's completion value is the finally's own (undefined when it gave
+     * none): the try's is UpdateEmpty of the finally's break or continue with undefined (14.15.3),
+     * which no statement between it and its target replaces. It goes to the completion local of the
+     * target's level, the one outside the outermost finally it leaves. */
+    uint32_t outside = UINT32_MAX;
+    for (uint32_t at = lowering->frame_count; lowering->completes && at-- > target + 1;)
+        if (lowering->frames[at].symbol == TA_GRAMMAR_finally_clause) outside = lowering->frames[at].state[0];
+    if (outside != UINT32_MAX && jump) {
+        ta_ir *ir = &lowering->ir;
+        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC});
+        jump = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[jump].type, .body = {(uint32_t[]){
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = outside, .variable = TA_DYNAMIC, .value = value}), jump}, 2}});
+    }
+    return ta_tree_push(lowering, jump);
 }
 
 /* ---- Blocks, declarations and simple statements. */
@@ -462,7 +476,7 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
         uint32_t value = values.nodes[i];
         uint8_t type = ir->nodes[value].type;
         /* Eval code keeps the statement's value: its completion value (ta_tree_completion_write). */
-        if (i + 1 == values.count && lowering->completes && !lowering->finally_depth) {
+        if (i + 1 == values.count && lowering->completes) {
             uint32_t write = ta_tree_completion_write(lowering, value);
             if (write == 0) return false;
             ta_ir_attach(ir, sequence, write);
@@ -1114,12 +1128,35 @@ static bool ta_tree_try(ta_tree_lowering *lowering, ta_tree_frame *frame)
 }
 
 /* finally: its block, walked alone. */
+/* In eval code the finally's statements give a completion value of their own, which is the try's only
+ * when a break or continue leaves the finally (14.15.3); state[0] keeps the completion local outside,
+ * state[1] is the finally's, undefined (empty) as it starts. */
 static bool ta_tree_finally_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    (void)lowering;
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_body;
+    if (!lowering->completes) return true;
+    uint32_t local = ta_tree_take_temporary(lowering, TA_DYNAMIC);
+    if (local == UINT32_MAX) return false;
+    frame->state[0] = lowering->completion;
+    frame->state[1] = local;
+    lowering->completion = local;
     return true;
+}
+
+static bool ta_tree_finally(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (values.count != 1) return false;
+    uint32_t body = values.nodes[0];
+    if (lowering->completes) {
+        ta_ir *ir = &lowering->ir;
+        uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        body = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[body].type, .body = {(uint32_t[]){
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = frame->state[1], .variable = TA_DYNAMIC, .value = undefined}), body}, 2}});
+        lowering->completion = frame->state[0];
+    }
+    return ta_tree_push(lowering, body);
 }
 
 /* ---- for-of and for-in. The head's for_in_of lowers its right-hand side first, then leaves two
@@ -2025,7 +2062,7 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_switch_default, TA_TREE_WALKED, NULL, ta_tree_switch_case},
     {TA_GRAMMAR_try_statement, TA_TREE_WALKED, ta_tree_try_enter, ta_tree_try},
     {TA_GRAMMAR_catch_clause, TA_TREE_WALKED, ta_tree_catch_enter, ta_tree_block},
-    {TA_GRAMMAR_finally_clause, TA_TREE_WALKED, ta_tree_finally_enter, NULL},
+    {TA_GRAMMAR_finally_clause, TA_TREE_WALKED, ta_tree_finally_enter, ta_tree_finally},
     {TA_GRAMMAR_semi, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_return, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_let, TA_TREE_WALKED, NULL, NULL},

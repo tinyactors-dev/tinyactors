@@ -128,7 +128,16 @@ export function main() { return eval("1 + 1"); }
 if (false) eval("2");
     </file>
     <command args="run direct-eval.js"><stdout>2</stdout></command>
-  </case>
+  </case><case id="eval-completion-values"><description>Eval code's value is its completion value: an assignment or update statement gives its value, a loop the last value its body gave, and a break or continue out of a finally the finally's own value (undefined when it gave none), as Node gives them.</description><file name="completion.js">const lines = [{ price: 15 }, { price: 20 }];
+console.log(eval("var total = 0; for (const line of lines) total += line.price"));
+console.log(eval("var count = 0; for (const key in lines[0]) count++"), eval("var paid = 0; while (paid &lt; 2) paid = paid + 1"));
+console.log(eval("for (var i = 0; i &lt; 2; ++i) { if (i) { try {} finally { break; } } 'skipped'; }"));
+console.log(eval("do { 'charged'; try { 'pending' } finally { 'refunded'; break; } } while (false)"));
+console.log(eval("try { 'captured' } finally { 'logged' }"));</file><command args="run --script completion.js"><stdout>35
+0 2
+undefined
+refunded
+captured</stdout></command></case>
   <case id="escaped-names">
     <description>tests/escaped-names.js prints what it should.</description>
     <command args="run tests/escaped-names.js"><stdout>

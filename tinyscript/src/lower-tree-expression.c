@@ -652,10 +652,12 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
     return kind != TA_BIND_CONST && kind != TA_BIND_IMPORT && kind != TA_BIND_SELF;
 }
 
-/* Whether the value of the node being left is dropped: an expression statement's whole expression. */
+/* Whether the value of the node being left is dropped: an expression statement's whole expression,
+ * unless it is eval code's completion value (ta_tree_completion_write). */
 static bool ta_tree_discarded(const ta_tree_lowering *lowering)
 {
-    return lowering->frame_count > 1 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_expression_statement;
+    return lowering->frame_count > 1 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_expression_statement &&
+        !lowering->completes;
 }
 
 /* A write of value to the local: its value kept, or dropped when the expression's is. A value of

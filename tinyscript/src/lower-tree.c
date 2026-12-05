@@ -633,12 +633,6 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count++];
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
         .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
-    if (symbol == TA_GRAMMAR_finally_clause) ++lowering->finally_depth;
-    /* A break or continue out of a finally gives eval code's completion value a rule of its own
-     * (14.15.3: the finally's completion, undefined): not followed yet. */
-    if (lowering->completes && lowering->finally_depth &&
-        (symbol == TA_GRAMMAR_break_statement || symbol == TA_GRAMMAR_continue_statement))
-        return ta_tree_unsupported(lowering, node, "break or continue inside a finally of eval code");
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
 }
 
@@ -683,7 +677,6 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
 {
     ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
     const ta_tree_case *entry = lowering->cases[frame->symbol];
-    if (frame->symbol == TA_GRAMMAR_finally_clause && lowering->finally_depth) --lowering->finally_depth;
     if (entry->leave == NULL) {
         if (ta_tree_block_scope(frame->symbol)) ta_tree_release_scope(lowering, frame);
         return true;
@@ -694,7 +687,7 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
     uint32_t made = lowering->value_count - children;
     for (uint32_t i = 0; i < made; ++i) lowering->values[frame->values + i] = lowering->values[children + i];
     lowering->value_count = frame->values + made;
-    if (lowering->completes && !lowering->finally_depth && made == 1 && ta_tree_completion_reset(frame->symbol)) {
+    if (lowering->completes && made == 1 && ta_tree_completion_reset(frame->symbol)) {
         ta_ir *ir = &lowering->ir;
         uint32_t statement = lowering->values[frame->values];
         uint32_t reset = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
@@ -864,7 +857,6 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (lowering->function == TA_RESOLVE_NONE) return 0;
     /* Eval code's completion value: a local of its own, never a temporary another statement reuses. */
     lowering->completes = ta_tree_eval_code(lowering, false);
-    lowering->finally_depth = 0;
     if (lowering->completes) {
         if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         lowering->completion = function->parameter_count + function->local_count;

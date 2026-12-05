@@ -4509,9 +4509,7 @@ language/comments/single-line-html-close-without-lt.js
 # language/destructuring: 1 failing (runtime-error 1); most often unsupported runtime operation: BigInt64Array
 language/destructuring/binding/typedarray-backed-by-resizable-buffer.js
 
-# language/eval-code: 27 failing (runtime-error 27); most often unsupported runtime operation: the source uses what compiling at run time does not support
-language/eval-code/direct/cptn-nrml-expr-obj.js
-language/eval-code/direct/cptn-nrml-expr-prim.js
+# language/eval-code: 23 failing (runtime-error 23); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
 language/eval-code/direct/new.target-arrow.js
@@ -4522,8 +4520,6 @@ language/eval-code/direct/switch-case-decl-onlystrict.js
 language/eval-code/direct/switch-dflt-decl-eval-source-is-strict-onlystrict.js
 language/eval-code/direct/switch-dflt-decl-onlystrict.js
 language/eval-code/indirect/always-non-strict.js
-language/eval-code/indirect/cptn-nrml-expr-obj.js
-language/eval-code/indirect/cptn-nrml-expr-prim.js
 language/eval-code/indirect/non-definable-global-function.js
 language/eval-code/indirect/non-definable-global-generator.js
 language/eval-code/indirect/non-definable-global-var.js
@@ -4538,7 +4534,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 163 failing (wrong-output 1, unsupported 92, runtime-error 70); most often test: outside the supported profile: import() of a specifier other than a string literal is not supported
+# language/expressions: 166 failing (0 run now: none; 166 not run)
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/async-arrow-function/prototype.js
@@ -4839,7 +4835,7 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 164 failing (unsupported 38, runtime-error 126); most often uncaught exception: SyntaxError: invalid source compiled at run time
+# language/statements: 150 failing (unsupported 38, runtime-error 112); most often test: outside the supported profile: a using declaration outside a block
 language/statements/await-using/initializer-Symbol.asyncDispose-called-at-end-of-forstatement.js
 language/statements/await-using/initializer-Symbol.asyncDispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
 language/statements/await-using/initializer-Symbol.dispose-called-at-end-of-forstatement.js
@@ -4918,16 +4914,9 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-
 language/statements/class/subclass/derived-class-return-override-catch-super-arrow.js
 language/statements/class/subclass/derived-class-return-override-catch-super.js
 language/statements/class/subclass/derived-class-return-override-catch.js
-language/statements/do-while/S12.6.1_A3.js
-language/statements/do-while/S12.6.1_A5.js
 language/statements/do-while/S12.6.1_A7.js
-language/statements/do-while/S12.6.1_A8.js
 language/statements/do-while/tco-body.js
 language/statements/expression/S12.4_A1.js
-language/statements/for-in/S12.6.4_A3.1.js
-language/statements/for-in/S12.6.4_A3.js
-language/statements/for-in/S12.6.4_A4.1.js
-language/statements/for-in/S12.6.4_A4.js
 language/statements/for-in/resizable-buffer.js
 language/statements/for-in/scope-body-lex-open.js
 language/statements/for-in/scope-head-lex-close.js
@@ -4968,11 +4957,6 @@ language/statements/switch/scope-lex-generator.js
 language/statements/switch/tco-case-body-dflt.js
 language/statements/switch/tco-case-body.js
 language/statements/switch/tco-dftl-body.js
-language/statements/try/completion-values.js
-language/statements/try/cptn-catch-finally-empty-break.js
-language/statements/try/cptn-catch-finally-empty-continue.js
-language/statements/try/cptn-finally-empty-break.js
-language/statements/try/cptn-finally-empty-continue.js
 language/statements/try/scope-catch-block-lex-open.js
 language/statements/try/tco-catch-finally.js
 language/statements/try/tco-catch.js
@@ -4998,9 +4982,7 @@ language/statements/variable/12.2.1-21-s.js
 language/statements/variable/12.2.1-5-s.js
 language/statements/variable/12.2.1-6-s.js
 language/statements/variable/12.2.1-9-s.js
-language/statements/while/S12.6.2_A5.js
 language/statements/while/S12.6.2_A7.js
-language/statements/while/S12.6.2_A8.js
 language/statements/while/tco-body.js
 language/statements/with/12.10.1-11gs.js
 language/statements/with/strict-script.js
