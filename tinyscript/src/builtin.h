@@ -95,7 +95,7 @@ enum ta_regexp_string { TA_REGEXP_STRING_GLOBAL = 1, TA_REGEXP_STRING_UNICODE = 
 
 enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };
 
-/* Shared layouts contain only immutable image-backed string keys. The
+/* Shared layouts contain only immutable image-backed string keys and private names. The
  * object's own values and its prototype remain independent of the layout. */
 typedef struct {
     uint32_t identity, parent, count, bucket_next;

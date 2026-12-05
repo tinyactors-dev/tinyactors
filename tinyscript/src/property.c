@@ -531,7 +531,11 @@ static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write wri
     if (define && record->nonextensible)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a non-extensible object");
     ta_record *writable = ta_writable_record(state, record);
-    if (!writable || !ta_record_store(writable, element, &state->hot.managed, define)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* A new field or brand extends the record's layout, as a data property does. */
+    if (define && !element->key.read_only) {
+        if (!ta_put_data_field(state, writable, element)) return false;
+    } else if (!ta_record_store(writable, element, &state->hot.managed, define)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_invalidate_fields(state);
     return true;
 }

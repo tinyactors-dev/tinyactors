@@ -1324,10 +1324,17 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF: case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
         case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
             /* RequireInternalSlot comes first: the guest body then walks the receiver's own entries,
-             * a subclass instance's through the collection it boxes. */
+             * a subclass instance's through the collection it boxes. forEach passes its callback the
+             * instance itself, so it takes the pair [collection, instance]. */
             call->list = ta_collection_value(state, receiver);
             if (ta_tag_kind(call->list.bits) != ta_native_methods[call->id].owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
+            if (call->list.bits == receiver.bits ||
+                (call->id != TA_NATIVE_PROTO_MAP_FOREACH && call->id != TA_NATIVE_PROTO_SET_FOREACH))
+                return true;
+            if (!ta_array_from_arguments(state, (ta_native_arguments){(ta_binary64[]){call->list, receiver}, 2}, false))
+                return false;
+            call->list = ta_pop_slot(state);
             return true;
         case TA_NATIVE_STATIC_MATH_SUMPRECISE: /* The guest body walks the iterable; Math is no receiver. */
             call->list = first;

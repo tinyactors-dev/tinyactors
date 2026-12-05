@@ -123,7 +123,8 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
     if (!state->layouts_indexed) ta_index_layouts(state);
     for (uint32_t id = state->layout_buckets[bucket]; id;) {
         const ta_record_shape *existing = state->hot.objects[-(ptrdiff_t)id].value.shape;
-        if (existing->parent == prefix && existing->keys[position].value == key->value) return existing;
+        if (existing->parent == prefix && existing->keys[position].value == key->value && existing->keys[position].type == key->type)
+            return existing;
         id = existing->bucket_next;
     }
     size_t bytes = sizeof(ta_record_shape) + (position + 1) * sizeof(ta_key);
@@ -250,10 +251,13 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_arena *arena, boo
     return true;
 }
 
-static bool ta_image_field(const ta_key *key)
+/* A key a layout holds: an image-backed string of a plain data property, or a class's private
+ * field or brand, a private symbol no reflection lists, so its place among the keys is no order. */
+static bool ta_layout_field(const ta_key *key)
 {
-    return key->type == TA_STRING && key->value >= 0 && !key->hidden && !key->host_owned &&
-        !key->immutable_binding && !key->read_only && !key->permanent;
+    if (key->type == TA_STRING)
+        return key->value >= 0 && !key->hidden && !key->host_owned && !key->immutable_binding && !key->read_only && !key->permanent;
+    return key->type == TA_SYMBOL && key->private_name && !key->read_only && !key->permanent;
 }
 
 /* Inline records already have room for two properties. Learn a shared
@@ -266,13 +270,13 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
     }
     const ta_record_shape *shape = NULL;
-    if (ta_image_field(&pair->key) && !state->hot.importing_data) {
+    if (ta_layout_field(&pair->key) && !state->hot.importing_data) {
         if (record->field_count == TA_RECORD_SHAPED) {
             shape = record->compact.shape;
             uint32_t i = ta_shape_find(shape, &pair->key);
             if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
         } else if (record->field_count == TA_INLINE_FIELDS &&
-                   ta_image_field(&record->fields[0].key) && ta_image_field(&record->fields[1].key) &&
+                   ta_layout_field(&record->fields[0].key) && ta_layout_field(&record->fields[1].key) &&
                    !ta_own_key(record, &pair->key)) {
             shape = ta_extend_shape(state, NULL, &record->fields[0].key);
             if (shape) shape = ta_extend_shape(state, shape, &record->fields[1].key);
