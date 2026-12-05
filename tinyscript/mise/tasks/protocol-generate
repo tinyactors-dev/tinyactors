@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Write the host protocol's generated tables (src/host-protocol.inc, protocol/host-protocol-states.inc, protocol/generated.mjs) from spec/host-protocol-v2.xml"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Tinyscript.make('protocol-generate')

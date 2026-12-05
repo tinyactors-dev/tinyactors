@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   Normative target specification for tinyscript's redesigned host protocol
   (working draft v2; reversioned to version 1 upon landing packet
   p2-host-protocol, before fetch is added).
@@ -13,8 +12,7 @@
 
   Validated against spec/host-protocol.xsd; validated by mise run protocol
   and rendered onto /docs/protocol/ by website/sites/tinyscript/render/site.xsl.
--->
-<host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="2" status="target" encoding="CBOR">
+--><host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="2" status="target" encoding="CBOR">
   <overview>
     <summary>Positional CBOR host protocol with API-level versioning, one-way notifications, pipelined async requests, binary Uint8Array payloads and branded DOMException errors. Built in packet p2-host-protocol before fetch lands, then reversioned to version 1.</summary>
     <p>Every frame starts with a pure frame-kind tag: 0 sync request, 1 async request, 2 value reply, 3 thrown reply, or 4 notification. Protocol version is queried once via ta_tinyscript_host_protocol_version() and is never placed in slot 0.</p>
@@ -109,54 +107,54 @@
   <frames>
     <summary>Five positional CBOR array frames share a single slot-0 frame-kind tag space (0..4). Protocol version is negotiated once through the C/WASM API, never placed in slot 0.</summary>
 
-    <frame id="request" direction="engine-to-host" tag="0" arity="4">
+    <frame id="request" direction="engine-to-host" tag="0" arity="4" example="840001646563686f8101">
       <name>Sync request frame</name>
       <syntax>[0, requestId, method, arguments]</syntax>
       <description>Emitted when a call stops with TA_TINYSCRIPT_EFFECT for a blocking synchronous operation (clock.now, random.next, or tinyscript:host request()). Both wire slot 1 and outcome.request carry requestId. The VM stays parked until the host answers requestId with frame kind 2 (value reply) or 3 (thrown reply).</description>
-      <field index="0" name="kind" type="unsigned 0">Frame kind 0: blocking synchronous request.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Positive 64-bit unsigned integer monotonically incrementing per invocation across sync and async requests (notifications do not consume an id).</field>
-      <field index="2" name="method" type="UTF-8 text">Non-empty operation name.</field>
-      <field index="3" name="arguments" type="array">Definite CBOR array of positional arguments.</field>
+      <field index="0" name="kind" type="unsigned 0" cbor="unsigned" equals="0">Frame kind 0: blocking synchronous request.</field>
+      <field index="1" name="requestId" type="unsigned >= 1" cbor="unsigned" min="1">Positive 64-bit unsigned integer monotonically incrementing per invocation across sync and async requests (notifications do not consume an id).</field>
+      <field index="2" name="method" type="UTF-8 text" cbor="text" non-empty="true">Non-empty operation name.</field>
+      <field index="3" name="arguments" type="array" cbor="array">Definite CBOR array of positional arguments.</field>
     </frame>
 
-    <frame id="async-request" direction="engine-to-host" tag="1" arity="4">
+    <frame id="async-request" direction="engine-to-host" tag="1" arity="4" example="840101646563686f8101">
       <name>Async pipelined request frame</name>
       <syntax>[1, requestId, method, arguments]</syntax>
       <description>Emitted by tinyscript:host requestAsync(method, args) with status TA_TINYSCRIPT_NOTIFY (or non-blocking emit). The engine immediately allocates and returns a pending Promise rooted in pending_requests, sets outcome.request = requestId, and resumes execution on the next ta_tinyscript_run without waiting for a reply. Multiple async requests may be in flight concurrently and settled in any order via ta_tinyscript_reply between calls (or while parked) using frame kind 2 (fulfill) or 3 (reject).</description>
-      <field index="0" name="kind" type="unsigned 1">Frame kind 1: non-blocking pipelined async request.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Positive 64-bit unsigned integer identifying the pending Promise in the invocation's pending_requests table.</field>
-      <field index="2" name="method" type="UTF-8 text">Non-empty embedder-defined operation name (built-in sync methods clock.now and random.next are refused on kind 1).</field>
-      <field index="3" name="arguments" type="array">Definite CBOR array of positional arguments.</field>
+      <field index="0" name="kind" type="unsigned 1" cbor="unsigned" equals="1">Frame kind 1: non-blocking pipelined async request.</field>
+      <field index="1" name="requestId" type="unsigned >= 1" cbor="unsigned" min="1">Positive 64-bit unsigned integer identifying the pending Promise in the invocation's pending_requests table.</field>
+      <field index="2" name="method" type="UTF-8 text" cbor="text" non-empty="true">Non-empty embedder-defined operation name (built-in sync methods clock.now and random.next are refused on kind 1).</field>
+      <field index="3" name="arguments" type="array" cbor="array">Definite CBOR array of positional arguments.</field>
     </frame>
 
-    <frame id="reply" direction="host-to-engine" tag="2" arity="3">
+    <frame id="reply" direction="host-to-engine" tag="2" arity="3" example="83020101">
       <name>Value reply frame</name>
       <syntax>[2, requestId, result]</syntax>
       <description>Delivered via ta_tinyscript_reply to resume a parked blocking sync request (returning result) or settle an in-flight async request (fulfilling its Promise and enqueuing reaction jobs for ta_tinyscript_run_jobs). Invalid, stale, duplicate or malformed replies return INVALID without mutating state.</description>
-      <field index="0" name="kind" type="unsigned 2">Frame kind 2: normal value reply (return or Promise fulfillment).</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Must match either the currently parked sync requestId or an in-flight async requestId.</field>
-      <field index="2" name="result" type="CBOR value">Return or fulfillment value matching the method's contract.</field>
+      <field index="0" name="kind" type="unsigned 2" cbor="unsigned" equals="2">Frame kind 2: normal value reply (return or Promise fulfillment).</field>
+      <field index="1" name="requestId" type="unsigned >= 1" cbor="unsigned" min="1">Must match either the currently parked sync requestId or an in-flight async requestId.</field>
+      <field index="2" name="result" type="CBOR value" cbor="any">Return or fulfillment value matching the method's contract.</field>
     </frame>
 
-    <frame id="thrown-reply" direction="host-to-engine" tag="3" arity="3">
+    <frame id="thrown-reply" direction="host-to-engine" tag="3" arity="3" example="83030164626f6f6d">
       <name>Thrown / rejected reply frame</name>
       <syntax>[3, requestId, error]</syntax>
       <description>Valid for tinyscript:host sync request() (throws error synchronously at the call site) and requestAsync() (rejects the pending Promise with error). Refused with INVALID on built-in scalar methods (clock.now, random.next).</description>
-      <field index="0" name="kind" type="unsigned 3">Frame kind 3: thrown or rejected error reply.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Must match the pending sync or in-flight async requestId.</field>
-      <field index="2" name="error" type="CBOR value">Error map (reconstructed into an Error subclass or branded DOMException) or arbitrary CBOR value.</field>
+      <field index="0" name="kind" type="unsigned 3" cbor="unsigned" equals="3">Frame kind 3: thrown or rejected error reply.</field>
+      <field index="1" name="requestId" type="unsigned >= 1" cbor="unsigned" min="1">Must match the pending sync or in-flight async requestId.</field>
+      <field index="2" name="error" type="CBOR value" cbor="any">Error map (reconstructed into an Error subclass or branded DOMException) or arbitrary CBOR value.</field>
     </frame>
 
-    <frame id="notification" direction="engine-to-host" tag="4" arity="3">
+    <frame id="notification" direction="engine-to-host" tag="4" arity="3" example="83046c74696d65722e63616e63656c8107">
       <name>One-way notification frame</name>
       <syntax>[4, method, arguments]</syntax>
       <description>Emitted with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0 for fire-and-forget host actions (console.write, timer.cancel, request.cancel, tinyscript:host notify()). Carries no requestId and expects no reply: the host reads or copies outcome.message and resumes immediately with ta_tinyscript_run. Calling ta_tinyscript_reply during TA_TINYSCRIPT_NOTIFY returns INVALID.</description>
-      <field index="0" name="kind" type="unsigned 4">Frame kind 4: one-way notification (no reply expected).</field>
-      <field index="1" name="method" type="UTF-8 text">Non-empty notification method name.</field>
-      <field index="2" name="arguments" type="array">Definite CBOR array of positional arguments.</field>
+      <field index="0" name="kind" type="unsigned 4" cbor="unsigned" equals="4">Frame kind 4: one-way notification (no reply expected).</field>
+      <field index="1" name="method" type="UTF-8 text" cbor="text" non-empty="true">Non-empty notification method name.</field>
+      <field index="2" name="arguments" type="array" cbor="array">Definite CBOR array of positional arguments.</field>
     </frame>
 
-    <versioning api="ta_tinyscript_host_protocol_version()" reversion-to="1">Hosts query ta_tinyscript_host_protocol_version() once at startup to verify wire compatibility. During p2-host-protocol this draft is tracked as v2 alongside v1. Once p2-host-protocol lands, the spec reversions to version 1 as the sole public protocol.</versioning>
+    <versioning api="ta_tinyscript_host_protocol_version()" reversion-to="1" select="ta_tinyscript_realm_request.host_protocol" newest="2">A host asks for a version per realm, in ta_tinyscript_realm_request.host_protocol when it opens the realm: 0 or 1 is version 1, the format every host spoke before version 2 and still the default, unchanged; 2 is this version; any other value makes ta_tinyscript_open_realm answer INVALID. ta_tinyscript_host_protocol_version() returns the newest version the engine speaks (2), so a host checks once at startup that the engine speaks the version it asks for. The version holds for the realm's life, its built-in effects included, and is kept while the realm is parked. Version 1 stays the default until every host in the repository speaks version 2; then this draft is renumbered version 1, the sole public protocol, and the field's only accepted values become 0 and 1.</versioning>
 
     <error-mapping>
       <summary>When a thrown/rejected reply carries a CBOR map, the engine reconstructs either the named ECMAScript Error subclass, a branded WebIDL DOMException (for DOMException and WebIDL exception names such as AbortError and TimeoutError), or an ordinary Error. Non-map values are thrown or rejected verbatim.</summary>
@@ -180,7 +178,7 @@
   <methods>
     <summary>Two built-in sync requests (clock.now, random.next), one built-in one-way notification (console.write), and three tinyscript:host primitives (request, requestAsync, notify) cover all host interaction cleanly without overloading frame tags.</summary>
 
-    <method name="console.write" kind="built-in" mode="notification" thrown-reply="false">
+    <method name="console.write" kind="built-in" mode="notification" thrown-reply="false" wire="console.write" frame="notification" arguments-min="1" arguments-max="1">
       <arguments>[number | bigint | bytes]</arguments>
       <result>none (one-way notification)</result>
       <constraints>Emitted as frame kind 4 ([4, "console.write", [value]]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0. Expects no reply; calling ta_tinyscript_reply returns INVALID. The guest call evaluates to undefined immediately upon resuming via ta_tinyscript_run.</constraints>
@@ -188,7 +186,7 @@
       <description>Emitted by console.log, console.warn and console.error. Eliminates the pointless v1 [1, id, null] round-trip on every log line.</description>
     </method>
 
-    <method name="clock.now" kind="built-in" mode="request" thrown-reply="false">
+    <method name="clock.now" kind="built-in" mode="request" thrown-reply="false" wire="clock.now" frame="request" arguments-min="0" arguments-max="0">
       <arguments>[]</arguments>
       <result>number (integral epoch milliseconds)</result>
       <constraints>Emitted as frame kind 0 ([0, requestId, "clock.now", []]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestId. Reply must be [2, requestId, ms] where ms is an integral Number in [-8640000000000000, 8640000000000000]. Fractional, out-of-range, non-numeric, legacy v1 [1, ...] or thrown [3, ...] replies return INVALID.</constraints>
@@ -196,7 +194,7 @@
       <description>Emitted by Date.now(), new Date() and Date() with no arguments. Must be synchronous because JavaScript returns the timestamp immediately.</description>
     </method>
 
-    <method name="random.next" kind="built-in" mode="request" thrown-reply="false">
+    <method name="random.next" kind="built-in" mode="request" thrown-reply="false" wire="random.next" frame="request" arguments-min="0" arguments-max="0">
       <arguments>[]</arguments>
       <result>number in [0, 1)</result>
       <constraints>Emitted as frame kind 0 ([0, requestId, "random.next", []]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestId. Reply must be [2, requestId, n] with 0 &lt;= n &lt; 1 (finite; -0 normalized to +0). Values &gt;= 1, negative, NaN, legacy v1 [1, ...] or thrown [3, ...] replies return INVALID.</constraints>
@@ -204,7 +202,7 @@
       <description>Emitted by Math.random().</description>
     </method>
 
-    <method name="tinyscript:host request(method, args)" kind="custom" mode="request" thrown-reply="true">
+    <method name="tinyscript:host request(method, args)" kind="custom" mode="request" thrown-reply="true" frame="request">
       <arguments>[...structured CBOR values including Uint8Array]</arguments>
       <result>any structured CBOR value, or thrown Error/DOMException</result>
       <constraints>method must be a non-empty string and args an Array; otherwise throws a guest TypeError before emission. Emitted as frame kind 0 with status TA_TINYSCRIPT_EFFECT and outcome.request = requestId. Accepts [2, requestId, value] or [3, requestId, error].</constraints>
@@ -212,7 +210,7 @@
       <description>Synchronous blocking embedder capability channel for APIs whose JavaScript contract is synchronous (fs.readFileSync, crypto.getRandomValues, synchronous host lookups).</description>
     </method>
 
-    <method name="tinyscript:host requestAsync(method, args)" kind="custom" mode="async-request" thrown-reply="true">
+    <method name="tinyscript:host requestAsync(method, args)" kind="custom" mode="async-request" thrown-reply="true" frame="async-request">
       <arguments>[...structured CBOR values including Uint8Array]</arguments>
       <result>Promise settled by later [2, id, value] or [3, id, error]</result>
       <constraints>method must be a non-empty string and args an Array; otherwise throws a guest TypeError before emission. Allocates a pending Promise rooted in pending_requests, emits frame kind 1 ([1, requestId, method, args]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = requestId, and returns the Promise to guest code when ta_tinyscript_run resumes. Replies may arrive in any order via ta_tinyscript_reply between calls (or while parked on another request), enqueuing Promise reaction jobs drained by ta_tinyscript_run_jobs.</constraints>
@@ -220,7 +218,7 @@
       <description>Pipelined non-blocking embedder capability channel enabling Promise.all([fetch(a), fetch(b)]), Promise.race([fetch(u), timeout(ms)]), concurrent setTimeout timers and AbortController cancellation.</description>
     </method>
 
-    <method name="tinyscript:host notify(method, args)" kind="custom" mode="notification" thrown-reply="false">
+    <method name="tinyscript:host notify(method, args)" kind="custom" mode="notification" thrown-reply="false" frame="notification">
       <arguments>[...structured CBOR values including Uint8Array]</arguments>
       <result>undefined (one-way notification)</result>
       <constraints>method must be a non-empty string and args an Array; otherwise throws a guest TypeError before emission. Emitted as frame kind 4 ([4, method, args]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0. Expects no reply; returns undefined immediately when ta_tinyscript_run resumes.</constraints>
@@ -324,7 +322,7 @@
       <on-limit>Returns TA_TINYSCRIPT_LIMIT without mutating state (writes output.length where applicable); retry with a larger buffer.</on-limit>
     </buffer>
 
-    <invariant id="borrowed-view" name="Borrowed outcome.message lifetime (strict invalidation on collect)">outcome.message is valid ONLY until ta_tinyscript_reply, the next ta_tinyscript_run, or the next call into the executor, ta_tinyscript_collect included. ta_tinyscript_collect explicitly clears state->effect.message so a subsequent run never returns a dangling pointer into compacted or freed heap memory. Hosts must read or copy outcome.message before collecting or running another realm on the same executor.</invariant>
+    <invariant id="borrowed-view" name="Borrowed outcome.message lifetime (strict invalidation on collect)">outcome.message is valid ONLY until ta_tinyscript_reply, the next ta_tinyscript_run, or the next call into the executor, ta_tinyscript_collect included. ta_tinyscript_collect explicitly clears state-&gt;effect.message so a subsequent run never returns a dangling pointer into compacted or freed heap memory. Hosts must read or copy outcome.message before collecting or running another realm on the same executor.</invariant>
     <invariant id="no-aliasing" name="Strict buffer disjointness">ta_tinyscript_set_host_buffers and ta_tinyscript_collect validate address ranges and reject overlapping buffers with TA_TINYSCRIPT_INVALID before writing a byte.</invariant>
     <invariant id="atomic-import" name="Atomic CBOR import rollback">If ta_tinyscript_reply or ta_tinyscript_write_cbor_slot fails with INVALID, UNSUPPORTED or LIMIT mid-decode, all partial heap allocations and free-list entries unwind atomically; the pending request or existing slot value stays intact.</invariant>
     <invariant id="at-rest-buffers" name="Host buffers do not defeat rest packing">Configuring host_packet and host_scratch must not prevent an idle realm (zero frames, zero queued jobs, zero pending_requests) from taking the compact ta_at_rest / ta_session_kept park path.</invariant>
@@ -334,66 +332,108 @@
   <states>
     <summary>Each invocation moves through an explicit status state machine. TA_TINYSCRIPT_EFFECT parks until the matching blocking requestId is replied to; TA_TINYSCRIPT_NOTIFY pauses for one-way notifications and pipelined async emissions and resumes directly on the next ta_tinyscript_run.</summary>
 
-    <status name="OK" c-name="TA_TINYSCRIPT_OK" kind="running">
+    <status name="OK" c-name="TA_TINYSCRIPT_OK" kind="running" value="0">
       <meaning>Call accepted or operation succeeded; invocation is ready to run.</meaning>
       <host-action>Drive execution with ta_tinyscript_run(inv, fuel, &amp;outcome).</host-action>
     </status>
-    <status name="YIELD" c-name="TA_TINYSCRIPT_YIELD" kind="parked">
+    <status name="YIELD" c-name="TA_TINYSCRIPT_YIELD" kind="parked" value="5">
       <meaning>Instruction fuel exhausted mid-execution.</meaning>
       <host-action>Call ta_tinyscript_run again with more fuel, or start a new call to abandon the stopped run.</host-action>
     </status>
-    <status name="EFFECT" c-name="TA_TINYSCRIPT_EFFECT" kind="parked">
+    <status name="EFFECT" c-name="TA_TINYSCRIPT_EFFECT" kind="parked" value="6">
       <meaning>Parked on a blocking synchronous host request (frame kind 0). outcome.request holds requestId and outcome.message borrows the CBOR frame.</meaning>
       <host-action>Copy/decode outcome.message, perform the sync operation, deliver [2, id, result] or [3, id, error] via ta_tinyscript_reply, then call ta_tinyscript_run.</host-action>
     </status>
-    <status name="NOTIFY" c-name="TA_TINYSCRIPT_NOTIFY" kind="parked">
+    <status name="NOTIFY" c-name="TA_TINYSCRIPT_NOTIFY" kind="parked" value="10">
       <meaning>Paused to hand out a one-way notification (frame kind 4, outcome.request = 0) or a non-blocking pipelined async request (frame kind 1, outcome.request = requestId). The guest call's return value (undefined or pending Promise) is already on the VM stack.</meaning>
       <host-action>Read/copy outcome.message, enqueue any async work (do NOT call ta_tinyscript_reply to unpark), and call ta_tinyscript_run immediately to continue execution.</host-action>
     </status>
-    <status name="SUSPENDED" c-name="TA_TINYSCRIPT_SUSPENDED" kind="parked">
+    <status name="SUSPENDED" c-name="TA_TINYSCRIPT_SUSPENDED" kind="parked" value="8">
       <meaning>Exported generator paused at a yield expression.</meaning>
       <host-action>Resume with ta_tinyscript_resume (NEXT, RETURN or THROW) matching outcome.request.</host-action>
     </status>
-    <status name="DONE" c-name="TA_TINYSCRIPT_DONE" kind="terminal">
+    <status name="DONE" c-name="TA_TINYSCRIPT_DONE" kind="terminal" value="7">
       <meaning>Entry call completed normally; result available via outcome.number or ta_tinyscript_read_result. Async requests may still be in flight in pending_requests.</meaning>
       <host-action>Read result; deliver any settling async replies via ta_tinyscript_reply and drain reactions via ta_tinyscript_run_jobs; call ta_tinyscript_end_job when the turn ends.</host-action>
     </status>
-    <status name="THROWN" c-name="TA_TINYSCRIPT_THROWN" kind="terminal">
+    <status name="THROWN" c-name="TA_TINYSCRIPT_THROWN" kind="terminal" value="9">
       <meaning>Uncaught guest exception ended the call.</meaning>
       <host-action>Inspect via ta_tinyscript_read_exception or ta_tinyscript_read_result, then end job or start next call.</host-action>
     </status>
-    <status name="TRAP" c-name="TA_TINYSCRIPT_TRAP" kind="error">
+    <status name="TRAP" c-name="TA_TINYSCRIPT_TRAP" kind="error" value="4">
       <meaning>Unrecoverable VM trap or failed module start.</meaning>
       <host-action>Close the realm; do not continue executing.</host-action>
     </status>
-    <status name="LIMIT" c-name="TA_TINYSCRIPT_LIMIT" kind="error">
+    <status name="LIMIT" c-name="TA_TINYSCRIPT_LIMIT" kind="error" value="3">
       <meaning>Resource ceiling hit (workspace, heap, host buffer, stack depth or request id overflow).</meaning>
       <host-action>Retry with larger scratch/output buffer where documented, collect heap, or abort.</host-action>
     </status>
-    <status name="UNSUPPORTED" c-name="TA_TINYSCRIPT_UNSUPPORTED" kind="error">
+    <status name="UNSUPPORTED" c-name="TA_TINYSCRIPT_UNSUPPORTED" kind="error" value="2">
       <meaning>Feature or value outside the supported profile; outcome.message borrows UTF-8 reason text.</meaning>
       <host-action>Report outcome.message to caller.</host-action>
     </status>
-    <status name="INVALID" c-name="TA_TINYSCRIPT_INVALID" kind="error">
+    <status name="INVALID" c-name="TA_TINYSCRIPT_INVALID" kind="error" value="1">
       <meaning>Caller API contract violation (malformed/stale reply, overlapping buffers, wrong state).</meaning>
       <host-action>Fix caller input; the invocation's pending state is unchanged.</host-action>
     </status>
 
     <transitions>
-      <transition from="OK" call="ta_tinyscript_run" to="DONE">Export finishes within fuel budget without uncaught throws or blocking effects.</transition>
-      <transition from="OK" call="ta_tinyscript_run" to="YIELD">Fuel reaches zero before completion.</transition>
-      <transition from="OK" call="ta_tinyscript_run" to="EFFECT">Guest invokes blocking clock.now, random.next or tinyscript:host request().</transition>
-      <transition from="OK" call="ta_tinyscript_run" to="NOTIFY">Guest invokes one-way console.write, tinyscript:host notify() or pipelined requestAsync().</transition>
-      <transition from="OK" call="ta_tinyscript_run" to="THROWN">Guest throws an uncaught exception (or catches none from a thrown host reply).</transition>
-      <transition from="NOTIFY" call="ta_tinyscript_run" to="YIELD">Clears outcome.message and immediately resumes execution without requiring a reply.</transition>
-      <transition from="NOTIFY" call="ta_tinyscript_reply" to="INVALID">Notifications do not accept replies; status stays NOTIFY.</transition>
-      <transition from="EFFECT" call="ta_tinyscript_reply" to="YIELD">Valid matching [2, id, result] or [3, id, error] reply accepted; ready to resume on next run.</transition>
-      <transition from="EFFECT" call="ta_tinyscript_reply" to="INVALID">Malformed, stale, wrong-kind or out-of-range reply rejected; stays parked in EFFECT.</transition>
-      <transition from="EFFECT" call="ta_tinyscript_run" to="EFFECT">Zero instructions executed; returns parked status (message empty if collected meanwhile).</transition>
-      <transition from="DONE" call="ta_tinyscript_reply" to="DONE">Valid [2, id, result] or [3, id, error] for an in-flight async requestId settles its Promise and queues reaction jobs for ta_tinyscript_run_jobs.</transition>
-      <transition from="YIELD" call="ta_tinyscript_run" to="DONE">Resumes from saved frame and finishes.</transition>
-      <transition from="SUSPENDED" call="ta_tinyscript_resume" to="YIELD">Accepts NEXT, RETURN or THROW value and prepares resume.</transition>
-    </transitions>
+        <transition from="OK" call="ta_tinyscript_run" returns="DONE" to="DONE">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="YIELD" to="YIELD">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="EFFECT" to="EFFECT">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="NOTIFY" to="NOTIFY">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="SUSPENDED" to="SUSPENDED">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="THROWN" to="THROWN">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="TRAP" to="TRAP">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="LIMIT" to="LIMIT">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="OK" call="ta_tinyscript_run" returns="UNSUPPORTED" to="UNSUPPORTED">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="DONE" to="DONE">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="YIELD" to="YIELD">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="EFFECT" to="EFFECT">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="NOTIFY" to="NOTIFY">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="SUSPENDED" to="SUSPENDED">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="THROWN" to="THROWN">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="TRAP" to="TRAP">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="LIMIT" to="LIMIT">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="YIELD" call="ta_tinyscript_run" returns="UNSUPPORTED" to="UNSUPPORTED">Runs until the call stops: it finishes, runs out of fuel, parks on a request, pauses on a notification, suspends, throws or fails.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="DONE" to="DONE">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="YIELD" to="YIELD">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="EFFECT" to="EFFECT">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="NOTIFY" to="NOTIFY">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="SUSPENDED" to="SUSPENDED">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="THROWN" to="THROWN">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="TRAP" to="TRAP">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="LIMIT" to="LIMIT">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_run" returns="UNSUPPORTED" to="UNSUPPORTED">Resumes past the notification or async emission, whose result the guest already holds, and runs until the call stops.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_run" returns="EFFECT" to="EFFECT">Zero instructions executed; the parked request stays, its message empty if a collection ran meanwhile.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_reply" returns="OK" to="YIELD" case="sync-reply">A well-formed [2, id, result] or [3, id, error] for the parked requestId resumes the request; the next run continues.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_reply" returns="OK" to="EFFECT" case="async-reply">A well-formed reply for an in-flight async requestId settles its promise while the sync request stays parked.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_reply" returns="INVALID" to="EFFECT" case="refused">A malformed, stale, duplicate, wrong-kind or out-of-range reply is refused before the heap is touched; the state and every pending request are unchanged.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_reply" returns="LIMIT" to="EFFECT" case="refused">The reply's value did not fit the realm's heap or the host scratch buffer; its partial allocations unwind and the state is unchanged.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_reply" returns="INVALID" to="NOTIFY" case="refused">Notifications and async emissions accept no reply while the realm is paused on them; the state is unchanged.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_reply" returns="LIMIT" to="NOTIFY" case="refused">The reply's value did not fit the realm's heap or the host scratch buffer; its partial allocations unwind and the state is unchanged.</transition>
+        <transition from="YIELD" call="ta_tinyscript_reply" returns="INVALID" to="YIELD" case="refused">A malformed, stale, duplicate, wrong-kind or out-of-range reply is refused before the heap is touched; the state and every pending request are unchanged.</transition>
+        <transition from="YIELD" call="ta_tinyscript_reply" returns="LIMIT" to="YIELD" case="refused">The reply's value did not fit the realm's heap or the host scratch buffer; its partial allocations unwind and the state is unchanged.</transition>
+        <transition from="DONE" call="ta_tinyscript_reply" returns="INVALID" to="DONE" case="refused">A malformed, stale, duplicate, wrong-kind or out-of-range reply is refused before the heap is touched; the state and every pending request are unchanged.</transition>
+        <transition from="DONE" call="ta_tinyscript_reply" returns="LIMIT" to="DONE" case="refused">The reply's value did not fit the realm's heap or the host scratch buffer; its partial allocations unwind and the state is unchanged.</transition>
+        <transition from="THROWN" call="ta_tinyscript_reply" returns="INVALID" to="THROWN" case="refused">A malformed, stale, duplicate, wrong-kind or out-of-range reply is refused before the heap is touched; the state and every pending request are unchanged.</transition>
+        <transition from="THROWN" call="ta_tinyscript_reply" returns="LIMIT" to="THROWN" case="refused">The reply's value did not fit the realm's heap or the host scratch buffer; its partial allocations unwind and the state is unchanged.</transition>
+        <transition from="YIELD" call="ta_tinyscript_reply" returns="OK" to="YIELD" case="async-reply">A well-formed [2, id, result] or [3, id, error] for an in-flight async requestId settles its promise, queuing reaction jobs for ta_tinyscript_run_jobs.</transition>
+        <transition from="DONE" call="ta_tinyscript_reply" returns="OK" to="DONE" case="async-reply">A well-formed [2, id, result] or [3, id, error] for an in-flight async requestId settles its promise, queuing reaction jobs for ta_tinyscript_run_jobs.</transition>
+        <transition from="THROWN" call="ta_tinyscript_reply" returns="OK" to="THROWN" case="async-reply">A well-formed [2, id, result] or [3, id, error] for an in-flight async requestId settles its promise, queuing reaction jobs for ta_tinyscript_run_jobs.</transition>
+        <transition from="DONE" call="ta_tinyscript_run_jobs" returns="OK" to="OK">Queued promise jobs start as a call of their own, which ta_tinyscript_run drives.</transition>
+        <transition from="DONE" call="ta_tinyscript_run_jobs" returns="DONE" to="DONE">No job is queued; nothing runs.</transition>
+        <transition from="DONE" call="ta_tinyscript_call" returns="OK" to="OK">A new call starts.</transition>
+        <transition from="THROWN" call="ta_tinyscript_run_jobs" returns="OK" to="OK">Queued promise jobs start as a call of their own, which ta_tinyscript_run drives.</transition>
+        <transition from="THROWN" call="ta_tinyscript_run_jobs" returns="DONE" to="THROWN">No job is queued; nothing runs.</transition>
+        <transition from="THROWN" call="ta_tinyscript_call" returns="OK" to="OK">A new call starts.</transition>
+        <transition from="YIELD" call="ta_tinyscript_collect" returns="OK" to="YIELD">A collection keeps the state; it clears a parked request's borrowed message.</transition>
+        <transition from="EFFECT" call="ta_tinyscript_collect" returns="OK" to="EFFECT">A collection keeps the state; it clears a parked request's borrowed message.</transition>
+        <transition from="SUSPENDED" call="ta_tinyscript_collect" returns="OK" to="SUSPENDED">A collection keeps the state; it clears a parked request's borrowed message.</transition>
+        <transition from="DONE" call="ta_tinyscript_collect" returns="OK" to="DONE">A collection keeps the state; it clears a parked request's borrowed message.</transition>
+        <transition from="THROWN" call="ta_tinyscript_collect" returns="OK" to="THROWN">A collection keeps the state; it clears a parked request's borrowed message.</transition>
+        <transition from="SUSPENDED" call="ta_tinyscript_resume" returns="OK" to="YIELD">A NEXT, RETURN or THROW for the suspended request prepares the resume.</transition>
+      </transitions>
   </states>
 
   <vectors>
@@ -416,7 +456,7 @@
       </vector>
 
       <vector id="v2-builtin-random" category="builtin">
-        <description>Math.random() emits sync request [0, 1, "random.next", []] with outcome.request === 1; rejects >= 1 and negative values, accepts 0.5 and normalizes -0 to +0.</description>
+        <description>Math.random() emits sync request [0, 1, "random.next", []] with outcome.request === 1; rejects &gt;= 1 and negative values, accepts 0.5 and normalizes -0 to +0.</description>
         <script>export function main(): number { return Math.random(); }</script>
         <step>
           <expect-request hex="8400016b72616e646f6d2e6e65787480" request-id="1"/>
@@ -516,7 +556,7 @@ export function main(): string {
 export function main(): void {
   const a = requestAsync("http.fetch", ["https://example.com/a"]);
   const b = requestAsync("http.fetch", ["https://example.com/b"]);
-  Promise.all([a, b]).then(([ra, rb]) => notify("test.result", [ra.body + "+" + rb.body]));
+  Promise.all([a, b]).then(([ra, rb]) =&gt; notify("test.result", [ra.body + "+" + rb.body]));
 }</script>
         <step>
           <expect-async-request hex="8401016a687474702e6665746368817568747470733a2f2f6578616d706c652e636f6d2f61" request-id="1"/>
@@ -544,7 +584,7 @@ export function main(): void {
       <check id="overlap-packet-scratch" expect="INVALID">ta_tinyscript_set_host_buffers rejects identical or overlapping packet and scratch buffers.</check>
       <check id="overlap-packet-workspace" expect="INVALID">ta_tinyscript_set_host_buffers rejects a packet buffer overlapping the realm workspace.</check>
       <check id="replace-while-effect" expect="INVALID">ta_tinyscript_set_host_buffers rejects buffer replacement while status is TA_TINYSCRIPT_EFFECT.</check>
-      <check id="collect-clears-effect-message" expect="OK">ta_tinyscript_collect during TA_TINYSCRIPT_EFFECT clears state->effect.message so a subsequent run never returns a dangling pointer.</check>
+      <check id="collect-clears-effect-message" expect="OK">ta_tinyscript_collect during TA_TINYSCRIPT_EFFECT clears state-&gt;effect.message so a subsequent run never returns a dangling pointer.</check>
       <check id="at-rest-with-host-buffers" expect="OK">An idle realm with host buffers attached (and zero pending requests/jobs) still takes the compact ta_at_rest park path.</check>
     </buffer-checks>
 

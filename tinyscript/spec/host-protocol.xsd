@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   Schema for tinyscript's standalone host protocol specification
   (spec/host-protocol.xml): wire framing, CBOR value profile, built-in and
   custom methods, session globals exchange, buffer ownership and lifetimes,
@@ -8,13 +7,7 @@
 
   Validated by sxml validate and rendered onto /docs/protocol/ by
   website/sites/tinyscript/render/site.xsl.
--->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
-           targetNamespace="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
-           elementFormDefault="qualified"
-           xpathDefaultNamespace="##targetNamespace"
-           version="1.1">
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" targetNamespace="https://www.tinyactors.dev/ns/tinyscript/host-protocol" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
 
   <xs:element name="host-protocol">
     <xs:complexType>
@@ -130,6 +123,10 @@
                       <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
                       <xs:attribute name="name" type="text" use="required"/>
                       <xs:attribute name="type" type="text" use="required"/>
+                      <xs:attribute name="cbor"><xs:annotation><xs:documentation>The field's CBOR item, which a frame validator checks before the heap is touched: an unsigned integer, a text string, a definite array, or any well-formed item.</xs:documentation></xs:annotation><xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="unsigned"/><xs:enumeration value="text"/><xs:enumeration value="array"/><xs:enumeration value="any"/></xs:restriction></xs:simpleType></xs:attribute>
+                      <xs:attribute name="equals" type="xs:nonNegativeInteger"/>
+                      <xs:attribute name="min" type="xs:nonNegativeInteger"/>
+                      <xs:attribute name="non-empty" type="xs:boolean" default="false"/>
                     </xs:extension>
                   </xs:simpleContent>
                 </xs:complexType>
@@ -147,6 +144,7 @@
             <xs:attribute name="tag" type="xs:nonNegativeInteger" use="required"/>
             <xs:attribute name="arity" type="xs:positiveInteger" use="required"/>
             <xs:attribute name="reserved" type="xs:boolean" default="false"/>
+            <xs:attribute name="example" type="hex-nonempty"/>
             <xs:assert test="count(field) = xs:integer(@arity)"/>
           </xs:complexType>
         </xs:element>
@@ -156,6 +154,8 @@
               <xs:extension base="prose">
                 <xs:attribute name="api" type="text" use="required"/>
                 <xs:attribute name="reversion-to" type="xs:positiveInteger"/>
+                <xs:attribute name="select" type="text"/>
+                <xs:attribute name="newest" type="xs:positiveInteger"/>
               </xs:extension>
             </xs:simpleContent>
           </xs:complexType>
@@ -206,6 +206,10 @@
               </xs:simpleType>
             </xs:attribute>
             <xs:attribute name="thrown-reply" type="xs:boolean" use="required"/>
+            <xs:attribute name="wire" type="text"/>
+            <xs:attribute name="frame" type="xs:NCName"/>
+            <xs:attribute name="arguments-min" type="xs:nonNegativeInteger"/>
+            <xs:attribute name="arguments-max" type="xs:nonNegativeInteger"/>
           </xs:complexType>
         </xs:element>
       </xs:sequence>
@@ -301,6 +305,7 @@
                 </xs:restriction>
               </xs:simpleType>
             </xs:attribute>
+            <xs:attribute name="value" type="xs:nonNegativeInteger"/>
           </xs:complexType>
         </xs:element>
         <xs:element name="transitions">
@@ -313,6 +318,8 @@
                       <xs:attribute name="from" type="xs:NCName" use="required"/>
                       <xs:attribute name="call" type="text" use="required"/>
                       <xs:attribute name="to" type="xs:NCName" use="required"/>
+                      <xs:attribute name="returns" type="xs:NCName"/>
+                      <xs:attribute name="case" type="xs:NCName"/>
                     </xs:extension>
                   </xs:simpleContent>
                 </xs:complexType>

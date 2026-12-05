@@ -24,9 +24,9 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unic
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint protocol-test test-gates count-w3c count-transcripts
+.PHONY: all clean test spec lint protocol-test protocol-generate test-gates count-w3c count-transcripts
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh
 
 $(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
@@ -43,6 +43,25 @@ $(BUILD)/host-protocol-v2.valid: spec/host-protocol-v2.xml spec/host-protocol.xs
 $(BUILD)/host-protocol-v2-vectors.json: spec/host-protocol-v2.xml spec/host-protocol-vectors.xq | $(BUILD)/host-protocol-v2.valid
 	$(SXML) xquery --method=json --context-item=$< spec/host-protocol-vectors.xq > $@.tmp
 	mv $@.tmp $@
+
+# The host protocol's tables, written from its specification by spec/host-protocol-generate.xq
+# and checked in (d-protocol-v2-now): protocol-generate writes them, host-protocol-fresh fails
+# when one differs from what the specification gives.
+PROTOCOL_GENERATED := engine:src/host-protocol.inc states:protocol/host-protocol-states.inc js:protocol/generated.mjs
+
+protocol-generate: | $(BUILD)/host-protocol-v2.valid
+	for pair in $(PROTOCOL_GENERATED); do \
+		$(SXML) xquery --context-item=spec/host-protocol-v2.xml --param=target=$${pair%%:*} \
+			spec/host-protocol-generate.xq --output=$${pair#*:} --force || exit 1; \
+	done
+
+$(BUILD)/host-protocol-fresh: spec/host-protocol-v2.xml spec/host-protocol-generate.xq $(foreach pair,$(PROTOCOL_GENERATED),$(lastword $(subst :, ,$(pair)))) | $(BUILD)/host-protocol-v2.valid
+	for pair in $(PROTOCOL_GENERATED); do \
+		$(SXML) xquery --context-item=spec/host-protocol-v2.xml --param=target=$${pair%%:*} \
+			spec/host-protocol-generate.xq --output=$@.tmp --force || exit 1; \
+		cmp -s $@.tmp $${pair#*:} || { echo "$${pair#*:} is stale: run mise run protocol-generate"; exit 1; }; \
+	done
+	touch $@
 
 $(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
@@ -138,8 +157,8 @@ $(BUILD)/ir-test: tests/ir.c $(BUILD)/libtinyscript.a
 $(BUILD)/estree-test: tests/estree.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
-$(BUILD)/protocol-engine-adapter: protocol/engine-adapter.c $(BUILD)/libtinyscript.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+$(BUILD)/protocol-engine-adapter: protocol/engine-adapter.c protocol/host-protocol-states.inc $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out %.inc,$^) -o $@
 
 # The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/: the rules'
 # tests, then a scan that fails on any function or callback with four or more parameters.
