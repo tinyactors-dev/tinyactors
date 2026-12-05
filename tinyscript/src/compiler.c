@@ -78,16 +78,16 @@ bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32
     if (count <= program->source_capacity) return true;
     ta_arena *arena = &compilation->arena;
     uint32_t used = program->source_capacity, capacity = ta_doubled(used, count);
-    ta_tokens *tokens = ta_grow_table(arena, (ta_bytes){0}, (size_t)(capacity - used) * sizeof *tokens);
+    ta_source_facts *facts = ta_grow_table(arena, (ta_bytes){0}, (size_t)(capacity - used) * sizeof *facts);
     ta_tinyscript_source *sources = ta_grow_entries(arena, (ta_table_growth){compilation->sources, sizeof *sources, used, capacity});
-    ta_tokens **scanned = ta_grow_entries(arena, (ta_table_growth){program->sources, sizeof *scanned, used, capacity});
+    ta_source_facts **scanned = ta_grow_entries(arena, (ta_table_growth){program->sources, sizeof *scanned, used, capacity});
     ta_module_plan *plans = ta_grow_entries(arena, (ta_table_growth){program->plans, sizeof *plans, used, capacity});
     uint32_t *modules = ta_grow_entries(arena, (ta_table_growth){program->modules, sizeof *modules, used, capacity});
     bool *wanted = ta_grow_entries(arena, (ta_table_growth){program->wanted, sizeof *wanted, used, capacity});
     uint32_t *namespace_module = ta_grow_entries(arena, (ta_table_growth){program->namespace_module, sizeof(uint32_t), used, capacity});
     uint32_t *namespace_target = ta_grow_entries(arena, (ta_table_growth){program->namespace_target, sizeof(uint32_t), used, capacity});
-    if (!tokens || !sources || !scanned || !plans || !modules || !wanted || !namespace_module || !namespace_target) return false;
-    for (uint32_t index = used; index < capacity; ++index) scanned[index] = &tokens[index - used];
+    if (!facts || !sources || !scanned || !plans || !modules || !wanted || !namespace_module || !namespace_target) return false;
+    for (uint32_t index = used; index < capacity; ++index) scanned[index] = &facts[index - used];
     compilation->sources = sources;
     program->sources = scanned;
     program->plans = plans;
@@ -115,6 +115,68 @@ static bool ta_size_definitions(ta_program *program)
 
 typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
 
+/* The resolve pass's tables of a definition's source, and its function's index there (TA_RESOLVE_NONE
+ * for a script's entry or a function no tree holds). */
+static uint32_t ta_definition_function(const ta_program *program, const ta_function *function, const ta_resolved_source **resolved)
+{
+    const ta_source_facts *facts = program->sources[function->source];
+    *resolved = NULL;
+    if (function->script || facts->tree_facts == NULL) return TA_RESOLVE_NONE;
+    *resolved = &facts->tree_facts->resolved;
+    return ta_resolve_find((ta_resolve_table){(*resolved)->functions, (*resolved)->function_count, sizeof *(*resolved)->functions},
+        function->text_start);
+}
+
+/* A property access accepts an arbitrary receiver. Inferring a numeric export ABI from a parameter
+ * the function's own code reads a member of (p.x, p[i]) would reject records at the host boundary
+ * just because Number also has prototype methods: such a parameter is dynamic. */
+static void ta_widen_parameters(const ta_compilation *compilation, const ta_program *program, ta_function *function)
+{
+    const ta_resolved_source *resolved;
+    uint32_t own = ta_definition_function(program, function, &resolved);
+    if (own == TA_RESOLVE_NONE || !function->inferred_parameters) return;
+    ta_bytes text = compilation->sources[function->source].text;
+    for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+        const ta_resolved_reference *reference = &resolved->references[r];
+        if (reference->function != own || reference->start < function->body) continue;
+        for (uint32_t j = 0; j < function->parameter_count; ++j) {
+            ta_bytes name = function->parameters[j];
+            size_t after = (size_t)reference->start + name.length;
+            if (!(function->inferred_parameters & (1u << j)) || after > text.length ||
+                !ta_equal((ta_bytes){text.data + reference->start, name.length}, name)) continue;
+            while (after < text.length && (text.data[after] == ' ' || text.data[after] == '\t' ||
+                                           text.data[after] == '\n' || text.data[after] == '\r')) ++after;
+            if (after < text.length && (text.data[after] == '.' || text.data[after] == '['))
+                function->parameter_types[j] = TA_DYNAMIC;
+        }
+    }
+}
+
+/* The next function a body calls by name that must be compiled before it: one whose result or
+ * parameters are inferred, or whose annotated scalar result can still widen to a tagged value when
+ * its body returns one. position walks the source's calls. */
+typedef struct { const bool *active; uint32_t *position; } ta_callee_search;
+
+static uint32_t ta_next_callee(const ta_program *program, const ta_function *function, ta_callee_search search)
+{
+    const ta_resolved_source *resolved;
+    uint32_t own = ta_definition_function(program, function, &resolved);
+    if (own == TA_RESOLVE_NONE) return UINT32_MAX;
+    while (*search.position < resolved->call_count) {
+        const ta_resolved_call *call = &resolved->calls[(*search.position)++];
+        if (call->function != own || call->start < function->body || call->tagged || call->optional ||
+            call->reference >= resolved->reference_count) continue;
+        uint32_t binding = resolved->references[call->reference].binding;
+        if (binding == TA_RESOLVE_NONE) continue;
+        uint32_t target = ta_callable(program, function->source, resolved->bindings[binding].name);
+        const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
+        if (callee && (callee->infer_result || callee->inferred_parameters ||
+                       (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&
+            callee->code.data == NULL && !search.active[target]) return target;
+    }
+    return UINT32_MAX;
+}
+
 /* Infer unannotated results before compiling callers. The work list keeps
  * module traversal off the C stack. A call back into an active body retains
  * its assumed representation and is checked when that body finishes. */
@@ -128,19 +190,20 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
     for (uint32_t root = 0; root < program->function_count; ++root) {
         if (program->functions[root].code.data != NULL || root + 1 == program->start_function ||
             root + 1 == program->module_body) continue;
-        pending[0] = (ta_pending_body){root, program->functions[root].body};
+        pending[0] = (ta_pending_body){root, 0};
         active[root] = true;
         uint32_t depth = 1;
         while (depth != 0) {
             ta_pending_body *entry = &pending[depth - 1];
             ta_function *function = &program->functions[entry->index];
-            uint32_t dependency = UINT32_MAX;
+            uint32_t dependency = ta_next_callee(program, function, (ta_callee_search){active, &entry->position});
             if (dependency != UINT32_MAX) {
                 active[dependency] = true;
-                pending[depth++] = (ta_pending_body){dependency, program->functions[dependency].body};
+                pending[depth++] = (ta_pending_body){dependency, 0};
                 continue;
             }
-            ta_reader reader = {compilation, source, function->source, function->body};
+            ta_widen_parameters(compilation, program, function);
+            ta_place reader = {compilation, program->sources[function->source], function->source, function->body};
             ta_body body = {.function = function, .owner = entry->index, .program = program, .writer = {&program->code, false}};
             size_t start = program->code.length;
             if (function->generator && function->result_type == TA_VOID) {
@@ -208,7 +271,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
             continue;
         }
         /* The module's statements and its bindings' initializers, lowered from its tree. */
-        ta_reader r = {compilation, p->sources[top->source], top->source, 0};
+        ta_place r = {compilation, p->sources[top->source], top->source, 0};
         if (p->plans[top->source].first && !ta_tree_module(unit, &r, &body)) return false;
         if (p->plans[top->source].awaits && depth > 1) {
             /* Its importers run from the reaction job its fulfilled evaluation queues
@@ -516,7 +579,15 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     program->arity = compilation.supplied_arguments < TA_SOURCE_PARAMETERS ?
         compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
+    if (program->arity < program->scan_arity) program->arity = program->scan_arity;
+    if (program->calls_number && program->names_conversion) program->dynamic_visitors = true;
     if (program->dynamic_visitors && program->arity < 4) program->arity = 4;
+    /* Where the program first asks for the visitors, which a visitor's refusal is reported at (the
+     * visitor is library code, no source of the program's). */
+    ta_tinyscript_diagnostic asked = {.source = UINT32_MAX};
+    for (uint32_t i = 0; i < compilation.source_count && asked.source == UINT32_MAX; ++i)
+        if (program->sources[i]->asked && i + 1 != program->promise_source && i + 1 != program->async_generator_source)
+            asked = (ta_tinyscript_diagnostic){.source = i, .offset = program->sources[i]->asked - 1};
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (program->arity < compile->arity) program->arity = compile->arity;
@@ -525,7 +596,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
         if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
-        ta_reader at = {&compilation, program->sources[b->source], b->source, 0};
+        ta_place at = {&compilation, program->sources[b->source], b->source, 0};
         ta_body literals = {.program = program};
         uint32_t offset;
         if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = b->literal}, &offset)) return compilation.status;
@@ -535,7 +606,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
      * the definitions and then for the generic entries of nested functions. */
     ta_tree_source held = {0};
     const ta_tree_unit unit = {&compilation, compiler, &held};
-    bool lowered = ta_inventory_closures(&compilation, program) && ta_mark_arguments(program) && ta_size_definitions(program) &&
+    bool lowered = ta_inventory_closures(&compilation, program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
     ta_library_causes causes = {asked, UINT32_MAX};
