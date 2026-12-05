@@ -1296,6 +1296,14 @@ import("./archive.js").then(() => "fulfilled", (error) => error.name)
   .then((outcome) => import("./settings.json", { with: { type: "json" } }).then((s) => console.log(outcome, s.default.currency)));
 JS
 test "$("$binary" run "$scratch/dynamic/missing.js")" = 'TypeError EUR'
+# A specifier that steps up with ../ from its importer's folder; above the entry's folder is refused.
+mkdir -p "$scratch/dynamic/billing"
+printf '%s\n' 'import { post } from "../ledger.js";' 'export const charge = () => post();' > "$scratch/dynamic/billing/charge.js"
+printf '%s\n' 'import { charge } from "./billing/charge.js";' 'console.log(charge());' > "$scratch/dynamic/climb.js"
+test "$("$binary" run "$scratch/dynamic/climb.js")" = 'ledger
+1'
+printf '%s\n' 'import { post } from "../ledger.js";' > "$scratch/dynamic/billing/above.js"
+if "$binary" run "$scratch/dynamic/billing/above.js" > "$scratch/error" 2>&1; then exit 1; fi
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

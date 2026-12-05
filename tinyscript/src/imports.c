@@ -86,12 +86,24 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
         compilation->sources[source] = (ta_tinyscript_source){ta_text(builtins[k].name), {builtins[k].text, builtins[k].length}};
         return source;
     }
-    if (path.length < 5 || path.data[1] != '.' || path.data[2] != '/') return UINT32_MAX;
-    ta_bytes relative = {path.data + 3, path.length - 4};
+    /* ./name, or ../ steps up from the importer's folder first; never above the sources' root. */
+    ta_bytes relative = {path.data + 1, path.length - 2};
     ta_bytes caller = compilation->sources[reader->tree->source].name;
     size_t parent = caller.length;
     while (parent != 0 && caller.data[parent - 1] != '/')
         --parent;
+    if (relative.length < 3 || relative.data[0] != '.') return UINT32_MAX;
+    for (;;) {
+        if (relative.length >= 2 && ta_equal((ta_bytes){relative.data, 2}, ta_text("./"))) {
+            relative = (ta_bytes){relative.data + 2, relative.length - 2};
+        } else if (relative.length >= 3 && ta_equal((ta_bytes){relative.data, 3}, ta_text("../"))) {
+            if (parent == 0) return UINT32_MAX;
+            --parent;
+            while (parent != 0 && caller.data[parent - 1] != '/') --parent;
+            relative = (ta_bytes){relative.data + 3, relative.length - 3};
+        } else break;
+    }
+    if (relative.length == 0 || relative.data == path.data + 1) return UINT32_MAX;
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         ta_bytes name = compilation->sources[index].name;
         if (name.length >= parent && ta_equal((ta_bytes){name.data, parent}, (ta_bytes){caller.data, parent}) &&
