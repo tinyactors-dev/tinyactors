@@ -1910,6 +1910,7 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * undefined. */
 typedef struct {
     uint32_t receiver, callee;
+    uint32_t site; /* Where a callee that is not callable is reported (ta_tree_callee_site); 0: the tail's start. */
 } ta_tree_dispatch_target;
 
 /* The arguments node of a call tail or a new expression, false for none. */
@@ -2014,8 +2015,8 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
     if (target.receiver != 0 && target.callee != 0 && ta_tree_spreads(lowering, &frame->node) &&
         ta_tree_argument_node(lowering, &frame->node, &list))
         return ta_tree_spread_dispatch(lowering, &(ta_tree_spread_call){&list, values, {target.receiver, target.callee},
-            TA_CALL_DISPATCH, ta_tree_site(lowering, &frame->node)});
-    uint32_t arity = lowering->program->arity, site = ta_tree_site(lowering, &frame->node);
+            TA_CALL_DISPATCH, target.site ? target.site : ta_tree_site(lowering, &frame->node)});
+    uint32_t arity = lowering->program->arity, site = target.site ? target.site : ta_tree_site(lowering, &frame->node);
     if (target.receiver == 0 || target.callee == 0 || values.count > arity || arity + 3 > TA_MAX_LOCALS) return 0;
     uint32_t arguments[TA_MAX_LOCALS + 3];
     arguments[0] = target.receiver;
@@ -2061,7 +2062,7 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         if (!ta_address_definition(program, definition)) return false;
         uint32_t function = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
             .i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_FUNCTION}), site);
-        return ta_tree_push(lowering, ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function}));
+        return ta_tree_push(lowering, ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0}));
     }
     uint32_t arguments[TA_MAX_LOCALS];
     for (uint32_t index = 0; index < values.count; ++index) {
@@ -2982,11 +2983,39 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, step}});
 }
 
+/* Where a call of a value reports a callee that is not callable, as V8 does: at the callee's name
+ * when it is one (f(x) at f, o.m(x) at m), else at the call's tail (o[k](x) and g()() at their (,
+ * a tag's call at its template). */
+static uint32_t ta_tree_callee_site(ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage child = chain->node, previous = {0}, property;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    bool found = false;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return 0;
+    do {
+        if (tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&child) >= start) break;
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child);
+        if (symbol == TA_GRAMMAR_call_tail || ta_field(lowering->syntax, (tinyparse_tree_cursor *)&child) == TA_GRAMMAR_FIELD_head) {
+            previous = child;
+            found = true;
+        }
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+    if (!found) return 0;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&previous);
+    if (symbol == TA_GRAMMAR_identifier) return ta_tree_site(lowering, &previous);
+    property = previous;
+    if (symbol == TA_GRAMMAR_call_tail && ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return ta_tree_site(lowering, &property);
+    return 0;
+}
+
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    ta_tree_dispatch_target target;
+    tinyparse_tree_cursor_storage opening = frame->node;
+    ta_tree_dispatch_target target = {.site = ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&opening) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&opening) == TA_GRAMMAR_template_string ? 0 :
+        ta_tree_callee_site(lowering, chain, frame)};
     if (chain->state[0] != 0 && (chain->state[0] & TA_TREE_KEPT_RECEIVER) == 0 && ta_tree_reflect_construct_call(lowering, chain, frame)) {
         /* The receiver, the global Reflect, is read for nothing: Reflect.construct is no value here. */
         chain->state[0] = 0;

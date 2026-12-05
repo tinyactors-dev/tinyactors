@@ -1729,7 +1729,7 @@ request("console.write", ["queue ready"]);
 export function main() { return typeof request("clock.now", []); }
 SOURCE
 "$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
-test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
+test "$("$binary" run --raw "$scratch/build/host.wasm")" = "queue ready
 number"
 # An async main's promise (ta_tinyscript_read_settled): a fulfilled primitive is printed, a
 # rejection is an uncaught exception, one that never settles fails; a fulfilled object prints as JSON.
