@@ -1,0 +1,14 @@
+# A class heritage is a left-hand-side expression with type arguments;
+# export type * re-exports types; static is a field name.
+<<<grammar
+std.typescript
+<<<input
+export type * from "m";
+export type * as ns from "m";
+class K extends L<M> { static = 1; private p!: number; }
+<<<assert
+exit 0
+out-absent ERROR
+out-count 2 kw_type
+out-contains type_arguments: type_arguments [71-74]
+out-contains property: identifier_name [77-83]

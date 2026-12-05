@@ -1,0 +1,18 @@
+# Two signs in a row are an update operator; only an update expression may
+# stand left of **, and ** is right-associative.
+<<<grammar
+std.javascript
+<<<input
+a - -b;
+a+ ++b;
+c = - --d;
+(-2) ** 2;
+2 ** -2;
+a ** b ** c;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 4 operator: unary_minus
+out-count 1 operator: ++
+out-count 1 operator: --
+out-count 4 exponent_expression

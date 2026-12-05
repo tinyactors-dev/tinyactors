@@ -1,0 +1,7 @@
+# enum is a reserved word, not an identifier.
+<<<grammar
+std.javascript
+<<<input
+enum = 1;
+<<<assert
+exit 1

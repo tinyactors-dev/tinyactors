@@ -33,39 +33,32 @@
   start: program
 
   ; ------------------------------------------------------------------ trivia
-  ; Whitespace: ASCII blanks, plus the Unicode space and zero-width separators
-  ; JavaScript treats as whitespace -- the byte-order mark / zero-width no-break
-  ; space U+FEFF, word joiner U+2060, zero-width space U+200B, no-break space
-  ; U+00A0 -- and the two Unicode line terminators U+2028 / U+2029. Each is its
-  ; own UTF-8 byte sequence; the lexer is byte-oriented, so they are spelt as
-  ; literal byte runs (written with \xHH escapes) rather than a character class.
+  ; Whitespace (ECMAScript 12.2) and line terminators (12.3): TAB, VT, FF, LF, CR
+  ; and space, U+FEFF, every Zs space separator (U+00A0, U+1680, U+2000-U+200A,
+  ; U+202F, U+205F, U+3000), and the line terminators U+2028 / U+2029. The lexer
+  ; is byte-oriented, so each Unicode one is spelt as its UTF-8 bytes. The same
+  ; byte runs end an identifier and a keyword (below): they are the only non-ASCII
+  ; characters that may follow a name outside a string, a comment or a template.
   (token Space
-    (repeat
-      (choice
-        (regex "[ \t\r\n]")
-        (regex "\\xC2\\xA0")           ; U+00A0 no-break space
-        (regex "\\xEF\\xBB\\xBF")      ; U+FEFF zero-width no-break space / BOM
-        (regex "\\xE2\\x81\\xA0")      ; U+2060 word joiner
-        (regex "\\xE2\\x80\\x8B")      ; U+200B zero-width space
-        (regex "\\xE2\\x80\\xA8")      ; U+2028 line separator
-        (regex "\\xE2\\x80\\xA9"))     ; U+2029 paragraph separator
-      min: 1))
-  ; Line comment: `//` to end of line. A line terminator ends it -- the ASCII
-  ; newline, or a Unicode U+2028 / U+2029 line separator (so a `//` comment that
-  ; runs up to a U+2028 stops there, as the spec requires). Block comment:
-  ; `/* ... */`, built from lexical combinators because the regex subset has no
-  ; alternation.
+    (repeat (choice (regex "[ \\x09-\\x0D]")
+                    (regex "\\xC2\\xA0")                         ; U+00A0
+                    (regex "\\xE1\\x9A\\x80")                    ; U+1680
+                    (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") ; U+2000-200A, U+2028, U+2029, U+202F
+                    (regex "\\xE2\\x81\\x9F")                    ; U+205F
+                    (regex "\\xE3\\x80\\x80")                    ; U+3000
+                    (regex "\\xEF\\xBB\\xBF"))                   ; U+FEFF
+            min: 1))
+  ; A line comment, a hash-bang line and the HTML-like comments run to a line
+  ; terminator: LF, CR, U+2028 or U+2029.
   (token line_comment
-    (seq "//"
-         (repeat (not (choice "\n" (regex "\\xE2\\x80\\xA8") (regex "\\xE2\\x80\\xA9"))
-                      any))))
+    (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))
   (token block_comment
     (seq "/*"
          (repeat (choice (not "*" any)
                          (seq "*" (not "/" any))))
          (repeat "*")
          "/"))
-  (token hash_bang (seq "#!" (repeat (not "\n" any))))
+  (token hash_bang (seq "#!" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))
 
   ; HTML-style open comment `<!--`, a web-legacy part of the grammar: it opens a
   ; comment that runs to the end of the line, treated as trivia like a `//`
@@ -73,9 +66,9 @@
   ; -- so it is a statement (html_comment_close) reached only where a statement
   ; is expected, never mid-expression.
   (token html_comment
-    (seq "<!--" (repeat (not "\n" any))))
+    (seq "<!--" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))
   (token html_comment_close
-    (seq "-->" (repeat (not "\n" any))))
+    (seq "-->" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))
 
   ; Whitespace attaches on sight (the default, `attach: trailing'): it binds nowhere
   ; anyone queries, so holding it would be pure cost. The three comment kinds attach
@@ -90,41 +83,27 @@
     (trivia html_comment  attach: leading))
 
   ; ------------------------------------------------------------------ literals
-  ; An identifier character is an ASCII letter/digit/_/$, OR a `\u`-escape
-  ; (`a` or `\u{62}`), OR any byte >= 0x80. The last admits UTF-8 multibyte
-  ; letters (`últimaVez`, `県`): treating every continuation/lead byte as an
-  ; identifier byte is coarse but enough for the corpus, and the engine's lexer
-  ; is byte-oriented. `id_start` excludes the ASCII digits; `id_part` includes
-  ; them. The `\x80-\xFF` range uses the `\xHH` regex escape the engine added so
-  ; a class can name a high byte the .scm string syntax cannot hold directly.
-  ; Identifier: an id-start then id-parts, wrapped in (reserved ...) so a keyword
-  ; spelling is NOT swallowed as a plain identifier. Without the guard a reserved
-  ; word such as `case` or `default` would tokenize as an identifier and the
-  ; keyword-led rule that needs it (an empty fall-through `switch` arm, say) would
-  ; never be reached. The reserved set is the ECMAScript reserved words;
-  ; contextual words (`of`, `as`, `from`, `get`, `set`, `async`, `static`,
-  ; `await`, `yield`, `let`, `undefined`) are deliberately NOT reserved, because
-  ; the language also admits them as identifiers.
-  ;
-  ; An id-start is an ASCII letter/_/$, a `\u`-escape (`a` or `\u{62}`), or
-  ; any byte >= 0x80. The high-byte range admits UTF-8 multibyte letters
-  ; (`últimaVez`, `県`): treating every lead/continuation byte as an identifier
-  ; byte is coarse but enough for the corpus, since the lexer is byte-oriented.
-  ; id-part additionally admits ASCII digits. The patterns are inlined (a token
-  ; cannot reference another token -- the lexer matches token IR without rule
-  ; resolution) so id-start and id-part are spelt out at each use.
+  ; An identifier (12.7) starts with an ASCII letter, `_`, `$`, a `\u` escape
+  ; (`a` or `\u{62}`), or a byte of a non-ASCII character that is not a
+  ; space; its later characters may also be ASCII digits. Every non-ASCII
+  ; character other than a space is admitted: telling ID_Start and ID_Continue
+  ; apart needs Unicode's tables, which a byte lexer does not hold, so a program
+  ; that must refuse a name such as `a×b` checks the leaf (as it decodes the
+  ; escapes). A token cannot reference another token, so the classes are spelt
+  ; out at each use. The reserved words are not identifiers; the contextual ones
+  ; (`of`, `as`, `get`, `async`, `let`, `yield`, ...) are.
   (token identifier
     (reserved
-      (seq (choice (regex "[A-Za-z_$\\x80-\\xFF]")
+      (seq (choice (regex "[A-Za-z_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
                    (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
                    (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
                               (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")))
-           (repeat (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]")
+           (repeat (choice (regex "[A-Za-z0-9_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
                            (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
                            (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
                                       (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")))))
       "break" "case" "catch" "class" "const" "continue" "debugger" "default"
-      "delete" "do" "else" "export" "extends" "false" "finally" "for"
+      "delete" "do" "else" "enum" "export" "extends" "false" "finally" "for"
       "function" "if" "import" "in" "instanceof" "new" "null" "return" "super"
       "switch" "this" "throw" "try" "typeof" "var" "void" "while" "with"
       "true"))
@@ -134,18 +113,24 @@
   ; legal -- a reserved word is a fine property or member name. Used wherever the
   ; grammar names a member, property key, or import/export name.
   (token identifier_name
-    (seq (choice (regex "[A-Za-z_$\\x80-\\xFF]")
+    (seq (choice (regex "[A-Za-z_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
                  (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
                  (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
                             (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")))
-         (repeat (choice (regex "[A-Za-z0-9_$\\x80-\\xFF]")
+         (repeat (choice (regex "[A-Za-z0-9_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
                          (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
                          (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
                                     (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]"))))))
 
   (token private_property_identifier
-    (seq "#" (regex "[A-Za-z_$\\x80-\\xFF]")
-         (repeat (regex "[A-Za-z0-9_$\\x80-\\xFF]"))))
+    (seq "#" (choice (regex "[A-Za-z_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
+                 (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
+                 (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
+                            (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")))
+         (repeat (choice (regex "[A-Za-z0-9_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]")
+                         (seq "\\u{" (repeat (regex "[0-9a-fA-F]") min: 1) "}")
+                         (seq "\\u" (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]")
+                                    (regex "[0-9a-fA-F]") (regex "[0-9a-fA-F]"))))))
 
   ; Number. Built from combinators: the regex subset has no grouping/alternation,
   ; so each numeric shape is its own (seq ...). Order matters inside choice — the
@@ -170,22 +155,29 @@
   ; Strings: double- and single-quoted, with backslash escapes (any escaped byte).
   (token string
     (choice
-      (seq "\"" (repeat (choice (seq "\\" any) (regex "[^\"\\\\]"))) "\"")
-      (seq "'"  (repeat (choice (seq "\\" any) (regex "[^'\\\\]")))  "'")))
+      (seq "\"" (repeat (choice (seq "\\" (choice "\r\n" any)) (regex "[^\"\\\\\\r\\n]"))) "\"")
+      (seq "'"  (repeat (choice (seq "\\" (choice "\r\n" any)) (regex "[^'\\\\\\r\\n]"))) "'")))
 
   ; The ambiguous `/` trigger and the two tokens a goal redirects it to. `slash`
   ; is never emitted as a node: in the `expr` goal it becomes a `regex` literal,
   ; in the `div` goal it becomes the division operator `/`.
   (token slash "/")
+  ; Adjacent signs form a single update operator even in operand position.
+  (token unary_minus (not "--" "-"))
+  (token unary_plus (not "++" "+"))
   (token regex
     (seq "/"
          (repeat
            (choice
-             (seq "\\" (not "\n" any))
-             (seq "[" (repeat (choice (seq "\\" (not "\n" any)) (regex "[^\\]\\n\\\\]"))) "]")
-             (regex "[^/\\\\\n\\[]")))
+             (seq "\\" (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))
+             (seq "[" (repeat (choice
+               (seq "\\" (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))
+               (not (regex "\\xE2\\x80[\\xA8\\xA9]") (regex "[^\\]\\r\\n\\\\]")))) "]")
+             (not (regex "\\xE2\\x80[\\xA8\\xA9]") (regex "[^/\\\\\\r\\n\\[]"))))
          "/"
-         (repeat (regex "[a-z]"))))
+         ; The flags are IdentifierPartChars (12.9.5): any of them, or an escape, which the
+         ; compiler then refuses as an early error unless it is one of dgimsuvy.
+         (repeat (choice (regex "[A-Za-z0-9_$]") (regex "[\\x80-\\xC1\\xC3-\\xE0\\xE4-\\xEE\\xF0-\\xFF]") (regex "\\xC2[\\x80-\\x9F\\xA1-\\xBF]") (regex "\\xE1[\\x80-\\x99\\x9B-\\xBF]") (regex "\\xE1\\x9A[\\x81-\\xBF]") (regex "\\xE2[\\x82-\\xBF]") (regex "\\xE2\\x80[\\x8B-\\xA7\\xAA-\\xAE\\xB0-\\xBF]") (regex "\\xE2\\x81[\\x80-\\x9E\\xA0-\\xBF]") (regex "\\xE3[\\x81-\\xBF]") (regex "\\xE3\\x80[\\x81-\\xBF]") (regex "\\xEF[\\x80-\\xBA\\xBC-\\xBF]") (regex "\\xEF\\xBB[\\x80-\\xBE]") (seq "\\" (regex "[A-Za-z0-9_${}]"))))))
   (token Div "/")
 
   (lex-goal expr slash: regex)
@@ -237,56 +229,60 @@
   (token jsx_identifier
     (seq (regex "[A-Za-z_$]") (repeat (regex "[A-Za-z0-9_$\\-]"))))
 
-  ; ------------------------------------------------------------------ keywords
-  ; Reserved words. Defined as tokens so the lexer prefers them over `identifier`
-  ; when the spelling matches (longest-match plus keyword priority in the engine).
-  (token kw_var      "var")
-  (token kw_let      "let")
-  (token kw_const    "const")
-  (token kw_function "function")
-  (token kw_return   "return")
-  (token kw_if       "if")
-  (token kw_else     "else")
-  (token kw_for      "for")
-  (token kw_while    "while")
-  (token kw_do       "do")
-  (token kw_switch   "switch")
-  (token kw_case     "case")
-  (token kw_default  "default")
-  (token kw_break    "break")
-  (token kw_continue "continue")
-  (token kw_throw    "throw")
-  (token kw_try      "try")
-  (token kw_catch    "catch")
-  (token kw_finally  "finally")
-  (token kw_new      "new")
-  (token kw_delete   "delete")
-  (token kw_typeof   "typeof")
-  (token kw_void     "void")
-  (token kw_instanceof "instanceof")
-  (token kw_in       "in")
-  (token kw_of       "of")
-  (token kw_class    "class")
-  (token kw_extends  "extends")
-  (token kw_super    "super")
-  (token kw_this     "this")
-  (token kw_import   "import")
-  (token kw_export   "export")
-  (token kw_from     "from")
-  (token kw_as       "as")
-  (token kw_async    "async")
-  (token kw_await    "await")
-  (token kw_yield    "yield")
-  (token kw_static   "static")
-  (token kw_get      "get")
-  (token kw_set      "set")
-  (token kw_debugger "debugger")
-  (token kw_with     "with")
-  (token kw_true     "true")
-  (token kw_false    "false")
-  (token kw_null     "null")
-  (token kw_undefined "undefined")
-
+  ; Keywords. Each ends before the next identifier part (an ASCII letter or
+  ; digit, `_`, `$`, a `\u` escape or a non-ASCII character that is not a
+  ; space), so `returning`, `letters` and `constant` are single identifiers.
+  (token kw_as (not (seq "as" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "as"))
+  (token kw_assert (not (seq "assert" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "assert"))
+  (token kw_async (not (seq "async" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "async"))
+  (token kw_await (not (seq "await" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "await"))
+  (token kw_break (not (seq "break" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "break"))
+  (token kw_case (not (seq "case" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "case"))
+  (token kw_catch (not (seq "catch" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "catch"))
+  (token kw_class (not (seq "class" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "class"))
+  (token kw_const (not (seq "const" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "const"))
+  (token kw_continue (not (seq "continue" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "continue"))
+  (token kw_debugger (not (seq "debugger" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "debugger"))
+  (token kw_default (not (seq "default" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "default"))
+  (token kw_delete (not (seq "delete" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "delete"))
+  (token kw_do (not (seq "do" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "do"))
+  (token kw_else (not (seq "else" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "else"))
+  (token kw_enum (not (seq "enum" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "enum"))
+  (token kw_export (not (seq "export" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "export"))
+  (token kw_extends (not (seq "extends" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "extends"))
+  (token kw_false (not (seq "false" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "false"))
+  (token kw_finally (not (seq "finally" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "finally"))
+  (token kw_for (not (seq "for" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "for"))
+  (token kw_from (not (seq "from" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "from"))
+  (token kw_function (not (seq "function" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "function"))
+  (token kw_get (not (seq "get" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "get"))
+  (token kw_if (not (seq "if" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "if"))
+  (token kw_import (not (seq "import" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "import"))
+  (token kw_in (not (seq "in" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "in"))
+  (token kw_instanceof (not (seq "instanceof" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "instanceof"))
+  (token kw_let (not (seq "let" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "let"))
+  (token kw_meta (not (seq "meta" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "meta"))
+  (token kw_new (not (seq "new" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "new"))
+  (token kw_null (not (seq "null" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "null"))
+  (token kw_of (not (seq "of" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "of"))
+  (token kw_return (not (seq "return" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "return"))
+  (token kw_set (not (seq "set" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "set"))
+  (token kw_static (not (seq "static" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "static"))
+  (token kw_super (not (seq "super" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "super"))
+  (token kw_switch (not (seq "switch" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "switch"))
+  (token kw_target (not (seq "target" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "target"))
+  (token kw_this (not (seq "this" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "this"))
+  (token kw_throw (not (seq "throw" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "throw"))
+  (token kw_true (not (seq "true" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "true"))
+  (token kw_try (not (seq "try" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "try"))
+  (token kw_typeof (not (seq "typeof" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "typeof"))
+  (token kw_undefined (not (seq "undefined" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "undefined"))
+  (token kw_using (not (seq "using" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "using"))
+  (token kw_var (not (seq "var" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "var"))
+  (token kw_void (not (seq "void" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "void"))
+  (token kw_while (not (seq "while" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "while"))
+  (token kw_with (not (seq "with" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "with"))
+  (token kw_yield (not (seq "yield" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "yield"))
   ; =================================================================== program
   (rule program
     (seq (optional hash_bang) (repeat statement) EOF))
@@ -345,13 +341,13 @@
   )
 
   (rule lexical_declaration
-    (seq (field kind: (choice "let" "const"))
+    (seq (field kind: (choice kw_let kw_const))
          variable_declarator
          (repeat (seq "," variable_declarator))
          semi))
 
   (rule variable_declaration
-    (seq (field kind: "var")
+    (seq (field kind: kw_var)
          variable_declarator
          (repeat (seq "," variable_declarator))
          semi))
@@ -365,7 +361,7 @@
     (choice identifier array_pattern object_pattern))
 
   (rule array_pattern
-    (seq "[" (optional (seq pattern_element (repeat (seq "," (optional pattern_element))))) "]"))
+    (seq "[" (optional pattern_element) (repeat (seq "," (optional pattern_element))) "]"))
 
   (rule object_pattern
     (seq "{" (optional (seq pattern_property (repeat (seq "," (optional pattern_property))))) "}"))
@@ -387,28 +383,28 @@
     (seq expression_sequence semi))
 
   (rule if_statement
-    (seq "if" (field condition: parenthesized_expression)
+    (seq kw_if (field condition: parenthesized_expression)
          (field consequence: statement)
          (optional else_clause)))
 
-  (rule else_clause (seq "else" (field alternative: statement)))
+  (rule else_clause (seq kw_else (field alternative: statement)))
 
   (rule switch_statement
-    (seq "switch" (field value: parenthesized_expression) (field body: switch_body)))
+    (seq kw_switch (field value: parenthesized_expression) (field body: switch_body)))
 
   (rule switch_body
     (seq "{" (repeat (choice switch_case switch_default)) "}"))
 
   (rule switch_case
-    (seq "case" (field value: expression_sequence) ":" (repeat statement)))
+    (seq kw_case (field value: expression_sequence) ":" (repeat statement)))
 
   (rule switch_default
-    (seq "default" ":" (repeat statement)))
+    (seq kw_default ":" (repeat statement)))
 
   ; for ( init ; cond ; incr ) body   and   for ( decl in/of expr ) body
   (rule for_statement
-    (seq "for"
-         (optional "await")
+    (seq kw_for
+         (optional kw_await)
          "("
          (choice for_in_of for_classic)
          (field body: statement)))
@@ -437,7 +433,7 @@
         ; `= init` after a declared binding covers `for (var foo = bar in baz)`;
         ; the initializer must not itself read the `in`, so it is a no-`in`
         ; expression.
-        (seq (field kind: (choice (seq "await" "using") "using" "let" "const" "var"))
+        (seq (field kind: (choice (seq kw_await kw_using) kw_using kw_let kw_const kw_var))
              (field left: binding_target)
              (optional (seq "=" (field init: expression_no_in))))
         ; A kind-less left: an assignment target such as `x.y`, `x[i]`, or a bare
@@ -446,7 +442,7 @@
         ; whole rather than stopping after `x`; parenthesized_expression covers
         ; `for ((a) in b)`.
         (field left: (choice array_pattern object_pattern member_or_call parenthesized_expression)))
-      (field operator: (choice "in" "of"))
+      (field operator: (choice kw_in kw_of))
       (field right: expression_sequence)
       ")"))
 
@@ -459,39 +455,39 @@
   ; for-classic declarations consume their own `;`, so they are written without
   ; the trailing semi the statement-level forms carry.
   (rule lexical_declaration_noterm
-    (seq (field kind: (choice "let" "const"))
+    (seq (field kind: (choice kw_let kw_const))
          variable_declarator (repeat (seq "," variable_declarator)) ";"))
   (rule variable_declaration_noterm
-    (seq (field kind: "var")
+    (seq (field kind: kw_var)
          variable_declarator (repeat (seq "," variable_declarator)) ";"))
 
   (rule while_statement
-    (seq "while" (field condition: parenthesized_expression) (field body: statement)))
+    (seq kw_while (field condition: parenthesized_expression) (field body: statement)))
 
   (rule do_statement
-    (seq "do" (field body: statement) "while"
+    (seq kw_do (field body: statement) kw_while
          (field condition: parenthesized_expression) semi))
 
   (rule try_statement
-    (seq "try" (field body: statement_block)
+    (seq kw_try (field body: statement_block)
          (optional catch_clause)
          (optional finally_clause)))
 
   (rule catch_clause
-    (seq "catch"
+    (seq kw_catch
          (optional (seq "(" (field parameter: binding_target) ")"))
          (field body: statement_block)))
 
-  (rule finally_clause (seq "finally" (field body: statement_block)))
+  (rule finally_clause (seq kw_finally (field body: statement_block)))
 
   (rule with_statement
-    (seq "with" (field object: parenthesized_expression) (field body: statement)))
+    (seq kw_with (field object: parenthesized_expression) (field body: statement)))
 
-  (rule break_statement    (seq "break"    (optional (field label: identifier)) semi))
-  (rule continue_statement (seq "continue" (optional (field label: identifier)) semi))
-  (rule return_statement   (seq "return"   (optional expression_sequence) semi))
-  (rule throw_statement    (seq "throw"    expression_sequence semi))
-  (rule debugger_statement (seq "debugger" semi))
+  (rule break_statement    (seq kw_break    (optional (field label: identifier)) semi))
+  (rule continue_statement (seq kw_continue (optional (field label: identifier)) semi))
+  (rule return_statement   (seq kw_return   (optional expression_sequence) semi))
+  (rule throw_statement    (seq kw_throw    expression_sequence semi))
+  (rule debugger_statement (seq kw_debugger semi))
 
   ; A labeled statement: NAME : statement. Ordered after the keyword statements
   ; in `statement`, but it must not swallow them, so the label is a plain
@@ -503,15 +499,15 @@
   ; The `import` statement. A trailing import-attributes clause -- `with { type:
   ; "json" }` (or the older `assert { ... }`) -- is optional after the source.
   (rule import_statement
-    (seq "import"
+    (seq kw_import
          (choice
-           (seq import_clause "from" (field source: string))
+           (seq import_clause kw_from (field source: string))
            (field source: string))
          (optional import_attributes)
          semi))
 
   (rule import_attributes
-    (seq (choice "with" "assert")
+    (seq (choice kw_with kw_assert)
          "{" (optional (seq pair (repeat (seq "," (optional pair))))) "}"))
 
   (rule import_clause
@@ -520,13 +516,13 @@
       named_imports
       (seq identifier (optional (seq "," (choice namespace_import named_imports))))))
 
-  (rule namespace_import (seq "*" "as" identifier_name))
+  (rule namespace_import (seq "*" kw_as identifier_name))
 
   (rule named_imports
     (seq "{" (optional (seq import_specifier (repeat (seq "," (optional import_specifier))))) "}"))
 
   (rule import_specifier
-    (seq (field name: import_name) (optional (seq "as" (field alias: identifier_name)))))
+    (seq (field name: import_name) (optional (seq kw_as (field alias: identifier_name)))))
 
   (rule import_name (choice identifier_name string))
 
@@ -538,27 +534,27 @@
   ; `default`, or a declaration lead) selects the branch.
   (rule export_statement
     (seq (repeat decorator)
-      "export"
+      kw_export
       (choice
-        (seq "*" (optional (seq "as" import_name)) "from" (field source: string) semi)
-        (seq export_clause (optional (seq "from" (field source: string))) semi)
-        (seq "default" (choice declaration (seq expression semi)))
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
+        (seq export_clause (optional (seq kw_from (field source: string))) semi)
+        (seq kw_default (choice declaration (seq expression semi)))
         declaration)))
 
   (rule export_clause
     (seq "{" (optional (seq export_specifier (repeat (seq "," (optional export_specifier))))) "}"))
 
   (rule export_specifier
-    (seq (field name: import_name) (optional (seq "as" (field alias: import_name)))))
+    (seq (field name: import_name) (optional (seq kw_as (field alias: import_name)))))
 
   ; =============================================================== functions
   (rule function_declaration
-    (seq (optional "async") "function" (optional "*")
+    (seq (optional kw_async) kw_function (optional "*")
          (field name: identifier) (field parameters: formal_parameters)
          (field body: statement_block)))
 
   (rule function_expression
-    (seq (optional "async") "function" (optional "*")
+    (seq (optional kw_async) kw_function (optional "*")
          (optional (field name: identifier))
          (field parameters: formal_parameters)
          (field body: statement_block)))
@@ -589,21 +585,21 @@
   ; as the keyword, and the choice falls through to the non-async branch.
   (rule arrow_function
     (choice
-      (seq "async" (field parameters: (choice formal_parameters identifier)) "=>" arrow_body)
+      (seq kw_async (field parameters: (choice formal_parameters identifier)) "=>" arrow_body)
       (seq (field parameters: (choice formal_parameters identifier)) "=>" arrow_body)))
 
   (rule arrow_body (field body: (choice statement_block assignment_expression)))
 
   ; =============================================================== classes
   (rule class_declaration
-    (seq (repeat decorator) "class" (field name: identifier)
+    (seq (repeat decorator) kw_class (field name: identifier)
          (optional class_heritage) (field body: class_body)))
 
   (rule class_expression
-    (seq (repeat decorator) "class" (optional (field name: identifier))
+    (seq (repeat decorator) kw_class (optional (field name: identifier))
          (optional class_heritage) (field body: class_body)))
 
-  (rule class_heritage (seq "extends" (field value: expression)))
+  (rule class_heritage (seq kw_extends (field value: expression)))
 
   (rule class_body
     (seq "{"
@@ -615,7 +611,7 @@
          "}"))
 
   (rule class_static_block
-    (seq "static" (field body: statement_block)))
+    (seq kw_static (field body: statement_block)))
 
   ; A method definition. `get`, `set`, and `async` are also valid method NAMES
   ; (`{ get() {...} }`), and the engine's ordered choice does not re-enter after a
@@ -623,8 +619,7 @@
   ; alternatives that each end in a name, with a bare name as the final fallback.
   (rule method_definition
     (seq (repeat decorator)
-         (optional "static")
-         method_head
+         (choice (seq kw_static method_head) method_head)
          (field parameters: formal_parameters)
          (field body: statement_block)))
 
@@ -635,16 +630,16 @@
   ; name alternative -- the same behaviour as before.
   (rule method_head
     (choice
-      (seq "async" (optional "*") (field name: property_key))
-      (seq "get" (field name: property_key))
-      (seq "set" (field name: property_key))
+      (seq kw_async (optional "*") (field name: property_key))
+      (seq kw_get (field name: property_key))
+      (seq kw_set (field name: property_key))
       (seq "*" (field name: property_key))
       (field name: property_key)))
 
   (rule field_definition
     (seq (repeat decorator)
-         (optional "static")
-         (field property: property_key)
+         (choice (seq kw_static (field property: property_key))
+                 (field property: property_key))
          (optional (seq "=" (field value: assignment_expression)))
          semi))
 
@@ -689,7 +684,7 @@
   )
 
   (rule yield_expression
-    (seq "yield" (optional "*") (optional assignment_expression)))
+    (seq kw_yield (optional "*") (optional assignment_expression)))
 
   ; A left-hand side for assignment: member/subscript/identifier/pattern.
   (hidden
@@ -760,7 +755,7 @@
   (hidden
     (rule relational_expression
       (seq (field left: shift_expression)
-           (repeat (seq (field operator: (choice "<=" ">=" "<" ">" "instanceof" "in"))
+           (repeat (seq (field operator: (choice "<=" ">=" "<" ">" kw_instanceof kw_in))
                         (field right: shift_expression)))))
   )
 
@@ -789,16 +784,18 @@
 
   (hidden
     (rule exponent_expression
-      (seq (field left: unary_expression)
-           (repeat (seq (field operator: "**") (field right: unary_expression)))))
+      ; Only an UpdateExpression may precede **. Parentheses turn a unary
+      ; expression into a primary, so (-2) ** 2 and 2 ** -2 are both legal.
+      (choice prefixed_unary_expression
+        (seq (field left: update_expression)
+             (optional (seq (field operator: "**") (field right: exponent_expression))))))
   )
 
+  (hidden (rule unary_expression (choice prefixed_unary_expression update_expression)))
   (hidden
-    (rule unary_expression
-      (choice
-        (seq (field operator: (choice "!" "~" "-" "+" "typeof" "void" "delete" "await"))
-             (field argument: unary_expression))
-        update_expression))
+    (rule prefixed_unary_expression
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+           (field argument: unary_expression)))
   )
 
   (hidden
@@ -857,7 +854,7 @@
          (repeat call_tail) (field arguments: arguments)))
 
   (rule new_expression
-    (seq "new" (field constructor: call_head) (optional (field arguments: arguments))))
+    (seq kw_new (field constructor: call_head) (optional (field arguments: arguments))))
 
   (rule arguments
     (seq "(" (optional (seq argument (repeat (seq "," (optional argument))))) ")"))
@@ -908,13 +905,13 @@
   ; out because both halves are reserved words, so neither is a member chain over
   ; a plain identifier.
   (rule meta_property
-    (choice (seq "import" "." "meta")
-            (seq "new" "." "target")))
+    (choice (seq kw_import "." kw_meta)
+            (seq kw_new "." kw_target)))
 
   ; Dynamic import: `import(specifier)` is a call expression whose callee is the
   ; `import` keyword. The arguments tail in the member/call chain then applies, so
   ; `import("a").then(...)` chains like any other call.
-  (rule import_expression (seq "import" (field arguments: arguments)))
+  (rule import_expression (seq kw_import (field arguments: arguments)))
 
   ; =============================================================== JSX
   ; A JSX element is either a paired element with children, or a self-closing

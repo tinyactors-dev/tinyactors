@@ -1,0 +1,16 @@
+# Array holes before the first element; static as a method and a field
+# name; private names with escapes.
+<<<grammar
+std.javascript
+<<<input
+[, a] = x;
+let [, , b] = c;
+class A { static() {} static = 1; static static() {} #\u0061 = 1; m() { return this.#\u0061; } }
+<<<assert
+exit 0
+out-absent ERROR
+out-contains array_pattern [15-22]
+out-contains identifier_name [38-44]
+out-contains property_key [50-56]
+out-contains kw_static [62-68]
+out-count 2 private_property_identifier
