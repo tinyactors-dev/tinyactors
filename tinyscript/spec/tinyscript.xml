@@ -3634,7 +3634,7 @@ return -1;</body></method>
           <check kind="suite">test262's Array, Object and JSON tests pass in strict mode, except listed failures.</check>
         </done-when>
       </packet>
-      <packet id="p2-classes" status="todo" after="p2-async" gates="g-test262 g-instructions g-corpus">
+      <packet id="p2-classes" status="done" after="p2-async" gates="g-test262 g-instructions g-corpus" landed="1affed2c">
         <title>Classes and errors complete</title>
         <covers feature="statements:class"/>
         <covers feature="operators:class"/>
