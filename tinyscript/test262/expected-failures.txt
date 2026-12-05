@@ -2501,13 +2501,7 @@ built-ins/Function/prototype/toString/AsyncGenerator.js
 built-ins/Function/prototype/toString/Function.js
 built-ins/Function/prototype/toString/GeneratorFunction.js
 built-ins/Function/prototype/toString/built-in-function-object.js
-built-ins/Function/prototype/toString/class-declaration-complex-heritage.js
-built-ins/Function/prototype/toString/class-declaration-explicit-ctor.js
-built-ins/Function/prototype/toString/class-declaration-implicit-ctor.js
-built-ins/Function/prototype/toString/class-expression-explicit-ctor.js
-built-ins/Function/prototype/toString/class-expression-implicit-ctor.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
-built-ins/Function/prototype/toString/method-computed-property-name.js
 built-ins/Function/prototype/toString/proxy-arrow-function.js
 built-ins/Function/prototype/toString/proxy-async-function.js
 built-ins/Function/prototype/toString/proxy-async-generator-function.js

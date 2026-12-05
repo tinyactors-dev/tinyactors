@@ -820,11 +820,21 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     ta_class_plan *plan = NULL;
     if (fn.method) {
         fn.site = found.parameters + 1;
+        /* Its source text is the MethodDefinition's (15.4): from its first token, after the comments
+         * before it and a class element's static. */
         ta_syntax_node part = *node;
-        bool is_static = ta_node_first(&part) && ta_node_symbol(&part) == TA_GRAMMAR_kw_static;
-        if (is_static) {
-            while (ta_node_symbol(&part) != TA_GRAMMAR_method_head && ta_node_next(&part)) {}
+        for (bool more = ta_node_first(&part); more; more = ta_node_next(&part)) {
+            ta_grammar_symbol symbol = ta_node_symbol(&part);
+            if (symbol == TA_GRAMMAR_kw_static || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment ||
+                symbol == TA_GRAMMAR_Space) continue;
+            /* The head holds the comments after static: its first token. */
+            if (symbol == TA_GRAMMAR_method_head && ta_node_first(&part)) {
+                do symbol = ta_node_symbol(&part);
+                while ((symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment || symbol == TA_GRAMMAR_Space) &&
+                       ta_node_next(&part));
+            }
             fn.source.text_start = ta_node_start(&part);
+            break;
         }
         ta_element_head head = ta_element(node);
         plan = !head.is_static && head.plain && ta_class_named_key(ta_key_literal(walk, &head), "constructor") ?

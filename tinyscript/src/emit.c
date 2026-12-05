@@ -205,14 +205,25 @@ static void ta_export_abi(ta_writer *body, const ta_image *image)
     }
 }
 
+/* Whether a function of this source keeps its text: the program's own sources do, debug or not, so
+ * Function.prototype.toString gives a function's source text (d-tostring-sources); the library's
+ * (tinyscript:promise.js, tinyscript:host.ts, ...) do not, and their functions print as built-ins. */
+static bool ta_kept_source(const ta_image *image, uint32_t source)
+{
+    ta_bytes name = image->sources[source].name;
+    ta_bytes prefix = ta_text("tinyscript:");
+    return !(name.length >= prefix.length && ta_equal((ta_bytes){name.data, prefix.length}, prefix));
+}
+
 /* Group ranges by source. An arrow nested inside a class method reuses the
- * same source bytes as the method and class; the release image omits all. */
+ * same source bytes as the method and class. */
 static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image *image)
 {
-    if (!image->debug || image->table_count <= TA_FIRST_GUEST_SLOT) return;
+    if (image->table_count <= TA_FIRST_GUEST_SLOT) return;
     ta_name(body, ta_text("tinyscript.sources"));
     ta_write_byte(body, 1);
     for (uint32_t source = 0; source < image->source_count; ++source) {
+        if (!ta_kept_source(image, source)) continue;
         uint32_t count = 0;
         for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
             uint32_t ref = image->table_functions[slot];
@@ -428,8 +439,8 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         }
         ta_section(&module, 0, &body);
     }
+    ta_debug_sources(&module, &body, image);
     if (image->debug) {
-        ta_debug_sources(&module, &body, image);
         uint8_t *names = ta_allocate(arena, capacity, 1);
         if (names == NULL) return false;
         ta_buffer scratch = {names, capacity, 0};

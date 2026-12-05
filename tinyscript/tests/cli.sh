@@ -211,6 +211,11 @@ order o1: 3 lines 3/4/5 pen,ink,pad
 5 42 2
 5 refund  7 USD refund 9 GBP a+b'
 test "$("$binary" run tests/try-returns.ts)" = '5 -1 2'
+"$binary" compile --out "$scratch/build/" tests/function-source.js
+for program in tests/function-source.js "$scratch/build/function-source.wasm"; do
+    test "$("$binary" run "$program")" = 'function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
+get size() { return 0; } function () { [native code] }'
+done
 test "$("$binary" run tests/function-tags.js)" = '[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]'
 test "$("$binary" run tests/async-generator-methods.js)" = 'inbox closed
 a,b,0,2,4,msg-3,msg-2,{"value":0,"done":false},{"value":9,"done":true},{"done":true}'
