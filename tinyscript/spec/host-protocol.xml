@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   Normative host protocol specification for tinyscript (version 1, CBOR).
 
   Defines the wire framing, CBOR data profile, built-in and custom methods,
@@ -10,8 +9,7 @@
   Validated against spec/host-protocol.xsd; consumed by:
     - tinyscript/protocol/harness.mjs (conformance runner for both sides)
     - website/sites/tinyscript/render/site.xsl (generates /docs/protocol/)
--->
-<host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="1" encoding="CBOR">
+--><host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="1" encoding="CBOR">
   <overview>
     <summary>tinyscript has no ambient clock, randomness, console, filesystem or network. Every interaction with the outside world crosses a single definite-length CBOR request-and-reply boundary owned by the host, using buffers the caller supplies and owns.</summary>
     <p>An independent party can implement either side from this specification alone: a host in any language driving libtinyscript (or its WebAssembly, Node-API, Swift or Kotlin builds), or an independent engine speaking the same request, reply and buffer contract.</p>
@@ -109,7 +107,7 @@
       <syntax>[1, requestId, method, arguments]</syntax>
       <description>Emitted by the engine when a call stops with TA_TINYSCRIPT_EFFECT. The host inspects outcome.message (a borrowed byte view) and sends a matching reply with the same requestId.</description>
       <field index="0" name="version" type="unsigned 1">Protocol version. Must equal 1.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Positive 64-bit unsigned integer starting at 1 and incrementing monotonically per invocation.</field>
+      <field index="1" name="requestId" type="unsigned >= 1">Positive 64-bit unsigned integer starting at 1 and incrementing monotonically per invocation.</field>
       <field index="2" name="method" type="UTF-8 text">Non-empty operation name (built-in method name or embedder-defined service method).</field>
       <field index="3" name="arguments" type="array">Definite CBOR array of positional arguments.</field>
     </frame>
@@ -119,7 +117,7 @@
       <syntax>[1, requestId, result]</syntax>
       <description>Delivered by the host via ta_tinyscript_reply to resume a parked EFFECT with a return value. Invalid, stale or malformed replies return INVALID and leave the request pending.</description>
       <field index="0" name="version" type="unsigned 1">Protocol version for a normal return value. Must equal 1.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Must exactly match the pending request's requestId.</field>
+      <field index="1" name="requestId" type="unsigned >= 1">Must exactly match the pending request's requestId.</field>
       <field index="2" name="result" type="CBOR value">Return value matching the method's contract (any structured CBOR value for tinyscript:host; method-specific scalar for built-in methods).</field>
     </frame>
 
@@ -128,7 +126,7 @@
       <syntax>[2, requestId, error]</syntax>
       <description>Valid only in response to tinyscript:host request(method, args). Causes the parked request() call to throw the decoded error inside guest code, where try/catch may handle it. Refused with INVALID on built-in scalar methods.</description>
       <field index="0" name="kind" type="unsigned 2">Thrown reply discriminator. Must equal 2.</field>
-      <field index="1" name="requestId" type="unsigned &gt;= 1">Must exactly match the pending request's requestId.</field>
+      <field index="1" name="requestId" type="unsigned >= 1">Must exactly match the pending request's requestId.</field>
       <field index="2" name="error" type="CBOR value">Error map or arbitrary CBOR value to throw in the guest.</field>
     </frame>
 
@@ -384,7 +382,7 @@
       </vector>
 
       <vector id="engine-console-write" category="builtin-console">
-        <description>console.log emits console.write with binary64 numbers, UTF-8 byte strings and tagged BigInts; engine rejects non-null and thrown replies and accepts [1, id, null].</description>
+        <description>console.log emits console.write with binary64 numbers and UTF-8 byte strings, a BigInt as its formatted text with its n (d-console-inspect); engine rejects non-null and thrown replies and accepts [1, id, null].</description>
         <script>export function main(): number { console.log(42); console.log("hi"); console.log(1000n); return 3; }</script>
         <step>
           <expect-request hex="8401016d636f6e736f6c652e777269746581fb4045000000000000" request-id="1"/>
@@ -397,7 +395,7 @@
           <send-reply hex="830102f6"/>
         </step>
         <step>
-          <expect-request hex="8401036d636f6e736f6c652e777269746581c24203e8" request-id="3"/>
+          <expect-request hex="8401036d636f6e736f6c652e77726974658145313030306e" request-id="3"/>
           <send-reply hex="830103f6"/>
         </step>
         <expect-outcome status="DONE" result="3"/>
@@ -422,7 +420,7 @@ export function main(): string {
         <script>import { request } from "tinyscript:host";
 export function main(): string {
   const r = request("echo", [[0n, -1n, 18446744073709551616n, -257n]]);
-  return r.map((x: bigint) => x.toString()).join(",");
+  return r.map((x: bigint) =&gt; x.toString()).join(",");
 }</script>
         <step>
           <expect-request hex="840101646563686f8184c240c340c249010000000000000000c3420100" request-id="1"/>
@@ -545,10 +543,10 @@ export function main(): number {
 export function main(): string {
   const results: string[] = [];
   for (const fn of [
-    () => (request as any)("", []),
-    () => (request as any)("echo", "not-array"),
-    () => request("echo", [() => 1]),
-    () => { const a: any = {}; a.self = a; return request("echo", [a]); }
+    () =&gt; (request as any)("", []),
+    () =&gt; (request as any)("echo", "not-array"),
+    () =&gt; request("echo", [() =&gt; 1]),
+    () =&gt; { const a: any = {}; a.self = a; return request("echo", [a]); }
   ]) {
     try { fn(); results.push("ok"); } catch (e: any) { results.push(e.name); }
   }
