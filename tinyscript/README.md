@@ -526,7 +526,7 @@ the plan, so update both in one commit):
 | p1-baseline | todo | The new baseline: instructions and memory against QuickJS-ng |
 | p1-interpreter-cases | later | The interpreter's numeric cases generated from instruction semantics |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
-| p2-modules | todo | Modules as published packages write them |
+| p2-modules | doing | Modules as published packages write them |
 | p2-compiler-scale | todo | The compiler takes real files |
 | p2-globals | done (b25af893) | Every built-in global is a first-class value |
 | p2-native-coercion | done (5ac29f97) | Library calls coerce through guest code |
@@ -534,7 +534,7 @@ the plan, so update both in one commit):
 | p2-typescript | todo | Erasable TypeScript as libraries write it |
 | p2-enums | done (ed3ed8ec) | TypeScript enums: their values as tsc emits them, their members as constants |
 | p2-parameter-properties | done (40142b58) | TypeScript parameter properties, with defaults and beside destructured parameters |
-| p2-cli-results | doing | The command-line tool prints any result as JSON, raw text or flat lines |
+| p2-cli-results | done (6c9dca27) | The command-line tool prints any result as JSON, raw text or flat lines |
 | p2-cli-cases | doing | The command-line tests are XML cases, run by one data-driven runner |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
