@@ -102,7 +102,7 @@ $(BUILD)/%.o: src/%.c | $(BUILD) $(GENERATED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
 
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
-	$(AR) rcs $@ $^
+	rm -f $@ && $(AR) rcs $@ $^
 
 $(BUILD)/tinyscript: tools/main.c $(BUILD)/libtinyscript.a | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
@@ -233,7 +233,7 @@ $(BUILD)/datamodel/txml.o: $(TXML)/txml.c $(TXML)/txml.h | $(BUILD)
 
 $(BUILD)/libtinyscript-datamodel.a: $(BUILD)/datamodel/datamodel.o $(BUILD)/datamodel/txml.o
 	rm -f $@
-	$(AR) rcs $@ $^
+	rm -f $@ && $(AR) rcs $@ $^
 
 CORE_LINK := -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base
 
