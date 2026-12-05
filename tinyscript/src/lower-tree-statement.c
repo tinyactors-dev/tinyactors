@@ -486,6 +486,20 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint8_t type = ir->nodes[value].type;
     /* return f() of a call that never completes (it throws): the call alone, nothing returned. */
     if (type == TA_IR_NEVER) return ta_tree_push(lowering, value);
+    /* A function annotated void: return; (and return f() of a call with no value) returns nothing; a
+     * value lowers it again with a tagged result, which JavaScript returns whatever the annotation. */
+    const ta_function *annotated = lowering->body->function;
+    if (!annotated->infer_result && annotated->result_type == TA_VOID) {
+        if (values.count && type != TA_VOID) return ta_tree_widen_result(lowering);
+        uint32_t site = ta_tree_site(lowering, &frame->node);
+        uint32_t exit = ta_tree_crosses(lowering, UINT32_MAX) ?
+            ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .site = site}) :
+            ta_ir_return(ir, (ta_ir_return_fields){.site = site});
+        if (exit == 0) return false;
+        if (!values.count) return ta_tree_push(lowering, exit);
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[exit].type,
+            .body = {(uint32_t[]){value, exit}, 2}}));
+    }
     /* return f() of a call with no value: the call, then undefined. */
     if (type == TA_VOID) {
         value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){value, ta_tree_undefined(ir)}, 2}});

@@ -1917,3 +1917,19 @@ printf 'export default true;\n' > "$scratch/default-import/flag.ts"
 printf "import isDevelopment from './flag.ts';\nconsole.log(isDevelopment);\nexport function main() { return isDevelopment ? 1 : 2; }\n" > "$scratch/default-import/index.ts"
 test "$("$binary" run "$scratch/default-import/index.ts")" = 'true
 1'
+# return; in a function annotated void returns nothing, through finally too; a value still returns.
+cat > "$scratch/void-return.ts" <<'SOURCE'
+function log(m: string): void { console.log(m); }
+function a(x: number): void { if (x) { return; } console.log("a", x); }
+function b(x: number): void { try { if (x) return; console.log("b-try"); } finally { console.log("b-finally"); } }
+function c(x: number): void { return log("c" + x); }
+function d(x: number): void { return (x as any); }
+export function main() { a(1); a(0); b(1); b(0); c(2); console.log(a(1), d(7)); return 0; }
+SOURCE
+test "$("$binary" run "$scratch/void-return.ts")" = 'a 0
+b-finally
+b-try
+b-finally
+c2
+undefined 7
+0'
