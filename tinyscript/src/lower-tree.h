@@ -82,7 +82,9 @@ extern const ta_tree_cases ta_tree_frame_cases;
 typedef enum {
     TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION, TA_TREE_NAME_CELL,
     TA_TREE_NAME_MODULE, /* A module binding (ta_tree_module_name): a global; index is the resolve pass's binding. */
-    TA_TREE_NAME_SESSION /* A session variable of the request (ta_tree_session_name): index is its realm slot. */
+    TA_TREE_NAME_SESSION, /* A session variable of the request (ta_tree_session_name): index is its realm slot. */
+    TA_TREE_NAME_GLOBAL /* A name no declaration binds, in a program with scripts (ta_tree_global_name): the realm's,
+                         * by its name; index is the name's interned string. */
 } ta_tree_name_kind;
 
 typedef struct {
@@ -403,6 +405,13 @@ typedef struct {
     bool initialize;
 } ta_tree_module_store;
 uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_store *store);
+/* The realm's binding the identifier at node names when nothing declares it and the program has
+ * scripts (TA_TREE_NAME_GLOBAL), or kind TA_TREE_NAME_NONE; its read (script_environment READ) and
+ * its write, which throws the ReferenceError first when the realm has no such binding (strict
+ * code's PutValue, ECMA-262 6.2.5.6 step 3.a). 0 refuses. */
+ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+uint32_t ta_tree_global_value(ta_tree_lowering *lowering, const ta_tree_name *name);
+uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value);
 
 /* lower-tree-function.c: the closure of the nested function at node (a function expression, an
  * arrow or a declaration); 0 refuses. */

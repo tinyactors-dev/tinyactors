@@ -420,6 +420,8 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
     if (name->kind == TA_TREE_NAME_NONE) {
         *name = ta_tree_session_name(lowering, ta_tree_text(lowering, node));
         if (name->kind == TA_TREE_NAME_SESSION) return true;
+        *name = ta_tree_global_name(lowering, node);
+        return name->kind == TA_TREE_NAME_GLOBAL;
     }
     if (name->kind != TA_TREE_NAME_LOCAL && name->kind != TA_TREE_NAME_CELL && name->kind != TA_TREE_NAME_MODULE) return false;
     const ta_resolved_source *resolved = lowering->resolved;
@@ -450,7 +452,8 @@ static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, 
     uint8_t type = ir->nodes[value].type;
     /* A captured binding is written through its cell (tagged), and the expression's value kept in a
      * temporary of its own type. */
-    if (name->kind == TA_TREE_NAME_CELL || name->kind == TA_TREE_NAME_MODULE || name->kind == TA_TREE_NAME_SESSION) {
+    if (name->kind == TA_TREE_NAME_CELL || name->kind == TA_TREE_NAME_MODULE || name->kind == TA_TREE_NAME_SESSION ||
+        name->kind == TA_TREE_NAME_GLOBAL) {
         if (!ta_tree_operand(type)) return false;
         if (ta_tree_discarded(lowering)) return ta_tree_push(lowering, ta_tree_name_write(lowering, name, value));
         uint32_t kept = ta_tree_temporary(lowering, type);
@@ -647,8 +650,8 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 /* typeof of a name no binding declares (13.5.1.2 step 2 and 3): "undefined" when the global object
  * has no such property, else the type of its value; never a ReferenceError. A built-in the realm
- * starts with is read as any global; a planned or session global, an escaped name and a script's
- * environment are not lowered yet. 0 when the name is not such a global. */
+ * starts with is read as any global; in a program with scripts the script environment is asked
+ * (OPTIONAL); a planned or session global and an escaped name are not lowered yet. 0 when the name is not such a global. */
 static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     const ta_resolved_source *resolved = lowering->resolved;
@@ -658,7 +661,7 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     ta_bytes name = ta_tree_text(lowering, node);
     ta_binding session;
     for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return 0;
-    if (lowering->program->script_entries || ta_session_binding(lowering->reader, name, &session) ||
+    if (ta_session_binding(lowering->reader, name, &session) ||
         ta_callable(lowering->program, lowering->reader->source_index, name) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->reader->source_index, name)) return 0;
     for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
@@ -672,6 +675,13 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = name}}, &key)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, node);
+    /* A program with scripts: the realm's script environment first, its lexical bindings too
+     * (script_environment OPTIONAL: undefined for a name it lacks, a ReferenceError in a TDZ). */
+    if (lowering->program->script_entries)
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
+            .site = site, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT, .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+            ta_tree_word(ir, (int32_t)key), ta_tree_word(ir, TA_ENV_OPTIONAL)}, 2}})}, 1}});
     uint32_t has = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_HAS, .type = TA_BOOLEAN,
         .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_STRING}),
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = site})}, 2}});

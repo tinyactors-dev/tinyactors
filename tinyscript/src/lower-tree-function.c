@@ -90,6 +90,7 @@ uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name)
         return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name->index, .type = name->type});
     if (name->kind == TA_TREE_NAME_MODULE) return ta_tree_module_value(lowering, name);
     if (name->kind == TA_TREE_NAME_SESSION) return ta_tree_session_read(lowering, name);
+    if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_value(lowering, name);
     if (name->kind != TA_TREE_NAME_CELL) return 0;
     uint32_t handle = ta_tree_cell_handle(lowering, name->index);
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
@@ -104,6 +105,7 @@ uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name
     if (name->kind == TA_TREE_NAME_MODULE)
         return ta_tree_module_write(lowering, &(ta_tree_module_store){name->index, value, 0, false});
     if (name->kind == TA_TREE_NAME_SESSION) return ta_tree_session_write(lowering, name, value);
+    if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_write(lowering, name, value);
     if (name->kind != TA_TREE_NAME_LOCAL) return 0;
     uint8_t type = lowering->ir.nodes[value].type;
     if (type != name->type && name->type != TA_DYNAMIC) return 0;

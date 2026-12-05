@@ -162,6 +162,64 @@ uint32_t ta_tree_module_write(ta_tree_lowering *lowering, const ta_tree_module_s
     return ta_tree_module_set(lowering, &(ta_tree_global_store){module, store->value, store->site, store->initialize});
 }
 
+ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    if (!lowering->program->script_entries) return (ta_tree_name){0};
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
+    if (reference == TA_RESOLVE_NONE || resolved->references[reference].binding != TA_RESOLVE_NONE) return (ta_tree_name){0};
+    ta_bytes text = ta_tree_text(lowering, node);
+    ta_binding session;
+    /* An escaped identifier's text is not its name; a session variable is the chart's. */
+    for (size_t i = 0; i < text.length; ++i) if (text.data[i] == (uint8_t)'\\') return (ta_tree_name){0};
+    if (text.length == 0 || ta_session_binding(lowering->reader, text, &session) ||
+        ta_callable(lowering->program, lowering->reader->source_index, text) != UINT32_MAX ||
+        ta_module_name(lowering->program, lowering->reader->source_index, text)) return (ta_tree_name){0};
+    uint32_t key;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = text}}, &key))
+        return (ta_tree_name){0};
+    return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key};
+}
+
+/* script_environment(key, mode) of an interned name. */
+static uint32_t ta_tree_global_environment(ta_tree_lowering *lowering, uint32_t key, uint32_t mode)
+{
+    ta_ir *ir = &lowering->ir;
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT,
+        .type = TA_DYNAMIC, .arguments = {(uint32_t[]){
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_BOOLEAN}),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)mode, .type = TA_BOOLEAN})}, 2}});
+}
+
+uint32_t ta_tree_global_value(ta_tree_lowering *lowering, const ta_tree_name *name)
+{
+    return ta_tree_global_environment(lowering, name->index, TA_ENV_READ);
+}
+
+uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value)
+{
+    ta_ir *ir = &lowering->ir;
+    if (value == 0) return 0;
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_VOID || type == TA_IR_NEVER) return 0;
+    if (type != TA_DYNAMIC) value = ta_ir_box(ir, value, 0);
+    /* The message script_environment READ gives a name the realm lacks. */
+    uint32_t message;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
+        .text = ta_text("Identifier is not defined")}}, &message)) return 0;
+    lowering->program->exception_tag = true;
+    uint32_t missing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+            .operand = ta_tree_truth(lowering, ta_tree_global_environment(lowering, name->index, TA_ENV_PRESENT), 0)}),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_throw_error(ir,
+            (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message})}, 1}})});
+    uint32_t put = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_PUT, .type = TA_VOID,
+        .arguments = {(uint32_t[]){value, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)name->index,
+        .type = TA_BOOLEAN})}, 2}});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){missing, put}, 2}});
+}
+
 /* this at the top level: a script's is the global object (ECMA-262 9.1.1.4.11, GetThisBinding of
  * the global environment), a module's undefined (9.1.1.5.4). In a function it is the function's,
  * which is not lowered yet. */
