@@ -1,4 +1,5 @@
-# A conditional type's right side may be a readonly array or tuple type.
+# A conditional type's right side may be a readonly array or tuple type: a
+# readonly_type operand of the right side's union, as anywhere in a union.
 <<<grammar
 std.typescript
 <<<input
@@ -9,4 +10,5 @@ type Item<T> = T extends readonly (infer U)[]
 <<<assert
 exit 0
 out-absent ERROR
-out-count 2 right: readonly_type
+out-count 2 right: union_type
+out-count 2 readonly_type

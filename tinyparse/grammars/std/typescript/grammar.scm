@@ -52,7 +52,8 @@
   (token kw_never (not (seq "never" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "never"))
   (token kw_number (not (seq "number" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "number"))
   (token kw_object (not (seq "object" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "object"))
-  (token kw_override (not (seq "override" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "override"))
+  (token kw_out (not (seq "out" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "out"))
+  (token kw_override (not (seq "override" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "override"))
   (token kw_private (not (seq "private" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "private"))
   (token kw_protected (not (seq "protected" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "protected"))
   (token kw_public (not (seq "public" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "public"))
@@ -579,7 +580,6 @@
     (choice
       function_type
       constructor_type
-      readonly_type
       infer_type
       flow_maybe_type
       conditional_or_type))
@@ -587,8 +587,9 @@
   ; A flow-style maybe type `?T` (a leading `?` before a primary type).
   (rule flow_maybe_type (seq "?" primary_type))
 
-  ; readonly T  (array/tuple readonly)
-  (rule readonly_type (seq kw_readonly type))
+  ; readonly T[], readonly [A, B]: a type operator over one operand, as keyof is,
+  ; so it may stand in a union or an intersection (`string | readonly string[]`).
+  (rule readonly_type (seq kw_readonly primary_type))
 
   ; infer X [extends T]
   (rule infer_type
@@ -603,7 +604,7 @@
   (rule conditional_or_type
     (seq (field left: union_type)
          (optional (seq kw_extends
-                        (field right: (choice function_type flow_maybe_type readonly_type infer_type union_type))
+                        (field right: (choice function_type flow_maybe_type infer_type union_type))
                         "?" (field consequence: type)
                         ":" (field alternative: type)))))
 
@@ -612,7 +613,11 @@
     (seq (optional "|") intersection_type (repeat (seq "|" intersection_type))))
 
   (rule intersection_type
-    (seq (optional "&") primary_type (repeat (seq "&" primary_type))))
+    (seq (optional "&") intersection_operand (repeat (seq "&" intersection_operand))))
+
+  (hidden
+    (rule intersection_operand (choice readonly_type primary_type))
+  )
 
   ; A primary type, with postfix `[]` (array) and `[K]` (lookup/indexed-access).
   (rule primary_type
@@ -826,14 +831,17 @@
          "`"))
 
   (rule template_type_substitution extras: all
-    (seq "${" (choice primary_type infer_type) "}"))
+    (seq "${" type "}"))
 
   ; Type parameters <T extends U = D, ...>.
   (rule type_parameters
     (seq "<" type_parameter (repeat (seq "," type_parameter)) (optional ",") ">"))
 
+  ; Variance annotations `in` and `out` (`<in out T>`) and `const` lead the name;
+  ; `out` alone may also be the parameter's name (`<out>`), the bare-name fallback.
   (rule type_parameter
-    (seq (optional kw_const) (field name: identifier)
+    (seq (choice (seq (optional kw_const) (optional kw_in) (optional kw_out) (field name: identifier))
+                 (field name: identifier))
          (optional (field constraint: constraint))
          (optional (seq "=" (field value: type)))))
 

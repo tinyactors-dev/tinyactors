@@ -1,0 +1,19 @@
+# `readonly` is a type operator inside a union or intersection
+# (`string | readonly string[]`); a template literal type's `${}` holds any
+# type, a union too; type parameters take variance annotations (`<in out T>`),
+# and `out` alone is still a name (corpus: c-xstate, c-pi, c-vercel-chat).
+<<<grammar
+std.typescript
+<<<input
+type Lines = string | readonly string[] | Set<string>;
+type Pair = Meta & readonly [string, number];
+type Ids = readonly string[] | undefined;
+type Minutes = `${number}h${"" | `${number}m`}`;
+type Head<T> = T extends readonly [infer H, ...infer R] ? H : never;
+interface Box<in out T, in U = string, out V extends object = {}> { value: T; }
+type Out<out> = out;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 4 readonly_type
+out-count 2 kw_out
