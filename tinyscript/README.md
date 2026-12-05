@@ -237,6 +237,8 @@ run `node tests/wasm-numeric.mjs` from the built tinyscript directory.
 
 ## Implementation and scope
 
+[docs/compiler.md](docs/compiler.md) explains how the compiler works, from source text to the image the interpreter runs, and the design it is being rebuilt to (phase p1c of the plan).
+
 [The checked specification](spec/tinyscript.xml) inventories the source tree,
 dependencies, C API, language features, and standard WASM instructions. It
 distinguishes partial implementation, planned work, and deliberate exclusions.
@@ -500,6 +502,22 @@ the plan, so update both in one commit):
 | p1-strict | done (2b8dbdfd) | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | done (fca4af4a) | An uncaught exception says what and where |
 | p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
+| p1-ir | todo | The intermediate representation, declared in the spec and generated |
+| p1-emitter-proof | todo | One lowering file through the IR, the images unchanged |
+| p1-tree | todo | The grammar's symbols and fields as generated enums; the tree measured |
+| p1-drivers | todo | The protocol drivers generated from the spec |
+| p1-tables | todo | Switches that are tables, generated |
+| p1-resolve | todo | A resolve pass over the tree |
+| p1-lower-expressions | todo | Expressions lowered from the tree |
+| p1-lower-statements | todo | Statements and control flow lowered from the tree |
+| p1-lower-patterns | todo | Patterns lowered from the tree |
+| p1-lower-functions | todo | Functions, closures, generators, async functions and classes lowered from the tree |
+| p1-lower-modules | todo | Modules and the entry's host forms lowered from the tree |
+| p1-summaries | todo | Functions compiled callees first, against summaries |
+| p1-retire | todo | The token compiler removed |
+| p1-estree | todo | The ESTree projection generated from a mapping in the spec |
+| p1-baseline | todo | The new baseline: instructions and memory against QuickJS-ng |
+| p1-interpreter-cases | later | The interpreter's numeric cases generated from instruction semantics |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
 | p2-modules | todo | Modules as published packages write them |
 | p2-compiler-scale | todo | The compiler takes real files |
