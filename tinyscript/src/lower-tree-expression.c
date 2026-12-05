@@ -273,8 +273,35 @@ static uint32_t ta_tree_module_read(ta_ir *ir, const ta_module_binding *binding,
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = binding->type, .body = {(uint32_t[]){check, read}, 2}});
 }
 
+/* A planned global (d-planned-globals): the global object's property when the program defined one,
+ * else refused when this code runs (planned_global, UNSUPPORTED naming the feature), never at compile time. */
+typedef struct ta_tree_planned {
+    size_t index;
+    uint32_t key;
+    uint32_t site;
+} ta_tree_planned;
+
+static uint32_t ta_tree_planned_read(ta_tree_lowering *lowering, ta_tree_planned planned)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t has = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_HAS, .type = TA_BOOLEAN,
+        .site = planned.site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)planned.key,
+        .type = TA_STRING}), ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT,
+        .type = TA_RECORD, .site = planned.site})}, 2}});
+    uint32_t refuse = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_PLANNED_GLOBAL, .type = TA_DYNAMIC, .site = planned.site,
+        .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)planned.index)}, 1}})});
+    uint32_t missing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = planned.site,
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = has}),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){refuse}, 1}})});
+    uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
+        .type = TA_DYNAMIC, .site = planned.site, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = planned.site}), ta_tree_word(ir, (int32_t)planned.key)}, 2}});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){missing, read}, 2}});
+}
+
 /* A global the source does not declare: a built-in the realm starts with, the script environment,
- * or the global object's property, a ReferenceError when it has none. A planned global is not lowered yet. */
+ * or the global object's property, a ReferenceError when it has none; a planned global is refused where it runs. */
 static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -285,10 +312,10 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
         if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name)))
             return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
                 .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)ta_initial_globals[i])}, 1}});
-    for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
-        if (ta_equal(name, ta_text(ta_planned_globals[i]))) return 0;
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &key)) return 0;
+    for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
+        if (ta_equal(name, ta_text(ta_planned_globals[i]))) return ta_tree_planned_read(lowering, (ta_tree_planned){i, key, site});
     if (lowering->program->script_entries || ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) ||
         ta_equal(name, ta_text("String")) || ta_equal(name, ta_text("Object")))
         return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SCRIPT_ENVIRONMENT,
@@ -659,7 +686,8 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* typeof of a name no binding declares (13.5.1.2 step 2 and 3): "undefined" when the global object
  * has no such property, else the type of its value; never a ReferenceError. A built-in the realm
  * starts with is read as any global; in a program with scripts the script environment is asked
- * (OPTIONAL); a planned or session global and an escaped name are not lowered yet. 0 when the name is not such a global. */
+ * (OPTIONAL); a planned global is "undefined" unless the program defined it (d-planned-globals);
+ * a session global and an escaped name are not lowered yet. 0 when the name is not such a global. */
 static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     const ta_resolved_source *resolved = lowering->resolved;
@@ -672,8 +700,6 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     if (ta_session_binding(lowering->place, name, &session) ||
         ta_callable(lowering->program, lowering->place->source_index, name) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, name)) return 0;
-    for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
-        if (ta_equal(name, ta_text(ta_planned_globals[i]))) return 0;
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
         if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name))) return 0;
     if (ta_equal(name, ta_text("undefined")) || ta_equal(name, ta_text("NaN")) || ta_equal(name, ta_text("Infinity")) ||
