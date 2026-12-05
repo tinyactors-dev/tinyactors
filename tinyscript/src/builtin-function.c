@@ -6,6 +6,7 @@ uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref)
 {
     if (ref >= 0) return ta_guest_function_reference(state, ref) ? (uint32_t)ref : 0;
     if (ta_bound_at(state, ta_pack_value(TA_FUNCTION, ref))) return 1; /* Native forwarding table slot. */
+    if (ta_proxy_object(state, ta_pack_value(TA_FUNCTION, ref))) return 1; /* A callable Proxy forwards there too. */
     const ta_closure *closure = ta_closure_at(state, ref);
     return closure && closure->count == closure->capacity ? closure->function : 0;
 }
@@ -517,6 +518,8 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
 {
     if (ta_tag_kind(receiver->bits) == TA_ITERATOR) return ta_iterator_properties(state, receiver);
     if (!ta_callable(*receiver)) return true;
+    if (ta_proxy_object(state, *receiver)) /* Its properties are its traps' (d-proxy-slice). */
+        return ta_unsupported(state, "a callable Proxy's properties read where its traps cannot run");
     if (!ta_ensure_function_prototype(state)) return false;
     const ta_record *cached = ta_cached_function_record(state, *receiver);
     if (cached) { *receiver = ta_record_ref(cached); return true; }
@@ -558,6 +561,7 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
 {
     const ta_bound_function *bound;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
+    if (ta_proxy_object(state, callee)) return ta_unsupported(state, "constructing a Proxy (the construct trap is not built yet)");
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
         ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)

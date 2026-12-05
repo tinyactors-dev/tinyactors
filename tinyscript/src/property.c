@@ -661,7 +661,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     ta_binary64 right = state->hot.values[--state->hot.value_count], left = state->hot.values[--state->hot.value_count];
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_binary64 original = receiver;
-    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_PROXY, 0))
+    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_PROXY, 0) ||
+        (ta_tag_kind(receiver.bits) == TA_FUNCTION && (int32_t)receiver.bits < 0 && ta_proxy_object(state, receiver)))
         return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver}, call);
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t owner = ta_tag_kind(receiver.bits);

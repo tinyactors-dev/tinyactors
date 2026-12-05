@@ -319,12 +319,48 @@ bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
  * use the stack above it; every supplied value stays rooted. Legacy native
  * imports carry one or two arguments and have no explicit count lane. */
 
-/* Whether a native call's receiver or an argument is a Proxy (d-proxy-slice). */
-static bool ta_native_meets_proxy(const ta_native_invocation *invocation)
+/* A callable Proxy's call rewritten in its operand window (frame[0] the receiver, frame[1] the
+ * proxy, then count arguments): to its apply trap, called with the handler as this and the
+ * target, the receiver and an array of the arguments, or to its target when the handler has none. */
+typedef struct { ta_binary64 *frame; uint32_t *count; uint32_t width; } ta_proxy_call_frame;
+
+static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_frame *call)
 {
-    if (ta_tag_kind(invocation->receiver.bits) == TA_PROXY) return true;
+    ta_binary64 *frame = call->frame;
+    const ta_object *proxy = ta_proxy_object(state, frame[1]);
+    ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
+    if (ta_tag_kind(handler.bits) == TA_NULL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'apply' on a proxy that has been revoked");
+    ta_key key;
+    if (!ta_ascii_value(state, ta_text("apply")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){handler, &key}, &raw);
+    uint8_t kind = ta_tag_kind(raw);
+    if (kind == TA_ACCESSOR) return ta_unsupported(state, "a Proxy handler whose trap is an accessor (a native calls no guest code)");
+    if (kind == TA_VOID || kind == TA_NULL) {
+        frame[1] = target;
+        return true;
+    }
+    ta_binary64 trap = {.bits = raw};
+    if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy handler's trap is not a function");
+    if (call->width < 3) return ta_unsupported(state, "a Proxy apply trap with more arguments than the program's widest call");
+    if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2, *call->count}, false)) return false;
+    ta_binary64 list = ta_pop_slot(state), receiver = frame[0];
+    frame[0] = handler;
+    frame[1] = trap;
+    frame[2] = target;
+    frame[3] = receiver;
+    frame[4] = list;
+    *call->count = 3;
+    return true;
+}
+
+/* Whether a native call's receiver or an argument is a Proxy (d-proxy-slice). */
+static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    if (ta_proxy_object(state, invocation->receiver)) return true;
     for (uint32_t i = 0; i < invocation->args.count; ++i)
-        if (ta_tag_kind(invocation->args.values[i].bits) == TA_PROXY) return true;
+        if (ta_proxy_object(state, invocation->args.values[i])) return true;
     return false;
 }
 
@@ -335,9 +371,9 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
 {
     uint32_t id = (uint32_t)invocation->method.bits;
     ta_native_arguments args = invocation->args;
-    bool receiver = ta_tag_kind(invocation->receiver.bits) == TA_PROXY && !construct;
+    bool receiver = ta_proxy_object(state, invocation->receiver) && !construct;
     if (id == TA_NATIVE_STATIC_ARRAY_ISARRAY) {
-        const ta_object *proxy = ta_object_at(state, ta_unpack_scalar(args.values[0]), TA_OBJECT_PROXY);
+        const ta_object *proxy = ta_proxy_object(state, args.values[0]);
         if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
@@ -377,6 +413,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             if (!construct) frame[0] = bound->receiver;
             else if (frame[0].bits == frame[1].bits) frame[0] = bound->target;
             frame[1] = bound->target;
+            continue;
+        }
+        const ta_object *proxy = ta_proxy_object(state, frame[1]);
+        if (proxy) { /* A callable Proxy's [[Call]] (10.5.12): its apply trap, or its target. */
+            if (construct) return ta_unsupported(state, "constructing a Proxy (the construct trap is not built yet)");
+            if (++forwards > TA_FRAME_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, width})) return false;
             continue;
         }
         if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
@@ -528,8 +571,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_generator_resume(state, &call);
     }
     ta_native_arguments args = {frame + 2, count};
-    if (__builtin_expect(ta_native_meets_proxy(&(ta_native_invocation){frame[0], frame[1], args}), 0) &&
-        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && ta_tag_kind(args.values[0].bits) != TA_PROXY && !construct))
+    if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
+        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct))
         return ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct);
     ta_accessor_call access = {0};
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN) {

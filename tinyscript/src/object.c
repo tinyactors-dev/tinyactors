@@ -322,6 +322,9 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
 {
     uint8_t kind = ta_tag_kind(object.bits);
     uint32_t ref = (uint32_t)object.bits;
+    const ta_object *proxy = ta_proxy_object(state, object);
+    if (proxy) /* Its target's (d-proxy-slice): where a getPrototypeOf trap could run, the caller refuses. */
+        return ta_tag_kind(proxy->value.proxy.handler.bits) != TA_NULL ? ta_parent_ref(state, proxy->value.proxy.target) : ta_pack_value(TA_NULL, 0);
     if (ta_callable(object)) {
         const ta_record *record = ta_cached_function_record(state, object);
         if (record) return record->prototype;
@@ -353,10 +356,6 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
         }
     }
     if (kind == TA_NAMESPACE) return ta_pack_value(TA_NULL, 0);
-    if (kind == TA_PROXY) { /* Its target's (d-proxy-slice): where a getPrototypeOf trap could run, the caller refuses. */
-        const ta_object *proxy = ta_object_at(state, ref, TA_OBJECT_PROXY);
-        return proxy && ta_tag_kind(proxy->value.proxy.handler.bits) != TA_NULL ? ta_parent_ref(state, proxy->value.proxy.target) : ta_pack_value(TA_NULL, 0);
-    }
     return ta_pack_value(TA_RECORD, state->hot.root ? state->hot.root->identity : 0);
 }
 
@@ -384,7 +383,7 @@ static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query quer
         bool found = false;
         uint32_t id = (uint32_t)object.bits;
         /* A Proxy's properties are its traps' (d-proxy-slice): no lookup reads them; the paths that meet one refuse. */
-        if (ta_tag_kind(object.bits) == TA_PROXY) return false;
+        if (ta_proxy_object(state, object)) return false;
         if (ta_tag_kind(object.bits) == TA_ARRAY) {
             if (id) found = ta_array_own(ta_array_at(state, id), key, value);
             else {

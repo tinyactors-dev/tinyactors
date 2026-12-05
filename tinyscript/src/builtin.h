@@ -1346,6 +1346,16 @@ static inline ta_closure *ta_closure_at(const ta_tinyscript_executor *state, dou
     return slot ? slot->value.closure : NULL;
 }
 
+/* A Proxy's object (d-proxy-slice): a TA_PROXY value, or a callable proxy, a TA_FUNCTION whose
+ * negative reference names a TA_OBJECT_PROXY as a bound function's names its record; else NULL. */
+static inline const ta_object *ta_proxy_object(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_PROXY) return ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_PROXY);
+    if (kind != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;
+    return ta_object_at(state, -ta_unpack_scalar(value), TA_OBJECT_PROXY);
+}
+
 static inline const ta_bound_function *ta_bound_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;

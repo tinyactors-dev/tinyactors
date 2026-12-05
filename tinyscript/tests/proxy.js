@@ -60,5 +60,22 @@ export function main() {
   const map = new Map([[proxied, "found"]]);
   if (typeof proxied !== "object" || proxied !== proxied || !(proxied instanceof Shape) || map.get(proxied) !== "found" ||
       "prototype" in Proxy || Proxy.length !== 2 || Proxy.name !== "Proxy" || ![proxied].includes(proxied)) return 9;
+  // A callable proxy (xstate's enqueue tracker, chord's staging handle): the apply trap, or the target.
+  let tracked = 0;
+  function enq(x) { tracked += x; return "done " + x; }
+  enq.cancel = (key) => "cancel " + key;
+  const tracker = new Proxy(enq, {
+    apply(target, thisArg, argArray) { tracked += 100; return Reflect.apply(target, thisArg, argArray); },
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value !== "function" ? value : (...args) => value.apply(target, args);
+    },
+  });
+  if (typeof tracker !== "function" || tracker(5) !== "done 5" || tracked !== 105 || tracker.cancel("t") !== "cancel t" || tracker.length !== 1) return 10;
+  const sum = new Proxy((a, b) => a + b, {});
+  if (sum(2, 3) !== 5 || sum.call(null, 4, 5) !== 9 || sum.apply(null, [6, 7]) !== 13) return 11;
+  const inert = new Proxy(() => {}, { get: (_target, property) => property === "then" ? undefined : "named", apply: () => "applied" });
+  const holder = { method: new Proxy(function () { return 1; }, { apply: (_target, thisArg) => thisArg }) };
+  if (inert() !== "applied" || inert.anything !== "named" || inert.then !== undefined || holder.method() !== holder) return 12;
   return 0;
 }

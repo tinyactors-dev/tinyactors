@@ -25,9 +25,8 @@ bool ta_prototype_test(ta_tinyscript_executor *state, ta_binary64 parent, ta_bin
 {
     uint8_t child_kind = ta_tag_kind(candidate.bits), parent_kind = ta_tag_kind(parent.bits);
     if (!ta_object_type(child_kind)) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
-    if (child_kind == TA_PROXY) { /* A Proxy's [[GetPrototypeOf]]: its target's, unless a trap would run (d-proxy-slice). */
-        const ta_object *proxy = ta_object_at(state, ta_unpack_scalar(candidate), TA_OBJECT_PROXY);
-        if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_object *proxy = ta_proxy_object(state, candidate);
+    if (proxy) { /* A Proxy's [[GetPrototypeOf]]: its target's, unless a trap would run (d-proxy-slice). */
         ta_binary64 handler = proxy->value.proxy.handler;
         if (ta_tag_kind(handler.bits) == TA_NULL)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'getPrototypeOf' on a proxy that has been revoked");

@@ -1341,7 +1341,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     bool strict = ta_pop(invocation) != 0;
                     ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
                     ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
-                    if (ta_tag_kind(receiver.bits) == TA_PROXY) return ta_proxy_delete(invocation, receiver, name);
+                    if (ta_proxy_object(invocation, receiver)) return ta_proxy_delete(invocation, receiver, name);
                     return ta_delete_property(invocation, (ta_property_query){receiver, name}, strict);
                 }
                 if (intrinsic >= TA_INTRINSIC_PROPERTY_READ && intrinsic <= TA_INTRINSIC_PROPERTY_HAS) return ta_vm_property_on(invocation, intrinsic, NULL);

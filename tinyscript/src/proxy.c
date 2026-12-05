@@ -9,11 +9,12 @@
 /* A Proxy's object, or NULL. */
 static const ta_object *ta_proxy_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
-    return ta_tag_kind(value.bits) == TA_PROXY ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_PROXY) : NULL;
+    return ta_proxy_object(state, value);
 }
 
-/* new Proxy(target, handler) (28.2.1.1): both objects. Targets other than ordinary objects and
- * arrays (a function, whose proxy is callable, another proxy, a collection) are not built yet. */
+/* new Proxy(target, handler) (28.2.1.1): both objects. A proxy of a function is callable: a
+ * TA_FUNCTION whose negative reference names the proxy, as a bound function's names its record.
+ * Other targets (another proxy, a collection) are not built yet. */
 bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -22,10 +23,13 @@ bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot create proxy with a non-object as target or handler");
     if (ta_tag_kind(handler.bits) == TA_PROXY) return ta_unsupported(state, "a Proxy whose handler is a Proxy (not built yet)");
     uint8_t kind = ta_tag_kind(target.bits);
-    if (kind == TA_FUNCTION || kind == TA_NATIVE) return ta_unsupported(state, "a Proxy whose target is a function (not built yet)");
-    if (kind != TA_RECORD && kind != TA_ARRAY) return ta_unsupported(state, "a Proxy whose target is not an ordinary object or an array (not built yet)");
+    if (ta_proxy_at(state, target)) return ta_unsupported(state, "a Proxy whose target is a Proxy (not built yet)");
+    bool callable = kind == TA_FUNCTION || kind == TA_NATIVE;
+    if (!callable && kind != TA_RECORD && kind != TA_ARRAY)
+        return ta_unsupported(state, "a Proxy whose target is not an ordinary object, an array or a function (not built yet)");
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_PROXY, .value.proxy = {target, handler}})) return false;
-    return ta_push_slot(state, ta_pack_value(TA_PROXY, ta_pop(state)));
+    double handle = ta_pop(state);
+    return ta_push_slot(state, callable ? ta_pack_value(TA_FUNCTION, -handle) : ta_pack_value(TA_PROXY, handle));
 }
 
 /* The handler's trap of the name: undefined when it has none (undefined or null), a TypeError when
@@ -49,6 +53,10 @@ static bool ta_trap_of(ta_tinyscript_executor *state, ta_trap_name lookup, ta_bi
  * extensible and a property of it that is not configurable, which are refused until they are checked. */
 static bool ta_trap_allowed(ta_tinyscript_executor *state, ta_binary64 target, const ta_key *key)
 {
+    /* A function's properties are its property record's; its prototype is not configurable. */
+    if (ta_callable(target) && (!ta_function_properties(state, &target) ||
+        (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("prototype")))))
+        return ta_unsupported(state, "a Proxy trap over a function target's prototype (its invariants are not checked yet)");
     bool record = ta_tag_kind(target.bits) == TA_RECORD;
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(target), record ? TA_OBJECT_RECORD : TA_OBJECT_ARRAY);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

@@ -1914,7 +1914,7 @@ built-ins/FinalizationRegistry/target-not-callable-throws.js
 built-ins/FinalizationRegistry/undefined-newtarget-throws.js
 built-ins/FinalizationRegistry/unnaffected-by-poisoned-cleanupCallback.js
 
-# built-ins/Function: 201 failing (1 run now: runtime-error 1; 200 not run); most often unsupported runtime operation
+# built-ins/Function: 191 failing (81 run now: runtime-error 81; 110 not run); most often unsupported runtime operation
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -2105,16 +2105,6 @@ built-ins/Function/prototype/toString/Function.js
 built-ins/Function/prototype/toString/GeneratorFunction.js
 built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
-built-ins/Function/prototype/toString/proxy-arrow-function.js
-built-ins/Function/prototype/toString/proxy-async-function.js
-built-ins/Function/prototype/toString/proxy-async-generator-function.js
-built-ins/Function/prototype/toString/proxy-async-generator-method-definition.js
-built-ins/Function/prototype/toString/proxy-async-method-definition.js
-built-ins/Function/prototype/toString/proxy-bound-function.js
-built-ins/Function/prototype/toString/proxy-class.js
-built-ins/Function/prototype/toString/proxy-function-expression.js
-built-ins/Function/prototype/toString/proxy-generator-function.js
-built-ins/Function/prototype/toString/proxy-method-definition.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
 # built-ins/GeneratorFunction: 16 failing (runtime-error 16); most often unsupported runtime operation
@@ -3099,16 +3089,12 @@ built-ins/Promise/resolve/ctx-non-ctor.js
 built-ins/Promise/try/ctx-non-ctor.js
 built-ins/Promise/withResolvers/ctx-non-ctor.js
 
-# built-ins/Proxy: 254 failing (runtime-error 254); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 250 failing (runtime-error 250); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/arguments-realm.js
-built-ins/Proxy/apply/call-parameters.js
-built-ins/Proxy/apply/call-result.js
 built-ins/Proxy/apply/null-handler-realm.js
 built-ins/Proxy/apply/null-handler.js
-built-ins/Proxy/apply/return-abrupt.js
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-not-callable-realm.js
-built-ins/Proxy/apply/trap-is-not-callable.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
 built-ins/Proxy/apply/trap-is-undefined-no-property.js
@@ -14868,7 +14854,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 1352 failing (76 run now: unsupported 76; 1276 not run); most often test: outside the supported profile: import.defer() and import.source() are not supported
+# language/expressions: 1162 failing (31 run now: runtime-error 31; 1131 not run); most often unsupported runtime operation
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
