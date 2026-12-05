@@ -7,7 +7,7 @@ export function main() {
     check(typeof Uint16Array === "undefined");
     check(typeof globalThis.Temporal === "undefined");
     check(!("Proxy" in globalThis));
-    check(Object.getOwnPropertyNames(globalThis).indexOf("ArrayBuffer") < 0);
+    check(Object.getOwnPropertyNames(globalThis).indexOf("Float64Array") < 0);
     const lengthOf = typeof Uint16Array !== "undefined" && Uint16Array.prototype;
     check(lengthOf === false);
     if (typeof DataView === "function") return new DataView(new ArrayBuffer(1)).byteLength;

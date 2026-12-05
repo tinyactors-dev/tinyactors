@@ -418,6 +418,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
             if (!ta_encoding_prototype(state, native)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_ARRAYBUFFER) {
+            if (!ta_arraybuffer_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
@@ -454,10 +457,10 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         }
         if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_bytes_per_element(state, record)) return false;
         if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION && !ta_exception_constants_on(state, record)) return false;
-        bool promise = native == TA_NATIVE_GLOBAL_PROMISE;
+        bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER;
         if (promise && !ta_promise_statics(state, record)) return false;
-        if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise) {
-            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
+        if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise || buffer) {
+            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, buffer ? TA_NATIVE_GET_ARRAYBUFFER_SPECIES : kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
                                              kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : kind == TA_MAP ? TA_NATIVE_GET_MAP_SPECIES :
                                              kind == TA_SET ? TA_NATIVE_GET_SET_SPECIES : TA_NATIVE_GET_PROMISE_SPECIES),
                                              ta_pack_value(TA_VOID, 0)};
@@ -667,6 +670,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_UINT8ARRAY) return ta_typedarray_construct(state, new_target, args);
+    if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
         return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});

@@ -168,11 +168,13 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * boxed record whose primitive is its time value, a Number, and for TA_BRAND_COLLECTION: an instance
  * of a subclass of Map, Set, WeakMap, WeakSet or WeakRef is a boxed record whose primitive is the
  * collection, which the collection's methods take in its place (ta_collection_value). A
- * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store. A TA_BRAND_DOMEXCEPTION
+ * TA_BRAND_UINT8ARRAY record is a ta_byte_box, which holds its bytes' store and its ArrayBuffer; a
+ * TA_BRAND_ARRAYBUFFER record a ta_buffer_box, which holds the store. A TA_BRAND_DOMEXCEPTION
  * record is a ta_exception_box. A TA_BRAND_TEXTENCODER record is a plain ta_record, a
  * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
-       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER };
+       TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
+       TA_BRAND_ARRAYBUFFER };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -197,7 +199,15 @@ typedef struct {
     ta_record ordinary;
     ta_bytes bytes;
     uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
+    uint32_t buffer; /* The ArrayBuffer's handle, 0 until it is first read: views that share a store share it. */
 } ta_byte_box;
+
+/* An ArrayBuffer (ECMA-262 25.1): an ordinary record and the store of its bytes (0 for none), the
+ * same store the typed arrays made from it view. */
+typedef struct {
+    ta_record ordinary;
+    uint32_t store, length;
+} ta_buffer_box;
 
 /* A DOMException (WebIDL 3.14.1): an error record and its name and message, both strings; its code
  * is read from the name. */
@@ -290,6 +300,7 @@ static inline size_t ta_record_size(const ta_object *object)
     if (object->value.ordinary.brand == TA_BRAND_GENERATOR) return sizeof(ta_generator_record);
     if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) return sizeof(ta_exception_box);
     if (object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return sizeof(ta_decoder_box);
+    if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) return sizeof(ta_buffer_box);
     return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
 }
 
@@ -839,6 +850,12 @@ ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
 /* Uint8Array's and its prototype's BYTES_PER_ELEMENT. */
 bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record);
+/* ArrayBuffer.prototype, its handle pushed. */
+bool ta_arraybuffer_prototype(ta_tinyscript_executor *state);
+/* new ArrayBuffer(length, options); the call's receiver is the new target. */
+bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+/* ArrayBuffer's methods, getters and isView, and a call of it without new. */
+bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* OrdinaryToPrimitive (7.1.1.1) of an object by its toString and valueOf natives, as ToPrimitive with
  * a hint finds them; a text result is made a string. */
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);

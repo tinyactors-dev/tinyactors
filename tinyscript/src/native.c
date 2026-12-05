@@ -108,7 +108,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
         case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: case TA_NATIVE_GET_PROMISE_SPECIES:
-        case TA_NATIVE_GET_MAP_SPECIES: case TA_NATIVE_GET_SET_SPECIES:
+        case TA_NATIVE_GET_MAP_SPECIES: case TA_NATIVE_GET_SET_SPECIES: case TA_NATIVE_GET_ARRAYBUFFER_SPECIES:
             return ta_push_slot(state, receiver);
         case TA_NATIVE_GLOBAL_PROMISE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise constructor requires new");
         case TA_NATIVE_GLOBAL_REGEXP:
@@ -172,6 +172,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_TYPEDARRAY_LENGTH: case TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG:
         case TA_NATIVE_STATIC_TYPEDARRAY_FROM: case TA_NATIVE_STATIC_TYPEDARRAY_OF:
             return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_ARRAYBUFFER: case TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW: case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH:
+        case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
+            return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
                 case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, &(ta_date_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION:
         case TA_NATIVE_GET_DOMEXCEPTION_NAME: case TA_NATIVE_GET_DOMEXCEPTION_MESSAGE: case TA_NATIVE_GET_DOMEXCEPTION_CODE:
@@ -268,6 +271,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_NUMBER) return ta_number_method(state, &(ta_method_call){id, receiver, arg, second});
     if (ta_native_methods[id].owner == TA_DATE) return ta_date_method(state, &(ta_date_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TYPEDARRAY) return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TEXTENCODER || ta_native_methods[id].owner == TA_TEXTDECODER)
         return ta_encoding_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {
