@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'fileutils'
 require 'json'
 require 'pathname'
@@ -276,6 +277,46 @@ module Tinyscript
       target = out.join('examples/playground/tinyscript.wasm')
       FileUtils.mkdir_p(target.dirname)
       FileUtils.cp(playground_wasm!, target)
+      # Record exact uncompressed byte lengths and content digests for the
+      # playground's WebAssembly binaries so streaming progress bars stay
+      # accurate even when Cloudflare serves brotli without Content-Length.
+      blobs = {
+        'tinyscript' => target,
+        'quickjs-ng' => out.join('vendor/quickjs-ng/dist/emscripten-module.wasm'),
+        'quickjs-wasi' => out.join('vendor/quickjs-wasi/quickjs.wasm'),
+        'djs' => out.join('vendor/djs/wasm/djs.wasm')
+      }
+      manifest = blobs.each_with_object({}) do |(id, file), map|
+        next unless file.file?
+
+        bytes = file.binread
+        map[id] = { bytes: bytes.bytesize, sha256: Digest::SHA256.hexdigest(bytes)[0, 16] }
+      end
+      out.join('examples/playground/assets.json').write("#{JSON.generate(manifest)}\n")
+    end
+
+    # Cache vendored playground engines aggressively while keeping Cloudflare's
+    # automatic content-hash ETag revalidation: repeat visits reuse all JS
+    # modules and WASM blobs without paying round-trips per file.
+    def extra_headers
+      <<~HEADERS
+        /vendor/djs/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/psychoscript/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/acorn/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/quickjs-ng/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/quickjs-wasi/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/quickjs-emscripten-core/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /vendor/quickjs-ffi-types/*
+          Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+        /examples/playground/tinyscript.wasm
+          Cache-Control: public, max-age=300, stale-while-revalidate=86400
+      HEADERS
     end
 
     # Each image's bytes, compiled now.

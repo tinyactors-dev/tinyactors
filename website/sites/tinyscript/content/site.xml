@@ -237,14 +237,15 @@
       <package id="quickjs-ng" name="@jitl/quickjs-ng-wasmfile-release-sync" from="live" files="LICENSE dist/*.mjs dist/*.wasm">
         <import name="@jitl/quickjs-ng-wasmfile-release-sync" path="dist/index.mjs"/>
         <import name="@jitl/quickjs-ng-wasmfile-release-sync/emscripten-module" path="dist/emscripten-module.browser.mjs"/>
+        <import name="@jitl/quickjs-ng-wasmfile-release-sync/wasm" path="dist/emscripten-module.wasm"/>
       </package>
       <package id="quickjs-wasi" name="quickjs-wasi" from="live" files="LICENSE dist/*.js quickjs.wasm">
         <import name="quickjs-wasi" path="dist/index.js"/>
         <import name="quickjs-wasi/quickjs.wasm" path="quickjs.wasm"/>
       </package>
-      <package id="djs" name="@earendil-works/djs" from="live" files="LICENSE-MIT LICENSE-APACHE dist/*.js">
-        <import name="@earendil-works/djs" path="dist/index.js"/>
-        <import name="#module" path="dist/module-embedded.js"/>
+      <package id="djs" name="@earendil-works/djs" from="live" files="LICENSE-MIT LICENSE-APACHE dist/*.js wasm/djs.wasm">
+        <import name="@earendil-works/djs/core" path="dist/core.js"/>
+        <import name="@earendil-works/djs/wasm/djs.wasm" path="wasm/djs.wasm"/>
       </package>
       <package id="psychoscript" name="psychoscript" from="live" files="LICENSE package.json dist/**/*.js dist/**/*.json">
         <import name="psychoscript" path="dist/index.js"/>

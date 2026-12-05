@@ -9,6 +9,7 @@
 //
 //   node kit/tools/serve.mjs build/site 4321 [routes.mjs]
 
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { ranged } from './range.mjs';
@@ -46,6 +47,42 @@ const redirects = new Map(
     .map(([from, to, status = '302']) => [from, { to, status: Number(status) }]),
 );
 
+// _headers: Cloudflare static-asset header rules (exact path or prefix/*).
+const headerRules = [];
+{
+  let current = null;
+  for (const line of (await readFile(join(root, '_headers'), 'utf8').catch(() => '')).split('\n')) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      current = { pattern: line.trim(), headers: [] };
+      headerRules.push(current);
+    } else if (current) {
+      const colon = line.indexOf(':');
+      if (colon > 0) current.headers.push([line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim()]);
+    }
+  }
+}
+
+function matchedHeaders(path) {
+  const out = {};
+  for (const { pattern, headers } of headerRules) {
+    const match = pattern.endsWith('/*')
+      ? path.startsWith(pattern.slice(0, -1))
+      : pattern.startsWith('/*.')
+        ? path.endsWith(pattern.slice(2))
+        : path === pattern;
+    if (match) for (const [name, value] of headers) out[name] = value;
+  }
+  return out;
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch) return false;
+  const strip = (tag) => tag.trim().replace(/^W\//, '');
+  const target = strip(etag);
+  return ifNoneMatch.split(',').some((candidate) => candidate.trim() === '*' || strip(candidate) === target);
+}
+
 const isFile = async (path) => (await stat(path).catch(() => null))?.isFile() ?? false;
 
 createServer(async (request, response) => {
@@ -69,8 +106,21 @@ createServer(async (request, response) => {
     status = 404;
   }
   const type = types[extname(file)] ?? 'application/octet-stream';
-  if (status === 404) return response.writeHead(404, { 'content-type': type }).end(await readFile(file));
-  const part = ranged(await readFile(file), request.headers.range);
-  response.writeHead(part.status, { 'content-type': type, ...part.headers });
-  response.end(part.body ?? undefined);
+  const body = await readFile(file);
+  if (status === 404) return response.writeHead(404, { 'content-type': type }).end(body);
+  const etag = `"${createHash('sha256').update(body).digest('hex').slice(0, 32)}"`;
+  const extra = matchedHeaders(path);
+  const baseHeaders = {
+    'content-type': type,
+    'cache-control': 'public, max-age=0, must-revalidate',
+    ...extra,
+    etag,
+  };
+  if (etagMatches(request.headers['if-none-match'], etag)) {
+    response.writeHead(304, baseHeaders).end();
+    return;
+  }
+  const part = ranged(body, request.headers.range);
+  response.writeHead(part.status, { ...baseHeaders, ...part.headers });
+  response.end(request.method === 'HEAD' ? undefined : (part.body ?? undefined));
 }).listen(Number(port), () => console.log(`site: http://localhost:${port}/ serves ${root}`));
