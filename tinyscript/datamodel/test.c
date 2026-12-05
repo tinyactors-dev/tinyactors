@@ -243,12 +243,31 @@ static void test_refusal(void) {
     fixture_close(&f, "the pricing chart leaves nothing allocated");
 }
 
+static void test_runaway(void) {
+    static const char chart[] =
+        "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\" initial=\"pricing\">"
+        "<datamodel><data id=\"attempts\" expr=\"0\"/><data id=\"total\" expr=\"0\"/></datamodel>"
+        "<state id=\"pricing\"><onentry><script>while (true) { attempts++; }</script><raise event=\"priced\"/></onentry>"
+        "<transition event=\"error.execution\" target=\"review\"/><transition event=\"priced\" target=\"failed\"/></state>"
+        "<state id=\"review\"><onentry><log label=\"state\" expr=\"'review ' + (attempts &gt; 0)\"/></onentry>"
+        "<transition event=\"add\"><assign location=\"total\" expr=\"total + _event.data.n\"/>"
+        "<log label=\"total\" expr=\"String(total)\"/></transition></state>"
+        "<final id=\"failed\"/></scxml>";
+    fixture f;
+    bool open = fixture_open(&f, chart) && fixture_run(&f);
+    check(open && !strcmp(f.log, "review true"),
+          "a runaway script fails its step with error.execution, keeping its writes, and the chart goes on");
+    if (open) check(fixture_send(&f, "add", 25) && !strcmp(f.log, "25"), "the session takes its next event");
+    fixture_close(&f, "the runaway chart leaves nothing allocated");
+}
+
 int main(void) {
     test_config();
     test_hibernation();
     test_xml();
     test_promise();
     test_refusal();
+    test_runaway();
     printf("%s datamodel-test\n", failures ? "FAIL" : "PASS");
     return failures != 0;
 }
