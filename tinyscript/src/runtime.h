@@ -435,12 +435,13 @@ typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
 /* A member of the wider visitor called where the running module has none (a computed key, a value):
  * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
-typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result; } ta_library_call;
+typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed; } ta_library_call;
 bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on
- * the stack: it compiles now, whatever the run's fuel. */
+ * the stack: compile_source's or a library call's (ta_linked_library); it compiles now, whatever the
+ * run's fuel. */
 bool ta_linked_resume(ta_tinyscript_executor *state);
 /* An unreachable instruction: the bridge's markers, else a trap. */
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);

@@ -1085,6 +1085,25 @@ static int runtime_compiler(regions memory)
     return passed;
 }
 
+/* The library image's first compile pauses a run with too little fuel left before it starts, as
+ * compile_source does (paced_compile); the next run compiles it whatever its fuel. */
+static int paced_library(ta_tinyscript_invocation *realm, const heap_count *count, const char *name)
+{
+    uint32_t slot = 0;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_call_request call = {ta_text(name), &slot, 1};
+    size_t before = count->taken;
+    int passed = check(ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1000 && count->taken - before < 4096,
+        "a library image that costs more than the fuel left pauses before it compiles (the cache's header aside)");
+    passed = passed && check(ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && count->taken - before > (1u << 20),
+        "the next run compiles the library image whatever its fuel");
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(realm, 1000, &out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return passed && check(status == TA_TINYSCRIPT_DONE && out.number == 4, "the paused library call answers");
+}
+
 /* A compile workspace too small for the grammar is LIMIT, a retry with more room, not a parser that
  * failed: tinyparse names a grammar it has no room to load out of memory. */
 static int small_compile_workspace(regions memory)
@@ -1120,8 +1139,8 @@ static int library_image(regions memory)
         ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for the library image")) return 0;
     int passed = check(run_to_end(realm, "primitive", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 && count.taken == 0,
         "a computed member with primitive arguments compiles no library image");
-    passed = passed && check(run_to_end(realm, "concatenated", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
-        count.taken > (1u << 20), "a computed String member converts an object argument in the library image");
+    passed = passed && paced_library(realm, &count, "concatenated") &&
+        check(count.taken > (1u << 20), "a computed String member converts an object argument in the library image");
     passed = passed && check(count.most < (18u << 20) && count.taken < (19u << 20),
         "the library image compiles in one workspace of 16 MiB");
     size_t blocks = count.blocks, taken = count.taken;
@@ -1162,9 +1181,10 @@ static int library_stub(regions memory)
             ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for a linked stub")) return 0;
         passed = passed && check(run_to_end(realm, "named", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 && count.taken == 0,
             "a member the program names runs its own body");
-        passed = passed && check(cached ? run_to_end(realm, "bridged", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
-                count.taken > (1u << 20) : run_to_end(realm, "refused", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
-            cached ? "a stub runs its member in the library image" : "without a compile cache a stub throws a TypeError");
+        passed = passed && (cached ? paced_library(realm, &count, "bridged") && check(count.taken > (1u << 20),
+                "a stub runs its member in the library image") :
+            check(run_to_end(realm, "refused", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+                "without a compile cache a stub throws a TypeError"));
         ta_tinyscript_close_realm(realm);
         passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0,
             "closing the executor gives back the library image a stub compiled");

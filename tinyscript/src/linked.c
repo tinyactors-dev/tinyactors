@@ -565,9 +565,21 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     return true;
 }
 
-/* The library image, compiled at its first use: charged as any compile, it compiles whatever the
- * run's fuel and ends the run spent when the cost is above what is left. */
-static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state)
+/* A library call that pauses for fuel keeps its values on the stack at its base, the mode and
+ * whether a truth result is wanted in the number on top; compile_source's top is a string. */
+static ta_linked_entry *ta_library_pause(ta_tinyscript_executor *state, const ta_library_call *call)
+{
+    state->hot.value_count = call->base;
+    if (ta_push_slot(state, call->list) && ta_push_slot(state, call->callback) && ta_push_slot(state, call->option) &&
+        ta_push(state, call->mode + (call->truth_result ? 256 : 0)))
+        state->hot.pending_error = TA_ERROR_PAUSED; /* hot.pending stays 0, as compile_source's pause. */
+    return NULL;
+}
+
+/* The library image, compiled at its first use and charged as any compile: with too little of the
+ * run's fuel left the call pauses before it (ta_library_pause), and the next run compiles whatever
+ * its fuel, ending spent when the cost is above what is left. */
+static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state, const ta_library_call *call)
 {
     ta_linked_cache *cache = ta_linked_open(state);
     if (!cache) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
@@ -579,6 +591,8 @@ static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state)
     ta_buffer measure = {NULL, 0, 0};
     ta_library_source(&measure);
     size_t key_length = TA_LINKED_KEY_HEADER + 2 + measure.length;
+    uint64_t cost = TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length, *fuel = &state->native.journal.fuel;
+    if (cost > *fuel && !call->resumed) return ta_library_pause(state, call);
     uint8_t *key = ta_linked_allocate(state, key_length);
     if (!key) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     const uint8_t header[TA_LINKED_KEY_HEADER] = {TA_LINKED_KIND_LIBRARY, TA_LINKED_VERSION, 2, 0, 0, 0};
@@ -587,7 +601,6 @@ static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state)
     key[sizeof header + 1] = 0;
     ta_buffer text = {key + sizeof header + 2, measure.length, 0};
     ta_library_source(&text);
-    uint64_t cost = TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length, *fuel = &state->native.journal.fuel;
     *fuel = cost > *fuel ? 0 : *fuel - cost;
     ta_linked_entry *entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, {key + sizeof header, 2},
         {key + sizeof header + 2, key_length - sizeof header - 2}});
@@ -598,7 +611,7 @@ static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state)
 
 bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call)
 {
-    ta_linked_entry *entry = ta_linked_library_entry(state);
+    ta_linked_entry *entry = ta_linked_library_entry(state, call);
     if (!entry) return false;
     const ta_tinyscript_module *code = entry->module;
     const ta_prepared_function *visitor = code->array_visitor ? &code->functions[code->array_visitor - 1] : NULL;
@@ -621,7 +634,13 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
 
 bool ta_linked_resume(ta_tinyscript_executor *state)
 {
-    return ta_compile_source(state, true);
+    ta_binary64 top = state->hot.values[state->hot.value_count - 1];
+    if (ta_tag_kind(top.bits) == TA_STRING) return ta_compile_source(state, true);
+    uint32_t word = (uint32_t)top.number;
+    state->hot.value_count -= 4;
+    const ta_binary64 *values = state->hot.values + state->hot.value_count;
+    return ta_linked_library(state, &(ta_library_call){values[0], values[1], values[2], word & 255u,
+        state->hot.value_count, (word & 256u) != 0, true});
 }
 
 /* library_visit: a stub of the wider visitor, a member the program links but does not name, runs the
@@ -632,7 +651,7 @@ static bool ta_library_visit(ta_tinyscript_executor *state)
     if (!state->compile_cache_bytes)
         return ta_language_error(state, TA_ERROR_TYPEERROR,
             "an object argument of a member reached through a computed key needs a program that names it, or a compile cache");
-    return ta_linked_library(state, &(ta_library_call){list, callback, option, (uint32_t)mode.number, state->hot.value_count, false});
+    return ta_linked_library(state, &(ta_library_call){list, callback, option, (uint32_t)mode.number, state->hot.value_count, false, false});
 }
 
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
