@@ -576,6 +576,7 @@ bool ta_numeric_global(ta_tinyscript_executor *state, uint32_t id, ta_binary64 a
 bool ta_get_math_object(ta_tinyscript_executor *state);
 bool ta_math_original(ta_tinyscript_executor *state);
 bool ta_invoke_math_opcode(ta_tinyscript_executor *state, uint8_t opcode, ta_native_arguments args);
+bool ta_invoke_math_hypot(ta_tinyscript_executor *state, ta_native_arguments args);
 bool ta_invoke_math_exact(ta_tinyscript_executor *state, uint32_t method, ta_binary64 first, ta_binary64 second);
 
 /* builtin-bigint.c */

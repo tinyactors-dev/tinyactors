@@ -105,7 +105,7 @@ bool ta_get_math_object(ta_tinyscript_executor *state)
         if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_hidden_field(state, math, key, ta_pack_value(TA_NUMBER, ta_math_constants[i].value))) return false;
     }
-    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
+    for (unsigned i = 0; i < sizeof ta_math_functions / sizeof ta_math_functions[0]; ++i) {
         unsigned id = ta_math_functions[i];
         if (!ta_hidden_field(state, math, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }
@@ -133,7 +133,7 @@ bool ta_math_original(ta_tinyscript_executor *state)
     if (!ta_make_key(state, &member)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_record_own(ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_MATH)), &member, &value) ||
         ta_tag_kind(value) != TA_NATIVE) return ta_push(state, 0);
-    for (unsigned i = 0; i < sizeof ta_math_functions; ++i) {
+    for (unsigned i = 0; i < sizeof ta_math_functions / sizeof ta_math_functions[0]; ++i) {
         unsigned id = ta_math_functions[i];
         if (value != ta_pack_value(TA_NATIVE, id).bits) continue;
         ta_key expected = ta_native_key(id);
@@ -170,17 +170,58 @@ bool ta_invoke_math_opcode(ta_tinyscript_executor *state, uint8_t opcode, ta_nat
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
 }
 
+/* Every argument is converted, in order, before any is used; the conversion
+ * runs no guest code here, so the second pass converts each again. */
+bool ta_invoke_math_hypot(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    ta_hypot hypot = {0};
+    double x;
+    for (uint32_t i = 0; i < args.count; ++i) {
+        if (!ta_require_number(state, args.values[i], &x)) return false;
+        ta_hypot_see(&hypot, x);
+    }
+    if (!ta_hypot_settled(&hypot, &x)) {
+        for (uint32_t i = 0; i < args.count; ++i) {
+            if (!ta_require_number(state, args.values[i], &x)) return false;
+            ta_hypot_add(&hypot, x);
+        }
+        x = ta_hypot_end(&hypot);
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, x));
+}
+
 bool ta_invoke_math_exact(ta_tinyscript_executor *state, uint32_t method, ta_binary64 first, ta_binary64 second)
 {
     double x;
     if (!ta_require_number(state, first, &x)) return false;
     switch (method) {
-        case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: {
+        case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_ATAN2: {
             double y;
             if (!ta_require_number(state, second, &y)) return false;
-            x = method == TA_NATIVE_STATIC_MATH_POW ? ta_number_power(x, y) : ta_integer_value(ta_number_word(x) * ta_number_word(y));
+            x = method == TA_NATIVE_STATIC_MATH_POW ? ta_number_power(x, y) :
+                method == TA_NATIVE_STATIC_MATH_ATAN2 ? ta_math_atan2(x, y) :
+                ta_integer_value(ta_number_word(x) * ta_number_word(y));
             break;
         }
+        case TA_NATIVE_STATIC_MATH_ACOS: x = ta_math_acos(x); break;
+        case TA_NATIVE_STATIC_MATH_ACOSH: x = ta_math_acosh(x); break;
+        case TA_NATIVE_STATIC_MATH_ASIN: x = ta_math_asin(x); break;
+        case TA_NATIVE_STATIC_MATH_ASINH: x = ta_math_asinh(x); break;
+        case TA_NATIVE_STATIC_MATH_ATAN: x = ta_math_atan(x); break;
+        case TA_NATIVE_STATIC_MATH_ATANH: x = ta_math_atanh(x); break;
+        case TA_NATIVE_STATIC_MATH_CBRT: x = ta_math_cbrt(x); break;
+        case TA_NATIVE_STATIC_MATH_COS: x = ta_math_cos(x); break;
+        case TA_NATIVE_STATIC_MATH_COSH: x = ta_math_cosh(x); break;
+        case TA_NATIVE_STATIC_MATH_EXP: x = ta_math_exp(x); break;
+        case TA_NATIVE_STATIC_MATH_EXPM1: x = ta_math_expm1(x); break;
+        case TA_NATIVE_STATIC_MATH_LOG: x = ta_math_log(x); break;
+        case TA_NATIVE_STATIC_MATH_LOG10: x = ta_math_log10(x); break;
+        case TA_NATIVE_STATIC_MATH_LOG1P: x = ta_math_log1p(x); break;
+        case TA_NATIVE_STATIC_MATH_LOG2: x = ta_math_log2(x); break;
+        case TA_NATIVE_STATIC_MATH_SIN: x = ta_math_sin(x); break;
+        case TA_NATIVE_STATIC_MATH_SINH: x = ta_math_sinh(x); break;
+        case TA_NATIVE_STATIC_MATH_TAN: x = ta_math_tan(x); break;
+        case TA_NATIVE_STATIC_MATH_TANH: x = ta_math_tanh(x); break;
         case TA_NATIVE_STATIC_MATH_CLZ32: x = ta_integer_count(TA_OP_I32_CLZ, ta_number_word(x)); break;
         case TA_NATIVE_STATIC_MATH_SIGN: x = x > 0 ? 1 : x < 0 ? -1 : x; break;
         case TA_NATIVE_STATIC_MATH_F16ROUND: x = ta_round_f16(x); break;

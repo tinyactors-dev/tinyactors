@@ -237,7 +237,7 @@ static const struct { uint16_t id; uint8_t kind, error; bool constructible; } ta
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_math_functions[] = {</xsl:text>
+    <xsl:text>static const uint16_t ta_math_functions[] = {</xsl:text>
     <xsl:for-each select="math-members/method[@implementation!='planned']">
       <xsl:value-of select="'TA_NATIVE_STATIC_MATH_' || upper-case(@name) || ', '"/>
     </xsl:for-each>

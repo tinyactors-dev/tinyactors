@@ -1282,6 +1282,11 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             if (ta_tag_kind(receiver.bits) != ta_native_methods[call->id].owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
             return true;
+        case TA_NATIVE_STATIC_MATH_SUMPRECISE: /* The guest body walks the iterable; Math is no receiver. */
+            call->list = first;
+            call->callback = undefined;
+            call->option = undefined;
+            return true;
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
             call->list = first;
             call->callback = second;
