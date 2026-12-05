@@ -13,8 +13,9 @@ module Tinyscript
 # the datamodel test, the SCXML fixtures, the W3C suite and the transcripts
 # are counted, and Land refuses a commit that makes a count worse than
 # tests/counts.txt on origin, and writes the file into the commit when a
-# count changes. With sanitizers, the embedding and regexp tests and the
-# W3C suite under ASan and UBSan. Quick (a retry after origin moved without
+# count changes. With sanitizers, the embedding and regexp tests, the
+# datamodel test, the fixtures and the W3C suite under ASan and UBSan: the
+# build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
 # touching the change's files): the transcripts are not counted again.
 class Checks
   # The counts origin holds; a name ending in .failures may not rise, any
@@ -161,27 +162,35 @@ end
       passed
     end
 
+    # Under ASan and UBSan, the build must pass and the suites must make no
+    # sanitizer report. Whether a test passes is the ratchet's to count, in
+    # the plain build: a suite that fails is run to its end here, and only
+    # what the sanitizers report decides.
     def sanitizer_checks
       environment = { 'ASAN_OPTIONS' => 'detect_leaks=0' }
       flags = ["CFLAGS=#{SANITIZERS}"]
-      log = @directory.join('san-w3c.log')
+      log = @directory.join('san-build.log')
       started = Time.now
       passed = with_environment(environment) do
-        make(log, 'build/san/embedding-test', 'build/san/regexp-engine-test', 'scxml-test', build: 'build/san', flags: flags)
+        make(log, 'build/san/embedding-test', 'build/san/regexp-engine-test', 'build/san/scxml-test',
+             'build/san/datamodel-test', build: 'build/san', flags: flags)
       end
-      return false unless report('san-w3c', passed, log, started, log.readlines.last&.strip)
+      return false unless report('san-build', passed, log, started)
 
       log = @directory.join('san-tests.log')
       started = Time.now
       tinyscript = @directory.join('tinyscript')
-      passed = File.open(log, 'w') do |file|
+      File.open(log, 'w') do |file|
         with_environment(environment) do
-          system('./build/san/embedding-test', chdir: tinyscript.to_s, out: file, err: file) &&
-            system('./build/san/regexp-engine-test', 'tests/regexp-vectors.txt', chdir: tinyscript.to_s, out: file, err: file)
+          system('make', '--no-print-directory', '-k', '-C', tinyscript.to_s,
+                 *Tinyscript.make_variables(build: 'build/san', workspace: @workspace), *flags, 'scxml-test',
+                 out: file, err: file)
+          system('./build/san/embedding-test', chdir: tinyscript.to_s, out: file, err: file)
+          system('./build/san/regexp-engine-test', 'tests/regexp-vectors.txt', chdir: tinyscript.to_s, out: file, err: file)
         end
       end
-      errors = [@directory.join('san-w3c.log'), log].sum { |file| file.read.scan(/AddressSanitizer|runtime error/).size }
-      report('san-tests', passed && errors.zero?, log, started, "#{errors} sanitizer reports")
+      errors = log.read.scan(/AddressSanitizer|runtime error/).size
+      report('san-tests', errors.zero?, log, started, "#{errors} sanitizer reports")
     end
 
     def with_environment(environment)
