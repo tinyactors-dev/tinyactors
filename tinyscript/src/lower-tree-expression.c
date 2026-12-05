@@ -289,7 +289,7 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
 {
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
     *name = ta_tree_resolve(lowering, node);
-    if (name->kind != TA_TREE_NAME_LOCAL) return false;
+    if (name->kind != TA_TREE_NAME_LOCAL && name->kind != TA_TREE_NAME_CELL) return false;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
@@ -306,11 +306,25 @@ static bool ta_tree_discarded(const ta_tree_lowering *lowering)
 
 /* A write of value to the local: its value kept, or dropped when the expression's is. A value of
  * another type than the local's is refused unless the local is dynamic (the pass boxes it). */
+static uint32_t ta_tree_temporary(ta_tree_lowering *lowering, uint8_t type);
+
 static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value)
 {
     ta_ir *ir = &lowering->ir;
     if (value == 0) return false;
     uint8_t type = ir->nodes[value].type;
+    /* A captured binding is written through its cell (tagged), and the expression's value kept in a
+     * temporary of its own type. */
+    if (name->kind == TA_TREE_NAME_CELL) {
+        if (!ta_tree_operand(type)) return false;
+        if (ta_tree_discarded(lowering)) return ta_tree_push(lowering, ta_tree_name_write(lowering, name, value));
+        uint32_t kept = ta_tree_temporary(lowering, type);
+        if (kept == UINT32_MAX) return false;
+        uint32_t write = ta_tree_name_write(lowering, name, ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept,
+            .variable = type, .value = value}));
+        return write != 0 && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = type,
+            .body = {(uint32_t[]){write, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = type})}, 2}}));
+    }
     /* A value the local cannot hold: lowered again with the local dynamic. */
     if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type))) return ta_tree_widen_name(lowering, name);
     if (ta_tree_discarded(lowering))
@@ -644,10 +658,11 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
         return false;
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
     uint32_t value = values.nodes[0];
+    if (ta_logical_opcode(opcode) && name.kind == TA_TREE_NAME_CELL) return false; /* Not lowered yet. */
     if (ta_logical_opcode(opcode)) return ta_tree_logical_assignment(lowering, &(ta_tree_logical_input){
         ta_assignment_operators[frame->state[0]].symbol, 0, values.nodes[0], ta_tree_site(lowering, &frame->node)}, &name);
     if (opcode != 0) {
-        uint32_t read = ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = name.index, .type = name.type});
+        uint32_t read = ta_tree_name_read(lowering, &name);
         value = ta_tree_operation(lowering, &(ta_tree_operation_input){opcode, read, value, ta_tree_site(lowering, &frame->node)});
     }
     return ta_tree_write(lowering, &name, value);
@@ -660,7 +675,7 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     ta_tree_name name;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument) || !ta_tree_writable(lowering, &argument, &name) ||
-        (name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        name.kind == TA_TREE_NAME_CELL || (name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     frame->visit = TA_TREE_NONE;
     bool prefix = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
     child = frame->node;
