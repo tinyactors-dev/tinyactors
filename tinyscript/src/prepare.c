@@ -332,6 +332,7 @@ uint32_t ta_return_table(const ta_prepared_function *fn)
 void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
 {
     ta_register_constants pool = {.first = fn->local_count + TA_REGION_OPERATIONS};
+    fn->frame_width = fn->local_count;
     if (pool.first >= TA_MAX_LOCALS || fn->count < 4) return;
     size_t before = arena->used;
     fn->blocks = ta_allocate(arena, fn->count * sizeof *fn->blocks, _Alignof(ta_numeric_block *));
@@ -389,6 +390,7 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
     ta_copy(constants, pool.values, pool.count * sizeof(double));
     fn->constants = constants;
     fn->constant_count = pool.count;
+    fn->frame_width = pool.first + pool.count;
 }
 
 static bool ta_bind_coercion_records(ta_tinyscript_module *module)

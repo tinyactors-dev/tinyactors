@@ -303,7 +303,10 @@ static bool ta_park(ta_tinyscript_executor *executor)
         return true;
     }
     size_t values = executor->hot.value_count * sizeof *executor->hot.values;
-    size_t frames = executor->frame_count * sizeof(ta_frame);
+    /* The frames, each frame's locals, and where the next locals go. */
+    size_t frames = executor->frame_count * sizeof(ta_frame) + 2 * sizeof(ta_binary64 *);
+    for (uint32_t i = 0; i < executor->frame_count; ++i)
+        frames += ta_frame_at(executor, i)->function->frame_width * sizeof(ta_binary64);
     size_t bytes = TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES + values + frames;
     ta_arena *heap = &executor->hot.managed;
     uint8_t *parked = heap->data + heap->used;
@@ -318,8 +321,16 @@ static bool ta_park(ta_tinyscript_executor *executor)
     ta_copy(parked + TA_SESSION_HOT_BYTES, (uint8_t *)executor + TA_SESSION_REST_START, TA_SESSION_REST_BYTES);
     parked += TA_SESSION_HOT_BYTES + TA_SESSION_REST_BYTES;
     ta_copy(parked, executor->hot.values, values);
-    for (uint32_t i = 0; i < executor->frame_count; ++i)
-        ta_copy(parked + values + i * sizeof(ta_frame), ta_frame_at(executor, i), sizeof(ta_frame));
+    uint8_t *at = parked + values;
+    for (uint32_t i = 0; i < executor->frame_count; ++i, at += sizeof(ta_frame))
+        ta_copy(at, ta_frame_at(executor, i), sizeof(ta_frame));
+    for (uint32_t i = 0; i < executor->frame_count; ++i) {
+        const ta_frame *frame = ta_frame_at(executor, i);
+        ta_copy(at, frame->locals, frame->function->frame_width * sizeof(ta_binary64));
+        at += frame->function->frame_width * sizeof(ta_binary64);
+    }
+    ta_copy(at, &executor->local_top, sizeof executor->local_top);
+    ta_copy(at + sizeof executor->local_top, &executor->local_end, sizeof executor->local_end);
     session->parked_at = parked - TA_SESSION_HOT_BYTES - TA_SESSION_REST_BYTES;
     session->parked = (uint32_t)bytes; /* The executor's session part, its values and frames. */
     executor->current = NULL;
@@ -349,16 +360,25 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
         parked += TA_SESSION_REST_BYTES;
         size_t values = executor->hot.value_count * sizeof *executor->hot.values;
         ta_copy(executor->hot.values, parked, values);
-        /* The frames past the inline ones go back to the executor's chunks, which the session made
-         * as it went that deep and which stay until the executor closes. */
-        for (uint32_t i = 0; i < executor->frame_count; ++i)
-            ta_copy(ta_frame_at(executor, i), parked + values + i * sizeof(ta_frame), sizeof(ta_frame));
+        /* The frames and their locals go back where they were: the executor's segments stay until
+         * it closes. */
+        const uint8_t *at = parked + values;
+        for (uint32_t i = 0; i < executor->frame_count; ++i, at += sizeof(ta_frame))
+            ta_copy(ta_frame_at(executor, i), at, sizeof(ta_frame));
+        for (uint32_t i = 0; i < executor->frame_count; ++i) {
+            const ta_frame *frame = ta_frame_at(executor, i);
+            ta_copy(frame->locals, at, frame->function->frame_width * sizeof(ta_binary64));
+            at += frame->function->frame_width * sizeof(ta_binary64);
+        }
+        ta_copy(&executor->local_top, at, sizeof executor->local_top);
+        ta_copy(&executor->local_end, at + sizeof executor->local_top, sizeof executor->local_end);
         if (session->kept.parked_block)
             executor->allocator.release(executor->allocator.context, session->parked_at, session->parked);
         session->kept.parked_block = false;
         session->parked = 0;
     } else {
         ta_unkeep(executor, session);
+        ta_clear_frames(executor); /* At rest: no frames, and its next locals start at the inline segment. */
     }
     const ta_image_heap *image = &executor->module->image;
     ta_copy(executor->hot.well_known, image->well_known, sizeof executor->hot.well_known);
@@ -380,6 +400,9 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->linked = NULL;
         executor->realms = 0;
         executor->frame_chunks = NULL;
+        executor->local_chunks = NULL;
+        executor->local_chunk_count = executor->local_chunk_capacity = 0;
+        ta_clear_frames(executor);
         executor->frame_chunk_count = executor->frame_chunk_capacity = executor->frame_limit = 0;
         executor->native.journal.pausable = executor->native.journal.replaying = false;
     }
@@ -784,7 +807,7 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_executor *state, uint8
 static bool ta_between_calls(ta_tinyscript_executor *realm)
 {
     if (realm && realm->hot.status == TA_TINYSCRIPT_YIELD) {
-        realm->frame_count = 0;
+        ta_clear_frames(realm);
         realm->hot.value_count = 0;
         realm->hot.pending = 0;
         realm->hot.pending_error = 0;
@@ -843,7 +866,7 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
             return TA_TINYSCRIPT_INVALID;
     }
     /* All arguments have been checked. Starting the frame cannot allocate. */
-    realm->frame_count = 0;
+    ta_clear_frames(realm);
     realm->hot.value_count = request->argument_count;
     for (uint32_t i = 0; i < request->argument_count; ++i) {
         ta_binary64 value = realm->slots[request->slots[i]];
@@ -871,7 +894,7 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
     uint32_t previous = realm->hot.status;
-    realm->frame_count = 0;
+    ta_clear_frames(realm);
     realm->hot.value_count = 0;
     realm->result_type = TA_VOID;
     realm->result_bits = 0;
@@ -882,7 +905,7 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     realm->hot.status = TA_TINYSCRIPT_YIELD;
     if (ta_promise_drain(realm, &(ta_promise_outcome){ta_pack_value(TA_VOID, 0), false, false, TA_VOID})) return TA_TINYSCRIPT_OK;
     /* Nothing ran: the realm stays between calls, its jobs queued. */
-    realm->frame_count = 0;
+    ta_clear_frames(realm);
     realm->hot.value_count = 0;
     realm->promise_draining = false;
     realm->hot.status = previous;
@@ -2238,7 +2261,7 @@ static ta_tinyscript_status ta_executor_resume(ta_tinyscript_executor *invocatio
         invocation->effect = (ta_tinyscript_outcome){0};
         invocation->hot.status = TA_TINYSCRIPT_YIELD;
     } else {
-        invocation->frame_count = 0;
+        ta_clear_frames(invocation);
         invocation->hot.value_count = 0;
         invocation->effect = (ta_tinyscript_outcome){.has_result = 1, .number = request->number};
         invocation->result_type = TA_NUMBER; /* Resume requests carry a numeric completion. */

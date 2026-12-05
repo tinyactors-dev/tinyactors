@@ -264,7 +264,7 @@ bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *o
 {
     unsigned kept = (outcome->has_result ? TA_PROMISE_KEPT_RESULT : 0) | (outcome->thrown ? TA_PROMISE_KEPT_THROWN : 0) |
         outcome->lane * TA_PROMISE_KEPT_LANE;
-    state->frame_count = 0;
+    ta_clear_frames(state);
     state->hot.value_count = 0;
     if (!ta_push_slot(state, outcome->value) || !ta_push(state, kept)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->promise_draining = true;

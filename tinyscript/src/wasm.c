@@ -673,6 +673,7 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
         uint8_t type = ta_byte(input);
         if (!ta_value_type(type) || count > TA_MAX_LOCALS - function->local_count) return false;
         while (count-- != 0) function->local_types[function->local_count++] = type;
+        function->frame_width = function->local_count;
     }
     if (input->failed) return false;
     size_t capacity = input->bytes.length - input->position;

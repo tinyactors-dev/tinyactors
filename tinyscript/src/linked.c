@@ -91,7 +91,7 @@ static ta_linked_cache *ta_linked_open(ta_tinyscript_executor *executor)
     cache->bridge.handler_count = 1;
     cache->bridge.instructions = cache->bridge_code;
     cache->bridge.count = 4;
-    cache->bridge.local_count = 2;
+    cache->bridge.local_count = cache->bridge.frame_width = 2;
     cache->bridge.local_types[0] = cache->bridge.local_types[1] = TA_I64;
     executor->linked = cache;
     return cache;
@@ -123,7 +123,7 @@ static ta_linked_instance *ta_linked_closure(const ta_tinyscript_executor *state
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
 static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta_binary64 callee)
 {
-    ta_frame *frame = ta_push_frame(state);
+    ta_frame *frame = ta_push_frame(state, state->linked->bridge.frame_width);
     if (frame == NULL) return NULL;
     frame->function = &state->linked->bridge;
     frame->position = 2;
@@ -144,7 +144,7 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     state->module = (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits;
     uint32_t base = frame->value_base;
     bool truth_result = frame->truth_result;
-    --state->frame_count;
+    ta_pop_frame(state);
     if (op == &cache->bridge_code[3]) {
         state->hot.value_count = base;
         return ta_throw_value(state, (ta_binary64){.bits = state->thrown.bits});
@@ -186,7 +186,7 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = site->truth_result;
     if (!ta_start_frame(state, fn)) {
-        --state->frame_count;
+        ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     state->module = &instance->module;
@@ -797,7 +797,7 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
     if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) || !ta_push_slot(state, call->option) ||
         !ta_push(state, 0) || !ta_push(state, call->mode) || !ta_push(state, 1) ||
         !ta_start_frame(state, visitor)) {
-        --state->frame_count;
+        ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     state->module = &instance->module;

@@ -14,6 +14,10 @@ enum {
     TA_FRAME_INLINE = 128,
     TA_FRAME_CHUNK = 128,
     TA_FRAME_DEFAULT_LIMIT = 20002,
+    /* A frame's locals (ta_frame.locals): in the executor's inline segment of TA_LOCAL_INLINE slots,
+     * then in segments of TA_LOCAL_CHUNK from its allocator; a frame never spans two. */
+    TA_LOCAL_INLINE = 2048,
+    TA_LOCAL_CHUNK = 4096,
     TA_VALUE_HEADROOM = 256, /* Value slots a call leaves free: a RangeError past them. */
     TA_REGION_OPERATIONS = 8,
     TA_REGION_INSTRUCTIONS = 24,
@@ -107,6 +111,9 @@ typedef struct {
     const ta_numeric_block **blocks;
     const double *constants;
     uint32_t constant_count;
+    /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
+     * constants (ta_prepare_regions); at most TA_MAX_LOCALS. */
+    uint32_t frame_width;
     uint8_t local_types[TA_MAX_LOCALS];
 } ta_prepared_function;
 
@@ -239,7 +246,9 @@ typedef struct {
      * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
      * set's then returns the saved value too. */
     uint8_t return_mode;
-    ta_binary64 locals[TA_MAX_LOCALS];
+    /* Its function's frame_width slots, in a segment of the executor's locals that ends at
+     * segment_end: where the executor's next locals start again once the frame is left. */
+    ta_binary64 *locals, *segment_end;
 } ta_frame;
 
 /* A block of payloads beside the main block: an overflow block, whose header this is, or a main
@@ -327,8 +336,14 @@ struct ta_tinyscript_executor {
      * that deep and kept until the executor closes; frame_limit frames in all (a RangeError past it). */
     ta_frame **frame_chunks;
     uint32_t frame_chunk_count, frame_chunk_capacity, frame_limit;
+    /* Where the next frame's locals go, and the end of their segment: local_inline, or a segment of
+     * local_chunks, from the allocator as calls first need it and kept until the executor closes. */
+    ta_binary64 *local_top, *local_end;
+    ta_binary64 **local_chunks;
+    uint32_t local_chunk_count, local_chunk_capacity;
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_INLINE];
+    ta_binary64 local_inline[TA_LOCAL_INLINE];
     /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace),
      * and in its last words the journal of a native that may pause (ta_native_journal_of). */
     union {
@@ -360,13 +375,58 @@ static inline ta_frame *ta_frame_top(ta_tinyscript_executor *state)
  * past the executor's frame limit, with the value stack nearly full, or with no allocator. */
 ta_frame *ta_grow_frames(ta_tinyscript_executor *state) __attribute__((cold));
 
-/* A new frame on top, frame_count counting it. */
-static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state)
+/* A segment of locals with room for width slots past the current one's: the next one, made from the
+ * allocator the first time; NULL with a RangeError raised without an allocator or room. */
+ta_binary64 *ta_grow_locals(ta_tinyscript_executor *state, uint32_t width) __attribute__((cold));
+
+/* A new frame on top, frame_count counting it, with width slots of locals; NULL with a RangeError
+ * raised past the frame limit or the locals the executor can have. */
+static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state, uint32_t width)
 {
     uint32_t index = state->frame_count;
-    if (__builtin_expect(index >= TA_FRAME_INLINE, 0)) return ta_grow_frames(state);
+    ta_binary64 *locals = state->local_top;
+    if (__builtin_expect(index >= TA_FRAME_INLINE || (size_t)(state->local_end - locals) < width, 0)) {
+        if ((size_t)(state->local_end - locals) < width && (locals = ta_grow_locals(state, width)) == NULL) return NULL;
+        ta_frame *frame = index >= TA_FRAME_INLINE ? ta_grow_frames(state) : &state->frames[state->frame_count++];
+        if (frame == NULL) return NULL;
+        frame->locals = locals;
+        frame->segment_end = state->local_end;
+        state->local_top = locals + width;
+        return frame;
+    }
     state->frame_count = index + 1;
-    return &state->frames[index];
+    ta_frame *frame = &state->frames[index];
+    frame->locals = locals;
+    frame->segment_end = state->local_end;
+    state->local_top = locals + width;
+    return frame;
+}
+
+/* Leaves the top frame: its locals are the next frame's to take. */
+static inline const ta_frame *ta_pop_frame(ta_tinyscript_executor *state)
+{
+    const ta_frame *frame = ta_frame_at(state, --state->frame_count);
+    state->local_top = frame->locals;
+    state->local_end = frame->segment_end;
+    return frame;
+}
+
+/* Leaves every frame from depth up (frame_count becomes depth). */
+static inline void ta_cut_frames(ta_tinyscript_executor *state, uint32_t depth)
+{
+    if (depth >= state->frame_count) return;
+    const ta_frame *frame = ta_frame_at(state, depth);
+    state->local_top = frame->locals;
+    state->local_end = frame->segment_end;
+    state->frame_count = depth;
+}
+
+/* No frames: the locals start at the inline segment again. */
+static inline void ta_clear_frames(ta_tinyscript_executor *state)
+{
+    state->frame_count = 0;
+    state->local_top = state->local_inline;
+    state->local_end = state->local_inline + TA_LOCAL_INLINE;
 }
 /* The chunks back to the allocator (ta_tinyscript_close_executor). */
 void ta_release_frames(ta_tinyscript_executor *state);
