@@ -1806,7 +1806,13 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
 static bool ta_tree_tail_first(const ta_tree_lowering *lowering, tinyparse_tree_cursor *cursor)
 {
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-    return ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_type_arguments || tinyparse_tree_cursor_goto_next_sibling(cursor);
+    /* A comment before the tail's dot is its child (o.f() // c, then .g()); type arguments erase. */
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol != TA_GRAMMAR_type_arguments && symbol != TA_GRAMMAR_line_comment && symbol != TA_GRAMMAR_block_comment &&
+            symbol != TA_GRAMMAR_Space) return true;
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    }
 }
 
 /* A direct call of a top-level function: f(arguments), the first tail after the name. The callee is

@@ -554,6 +554,9 @@ test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run --raw tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
 test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
 test "$("$binary" run --raw tests/using-module.js)" = topdca
+# A comment between a chain's tails (pi-schema's idn-hostname.js: .replace(...) // c, then .normalize()).
+printf 'export function main() {\n    return "ab"\n        .replace("a", "x") // first\n        .replace("b", "y") /* second */ .toUpperCase();\n}\n' > "$scratch/chain-comment.js"
+test "$("$binary" run --raw "$scratch/chain-comment.js")" = XY
 printf 'using c = null;\n' > "$scratch/script-using.js"
 if "$binary" run --script "$scratch/script-using.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q "syntax error: a using declaration at a script's top level" "$scratch/error"
