@@ -200,6 +200,16 @@ static bool ta_tree_refuse(ta_tree_lowering *lowering, const tinyparse_tree_curs
     return false;
 }
 
+bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message)
+{
+    if (lowering->early == NULL) {
+        lowering->refused = *node;
+        lowering->has_refused = true;
+        lowering->early = message;
+    }
+    return false;
+}
+
 /* Enters the node: a frame for it, and its case's enter. */
 static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
@@ -468,6 +478,12 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
         if (ta_tree_attempt(&lowering, &declaration)) return true;
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
+        if (lowering.early) { /* An early error stands whatever the types. */
+            compilation->status = TA_TINYSCRIPT_OK;
+            reader->position = 0;
+            reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
+            return ta_early_error(reader, lowering.early);
+        }
         function->result_type = result;
         function->local_count = 0;
         compilation->status = TA_TINYSCRIPT_OK;
