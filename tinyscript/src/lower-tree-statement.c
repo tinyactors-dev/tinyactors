@@ -85,6 +85,16 @@ static bool ta_tree_never(const ta_ir *ir, uint32_t node)
     return node != 0 && ir->nodes[node].type == TA_IR_NEVER;
 }
 
+/* A value a statement does not use: a write that keeps its value writes only, as local.set, and
+ * anything else is dropped. */
+static uint32_t ta_tree_discard(ta_ir *ir, uint32_t value)
+{
+    if (ir->nodes[value].kind != TA_IR_LOCAL_TEE) return ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+    ir->nodes[value].kind = TA_IR_LOCAL_SET;
+    ir->nodes[value].type = TA_VOID;
+    return value;
+}
+
 /* The children's values as one statement, which never completes when its last one does not. */
 static uint32_t ta_tree_statements(ta_tree_lowering *lowering, ta_ir_children values)
 {
@@ -98,13 +108,15 @@ static void ta_tree_settle(ta_ir *ir, uint32_t label)
 {
     if (label == 0 || ir->failed || !ta_tree_never(ir, ir->nodes[label].last)) return;
     for (uint32_t node = label + 1; node < ir->count; ++node)
-        if ((ir->nodes[node].kind == TA_IR_BR || ir->nodes[node].kind == TA_IR_BR_IF) && ir->nodes[node].target == label) return;
+        if ((ir->nodes[node].kind == TA_IR_BR || ir->nodes[node].kind == TA_IR_BR_IF || ir->nodes[node].kind == TA_IR_CASE) &&
+            ir->nodes[node].target == label) return;
     ir->nodes[label].type = TA_IR_NEVER;
 }
 
 /* ---- Automatic semicolon insertion: the grammar's semi matches nothing where a semicolon is
  * missing, so a statement without one is taken only where ECMA-262 12.10 inserts it: before a
- * line break, a closing brace or the end of the source. Elsewhere the token compiler reports it. */
+ * line break, a closing brace or the end of the source. Elsewhere it is a SyntaxError, refused here
+ * (the frame has no early error yet: the refusal reads "not lowered yet"). */
 
 /* Whether the source between two bytes breaks the line. */
 static bool ta_tree_break_between(const ta_tree_lowering *lowering, uint32_t start, uint32_t end)
@@ -284,7 +296,7 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
             break;
         }
     }
-    /* No such label or loop is an early error, which the token compiler reports. */
+    /* No such label or loop is an early error (ECMA-262 14.15.1, 14.16.1), refused here. */
     if (target == UINT32_MAX) return false;
     uint32_t label = lowering->frames[target].state[continues ? 1 : 0];
     /* A for-of's own break closes its iterator: it leaves through the for-of's cleanup too. */
@@ -296,7 +308,7 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* ---- Blocks, declarations and simple statements. */
 
 /* Whether a block between a var's declaration and its function's scope declares its name lexically,
- * an early error (ECMA-262 14.2.1) the token compiler reports. */
+ * an early error (ECMA-262 14.2.1), refused here. */
 static bool ta_tree_var_conflicts(const ta_resolved_source *resolved, uint32_t binding)
 {
     const ta_resolved_binding *var = &resolved->bindings[binding];
@@ -355,7 +367,7 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
     for (uint32_t i = 0; i < values.count; ++i) {
         uint32_t value = values.nodes[i];
         uint8_t type = ir->nodes[value].type;
-        ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
+        ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_tree_discard(ir, value));
     }
     return ta_tree_push(lowering, sequence);
 }
@@ -411,12 +423,11 @@ static bool ta_tree_declaration(ta_tree_lowering *lowering, ta_tree_frame *frame
     return ta_tree_block(lowering, frame);
 }
 
-/* A name bound to its initializer's value, in a new local of the value's type; undefined without
- * one. The name is the pattern family's binding target; only a single name is lowered here. */
+/* A declarator: its name bound to its initializer's value, undefined without one, through the
+ * patterns' ta_tree_bind; a type annotation and a definite-assignment ! are erased. */
 static bool ta_tree_declarator_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    tinyparse_tree_cursor_storage type = frame->node;
-    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_type, &type)) return false;
+    (void)lowering;
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_value;
     return true;
@@ -430,7 +441,7 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind);
     /* A var without an initializer does nothing here: its local was declared at the function's
-     * start (ta_tree_hoist). const without one is an early error, which the token compiler reports. */
+     * start (ta_tree_hoist). const without one is an early error (ECMA-262 14.3.1.1), refused here. */
     if (values.count == 0 && symbol == TA_GRAMMAR_kw_var) return ta_tree_push(lowering, ta_tree_nothing(&lowering->ir));
     if (values.count == 0 && symbol != TA_GRAMMAR_kw_let) return false;
     ta_tree_bind_request request = {.value = values.count ? values.nodes[0] : 0,
@@ -553,7 +564,7 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
         for (uint32_t at = from; at < last; ++at) {
             uint32_t value = lowering->values[at];
             uint8_t type = ir->nodes[value].type;
-            ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
+            ta_ir_attach(ir, sequence, type == TA_VOID || type == TA_IR_NEVER ? value : ta_tree_discard(ir, value));
         }
         parts[i] = sequence;
         if (i == 1) {
@@ -628,49 +639,147 @@ static uint32_t ta_tree_strict_equal(ta_ir *ir, ta_tree_comparison comparison)
         .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, left, site), ta_ir_box(ir, right, site)}, 2}});
 }
 
+/* A case's test as a key of a table: an integer constant of 32 bits, or such a constant negated. */
+static bool ta_tree_case_key(const ta_ir *ir, uint32_t test, int32_t *key)
+{
+    bool negated = ir->nodes[test].kind == TA_IR_UNARY && ir->nodes[test].opcode == TA_OP_F64_NEG;
+    uint32_t constant = negated ? ir->nodes[test].first : test;
+    if (constant == 0 || ir->nodes[constant].kind != TA_IR_F64_CONST) return false;
+    double value = ((ta_binary64){.bits = ir->nodes[constant].bits}).number;
+    if (negated) value = -value;
+    if (!(value >= INT32_MIN && value <= INT32_MAX) || (int32_t)value != value) return false;
+    *key = (int32_t)value;
+    return true;
+}
+
+/* A switch's cases, walked in order: each case's test (0 for the default) and its statements. */
+typedef struct {
+    tinyparse_tree_cursor_storage cursor;
+    ta_ir_children values;
+    uint32_t at, test, statements;
+    bool started, failed;
+} ta_tree_clauses;
+
+static bool ta_tree_clauses_next(const ta_tree_lowering *lowering, ta_tree_clauses *cases)
+{
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&cases->cursor;
+    for (;;) {
+        bool moved = cases->started ? tinyparse_tree_cursor_goto_next_sibling(cursor) : tinyparse_tree_cursor_goto_first_child(cursor);
+        cases->started = true;
+        if (!moved) {
+            cases->failed = cases->failed || cases->at != cases->values.count;
+            return false;
+        }
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol != TA_GRAMMAR_switch_case && symbol != TA_GRAMMAR_switch_default) continue;
+        uint32_t tests = symbol == TA_GRAMMAR_switch_case ? 1 : 0;
+        if (cases->at + tests >= cases->values.count) {
+            cases->failed = true;
+            return false;
+        }
+        cases->test = tests ? cases->values.nodes[cases->at] : 0;
+        cases->statements = cases->values.nodes[cases->at + tests];
+        cases->at += tests + 1;
+        return true;
+    }
+}
+
+/* A switch over numbers whose tests are all integer constants, at least three, over a range
+ * smaller than twice its cases: a table, one br_table indexed by number_case_index, as the token
+ * compiler chose. Its keys run from low, count of them; value is the discriminant and exit the
+ * switch's end, where a case leaves until its block is known. */
+typedef struct {
+    int32_t low;
+    uint32_t count, value, exit;
+} ta_tree_table;
+
+static bool ta_tree_switch_table(const ta_tree_lowering *lowering, ta_tree_clauses cases, ta_tree_table *table)
+{
+    uint8_t type = lowering->ir.nodes[cases.values.nodes[0]].type;
+    if (type != TA_NUMBER && type != TA_DYNAMIC) return false;
+    int32_t low = INT32_MAX, high = INT32_MIN, key;
+    uint32_t tests = 0, count = 0;
+    while (ta_tree_clauses_next(lowering, &cases)) {
+        ++count;
+        if (cases.test == 0) continue;
+        if (!ta_tree_case_key(&lowering->ir, cases.test, &key)) return false;
+        if (key < low) low = key;
+        if (key > high) high = key;
+        ++tests;
+    }
+    if (cases.failed || tests < 3 || (int64_t)high - low >= 2 * (int64_t)count) return false;
+    *table = (ta_tree_table){.low = low, .count = (uint32_t)((int64_t)high - low + 1)};
+    return true;
+}
+
+/* The table's br_table: its index, then a case per key and the default's, each leaving to the
+ * exit until a case's block is known. Its first key's case is the node after the br_table. */
+static uint32_t ta_tree_table_dispatch(ta_ir *ir, const ta_tree_table *table)
+{
+    uint32_t value = table->value, exit = table->exit;
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_DYNAMIC) value = ta_ir_unbox_number(ir, (ta_ir_unbox_number_parameters){.value = value});
+    uint32_t index = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_CASE_INDEX,
+        .type = TA_BOOLEAN, .arguments = {(uint32_t[]){value, ta_tree_integer(ir, table->low)}, 2}});
+    uint32_t branch = ta_ir_br_table(ir, (ta_ir_br_table_fields){.count = table->count, .index = index});
+    for (uint32_t i = 0; i <= table->count; ++i)
+        if (ta_ir_case(ir, (ta_ir_case_fields){.label = exit}) != branch + 1 + i) return 0;
+    for (uint32_t i = 0; i <= table->count; ++i) ta_ir_attach(ir, branch, branch + 1 + i);
+    return branch;
+}
+
 static bool ta_tree_switch(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    ta_ir_children values = ta_tree_values(lowering, frame);
-    if (values.count < 1) return false;
+    ta_tree_clauses cases = {.cursor = frame->node, .values = ta_tree_values(lowering, frame), .at = 1};
+    if (cases.values.count < 1 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &cases.cursor)) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t discriminant = values.nodes[0];
+    uint32_t discriminant = cases.values.nodes[0];
     uint8_t type = ir->nodes[discriminant].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return false;
-    uint32_t slot = ta_tree_temporary(lowering, type);
-    if (slot == UINT32_MAX) return false;
-    uint32_t exit = frame->state[0];
-    ta_ir_attach(ir, exit, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = discriminant}));
-    /* The cases, in order: their tests and their statements. */
-    tinyparse_tree_cursor_storage cases = frame->node;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &cases) ||
-        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&cases)) return false;
-    uint32_t at = 1, dispatch = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID}), inner = dispatch, fallback = 0;
-    uint32_t statements = 0, ordinal = 0;
-    do {
-        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&cases);
-        if (symbol != TA_GRAMMAR_switch_case && symbol != TA_GRAMMAR_switch_default) continue;
-        uint32_t test = 0;
-        if (symbol == TA_GRAMMAR_switch_case) {
-            if (at >= values.count) return false;
-            test = values.nodes[at++];
-        }
-        if (at >= values.count) return false;
-        /* The block before this case's statements: a branch to it starts them. */
+    uint32_t exit = frame->state[0], dispatch = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_tree_table table;
+    uint32_t branch = 0, slot = UINT32_MAX;
+    if (ta_tree_switch_table(lowering, cases, &table)) {
+        /* The tests are constants, so the discriminant is read once, where the table branches. */
+        table.value = discriminant;
+        table.exit = exit;
+        branch = ta_tree_table_dispatch(ir, &table);
+        if (branch == 0) return false;
+    } else {
+        slot = ta_tree_temporary(lowering, type);
+        if (slot == UINT32_MAX) return false;
+        ta_ir_attach(ir, exit, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = discriminant}));
+    }
+    /* The cases, in order: each block before a case's statements wraps the cases before it, so a
+     * branch to it starts them and they run on into the next. */
+    uint32_t inner = dispatch, fallback = 0, statements = 0, ordinal = 0;
+    while (ta_tree_clauses_next(lowering, &cases)) {
         uint32_t block = ordinal == 0 ? dispatch : ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID, .body = {(uint32_t[]){inner, statements}, 2}});
-        if (test) ta_ir_attach(ir, dispatch, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = block,
-            .condition = ta_tree_strict_equal(ir, (ta_tree_comparison){ta_tree_get(ir, slot, type), test, site})}));
-        else fallback = block;
+        int32_t key;
+        if (cases.test == 0) fallback = block;
+        else if (branch == 0) ta_ir_attach(ir, dispatch, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = block,
+            .condition = ta_tree_strict_equal(ir, (ta_tree_comparison){ta_tree_get(ir, slot, type), cases.test, site})}));
+        else if (ta_tree_case_key(ir, cases.test, &key)) {
+            /* An earlier case of the same key wins. */
+            uint32_t entry = branch + 1 + (uint32_t)((int64_t)key - table.low);
+            if (ir->nodes[entry].target == exit) ir->nodes[entry].target = block;
+        }
         inner = block;
-        statements = values.nodes[at++];
+        statements = cases.statements;
         ++ordinal;
-    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&cases));
-    if (at != values.count) return false;
-    ta_ir_attach(ir, dispatch, ta_ir_br(ir, (ta_ir_br_fields){.label = fallback ? fallback : exit}));
+    }
+    if (cases.failed) return false;
+    uint32_t miss = fallback ? fallback : exit;
+    if (branch != 0) {
+        for (uint32_t i = 0; i <= table.count; ++i)
+            if (ir->nodes[branch + 1 + i].target == exit) ir->nodes[branch + 1 + i].target = miss;
+        ta_ir_attach(ir, dispatch, branch);
+    } else ta_ir_attach(ir, dispatch, ta_ir_br(ir, (ta_ir_br_fields){.label = miss}));
     if (ordinal) {
         ta_ir_attach(ir, exit, inner);
         ta_ir_attach(ir, exit, statements);
-    }
+    } else ta_ir_attach(ir, exit, dispatch);
     ta_tree_settle(ir, exit);
     return ta_tree_push(lowering, exit);
 }
@@ -966,7 +1075,7 @@ static bool ta_tree_in_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
 }
 
 /* The step's binding of the value to the head's left side: a declaration's names, or targets
- * that exist (ta_tree_bind). An initializer (for (var x = 1 in o)) is the token compiler's. */
+ * that exist (ta_tree_bind). An initializer (for (var x = 1 in o), Annex B.3.5) is refused. */
 static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t value)
 {
     tinyparse_tree_cursor_storage kind = *head, left = *head, init = *head;
