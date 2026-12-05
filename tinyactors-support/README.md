@@ -16,8 +16,10 @@ XQuery, XSLT, XSD) in portable C.
   `using-tinyactors` (how to build with tinyactors) and
   `reporting-tinyactors-issues`,
   `search_docs` and `get_doc` over the packages' guides, `known_issues`
-  (the open issues, costliest first, with their workarounds) and
-  `get_issue`.
+  (the open issues, costliest first, with their workarounds),
+  `get_issue`, and `list_repositories`, `list_branches` and
+  `list_commits` (the repositories on GitHub, a private one for its
+  maintainers only).
 - **Anyone signed in with GitHub** can `report_issue`, `attach_workaround`,
   `attach_file` (then `PUT` the bytes to its signed `uploadURL` with
   `curl -T`, no token) to any issue and `get_attachment` on the issues
@@ -34,7 +36,11 @@ describes, and a line of text. Where the host renders MCP Apps (Claude,
 ChatGPT, VS Code), `known_issues` and `get_issue` open the issue list:
 filter by repository, component and state, open an issue, report one,
 attach a workaround, and, for a maintainer, triage, mark fixed, decline,
-close and delete.
+close and delete. `list_repositories`, `list_branches` and
+`list_commits` open the repository browser: the repositories as tiles,
+a repository's branches (the four most recently active first, the rest
+behind See more), and a branch's commits, new ones arriving while you
+watch.
 
 Reports of the same problem are one issue: an exact match by component
 and title, otherwise Jev (a decision model) picks among the open issues
@@ -89,7 +95,8 @@ with `domain add ta-mcp mcp.tinyactors.dev`, and the VM's proxy is public.
 | `lib/host.mjs` | the host: the charts, the processors, the store, snapshots and restore, `request` (an ask) |
 | `lib/gateway.mjs` | what each tool does, the OAuth steps, uploads |
 | `lib/tools.mjs` | the tools: input and output schemas, and the line of text for each result |
-| `lib/app/` | the issue list app: its source, and `issues.html`, which `tools/build-app.mjs` builds with the design system's tokens |
+| `lib/app/` | the MCP Apps, the issue list and the repository browser: their source, and `issues.html` and `repositories.html`, which `tools/build-app.mjs` builds with the design system's tokens |
+| `lib/browse.mjs` | the repository browser's reads of GitHub, kept a few seconds and shared |
 | `lib/http.mjs` | MCP over HTTP, the OAuth endpoints, the stand-in login, files |
 | `lib/processors/` | GitHub (the App, and the stand-in), Jev, the catalog, blobs, the scan, the site (the news's checkout, build, push and deploy) |
 | `lib/news/` | the news charts' modules: the Markdown converter, a post's and the press's rules, SHA-256 |

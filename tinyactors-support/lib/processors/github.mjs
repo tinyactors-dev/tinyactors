@@ -89,6 +89,13 @@ export class GitHubApp {
     return { repos, etag: first.headers.get('etag') };
   }
 
+  async #graphql(query, variables) {
+    return this.fetch(`${API}/graphql`, {
+      method: 'POST', body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(15_000),
+      headers: { authorization: `Bearer ${await this.#installationToken()}`, accept: 'application/vnd.github+json',
+                 'content-type': 'application/json' } });
+  }
+
   processor = async (event, data) => {
     try {
       switch (event) {
@@ -176,6 +183,54 @@ export class GitHubApp {
           this.log(`permissions of ${data.login}: maintains ${maintainerOf.map((id) => this.names.get(id)).join(', ') || 'none'}` +
                    ` of ${this.names.size} repositories${failed ? `, ${failed} unanswered` : ''} (${roles.sort().join(', ')})`);
           return { event: 'permissions', data: { maintainerOf } };
+        }
+        // The repository browser's reads (lib/browse.mjs), asked by the
+        // gateway, never by a chart: the installation's repositories with
+        // what a tile shows; a repository's branches, the most recently
+        // committed first (GraphQL: REST lists a branch without its commit's
+        // time); a branch's newest commits, conditional on the last answer's
+        // ETag, so a poll that finds nothing new costs no rate limit (a 304).
+        case 'repos.browse': {
+          const repos = [];
+          for (let page = 1; page <= 10; page++) {
+            const response = await this.#get(`/installation/repositories?per_page=100&page=${page}`);
+            if (!response.ok) return GitHubApp.#unavailable(response);
+            const listed = (await response.json()).repositories;
+            repos.push(...listed.map((r) => ({ id: r.id, name: r.full_name, description: r.description ?? null, private: !!r.private,
+              archived: !!r.archived, defaultBranch: r.default_branch, pushedAt: r.pushed_at ?? null, language: r.language ?? null })));
+            if (listed.length < 100) break;
+          }
+          for (const r of repos) this.names.set(r.id, r.name);
+          return { event: 'repos.browsed', data: { repos } };
+        }
+        case 'branches.list': {
+          const [owner, name] = (await this.#name(data.repoID)).split('/');
+          const response = await this.#graphql(`query($owner: String!, $name: String!) {
+            repository(owner: $owner, name: $name) {
+              defaultBranchRef { name }
+              refs(refPrefix: "refs/heads/", first: 100, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) {
+                totalCount
+                nodes { name target { ... on Commit { oid messageHeadline committedDate author { name user { login } } } } } } } }`,
+            { owner, name });
+          if (!response.ok) return GitHubApp.#unavailable(response);
+          const { data: answer, errors } = await response.json();
+          if (!answer?.repository) { this.log(`github branches.list: ${errors?.[0]?.message ?? 'no repository'}`); return GitHubApp.#unavailable(null); }
+          const { defaultBranchRef, refs } = answer.repository;
+          return { event: 'branches', data: { defaultBranch: defaultBranchRef?.name ?? null, total: refs.totalCount,
+            branches: refs.nodes.map((b) => ({ name: b.name, sha: b.target?.oid ?? null, message: b.target?.messageHeadline ?? '',
+              author: b.target?.author?.user?.login ?? b.target?.author?.name ?? null, at: b.target?.committedDate ?? null })) } };
+        }
+        case 'commits.list': {
+          const name = await this.#name(data.repoID);
+          const response = await this.#get(`/repos/${name}/commits?sha=${encodeURIComponent(data.branch)}&per_page=${data.count}`,
+            { etag: data.etag });
+          if (response.status === 304) return { event: 'commits.unchanged', data: {} };
+          if (response.status === 404 || response.status === 409 || response.status === 422) return { event: 'branch.unknown', data: {} };
+          if (!response.ok) return GitHubApp.#unavailable(response);
+          const commits = (await response.json()).map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0],
+            author: c.author?.login ?? c.commit.author?.name ?? null, at: c.commit.committer?.date ?? c.commit.author?.date ?? null,
+            url: c.html_url }));
+          return { event: 'commits.listed', data: { commits, etag: response.headers.get('etag') } };
         }
         case 'user.exchange': {
           const exchanged = await this.fetch('https://github.com/login/oauth/access_token', {

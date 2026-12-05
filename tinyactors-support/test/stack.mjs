@@ -10,6 +10,7 @@ import { crc32 } from 'node:zlib';
 import { SimulatedClock } from '@tinyactors/node';
 import { Support } from '../lib/host.mjs';
 import { Gateway } from '../lib/gateway.mjs';
+import { Browser } from '../lib/browse.mjs';
 import { Content } from '../lib/content.mjs';
 import { MemoryBlobs } from '../lib/processors/blobs.mjs';
 import { Catalog } from '../lib/processors/catalog.mjs';
@@ -68,7 +69,9 @@ export async function stack({ data = mkdtempSync(join(tmpdir(), 'support-')), re
   support.onDone = (_actor, donedata) => ended.push(donedata);
   const content = new Content({ skills: new URL('../skills/', import.meta.url).pathname,
                                 docs: [{ directory: new URL('./fixtures/docs/', import.meta.url).pathname, prefix: 'docs' }] });
-  const gateway = new Gateway({ support, base: BASE, blobs: parts.blobs, content, catalog: parts.catalog });
+  // the browser's answers are kept for no time: a test sees GitHub as it is now (test/browse.test.mjs keeps them)
+  const browse = new Browser({ github: parts.github.processor, ttl: { repos: 0, branches: 0, commits: 0 } });
+  const gateway = new Gateway({ support, base: BASE, blobs: parts.blobs, content, catalog: parts.catalog, browse });
   const idle = () => support.host.idle();
   await idle();
 

@@ -83,9 +83,10 @@ export const INSTRUCTIONS = 'This is the support channel of tinyactors (statecha
 export class Gateway {
   // support: lib/host.mjs's Support; base: the server's URL; github: a
   // GitHubApp or null (the stand-in login); blobs; content: lib/content.mjs;
-  // catalog: lib/processors/catalog.mjs's Catalog
-  constructor({ support, base, github = null, blobs, content, catalog }) {
-    Object.assign(this, { support, base, github, blobs, content, catalog });
+  // catalog: lib/processors/catalog.mjs's Catalog; browse: lib/browse.mjs's
+  // Browser (the repository browser's reads of GitHub)
+  constructor({ support, base, github = null, blobs, content, catalog, browse }) {
+    Object.assign(this, { support, base, github, blobs, content, catalog, browse });
     this.misses = [];
   }
 
@@ -259,6 +260,10 @@ export class Gateway {
       case 'known_issues':
         return { issues: this.catalog.list({ repo: args.repo, component: args.component, state: args.state ?? 'open', query: args.query }) };
       case 'get_issue': return this.#issue(args, caller);
+      // the repository browser: GitHub's, read through the App (lib/browse.mjs)
+      case 'list_repositories': return this.browse.repositories(caller);
+      case 'list_branches': return this.browse.branches(args.repo, caller);
+      case 'list_commits': return this.browse.commits(args.repo, args.branch, args.since ?? null, caller);
       case 'whoami': return { login: caller.login, maintainerOf: caller.maintainerOf, quota: caller.quota };
       case 'report_issue': {
         const answer = this.#answer(await s.request('tracker', 'report', { ...args, at, caller }));

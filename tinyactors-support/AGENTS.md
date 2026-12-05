@@ -205,6 +205,29 @@ The maintainer's rules (2026-11-27), and what they rest on:
   tinyactors design system's tokens, light or dark from the host's
   `theme`, `prefers-color-scheme` when the host gives none; the host's
   style variables are not used.
+- **The repository browser** (the user, 2026-12-05: tiles of the
+  repositories; a repository's branches, the four most recently active
+  first and the rest behind See more; a branch's commits streaming in
+  live) is a second app, `ui://tinyactors-support/repositories`
+  (`lib/app/source/repositories.*`, built into `lib/app/repositories.html`
+  by the same tool), linked from `list_repositories`, `list_branches` and
+  `list_commits`. Its data is GitHub's, read through the App by the
+  gateway (`lib/browse.mjs`, the github processor's `repos.browse`,
+  `branches.list` and `commits.list`): no decision, so no chart and no
+  actor, as the catalog's reads. A public repository for anyone, a private
+  one for a maintainer of it. Branches come from GraphQL (REST gives a
+  branch no commit time), the 100 most recently committed. "Live" is the
+  app asking `list_commits` again with `since` (its newest sha) every 5 s
+  while it is shown, never while hidden; the browser keeps each answer
+  (repositories a minute, branches 10 s, commits 3 s) and shares it among
+  callers, asks for commits with the last ETag (GitHub's 304 costs no rate
+  limit), and after a failure waits the `Retry-After` GitHub gave. A
+  commit that arrives is put above the shown ones and marked once; Escape
+  goes up a level. Tests: `test/browse.test.mjs` (the cache, the ETag, the
+  wait), `test/tools.test.mjs` (every answer, visibility),
+  `test/repositories-app.test.mjs` (the app in Chromium: the levels, See
+  more, a commit pushed while it watches, the host's tool result used, a
+  GitHub that did not answer).
 - **Hosts:** Claude (claude.ai and the desktop app) renders MCP Apps for a
   custom connector backed by a remote server
   ([Get started with MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/getting-started)),

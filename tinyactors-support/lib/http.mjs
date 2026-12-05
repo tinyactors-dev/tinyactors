@@ -22,8 +22,8 @@ import { createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, Re
 import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
 import { INSTRUCTIONS, TOOLS } from './gateway.mjs';
-import { APP_URI, summarize } from './tools.mjs';
-import { APP } from './app/index.mjs';
+import { APP_URI, REPOSITORIES_URI, summarize } from './tools.mjs';
+import { APP, REPOSITORIES_APP } from './app/index.mjs';
 import { CACHE_SCOPE, contentOf, EXTENSION, resourceOf, TTL_MS } from './skills.mjs';
 
 const VERSION = '0.1.0';
@@ -260,11 +260,15 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
     server.setRequestHandler('resources/list', async () => ({
       resources: [
         { uri: APP_URI, name: 'Issues', description: 'The issue list: filter, open, report, triage, close', mimeType: APP.mimeType },
+        { uri: REPOSITORIES_URI, name: 'Repositories', description: 'The repository browser: repositories, their branches, a branch\'s commits arriving live',
+          mimeType: REPOSITORIES_APP.mimeType },
         ...manifest.skills.flatMap((entry) => entry.resources.map((r) => resourceOf(manifest.files.get(r.uri), entry.frontmatter))),
       ] }));
     server.setRequestHandler('resources/read', async (request) => {
       if (request.params.uri === APP_URI)
         return { contents: [{ uri: APP_URI, mimeType: APP.mimeType, text: APP.html, _meta: APP.meta }] };
+      if (request.params.uri === REPOSITORIES_URI)
+        return { contents: [{ uri: REPOSITORIES_URI, mimeType: REPOSITORIES_APP.mimeType, text: REPOSITORIES_APP.html, _meta: REPOSITORIES_APP.meta }] };
       const file = manifest.files.get(request.params.uri);
       if (!file) throw new ResourceNotFoundError(request.params.uri);
       return { contents: [contentOf(file)] };

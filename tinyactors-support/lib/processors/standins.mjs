@@ -28,6 +28,15 @@ export class FakeGitHub {
              { sha: 'c2', message: 'docs(napi): the services guide' }],
       1003: [{ sha: 's1', message: 'feat: the explorer' }],
     };
+    // the branches beside main, each oldest first, a commit's time given (main's is FakeGitHub.at of its place)
+    this.branches = {
+      1002: { 'feat/ask-timeout': [{ sha: 'b1', message: 'feat(napi): an ask times out', at: '2026-11-03T09:00:00.000Z' }],
+              'fix/restore-clock': [{ sha: 'b2', message: 'fix(napi): a restored clock keeps its offset', at: '2026-11-02T12:00:00.000Z' }],
+              'docs/capacity': [{ sha: 'b3', message: 'docs(napi): the capacity guide\'s numbers', at: '2026-10-30T08:00:00.000Z' }],
+              'chore/pins': [{ sha: 'b4', message: 'chore(napi): move the pins', at: '2026-10-20T08:00:00.000Z' }],
+              'spike/workers': [{ sha: 'b5', message: 'spike: a host per worker', at: '2026-10-10T08:00:00.000Z' }] },
+    };
+    this.privateRepos = new Set();   // ids GitHub calls private
     this.users = { 'code-ann': { id: 501, login: 'ann' }, 'code-bob': { id: 502, login: 'bob' },
                    'code-cy': { id: 503, login: 'cy' },
                    'code-dee': { id: 504, login: 'dee' } };
@@ -37,6 +46,13 @@ export class FakeGitHub {
   }
 
   commit(repoID, sha, message) { this.commits[repoID].push({ sha, message }); }
+  // a commit on a branch other than main (a new branch when it has none)
+  push(repoID, branch, sha, message, at) { ((this.branches[repoID] ??= {})[branch] ??= []).push({ sha, message, at }); }
+  // a branch's commits, oldest first, each with its time
+  #history(repoID, branch) {
+    if (branch === 'main') return this.commits[repoID].map((c, i) => ({ ...c, at: FakeGitHub.at(i) }));
+    return this.branches[repoID]?.[branch] ?? null;
+  }
   // a commit's time: an hour after the one before it, from 2026-11-01
   static at(index) { return new Date(Date.UTC(2026, 10, 1) + index * 3600e3).toISOString(); }
   etag() { return createHash('sha256').update(JSON.stringify(this.repos)).digest('hex').slice(0, 12); }
@@ -69,6 +85,29 @@ export class FakeGitHub {
         if (found.length !== 1) return { event: 'commit.unknown', data: { sha: data.sha, repo: this.name(data.repoID) } };
         return { event: 'commit.found', data: { sha: found[0].sha, url: `https://github.com/${this.name(data.repoID)}/commit/${found[0].sha}`,
                                           repo: this.name(data.repoID) } };
+      }
+      case 'repos.browse':   // GET /installation/repositories, with what a tile shows
+        return { event: 'repos.browsed', data: { repos: this.repos.map((r) => {
+          const pushed = Object.keys({ main: 1, ...this.branches[r.id] }).map((b) => this.#history(r.id, b).at(-1)?.at ?? '').sort().at(-1);
+          return { ...r, description: `the ${r.name.split('/')[1]} repository`, private: this.privateRepos.has(r.id), defaultBranch: 'main',
+                   pushedAt: pushed || null, language: 'C' };
+        }) } };
+      case 'branches.list': {   // GraphQL: refs/heads/, the most recently committed first
+        const names = ['main', ...Object.keys(this.branches[data.repoID] ?? {})];
+        const branches = names.map((name) => {
+          const head = this.#history(data.repoID, name).at(-1);
+          return { name, sha: head.sha, message: head.message.split('\n')[0], author: 'ann', at: head.at };
+        }).sort((a, b) => b.at.localeCompare(a.at));
+        return { event: 'branches', data: { defaultBranch: 'main', total: branches.length, branches } };
+      }
+      case 'commits.list': {   // GET /repos/{o}/{r}/commits?sha=<branch>, If-None-Match
+        const history = this.#history(data.repoID, data.branch);
+        if (!history) return { event: 'branch.unknown', data: {} };
+        const etag = createHash('sha256').update(JSON.stringify(history)).digest('hex').slice(0, 12);
+        if (data.etag === etag) return { event: 'commits.unchanged', data: {} };
+        const commits = history.slice(-data.count).reverse().map((c) => ({ sha: c.sha, message: c.message.split('\n')[0], author: 'ann',
+          at: c.at, url: `https://github.com/${this.name(data.repoID)}/commit/${c.sha}` }));
+        return { event: 'commits.listed', data: { commits, etag } };
       }
       case 'user.exchange': {   // POST /login/oauth/access_token, then GET /user; the token is dropped
         const user = this.users[data.code];

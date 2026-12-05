@@ -10,9 +10,12 @@
 // - The text is short and says only what matters: what happened, the
 //   identifier, what to do next.
 // - Data that reads better as a view than as text gets an MCP App: the
-//   issues (known_issues, get_issue) open the issue list (lib/app/).
+//   issues (known_issues, get_issue) open the issue list (lib/app/), and the
+//   repositories, branches and commits (list_repositories, list_branches,
+//   list_commits) the repository browser.
 
 export const APP_URI = 'ui://tinyactors-support/issues';
+export const REPOSITORIES_URI = 'ui://tinyactors-support/repositories';
 
 const text = (description) => ({ type: 'string', description });
 const number = (description) => ({ type: 'number', description });
@@ -94,7 +97,30 @@ const listed = object({ slug: postFields.slug, title: postFields.title, descript
                         revision: postFields.revision, publishedRevision: postFields.publishedRevision });
 const newsRefusal = { reason: text('why it was refused'), problems: array(line, 'the draft\'s problems, for a refused publish') };
 
+// The repository browser (lib/browse.mjs): GitHub's, read through the App.
+const commit = object({ sha: text('the full sha'), message: text('its message\'s first line'), author: nullable(text('its author\'s login, or name')),
+                        at: nullable(text('when it was committed (ISO 8601)')), url: text('the commit on GitHub') });
+const unanswered = { reason: text('why it was refused, or what failed'), valid: refusal.valid,
+                     retryAfter: number('seconds to wait before asking again, when GitHub did not answer') };
+
 const OUTPUT = {
+  list_repositories: output({ repositories: array(object({
+      repoID: text('its GitHub id'), repo: text('owner/name'), description: nullable(text('its description on GitHub')),
+      private: boolean('private on GitHub: shown to its maintainers only'), archived: boolean('archived on GitHub'),
+      defaultBranch: text('its default branch'), pushedAt: nullable(text('when anything was last pushed to it (ISO 8601)')),
+      language: nullable(text('its main language')) }), 'the repositories you may see, the most recently pushed first'),
+    ...unanswered }, ['failed']),
+  list_branches: output({ repo: text('owner/name'), defaultBranch: nullable(text('its default branch')),
+    total: number('how many branches it has (the answer holds the 100 most recently committed)'),
+    branches: array(object({ name: text('the branch'), sha: nullable(text('its head commit')), message: text('the head commit\'s first line'),
+                             author: nullable(text('the head commit\'s author')), at: nullable(text('when the head was committed (ISO 8601)')) }),
+                    'its branches, the most recently committed first'),
+    ...unanswered }, ['refused', 'failed']),
+  list_commits: output({ repo: text('owner/name'), branch: text('the branch'), head: nullable(text('the branch\'s head commit')),
+    commits: array(commit, 'its newest commits, newest first (at most 30); with since, only those newer than it'),
+    truncated: boolean('since was not among the newest 30 (more came, or the branch was rewritten): commits are the newest, not all that are new'),
+    checkedAt: text('when GitHub was last asked (ISO 8601)'), pollAfter: number('seconds before asking again finds anything newer'),
+    ...unanswered }, ['refused', 'failed']),
   list_skills: output({ skills: array(object({ name: text('the skill'), description: text('what it is for'),
                                                uri: text('its SKILL.md as a resource, skill://<name>/SKILL.md (the Skills extension\'s skills/get takes it)') }),
                                        'the skills') }),
@@ -194,6 +220,7 @@ const OUTPUT = {
 // --- the tools ------------------------------------------------------------------
 
 const app = { ui: { resourceUri: APP_URI } };
+const browser = { ui: { resourceUri: REPOSITORIES_URI } };
 
 export const TOOLS = {
   // anyone
@@ -213,6 +240,18 @@ export const TOOLS = {
       query: text('words to search titles, reports and workarounds for (full text, stemmed); the best matches first') }) },
   get_issue: { access: 'anyone', meta: app, description: 'One issue: its state, workaround, fix and attachments',
     input: object({ id: issueID }, ['id']) },
+  // the repository browser: public repositories for anyone, a private one for its maintainers
+  list_repositories: { access: 'anyone', meta: browser,
+    description: 'The repositories of tinyactors on GitHub, the most recently pushed first. Shows the repository browser (repositories, ' +
+      'their branches, a branch\'s commits arriving live) where the host renders apps.',
+    input: object({}) },
+  list_branches: { access: 'anyone', meta: browser, description: 'A repository\'s branches, the most recently committed first',
+    input: object({ repo: text('owner/name, or the name alone') }, ['repo']) },
+  list_commits: { access: 'anyone', meta: browser,
+    description: 'A branch\'s newest commits, newest first. Ask again with since (the newest sha you have) for only what came after it; ' +
+      'pollAfter says when that can find more',
+    input: object({ repo: text('owner/name, or the name alone'), branch: text('the branch'),
+      since: text('a commit sha you have: only newer commits are answered') }, ['repo', 'branch']) },
   // signed in
   whoami: { access: 'user', description: 'Who you are, and what changed for you since your last call', input: object({}) },
   report_issue: { access: 'user',
@@ -321,6 +360,21 @@ export function summarize(name, r) {
         ? r.hits.slice(0, LIST).map((h) => `${h.path}: ${h.title}`).join('\n') + (r.hits.length > LIST ? `\n${r.hits.length - LIST} more.` : '')
         : 'No document matches.';
       case 'list_projects': return r.projects.map((p) => `${p.repo} (${p.slug}${p.archived ? ', archived' : ''})`).join('\n') || 'No projects.';
+      case 'list_repositories': return r.repositories.length
+        ? r.repositories.slice(0, LIST).map((p) => `${p.repo}${p.private ? ' (private)' : ''}${p.archived ? ' (archived)' : ''}` +
+            `${p.pushedAt ? `, pushed ${p.pushedAt.slice(0, 10)}` : ''}`).join('\n') +
+          (r.repositories.length > LIST ? `\n${r.repositories.length - LIST} more.` : '')
+        : 'No repositories.';
+      case 'list_branches': return r.branches.length
+        ? `${r.repo}: ${plural(r.total, 'branch', 'branches')}.\n` +
+          r.branches.slice(0, LIST).map((b) => `${b.name}${b.name === r.defaultBranch ? ' (default)' : ''}: ${b.message}` +
+            `${b.at ? ` (${b.at.slice(0, 10)})` : ''}`).join('\n') + (r.branches.length > LIST ? `\n${r.branches.length - LIST} more.` : '')
+        : `${r.repo} has no branches.`;
+      case 'list_commits': return r.commits.length
+        ? `${r.repo} ${r.branch}: ${plural(r.commits.length, r.truncated ? 'newest commit' : 'commit')}${r.truncated ? ' (more may be missing)' : ''}.\n` +
+          r.commits.slice(0, LIST).map((c) => `${c.sha.slice(0, 7)} ${c.message}`).join('\n') +
+          (r.commits.length > LIST ? `\n${r.commits.length - LIST} more.` : '')
+        : `No new commits on ${r.repo} ${r.branch}; ask again in ${r.pollAfter} s.`;
       case 'known_issues': return r.issues.length
         ? r.issues.slice(0, LIST).map((i) => `${i.id} [${i.state}] ${i.title} (${plural(i.count, 'report')}, ${i.minutes} min)` +
             `${i.workaround ? `; workaround: ${i.workaround}` : ''}${i.fix ? `; fixed in ${i.fix}` : ''}`).join('\n') +

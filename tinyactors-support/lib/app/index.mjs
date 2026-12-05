@@ -1,12 +1,16 @@
-// The issue list, an MCP App (io.modelcontextprotocol/ui): one HTML file,
-// built by tools/build-app.mjs from lib/app/source/ and the design
-// system's tokens, served as the resource ui://tinyactors-support/issues.
+// The MCP Apps (io.modelcontextprotocol/ui): each one HTML file, built by
+// tools/build-app.mjs from lib/app/source/ and the design system's tokens.
+// The issue list is the resource ui://tinyactors-support/issues, the
+// repository browser ui://tinyactors-support/repositories.
 import { readFileSync } from 'node:fs';
 
-export const APP = {
+// each loads nothing from anywhere (an empty CSP: the host's restrictive
+// default), and asks for the host's border around it
+const app = (file) => ({
   mimeType: 'text/html;profile=mcp-app',
-  html: readFileSync(new URL('./issues.html', import.meta.url), 'utf8'),
-  // it loads nothing from anywhere (an empty CSP: the host's restrictive
-  // default), and asks for the host's border around it
+  html: readFileSync(new URL(`./${file}`, import.meta.url), 'utf8'),
   meta: { ui: { prefersBorder: true, csp: {} } },
-};
+});
+
+export const APP = app('issues.html');
+export const REPOSITORIES_APP = app('repositories.html');

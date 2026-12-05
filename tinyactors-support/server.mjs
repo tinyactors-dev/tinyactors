@@ -35,6 +35,7 @@ import { Scanner } from './lib/processors/scan.mjs';
 import { Jev } from './lib/processors/jev.mjs';
 import { migrateToCatalog } from './lib/migrate.mjs';
 import { GitHubApp } from './lib/processors/github.mjs';
+import { Browser } from './lib/browse.mjs';
 import { FakeGitHub, FakeSite } from './lib/processors/standins.mjs';
 import { Site } from './lib/processors/site.mjs';
 
@@ -72,7 +73,8 @@ const content = new Content({
   skills: new URL('./skills/', import.meta.url).pathname,
   docs: [{ directory: new URL('./content/', import.meta.url).pathname, prefix: 'docs' }],
 });
-const gateway = new Gateway({ support, base, github: app ? github : null, blobs, content, catalog });
+const gateway = new Gateway({ support, base, github: app ? github : null, blobs, content, catalog,
+                             browse: new Browser({ github: github.processor }) });
 // the first start with a catalog: the old actors read before they move to the new charts
 await migrateToCatalog({ support, catalog, data, log });
 support.upgrade();

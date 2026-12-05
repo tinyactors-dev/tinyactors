@@ -299,6 +299,49 @@ describe('the tools: typed results, short text', () => {
     assert.equal((await s.tool(bob, 'get_news', { slug })).state, 'draft');
   });
 
+  it('the repository browser: repositories, branches, commits and what came since; a private repository for its maintainers only', async () => {
+    const repos = await s.tool(null, 'list_repositories');
+    assert.equal(repos.repositories[0].repo, napi, 'the most recently pushed first');
+    assert.equal(checked('list_repositories', repos).split('\n')[0], `${napi}, pushed 2026-11-03`);
+    s.github.privateRepos.add(1003);
+    assert.ok(!(await s.tool(ann, 'list_repositories')).repositories.some((r) => r.repo === 'tinyactors-dev/scxmljs'), 'not to others');
+    s.github.maintainers.dee = [1003];
+    const dee = (await s.signIn('code-dee')).access_token;
+    assert.ok((await s.tool(dee, 'list_repositories')).repositories.find((r) => r.repo === 'tinyactors-dev/scxmljs').private, 'to its maintainer');
+    assert.equal((await s.tool(null, 'list_branches', { repo: 'scxmljs' })).answer, 'refused');
+    s.github.privateRepos.clear();
+
+    const branches = await s.tool(null, 'list_branches', { repo: 'tinyactors-napi' });
+    assert.equal(branches.repo, napi, 'a repository by its name alone');
+    assert.deepEqual(branches.branches.map((b) => b.name),
+      ['feat/ask-timeout', 'fix/restore-clock', 'main', 'docs/capacity', 'chore/pins', 'spike/workers'], 'the most recently committed first');
+    assert.equal(branches.defaultBranch, 'main');
+    assert.match(checked('list_branches', branches), /^tinyactors-dev\/tinyactors-napi: 6 branches\.\nfeat\/ask-timeout: feat\(napi\): an ask times out/);
+    const unknown = await s.tool(null, 'list_branches', { repo: 'nope' });
+    assert.equal(unknown.answer, 'refused');
+    assert.ok(unknown.valid.includes(napi));
+
+    s.github.push(1002, 'feat/live', 'l1', 'feat(napi): one', '2026-11-04T08:00:00.000Z');
+    s.github.push(1002, 'feat/live', 'l2', 'feat(napi): two', '2026-11-04T09:00:00.000Z');
+    const commits = await s.tool(null, 'list_commits', { repo: napi, branch: 'feat/live' });
+    assert.deepEqual(commits.commits.map((c) => c.sha), ['l2', 'l1'], 'newest first');
+    assert.equal(commits.truncated, false);
+    s.github.push(1002, 'feat/live', 'l3', 'feat(napi): three', '2026-11-04T10:00:00.000Z');
+    const since = await s.tool(null, 'list_commits', { repo: napi, branch: 'feat/live', since: 'l2' });
+    assert.deepEqual(since.commits.map((c) => c.sha), ['l3'], 'only what came after since');
+    assert.equal(since.head, 'l3');
+    const none = await s.tool(null, 'list_commits', { repo: napi, branch: 'feat/live', since: 'l3' });
+    assert.equal(checked('list_commits', none), `No new commits on ${napi} feat/live; ask again in 0 s.`);
+    const rewritten = await s.tool(null, 'list_commits', { repo: napi, branch: 'feat/live', since: 'gone' });
+    assert.equal(rewritten.truncated, true, 'a since that is not there: the newest, marked');
+    assert.equal(rewritten.commits.length, 3);
+    assert.equal((await s.tool(null, 'list_commits', { repo: napi, branch: 'nope' })).answer, 'refused');
+    s.github.faults['commits.list'] = 1;
+    const failed = await s.tool(null, 'list_commits', { repo: napi, branch: 'main' });
+    assert.equal(failed.answer, 'failed');
+    assert.equal(failed.retryAfter, 120);
+  });
+
   it('reached every tool, and the answer kinds the rules name', () => {
     assert.deepEqual(Object.keys(TOOLS).filter((name) => !seen[name] && !['attach_file', 'get_attachment'].includes(name)), []);
     for (const kind of ['filed', 'counted', 'fixed', 'regressed', 'refused', 'failed'])

@@ -66,9 +66,12 @@ describe('the server over HTTP', () => {
     assert.ok(tools.every((t) => t.outputSchema?.type === 'object'), 'every tool has an output schema');
     for (const name of ['known_issues', 'get_issue'])
       assert.equal(tools.find((t) => t.name === name)._meta.ui.resourceUri, 'ui://tinyactors-support/issues');
+    for (const name of ['list_repositories', 'list_branches', 'list_commits'])
+      assert.equal(tools.find((t) => t.name === name)._meta.ui.resourceUri, 'ui://tinyactors-support/repositories');
     const resources = (await rpc('resources/list', {})).body.result.resources;
     const uris = resources.map((r) => r.uri);
-    assert.deepEqual(uris.slice(0, 2), ['ui://tinyactors-support/issues', 'skill://reporting-tinyactors-issues/SKILL.md']);
+    assert.deepEqual(uris.slice(0, 3), ['ui://tinyactors-support/issues', 'ui://tinyactors-support/repositories',
+                                        'skill://reporting-tinyactors-issues/SKILL.md']);
     assert.ok(uris.includes('skill://using-tinyactors/SKILL.md'));
     assert.ok(uris.includes('skill://using-tinyactors/references/designing-actors.md'), 'a skill\'s references are resources');
     const reference = (await rpc('resources/read', { uri: 'skill://using-tinyactors/references/pitfalls.md' })).body.result.contents[0];
@@ -77,6 +80,9 @@ describe('the server over HTTP', () => {
     assert.equal(app.mimeType, 'text/html;profile=mcp-app');
     assert.match(app.text, /^<!doctype html>/);
     assert.deepEqual(app._meta.ui, { prefersBorder: true, csp: {} });
+    const browser = (await rpc('resources/read', { uri: 'ui://tinyactors-support/repositories' })).body.result.contents[0];
+    assert.equal(browser.mimeType, 'text/html;profile=mcp-app');
+    assert.match(browser.text, /<title>tinyactors · repositories<\/title>/);
     const skill = (await rpc('resources/read', { uri: 'skill://reporting-tinyactors-issues/SKILL.md' })).body.result.contents[0];
     assert.match(skill.text, /# Reporting tinyactors issues/);
     assert.deepEqual((await call('known_issues', {})).value.issues, []);
