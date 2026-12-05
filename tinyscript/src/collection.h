@@ -32,6 +32,7 @@ typedef struct {
     bool mapped;
     bool weak; /* Trace map values only while their keys are reachable. */
     bool dense; /* Entries 0..size-1, in insertion order. Only values exist. */
+    uint32_t properties; /* A collection's own properties: the handle of a record beside it, 0 for none. */
     ta_key_entry *entries;
     uint32_t capacity;
     uint32_t used;

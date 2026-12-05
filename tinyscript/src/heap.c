@@ -179,6 +179,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         }
         case TA_OBJECT_TABLE:
+            if (object->value.table->properties) ta_mark_id(trace, object->value.table->properties);
             if (!object->value.table->weak) ta_mark_table(trace, object->value.table);
             break;
         case TA_OBJECT_ARRAY:

@@ -996,4 +996,46 @@ Bytes(2) [Uint8Array] [ 0, 0 ]
 Set(1) { Set(1) { Set(1) { [Set] } } }
 ]]></stdout></command>
   </case>
+  <case id="expando-properties">
+    <description>Map, Set, WeakMap, WeakSet, Date, RegExp and typed arrays take own properties: written, read, listed, deleted, enumerated by for-in and printed, a Map's own get shadowing its method, size still a getter only (a TypeError when written), and a copy made by new Map not sharing them. A collection's own properties live in a record beside its table, made by the first write. Before, a write to a Map, a Set, a WeakMap or a WeakSet trapped the engine. The expected text is Node 22's.</description>
+    <file name="expando.js"><![CDATA[
+const cart = new Map([["sku-1", 2]]);
+cart.owner = "ana";
+cart["currency"] = "EUR";
+console.log(cart.owner, cart.currency, cart.size, cart.get("sku-1"), "owner" in cart, "get" in cart);
+console.log(Object.keys(cart), Object.hasOwn(cart, "owner"), delete cart.currency, Object.keys(cart));
+console.log(cart);
+cart.set("sku-2", 1);
+console.log(cart.size, [...cart.keys()], JSON.stringify(cart));
+try { cart.size = 9; } catch (e) { console.log(e.constructor.name); }
+const tags = new Set(["new"]); tags.source = "import"; console.log(tags, tags.has("new"), tags.size);
+const seen = new WeakMap(); seen.label = "cache"; console.log(seen.label, seen);
+const marks = new WeakSet(); marks.label = "marks"; console.log(marks.label);
+const placed = new Date(0); placed.zone = "UTC"; console.log(placed.zone, placed);
+const sku = /^SKU-\d+$/; sku.purpose = "check"; console.log(sku.purpose, sku.test("SKU-12"), sku);
+const bytes = new Uint8Array([1, 2]); bytes.encoding = "raw"; console.log(bytes.encoding, bytes);
+const copy = new Map(cart); console.log(copy.owner, Object.keys(copy));
+cart.get = () => "shadowed"; console.log(cart.get("sku-1"));
+for (const key in cart) console.log("for-in", key);
+console.log(Object.entries(tags));
+]]></file>
+    <command args="run --script expando.js"><stdout><![CDATA[
+ana EUR 1 2 true true
+[ 'owner', 'currency' ] true true [ 'owner' ]
+Map(1) { 'sku-1' => 2, owner: 'ana' }
+2 [ 'sku-1', 'sku-2' ] {"owner":"ana"}
+TypeError
+Set(1) { 'new', source: 'import' } true 1
+cache WeakMap { <items unknown>, label: 'cache' }
+marks
+UTC 1970-01-01T00:00:00.000Z { zone: 'UTC' }
+check true /^SKU-\d+$/ { purpose: 'check' }
+raw Uint8Array(2) [ 1, 2, encoding: 'raw' ]
+undefined []
+shadowed
+for-in owner
+for-in get
+[ [ 'source', 'import' ] ]
+]]></stdout></command>
+  </case>
 </cases>

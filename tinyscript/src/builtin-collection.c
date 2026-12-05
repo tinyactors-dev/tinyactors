@@ -472,3 +472,28 @@ bool ta_finalization_prototype(ta_tinyscript_executor *state)
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     return ta_push(state, handle);
 }
+
+/* A Map's, a Set's, a WeakMap's or a WeakSet's own properties live in a record beside its table,
+ * made by the first write of one, whose prototype is the collection's. *receiver becomes that
+ * record when there is one (or make made it), as a function's properties record replaces the
+ * function (ta_function_properties); without one, and with make false, it stays. */
+bool ta_collection_properties(ta_tinyscript_executor *state, ta_binary64 *receiver, bool make)
+{
+    uint8_t kind = ta_tag_kind(receiver->bits);
+    double ref = ta_unpack_scalar(*receiver);
+    ta_ordered_table *table = ta_table_at(state, ref, kind);
+    if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!table->properties) {
+        if (!make) return true;
+        ta_binary64 parent;
+        if (!ta_parent_of(state, *receiver, &parent)) return false;
+        const ta_record *prototype = ta_tag_kind(parent.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(parent)) : NULL;
+        if (!ta_new_record(state, prototype, NULL)) return false;
+        uint32_t record = (uint32_t)ta_pop(state);
+        table = ta_table_at(state, ref, kind); /* The record's allocation may have moved the table. */
+        if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        table->properties = record;
+    }
+    *receiver = ta_pack_value(TA_RECORD, table->properties);
+    return true;
+}

@@ -838,6 +838,8 @@ bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, t
 /* The collection a subclass's instance boxes (TA_BRAND_COLLECTION), or receiver itself. */
 ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64 receiver);
 bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver);
+/* The record of a collection's own properties in place of the collection, made when make is set. */
+bool ta_collection_properties(ta_tinyscript_executor *state, ta_binary64 *receiver, bool make);
 
 /* builtin-iterator.c */
 bool ta_string_iter_element(ta_tinyscript_executor *state);
