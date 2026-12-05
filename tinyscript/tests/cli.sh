@@ -135,8 +135,8 @@ early_error 'export function main() { throw
 # at its position, never a syntax error.
 ruby -e 'n = 400; puts "export function main() { return #{"(" * n}1#{")" * n}; }"' > "$scratch/deep-parens.js"
 test "$("$binary" run "$scratch/deep-parens.js")" = 1
-ruby -e 'n = 1000; puts "export function main() { const total = #{"() => " * n}1; return typeof total; }"' > "$scratch/deep-arrows.js"
-test "$("$binary" run "$scratch/deep-arrows.js")" = function
+ruby -e 'n = 1000; puts "export function main() { const total = #{"() => " * n}1; return (typeof total).length; }"' > "$scratch/deep-arrows.js"
+test "$("$binary" run "$scratch/deep-arrows.js")" = 8
 ruby -e 'n = 200; puts "export function main() { return #{"(() => " * n}1#{")()" * n}; }"' > "$scratch/deep-calls.js"
 "$binary" compile --out "$scratch/build/" "$scratch/deep-calls.js"
 ruby -e 'n = 20000; puts "export function main() { return #{"(" * n}1#{")" * n}; }"' > "$scratch/too-deep.js"
