@@ -1016,7 +1016,8 @@ static void ta_declare_type(ta_resolve_walk *walk, const ta_node_view *view)
         {view->start, (uint16_t)view->symbol}};
 }
 
-/* Whether the function node under the cursor is async: a kw_async among its children before its parameters. */
+/* Whether the function node under the cursor is async: a kw_async among its children before its
+ * parameters, or among its method_head's (a method's async comes before its name there). */
 static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_storage node)
 {
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
@@ -1024,6 +1025,12 @@ static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_sto
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (symbol == TA_GRAMMAR_kw_async) return true;
         if (symbol == TA_GRAMMAR_formal_parameters || symbol == TA_GRAMMAR_statement_block) return false;
+        if (symbol == TA_GRAMMAR_method_head) {
+            tinyparse_tree_cursor_storage head = node;
+            tinyparse_tree_cursor *part = (tinyparse_tree_cursor *)&head;
+            for (bool inner = tinyparse_tree_cursor_goto_first_child(part); inner; inner = tinyparse_tree_cursor_goto_next_sibling(part))
+                if (ta_symbol(syntax, part) == TA_GRAMMAR_kw_async) return true;
+        }
     }
     return false;
 }

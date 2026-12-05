@@ -1049,7 +1049,8 @@ done
 # await is an identifier in a Script outside async code, reserved in a module, an async
 # function's parameters and a class static block.
 test "$("$binary" run --script tests/await-script.js)" = 4
-for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { let await; } }'; do
+for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { let await; } }' \
+    'var o = { async m() { await: ; } };' 'class C { async m() { var await; } }' 'var o = { async *m() { await: ; } };'; do
     printf '%s\n' "$source" > "$scratch/await-binding.js"
     if "$binary" run --script "$scratch/await-binding.js" > "$scratch/error" 2>&1 && test "$source" != 'let await = 1;'; then exit 1; fi
     if "$binary" run "$scratch/await-binding.js" > "$scratch/error" 2>&1; then exit 1; fi
