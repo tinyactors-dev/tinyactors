@@ -432,6 +432,9 @@ typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on
+ * the stack: it compiles now, whatever the run's fuel. */
+bool ta_linked_resume(ta_tinyscript_executor *state);
 /* An unreachable instruction: the bridge's markers, else a trap. */
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);
 /* function_slot and dispatch_slot of a value no program slot names. */
@@ -515,7 +518,8 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
 bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted, bool construct, bool has_receiver);
-/* Finishes the native that paused (hot.pending), its result pushed as its call would have. */
+/* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the
+ * compile that paused without a resume object (ta_linked_resume). */
 bool ta_native_resume(ta_tinyscript_executor *state);
 
 /* Helpers only the run loop inlines. */

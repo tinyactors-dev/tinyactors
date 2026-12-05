@@ -18,6 +18,11 @@ enum {
     TA_LINKED_PREPARE_SLACK = 64,
     TA_LINKED_CODE_SECTION = 10,
 };
+/* What a compile costs in fuel, charged before it starts (d-linked-images), calibrated with Callgrind
+ * at about eleven machine instructions a step: a compile takes about 9.5 million instructions and 14
+ * thousand more a byte of its key, a hit about seven a key byte. A key above the cap is refused. */
+static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 1300;
+static const size_t TA_LINKED_SOURCE_LIMIT = (size_t)256 << 10;
 /* A compilation's workspace, from the allocator for the call: the grammars alone take most of the
  * first (tinyparse reports a grammar it has no room to load as corrupt, so smaller is no retry). */
 static const size_t ta_linked_workspaces[] = {(size_t)16 << 20, (size_t)64 << 20};
@@ -474,26 +479,37 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
     return instance;
 }
 
-/* compile_source: the function the parameters and body make, as new Function would make it. */
-static bool ta_compile_source(ta_tinyscript_executor *state)
+/* compile_source: the function the parameters and body make, as new Function would make it. Its
+ * operands stay on the stack until it is charged: with too little of the run's native fuel left it
+ * pauses there, and the next run compiles (ta_linked_resume) whatever its fuel, ending spent when
+ * the cost is above it. */
+static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
 {
-    ta_binary64 body = state->hot.values[--state->hot.value_count];
-    ta_binary64 parameters = state->hot.values[--state->hot.value_count];
-    if (!state->compile_cache_bytes)
-        return ta_unsupported(state, "compiling at run time without an executor allocator and compile_cache_bytes");
+    ta_binary64 body = state->hot.values[state->hot.value_count - 1];
+    ta_binary64 parameters = state->hot.values[state->hot.value_count - 2];
+    ta_string_view first, second;
+    bool strings = ta_tag_kind(parameters.bits) == TA_STRING && ta_tag_kind(body.bits) == TA_STRING &&
+        ta_string_view_at(state, ta_unpack_scalar(parameters), &first) && ta_string_view_at(state, ta_unpack_scalar(body), &second);
+    if (!state->compile_cache_bytes || !strings) {
+        state->hot.value_count -= 2;
+        if (!state->compile_cache_bytes)
+            return ta_unsupported(state, "compiling at run time without an executor allocator and compile_cache_bytes");
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "compile takes the parameters and the body as strings");
+    }
+    ta_bytes params = first.units, text = second.units;
+    size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length;
+    if (params.length > TA_LINKED_SOURCE_LIMIT || text.length > TA_LINKED_SOURCE_LIMIT || key_length > TA_LINKED_SOURCE_LIMIT) {
+        state->hot.value_count -= 2;
+        return ta_unsupported(state, "compiling at run time a source above 256 KiB");
+    }
     ta_linked_cache *cache = ta_linked_open(state);
     if (!cache) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (state->module->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE)
+    if (state->module->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE) {
+        state->hot.value_count -= 2;
         return ta_unsupported(state, "compiling at run time beside an image heap that reaches the linked range");
-    ta_string_view first, second;
-    if (ta_tag_kind(parameters.bits) != TA_STRING || ta_tag_kind(body.bits) != TA_STRING ||
-        !ta_string_view_at(state, ta_unpack_scalar(parameters), &first) || !ta_string_view_at(state, ta_unpack_scalar(body), &second))
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "compile takes the parameters and the body as strings");
-    ta_bytes params = first.units, text = second.units;
-    if (params.length > UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     uint8_t header[TA_LINKED_KEY_HEADER] = {TA_LINKED_KIND_FUNCTION, TA_LINKED_VERSION,
         (uint8_t)params.length, (uint8_t)(params.length >> 8), (uint8_t)(params.length >> 16), (uint8_t)(params.length >> 24)};
-    size_t key_length = sizeof header + params.length + text.length;
     ta_linked_entry **at = &cache->entries;
     for (; *at; at = &(*at)->next) {
         ta_bytes key = (*at)->key;
@@ -502,6 +518,14 @@ static bool ta_compile_source(ta_tinyscript_executor *state)
             ta_equal((ta_bytes){key.data + sizeof header + params.length, text.length}, text)) break;
     }
     ta_linked_entry *entry = *at;
+    uint64_t cost = entry ? key_length / 2 : TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length;
+    uint64_t *fuel = &state->native.journal.fuel;
+    if (cost > *fuel && !resumed) {
+        state->hot.pending_error = TA_ERROR_PAUSED; /* hot.pending stays 0: the pause is this call's. */
+        return false;
+    }
+    *fuel = cost > *fuel ? 0 : *fuel - cost;
+    state->hot.value_count -= 2;
     if (entry) {
         *at = entry->next;
         entry->next = cache->entries;
@@ -535,9 +559,14 @@ static bool ta_compile_source(ta_tinyscript_executor *state)
     return true;
 }
 
+bool ta_linked_resume(ta_tinyscript_executor *state)
+{
+    return ta_compile_source(state, true);
+}
+
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
-    if (intrinsic == TA_INTRINSIC_COMPILE_SOURCE) return ta_compile_source(state);
+    if (intrinsic == TA_INTRINSIC_COMPILE_SOURCE) return ta_compile_source(state, false);
     if (!state->module->linked) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return intrinsic == TA_INTRINSIC_LINKED_FUNCTION ? ta_linked_function(state) : ta_linked_call_out(state);
 }
