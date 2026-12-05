@@ -603,7 +603,9 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
     ta_class_argument_list list = {values, 0, TA_MAX_OPERANDS, site, &spreads};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
     uint32_t constructed;
-    if (spreads) { /* new.target and the parent, read before the arguments are (13.3.7.1 steps 1-3). */
+    /* A list too when they spread or are more than the frame holds (d-call-overflow): new.target and
+     * the parent, read before the arguments are (13.3.7.1 steps 1-3). */
+    if (spreads || list.count > lowering->program->arity) {
         uint32_t arity = lowering->program->arity, callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
         constructed = ta_tree_spread_dispatch(lowering, &(ta_tree_spread_call){arguments, {values, list.count}, {
             ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 2, .type = TA_DYNAMIC}),

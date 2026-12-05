@@ -1252,6 +1252,28 @@ export function main() { const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push
 30/465 1:29 1:29
 0</stdout></command>
   </case>
+  <case id="wide-literal-call">
+  <description>A call with more arguments than the frame holds, written out (17, 35, 300), passes them as a list: a rest function and a function that names arguments get every one, a plain function its formals, a built-in all of them; through a method, new, super and an optional call too.</description>
+  <file name="wide.js">function count(...items) { return items.length + ":" + items[items.length - 1]; }
+function total() { let s = 0; for (let i = 0; i &lt; arguments.length; i++) s += arguments[i]; return s; }
+function pair(a, b) { return a + b; }
+class Order { constructor(id, ...lines) { this.id = id; this.lines = lines.length; } }
+class RushOrder extends Order { constructor() { super(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35); } }
+const ledger = { add(...amounts) { return amounts.length; } };
+const maybe = count;
+export function main() {
+  console.log(count(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), total(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), pair(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), Math.max(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));
+  console.log(count(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35), total(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35), pair(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35), Math.max(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35));
+  console.log(new Order(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35).lines, new RushOrder().lines, ledger.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35), maybe?.(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35));
+  console.log(count(<repeat count="300" from="1"><i/>, </repeat>301));
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>17:17 153 3 17
+35:35 630 3 35
+34 34 35 35:35
+301:301
+0</stdout></command>
+  </case>
   <case id="wide-spread-native">
   <description>A built-in called with more arguments than the frame holds, by spread or apply, reads every one.</description>
   <file name="wide.js">export function main() {
