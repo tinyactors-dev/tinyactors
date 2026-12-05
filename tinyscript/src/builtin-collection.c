@@ -326,7 +326,7 @@ bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
                                         ta_binary64 first, ta_binary64 second)
 {
-    uint8_t owner = ta_native_methods[id].owner;
+    uint16_t owner = ta_native_methods[id].owner;
     if (ta_tag_kind(receiver.bits) != owner)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
     if (!ta_push(state, ta_unpack_scalar(receiver))) return false;

@@ -1171,7 +1171,7 @@ bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_
         return true;
     } else if (id == TA_NATIVE_PROTO_STRING_ITERATOR || id == TA_NATIVE_PROTO_MAP_ENTRIES || id == TA_NATIVE_PROTO_SET_ENTRIES ||
                id == TA_NATIVE_PROTO_MAP_KEYS || id == TA_NATIVE_PROTO_MAP_VALUES || id == TA_NATIVE_PROTO_SET_VALUES) {
-        uint8_t owner = ta_native_methods[id].owner;
+        uint16_t owner = ta_native_methods[id].owner;
         if (owner == TA_STRING) {
             if (!ta_value_string(state, iterable)) return false;
             iterable = ta_pack_value(TA_STRING, ta_pop(state));

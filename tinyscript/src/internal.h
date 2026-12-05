@@ -46,7 +46,8 @@ enum {
     TA_PROMISE = 252, /* Method owner. Promises carry the ordinary object value tag. */
     TA_ASYNCGENERATOR = 253, /* Method owner. Async generator objects carry the ordinary object value tag. */
     TA_ASYNCITERATOR = 254, /* Method owner: %AsyncIteratorPrototype%'s @@asyncIterator. */
-    TA_DATE = 255, /* Method owner. Dates carry the ordinary object value tag. */
+    TA_DATE = 255, /* Method owner. Dates carry the ordinary object value tag. Owners are 16 bits
+                    * (ta_native_methods, d-wide-ids): the next owner takes 256. */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
