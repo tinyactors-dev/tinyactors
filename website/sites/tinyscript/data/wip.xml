@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit bfc1bdb4 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit da1f0144 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1107,15 +1107,16 @@
       <field label="Gates">g-memory, g-instructions</field>
     </card>
     <card id="p2-library-ahead" status="doing">
-      <title>The guest library lowered when Tinyscript is built</title>
-      <field label="Now">The library bodies a program reaches are parsed and lowered from source in every compile that links them: 210 M of the 312 M instructions orders.js's compile takes, and about 20 M of each new Function (the orders.js audit, docs/audits/orders-a5e9ad93.xml, S3). QuickJS-ng's whole run of the once profile is 18.8 M.</field>
-      <field label="Then">The library's functions are lowered once, when Tinyscript is built, into a form a compile links without parsing them, so a compile pays only for the program's own code and a new Function compile costs under 1 M instructions.</field>
+      <title>A compile parses each source once, and fast</title>
+      <field label="Now">Step 0 (docs/library-ahead.md, 70f68768): compiling orders.js costs 318 M instructions, of which parsing is 246 M (about 1,300 instructions per source byte): ta_scan parses each source once (102.6 M) and lowering parses sources again 11 times (143.6 M), since ta_tree_hold keeps one tree and lowering alternates sources. The library's share is the promise drivers (about 185 M with their inventory and their 45 arrows' generic entries), which p2-async-memory moves to C, and the visitors (17 M), which p2-native-builtins moves to C; after d-native-builtins almost no guest library code remains, so a prebuilt-library linker has no target.</field>
+      <field label="Then">A compile parses each source once (the scan's trees kept, or lowering grouped by source) with the same output, and the parser's cost per source byte is measured and brought down; a prebuilt library is reconsidered only if a measurement after p2-native-builtins shows a guest remainder above about 10 M instructions per compile.</field>
       <list label="Work">
-        <item>Design note: the form of the pre-lowered library (IR or image functions), how a compile links what a program reaches, what d-linked-images' library image already holds; refuted by a fresh agent before code.</item>
-        <item>Build it, and measure the once profile and new Function against the audit's numbers.</item>
+        <item>Each source parsed once: keep the scan's trees or lower grouped by source; measured with callgrind on orders.js's compile and new Function, output unchanged.</item>
+        <item>The parser's cost per source byte (about 1,300 instructions): profile tinyparse on the corpus and bring it down, with tinyparse's gates.</item>
+        <item>After p2-native-builtins: measure the guest library that remains per compile; a prebuilt form only if it exceeds about 10 M.</item>
       </list>
       <list label="Done when">
-        <item>measure: orders.js's once profile compiles in at most a third of the audit's 312 M instructions, and a new Function compile in under 1 M.</item>
+        <item>measure: orders.js's once profile compiles in at most a third of the audit's 312 M instructions, each source is parsed once, and a small new Function compiles in under 1 M.</item>
       </list>
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-instructions</field>
