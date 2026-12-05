@@ -345,7 +345,8 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
 {
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
     *name = ta_tree_resolve(lowering, node);
-    if (name->kind != TA_TREE_NAME_LOCAL && name->kind != TA_TREE_NAME_CELL) return false;
+    if (name->kind == TA_TREE_NAME_NONE) *name = ta_tree_module_name(lowering, node);
+    if (name->kind != TA_TREE_NAME_LOCAL && name->kind != TA_TREE_NAME_CELL && name->kind != TA_TREE_NAME_MODULE) return false;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
@@ -371,7 +372,7 @@ static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, 
     uint8_t type = ir->nodes[value].type;
     /* A captured binding is written through its cell (tagged), and the expression's value kept in a
      * temporary of its own type. */
-    if (name->kind == TA_TREE_NAME_CELL) {
+    if (name->kind == TA_TREE_NAME_CELL || name->kind == TA_TREE_NAME_MODULE) {
         if (!ta_tree_operand(type)) return false;
         if (ta_tree_discarded(lowering)) return ta_tree_push(lowering, ta_tree_name_write(lowering, name, value));
         uint32_t kept = ta_tree_temporary(lowering, type);
@@ -718,7 +719,7 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
         return false;
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
     uint32_t value = values.nodes[0];
-    if (ta_logical_opcode(opcode) && name.kind == TA_TREE_NAME_CELL) return false; /* Not lowered yet. */
+    if (ta_logical_opcode(opcode) && name.kind != TA_TREE_NAME_LOCAL) return false; /* Not lowered yet. */
     if (ta_logical_opcode(opcode)) return ta_tree_logical_assignment(lowering, &(ta_tree_logical_input){
         ta_assignment_operators[frame->state[0]].symbol, 0, values.nodes[0], ta_tree_site(lowering, &frame->node)}, &name);
     if (opcode != 0) {
@@ -728,14 +729,14 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
     return ta_tree_write(lowering, &name, value);
 }
 
-/* ++ and -- of a local of number or dynamic type: prefix or postfix by the operator's place. */
+/* ++ and -- of a local, a cell or a module binding of number or dynamic type: prefix or postfix by the operator's place. */
 static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage argument = frame->node, child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     ta_tree_name name;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument) || !ta_tree_writable(lowering, &argument, &name) ||
-        name.kind == TA_TREE_NAME_CELL || (name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        (name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     frame->visit = TA_TREE_NONE;
     bool prefix = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
     child = frame->node;
@@ -744,7 +745,7 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     bool discarded = ta_tree_discarded(lowering);
-    uint32_t old = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name.index, .type = name.type}), saved = 0;
+    uint32_t old = ta_tree_name_read(lowering, &name), saved = 0;
     if (!prefix && !discarded) {
         saved = ta_tree_temporary(lowering, name.type);
         if (saved == UINT32_MAX) return false;
@@ -760,7 +761,8 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
         ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){old, ta_tree_word(ir, increment ? 1 : -1)}, 2}});
     if (prefix || discarded) return ta_tree_write(lowering, &name, value);
-    uint32_t write = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = name.index, .variable = name.type, .value = value});
+    uint32_t write = ta_tree_name_write(lowering, &name, value);
+    if (write == 0) return false;
     uint32_t result = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = name.type});
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = name.type, .body = {(uint32_t[]){write, result}, 2}}));
 }

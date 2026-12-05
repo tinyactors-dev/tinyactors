@@ -204,7 +204,7 @@ static void ta_promise_code(ta_body *body, unsigned operation)
 /* Evaluate dependencies in source import order. Visiting an active module
  * closes a cycle without executing its declarations twice. All expressions
  * share a single start frame, irrespective of how many modules are linked. */
-static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
+static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, const ta_tree_unit *unit)
 {
     if (!p->start_function) return true;
     ta_function *fn = &p->functions[ta_module_steps(p) - 1];
@@ -239,22 +239,9 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
             }
             continue;
         }
-        for (const ta_module_step *step = p->plans[top->source].first; step; step = step->next) {
-            ta_tokens span = *p->sources[top->source];
-            span.count = step->end;
-            ta_reader r = {compilation, &span, top->source, step->begin};
-            const ta_module_binding *b = step->binding;
-            /* A module's statements and initializers do not lower from the tree yet. */
-            if (!b) return ta_error(&r, step->pattern ? "not lowered yet: module pattern" : "not lowered yet: module statement");
-            if (b->end) return ta_error(&r, "not lowered yet: module initializer");
-            if (b->type == TA_DYNAMIC) ta_box_value(&body, TA_VOID);
-            else if (b->type != TA_VOID) return ta_error(&r, "module initializer type mismatch");
-            ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
-            if (b->flag) {
-                ta_integer(&body.writer, 1);
-                ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->flag - 1);
-            }
-        }
+        /* The module's statements and its bindings' initializers, lowered from its tree. */
+        ta_reader r = {compilation, p->sources[top->source], top->source, 0};
+        if (p->plans[top->source].first && !ta_tree_module(unit, &r, &body)) return false;
         if (p->plans[top->source].awaits && depth > 1) {
             /* Its importers run from the reaction job its fulfilled evaluation queues
              * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
@@ -597,7 +584,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     ta_tree_source held = {0};
     const ta_tree_unit unit = {&compilation, compiler, &held};
     bool lowered = ta_inventory_closures(&compilation, program) && ta_mark_arguments(program) && ta_size_definitions(program) &&
-        ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program) &&
+        ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
     ta_tree_release(&held);
     if (!lowered ||

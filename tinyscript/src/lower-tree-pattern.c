@@ -193,6 +193,16 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         return (void)ta_tree_early_error(walk->lowering, &bind->name, "Unexpected eval or arguments in strict mode"), 0;
     uint8_t type = ir->nodes[bind->value].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return 0;
+    /* A module binding is a global (lower-tree-module.c): a declaration initializes it. */
+    uint32_t global = ta_pattern_binding(walk, &bind->name, walk->kind != TA_TREE_BIND_ASSIGN);
+    if (ta_tree_module_binding(walk->lowering, global)) {
+        if (walk->kind == TA_TREE_BIND_ASSIGN) {
+            uint8_t kind = walk->lowering->resolved->bindings[global].kind;
+            if (kind == TA_BIND_CONST) return 0;
+        }
+        return ta_tree_module_write(walk->lowering, &(ta_tree_module_store){global, bind->value,
+            ta_tree_site(walk->lowering, &bind->name), walk->kind != TA_TREE_BIND_ASSIGN});
+    }
     if (walk->kind == TA_TREE_BIND_ASSIGN) {
         uint32_t binding = ta_pattern_binding(walk, &bind->name, false);
         if (binding == TA_RESOLVE_NONE) return 0;

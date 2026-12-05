@@ -292,7 +292,7 @@ void ta_tree_release(ta_tree_source *held)
 }
 
 /* The held tree of the function's source, parsed again when another source's is held. */
-static bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
+bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
 {
     ta_tree_source *held = unit->held;
     if (held->parser != NULL && held->source == source) return true;
@@ -413,15 +413,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     return root;
 }
 
-/* The compile error for a function not lowered: "not lowered yet: " and what, or the node's kind,
- * at the node. */
-typedef struct {
-    ta_reader *reader;
-    const ta_syntax *syntax;
-    const char *what;
-} ta_tree_unlowered;
-
-static bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
+bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
 {
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
     ta_reader *reader = error->reader;

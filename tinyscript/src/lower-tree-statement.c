@@ -340,7 +340,9 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
 static bool ta_tree_block_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     (void)frame;
-    return lowering->frame_count != 1 || ta_tree_hoist(lowering);
+    /* A function's body hoists its vars; a module's top-level block has none of its own (they are
+     * module bindings). */
+    return lowering->frame_count != 1 || lowering->function == TA_RESOLVE_NONE || ta_tree_hoist(lowering);
 }
 
 /* A block: its statements in order, as one statement. */
