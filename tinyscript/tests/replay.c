@@ -20,12 +20,13 @@
 enum {
     COMPILE_BYTES = 64 * 1024 * 1024,
     IMAGE_BYTES = 16 * 1024 * 1024,
-    RUN_BYTES = 64 * 1024 * 1024,
     PACKET_BYTES = 1024 * 1024,
     EXECUTOR_BYTES = 384 * 1024,
     SLICE = 100000000,
     SLICES = 100,
 };
+/* What a program's heap may grow to: the CLI's default is the machine's memory; a replay keeps to 4 GiB. */
+static const size_t RUN_CEILING = (size_t)4 << 30;
 
 typedef struct {
     session session;
@@ -274,7 +275,8 @@ static int run(driver *state, const ta_tinyscript_module *module)
     }
     ta_tinyscript_invoke_request request = {
         .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0},
-        .workspace = {replay_allocate(RUN_BYTES), RUN_BYTES, 0},
+        /* The program's heap grows from the executor's allocator, as the CLI's does, up to RUN_CEILING. */
+        .workspace = {NULL, RUN_CEILING, 0},
         .executor = executor,
         .host_protocol = 2,
     };
