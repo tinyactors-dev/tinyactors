@@ -644,6 +644,11 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
 {
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     ta_writer *writer = &body->writer;
+    if (source->evaluator == TA_EVALUATOR_MISSING) {
+        if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("import() names a module that does not exist"))) return false;
+        ta_write_byte(writer, TA_OP_END);
+        return !writer->failed;
+    }
     if (source->evaluator == TA_EVALUATOR_REFUSAL) {
         ta_write_byte(writer, TA_OP_UNREACHABLE);
         ta_write_byte(writer, TA_OP_END);
@@ -699,7 +704,8 @@ static const ta_dynamic_import *ta_tree_dynamic_import(const ta_tree_lowering *l
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
     const ta_dynamic_import *entry = program->dynamic_imports;
     while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
-    return entry && program->import_helper && program->plans[entry->namespace].evaluator && program->import_refusal ? entry : NULL;
+    if (!entry || !program->import_helper || !program->import_refusal) return NULL;
+    return entry->namespace == UINT32_MAX ? (program->import_missing ? entry : NULL) : program->plans[entry->namespace].evaluator ? entry : NULL;
 }
 
 /* import(specifier, options): its arguments evaluated in order, as ImportCall's are. */
@@ -727,14 +733,16 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t options = values.count == 2 ? values.nodes[1] :
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
-    uint32_t arguments[4] = {
-        ta_tree_definition_value(lowering, program->plans[entry->namespace].evaluator - 1, site),
+    bool missing = entry->namespace == UINT32_MAX;
+    uint32_t arguments[5] = {
+        ta_tree_definition_value(lowering, (missing ? program->import_missing : program->plans[entry->namespace].evaluator) - 1, site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),
         options,
-        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->json ? 1 : 0}), site)};
+        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->json ? 1 : 0}), site),
+        ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site)};
     if (!arguments[0] || !arguments[1]) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
-        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 4}}));
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 5}}));
 }
 
 static const ta_tree_case ta_tree_module_rows[] = {

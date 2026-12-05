@@ -119,7 +119,7 @@ typedef struct {
 typedef struct ta_dynamic_import {
     struct ta_dynamic_import *next;
     uint32_t source, offset;
-    uint32_t namespace; /* The generated namespace module of the imported module. */
+    uint32_t namespace; /* The generated namespace module of the imported module; UINT32_MAX: a source the request lacks. */
     bool json; /* Its options name type "json" (an object literal's): the namespace is the JSON module's. */
 } ta_dynamic_import;
 
@@ -175,6 +175,7 @@ typedef struct {
     ta_dynamic_import *dynamic_imports;
     uint32_t import_helper; /* One-based: the generated module whose dynamicImport an import() calls. */
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
+    uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. addressed and table_functions are sized once the closures
      * are known. */

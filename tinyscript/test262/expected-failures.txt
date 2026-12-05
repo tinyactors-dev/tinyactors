@@ -16090,7 +16090,6 @@ language/expressions/dynamic-import/assignment-expression/yield-assign-expr.js
 language/expressions/dynamic-import/assignment-expression/yield-expr.js
 language/expressions/dynamic-import/assignment-expression/yield-star.js
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-arrow-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16099,7 +16098,6 @@ language/expressions/dynamic-import/catch/nested-arrow-import-catch-instn-iee-er
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-arrow-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-arrow-function-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16108,7 +16106,6 @@ language/expressions/dynamic-import/catch/nested-async-arrow-function-await-inst
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16117,7 +16114,6 @@ language/expressions/dynamic-import/catch/nested-async-arrow-function-return-awa
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-function-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-function-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-function-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16126,7 +16122,6 @@ language/expressions/dynamic-import/catch/nested-async-function-await-instn-iee-
 language/expressions/dynamic-import/catch/nested-async-function-await-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-function-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-function-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-function-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-function-import-source-specifier-tostring-abrupt-rejects.js
@@ -16134,7 +16129,6 @@ language/expressions/dynamic-import/catch/nested-async-function-import-source-sp
 language/expressions/dynamic-import/catch/nested-async-function-instn-iee-err-ambiguous-import.js
 language/expressions/dynamic-import/catch/nested-async-function-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-function-return-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-function-return-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-return-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-function-return-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16144,7 +16138,6 @@ language/expressions/dynamic-import/catch/nested-async-function-return-await-ins
 language/expressions/dynamic-import/catch/nested-async-function-return-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-function-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-gen-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-gen-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-gen-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-gen-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-gen-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16153,7 +16146,6 @@ language/expressions/dynamic-import/catch/nested-async-gen-await-instn-iee-err-a
 language/expressions/dynamic-import/catch/nested-async-gen-await-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-gen-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-async-gen-return-await-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-import-source-specifier-tostring-abrupt-rejects.js
@@ -16162,7 +16154,6 @@ language/expressions/dynamic-import/catch/nested-async-gen-return-await-instn-ie
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-async-gen-return-await-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-block-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-block-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-block-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-block-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-block-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16171,7 +16162,6 @@ language/expressions/dynamic-import/catch/nested-block-import-catch-instn-iee-er
 language/expressions/dynamic-import/catch/nested-block-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-block-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-block-labeled-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-block-labeled-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-block-labeled-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-block-labeled-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-block-labeled-import-source-specifier-tostring-abrupt-rejects.js
@@ -16180,7 +16170,6 @@ language/expressions/dynamic-import/catch/nested-block-labeled-instn-iee-err-amb
 language/expressions/dynamic-import/catch/nested-block-labeled-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-block-labeled-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-do-while-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-do-while-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-do-while-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-do-while-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-do-while-import-source-specifier-tostring-abrupt-rejects.js
@@ -16189,7 +16178,6 @@ language/expressions/dynamic-import/catch/nested-do-while-instn-iee-err-ambiguou
 language/expressions/dynamic-import/catch/nested-do-while-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-do-while-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-else-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-else-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-else-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-else-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-else-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16198,7 +16186,6 @@ language/expressions/dynamic-import/catch/nested-else-import-catch-instn-iee-err
 language/expressions/dynamic-import/catch/nested-else-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-else-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-function-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-function-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-function-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-function-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-function-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16207,7 +16194,6 @@ language/expressions/dynamic-import/catch/nested-function-import-catch-instn-iee
 language/expressions/dynamic-import/catch/nested-function-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-function-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-if-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-if-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-if-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-if-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-if-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16216,7 +16202,6 @@ language/expressions/dynamic-import/catch/nested-if-import-catch-instn-iee-err-a
 language/expressions/dynamic-import/catch/nested-if-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-if-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-while-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/nested-while-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/nested-while-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/nested-while-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/nested-while-import-catch-import-source-specifier-tostring-abrupt-rejects.js
@@ -16225,7 +16210,6 @@ language/expressions/dynamic-import/catch/nested-while-import-catch-instn-iee-er
 language/expressions/dynamic-import/catch/nested-while-import-catch-instn-iee-err-circular.js
 language/expressions/dynamic-import/catch/nested-while-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/top-level-import-catch-eval-script-code-target.js
-language/expressions/dynamic-import/catch/top-level-import-catch-file-does-not-exist.js
 language/expressions/dynamic-import/catch/top-level-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/catch/top-level-import-catch-import-source-source-text-module.js
 language/expressions/dynamic-import/catch/top-level-import-catch-import-source-specifier-tostring-abrupt-rejects.js

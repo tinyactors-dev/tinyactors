@@ -1192,6 +1192,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     /* What each import() reaches beyond it gets an evaluator, and a flag; a namespace module always
      * gets one, since it is what the import() calls. */
     for (const ta_dynamic_import *entry = program->dynamic_imports; entry; entry = entry->next) {
+        if (entry->namespace == UINT32_MAX) continue;
         pending = 0;
         work[pending++] = entry->namespace;
         while (pending) {
@@ -1216,6 +1217,10 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     program->functions[program->function_count++] = (ta_function){.source = helper, .name = ta_text("refuse"),
         .result_type = TA_VOID, .evaluator = TA_EVALUATOR_REFUSAL, .callable_kind = TA_JS_CALLABLE};
     program->import_refusal = program->function_count;
+    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+    program->functions[program->function_count++] = (ta_function){.source = helper, .name = ta_text("import"),
+        .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MISSING, .callable_kind = TA_JS_CALLABLE};
+    program->import_missing = program->function_count;
     return true;
 }
 

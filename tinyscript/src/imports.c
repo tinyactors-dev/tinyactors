@@ -17,7 +17,11 @@ static bool ta_relative_path(ta_bytes path)
 }
 
 
-typedef struct { ta_bytes folder, relative; uint32_t offset; } ta_source_path;
+/* A path to resolve; dynamic: an import()'s, whose source the request lacks is no failure here (it rejects). */
+typedef struct { ta_bytes folder, relative; uint32_t offset; bool dynamic; } ta_source_path;
+
+/* ta_import_source's answer for an import()'s source the request does not have. */
+static const uint32_t TA_SOURCE_MISSING = UINT32_MAX - 1;
 
 static ta_place ta_reader_place(const ta_module_reader *reader, uint32_t offset)
 {
@@ -44,6 +48,7 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
     ta_bytes name = {path, folder.length + relative.length};
     ta_bytes text = {0};
     ta_tinyscript_status status = request->resolve(request->resolve_context, name, &text);
+    if (status == TA_TINYSCRIPT_INVALID && source.dynamic) return TA_SOURCE_MISSING;
     if (status != TA_TINYSCRIPT_OK || (text.length != 0 && text.data == NULL) || text.length > UINT32_MAX) {
         ta_fail(compilation, status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_INVALID : status,
                 (ta_tinyscript_diagnostic){"could not resolve imported source", reader->tree->source, source.offset});
@@ -63,7 +68,7 @@ const uint8_t ta_compiler_source[] =
 
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */
-static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax_node *specifier)
+static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
 {
     ta_bytes path = ta_node_text(reader->tree, specifier);
     if (ta_node_symbol(specifier) != TA_GRAMMAR_string || path.length < 2) return UINT32_MAX;
@@ -92,7 +97,7 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
         if (name.length >= parent && ta_equal((ta_bytes){name.data, parent}, (ta_bytes){caller.data, parent}) &&
             ta_equal((ta_bytes){name.data + parent, name.length - parent}, relative)) return index;
     }
-    return ta_resolve_source(reader, (ta_source_path){{caller.data, parent}, relative, ta_node_start(specifier)});
+    return ta_resolve_source(reader, (ta_source_path){{caller.data, parent}, relative, ta_node_start(specifier), dynamic});
 }
 
 void ta_include_module(ta_program *program, uint32_t source)
@@ -524,7 +529,7 @@ static bool ta_named_import(const ta_module_reader *reader, const ta_syntax_node
  * module it shares may be left half evaluated. */
 static const char ta_import_helper_name[] = "tinyscript:import.ts";
 static const char ta_import_helper_text[] =
-    "export function dynamicImport(evaluate: any, refuse: any, options: any, expected: any): any {\n"
+    "export function dynamicImport(evaluate: any, refuse: any, options: any, expected: any, missing: any): any {\n"
     "  if (options !== undefined) {\n"
     "    let type: any = undefined;\n"
     "    try {\n"
@@ -554,6 +559,7 @@ static const char ta_import_helper_text[] =
     "    try {\n"
     "      return evaluate();\n"
     "    } catch (error) {\n"
+    "      if (missing) throw error;\n"
     "      evaluate.failed = true;\n"
     "      evaluate.error = error;\n"
     "      dynamicImport.failed = true;\n"
@@ -646,9 +652,19 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         place.offset = ta_node_start(&specifier);
         return ta_error(&place, "import() of a specifier other than a string literal is not supported");
     }
-    uint32_t source = ta_import_source(reader, &specifier);
+    uint32_t source = ta_import_source(reader, &specifier, true);
     place.offset = ta_node_start(&specifier);
     if (source == UINT32_MAX) return ta_error(&place, "import() must name a supplied relative JS or TS file");
+    if (source == TA_SOURCE_MISSING) {
+        /* A module the request does not have: the import() rejects when it runs (ta_tree_evaluator). */
+        ta_dynamic_import *missing = ta_allocate(program->scratch, sizeof *missing, _Alignof(ta_dynamic_import));
+        if (!missing) return ta_error(&place, "imports exceed compilation workspace");
+        if (!ta_import_helper(reader)) return false;
+        *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), UINT32_MAX, false};
+        program->dynamic_imports = missing;
+        program->evaluate_modules = true;
+        return true;
+    }
     /* The type the options name, when they are an object literal whose with is one with a string
      * type: the module the compilation reads; the helper checks the options at run time and refuses
      * a type that differs. */
@@ -725,7 +741,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
         program->import_count = start;
         return true;
     }
-    uint32_t source = ta_import_source(reader, &specifier);
+    uint32_t source = ta_import_source(reader, &specifier, false);
     place.offset = ta_node_start(&specifier);
     if (source == UINT32_MAX) return ta_error(&place, "import must name a supplied relative JS or TS file");
     source = ta_requested_module(reader, source, &request);
@@ -847,7 +863,7 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
     if (from) {
         if (!ta_node_field(&specifier, TA_GRAMMAR_FIELD_source)) return ta_error(&place, "expected a module specifier");
         if (!type_only) {
-            source = ta_import_source(reader, &specifier);
+            source = ta_import_source(reader, &specifier, false);
             place.offset = ta_node_start(&specifier);
             if (source == UINT32_MAX) return ta_error(&place, "export must name a supplied relative JS or TS file");
         }

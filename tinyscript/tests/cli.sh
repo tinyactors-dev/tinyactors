@@ -1277,6 +1277,13 @@ for source in 'new.target;' 'const f = () => super.total;'; do
     if "$binary" run "$scratch/dynamic/misplaced.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q '^tinyscript: misplaced.js:1:[0-9]*: syntax error: ' "$scratch/error"
 done
+# An import() of a module the program does not have rejects when it runs, and leaves later
+# import()s of other modules working.
+cat > "$scratch/dynamic/missing.js" <<'JS'
+import("./archive.js").then(() => "fulfilled", (error) => error.name)
+  .then((outcome) => import("./settings.json", { with: { type: "json" } }).then((s) => console.log(outcome, s.default.currency)));
+JS
+test "$("$binary" run "$scratch/dynamic/missing.js")" = 'TypeError EUR'
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"
