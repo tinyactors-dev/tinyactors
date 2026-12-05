@@ -74,6 +74,7 @@ test "$("$binary" run tests/tree-catch.js)" = 0
 test "$("$binary" run tests/tree-exits.js)" = 0
 test "$("$binary" run tests/tree-exits-of.js)" = 0
 test "$("$binary" run tests/tree-return-widen.ts)" = 0
+test "$("$binary" run tests/tree-types.ts)" = 0
 # Early errors of statements: each a syntax error with its message.
 early_error() {
     printf '%s\n' "$1" > "$scratch/early.js"
@@ -83,6 +84,7 @@ early_error() {
 early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'missing semicolon'
 early_error 'export function main() { L: { break M; } return 0; }' 'undefined label'
 early_error 'export function main() { break; }' 'break outside a loop or switch'
+early_error 'export function main() { with ({}) {} return 0; }' 'Strict mode code may not include a with statement'
 early_error 'export function main() { L: { for (;;) { continue L; } } return 0; }' 'continue to a label that names no loop'
 early_error 'export function main() { const a; return 0; }' 'missing initializer in const declaration'
 early_error 'export function main() { { let x = 1; { var x = 2; } } return 0; }' 'a var redeclares a lexical name'

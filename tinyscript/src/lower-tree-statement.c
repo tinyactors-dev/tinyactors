@@ -1219,11 +1219,24 @@ static bool ta_tree_for(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return !ir->failed && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){values.nodes[0], loop}, 2}}));
 }
 
+/* with (ECMA-262 14.11.1): an early error in strict code, and the tree lowers only strict code
+ * (a module; a Script's functions are not lowered yet). */
+static bool ta_tree_with(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    return ta_tree_early_error(lowering, &frame->node, "Strict mode code may not include a with statement");
+}
+
 static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_statement_block, TA_TREE_WALKED, ta_tree_block_enter, ta_tree_block},
     {TA_GRAMMAR_expression_statement, TA_TREE_WALKED, ta_tree_semicolon, ta_tree_expression_statement},
     {TA_GRAMMAR_empty_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
     {TA_GRAMMAR_debugger_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
+    /* TypeScript's types are erased: type arguments outside a call (a call's are the expressions'), and a type
+     * or an interface declared inside a function. The hints read annotations from the tokens. */
+    {TA_GRAMMAR_type_arguments, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_type_alias_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
+    {TA_GRAMMAR_interface_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
+    {TA_GRAMMAR_with_statement, TA_TREE_OPAQUE, ta_tree_with, NULL},
     {TA_GRAMMAR_return_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_return},
     {TA_GRAMMAR_throw_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_throw},
     {TA_GRAMMAR_lexical_declaration, TA_TREE_WALKED, ta_tree_semicolon, ta_tree_declaration},
