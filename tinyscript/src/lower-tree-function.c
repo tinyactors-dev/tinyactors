@@ -644,14 +644,17 @@ static bool ta_tree_generator_start(ta_tree_lowering *lowering, uint32_t *prolog
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     body->generator = 0;
     if (!source->generator || !body->generic_source) return true;
-    if (source->async) return false;
+    if (source->async_generator) return false;
     uint32_t self = ta_tree_frame_slot(lowering, TA_BOOLEAN);
     if (self == UINT32_MAX || ta_tree_frame_slot(lowering, TA_DYNAMIC) != self + 1 ||
         ta_tree_frame_slot(lowering, TA_BOOLEAN) != self + 2) return false;
     body->generator = self + 1;
     ta_ir *ir = &lowering->ir;
     uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->program->arity + 1, .type = TA_DYNAMIC});
-    uint32_t start = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_START,
+    /* An async function's start (27.7.5.1) makes the generator record and returns the promise to
+     * its caller; the driver runs the rest of the body. */
+    uint32_t start = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
+        .intrinsic = source->async ? TA_INTRINSIC_ASYNC_START : TA_INTRINSIC_GENERATOR_START,
         .type = TA_BOOLEAN, .arguments = {&callee, 1}});
     ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = self, .variable = TA_BOOLEAN,
         .value = start}));
@@ -719,9 +722,13 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
             .variable = TA_BOOLEAN, .value = ta_tree_cell_new(lowering, argument)}));
         *local = (ta_tree_local){local->binding, slot, TA_DYNAMIC, true};
     }
+    /* An async function binds its parameters once started, so an abrupt initializer rejects its
+     * promise (27.7.5.1, EvaluateAsyncFunctionBody); a generator binds them before it starts. */
+    const ta_function *started = body_of->generic_source ? body_of->generic_source : body_of->function;
+    if (started->async && !ta_tree_generator_start(lowering, prologue)) return false;
     if (!ta_tree_arguments_object(lowering, body, prologue)) return false;
     if (!ta_tree_parameters(lowering, body, prologue)) return false;
-    if (!ta_tree_generator_start(lowering, prologue)) return false;
+    if (!started->async && !ta_tree_generator_start(lowering, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
@@ -785,6 +792,29 @@ static uint32_t ta_tree_resumed(ta_tree_lowering *lowering, const ta_ir_local_ge
     uint32_t arm[2] = {inner, returned};
     return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_tree_resume_kind(lowering),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {arm, 2}})});
+}
+
+uint32_t ta_tree_await(ta_tree_lowering *lowering, uint32_t operand, uint32_t site)
+{
+    ta_body *body = lowering->body;
+    if (body->generator == 0 || operand == 0) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t self = body->generator - 1;
+    ta_ir_local_get_fields value = {.local = self + 1, .type = TA_DYNAMIC};
+    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = self, .type = TA_BOOLEAN}), ta_ir_box(ir, operand, site)};
+    uint32_t yielded = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
+        .type = TA_DYNAMIC, .site = site, .arguments = {arguments, 2}});
+    /* The driver resumes an await with next (fulfilled) or throw (rejected), never with return. */
+    lowering->program->exception_tag = true;
+    uint32_t thrown = ta_ir_local_get(ir, value);
+    uint32_t throw = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .site = site, .values = {&thrown, 1}});
+    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+        .left = ta_tree_resume_kind(lowering), .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_TINYSCRIPT_THROW, .type = TA_BOOLEAN})});
+    uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value.local, .variable = TA_DYNAMIC, .value = yielded}),
+                         ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = is_throw,
+                             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&throw, 1}})}),
+                         ta_ir_local_get(ir, value)};
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 3}});
 }
 
 /* yield* delegates (15.5.5): frame->state[0] is 1 when the yield has its star. */
@@ -1051,6 +1081,7 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_formal_parameters, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_formal_parameter, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_function, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_async, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_type_annotation, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_type_arguments, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_return_type_annotation, TA_TREE_OPAQUE, NULL, NULL},

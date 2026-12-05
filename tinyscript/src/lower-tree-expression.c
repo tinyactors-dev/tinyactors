@@ -810,6 +810,8 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
     uint8_t type = ir->nodes[value].type;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     switch (frame->state[0]) {
+    case TA_GRAMMAR_kw_await:
+        return ta_tree_await(lowering, value, site);
     case TA_GRAMMAR_TOKEN_EXCLAMATION:
         return ta_tree_negated(ir, ta_tree_truth(lowering, value, site), true);
     case TA_GRAMMAR_kw_void:
@@ -2535,6 +2537,7 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_TOKEN_EXCLAMATION, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_TILDE, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_typeof, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_await, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_void, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_delete, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND, TA_TREE_WALKED, NULL, NULL},

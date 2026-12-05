@@ -165,6 +165,13 @@ recurse 10
 paid 42
 o7-5 2 true yes two 21
 0'
+# Async functions lowered from the tree: await in a loop, a try, a rejected initializer, methods and arrows.
+test "$("$binary" run tests/async-checkout.js)" = 'o1 charged 25
+o2 declined: limit 30
+TypeError no reason
+42 attempt 3: ok
+closed o1,closed o2,busy 1,busy 2 true true true true
+0'
 # The combinators call an array's own or replaced @@iterator (p2-async).
 test "$("$binary" run tests/promise-iterables.js)" = 'for-of a-1 a-2
 all rejected true

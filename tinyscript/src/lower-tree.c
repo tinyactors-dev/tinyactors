@@ -403,7 +403,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * a generic entry's (ta_build_dispatch) after its receiver, each a tagged value. */
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
     uint32_t base = lowering->body->generic_source ? 1 : 0;
-    if (source->names_arguments && !source->generator && !base) {
+    /* An exported async function called by its name gets its promise from the generic entry. */
+    if (((source->names_arguments && !source->generator) || (source->async && function->exported)) && !base) {
         /* The generic entry's result, which alone has the lanes an arguments object needs. */
         function->result_type = TA_DYNAMIC;
         return ta_tree_dispatch_entry(lowering);
@@ -635,7 +636,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     tinyparse_tree_cursor_storage declaration;
     uint8_t member = ta_tree_class_member(&(ta_tree_class_unit){&held->syntax, reader, lexical}, &declaration);
     if (!member && !ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
-    error.what = source->async_generator ? "async generator function" : source->async ? "async function" :
+    error.what = source->async_generator ? "async generator function" :
         source->script ? "script function used as a value" :
         function->local_count != 0 ? "function with locals before its body" :
         lexical && !member && (lexical->method || lexical->home) ? "method" :
