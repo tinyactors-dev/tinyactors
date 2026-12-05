@@ -227,6 +227,9 @@ uint32_t ta_tree_member_closure(ta_tree_lowering *lowering, const ta_tree_member
 /* Gives the binding a cell, uninitialized, unless it has a local already: *statement makes it, 0
  * when it had one. false refuses. */
 bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *statement);
+/* The cells of the captured let, const, class and function bindings of the block scope opening at
+ * node, each holding the dead zone's mark: statements pushed (into 0) or attached to into. */
+bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into);
 
 /* lower-tree-class.c. What a nested function is to its class: a method (of a class, or of an
  * object literal), the explicit constructor, or the default one, whose node is the class itself;

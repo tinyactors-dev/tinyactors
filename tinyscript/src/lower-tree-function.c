@@ -326,8 +326,43 @@ static bool ta_tree_nested_declaration(ta_tree_lowering *lowering, ta_tree_frame
     return lowering->frame_count >= 2 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_statement_block;
 }
 
+/* The block scope that opens at node, or TA_RESOLVE_NONE (a function's body, a catch clause's). */
+static uint32_t ta_tree_block_scope(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    uint32_t scope = ta_resolve_find((ta_resolve_table){resolved->scopes, resolved->scope_count, sizeof *resolved->scopes}, start);
+    for (; scope != TA_RESOLVE_NONE && scope < resolved->scope_count && resolved->scopes[scope].start == start; ++scope)
+        if (resolved->scopes[scope].kind == TA_SCOPE_BLOCK && resolved->scopes[scope].function == lowering->function) return scope;
+    return TA_RESOLVE_NONE;
+}
+
+/* A block's captured let, const, class and function bindings each get a cell holding the dead
+ * zone's mark as the block is entered (14.2.2, BlockDeclarationInstantiation: the bindings exist,
+ * uninitialized, before any statement of the block runs), so a closure made before a declaration
+ * captures the cell the declaration later initializes. Entered again (a loop's body), the block
+ * makes new cells: each entry's bindings are new. */
+bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t scope = ta_tree_block_scope(lowering, node);
+    if (scope == TA_RESOLVE_NONE) return true;
+    for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (!entry->captured || (entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST &&
+            entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION)) continue;
+        uint32_t statement = 0;
+        if (!ta_tree_cell_declare(lowering, binding, &statement)) return false;
+        if (statement == 0) continue;
+        if (into != 0) ta_ir_attach(&lowering->ir, into, statement);
+        else if (!ta_tree_push(lowering, statement)) return false;
+    }
+    return !lowering->ir.failed;
+}
+
 bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame)
 {
+    if (!ta_tree_block_cells(lowering, &frame->node, 0)) return false;
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;

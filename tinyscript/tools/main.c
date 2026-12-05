@@ -210,6 +210,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
             else
                 fprintf(stderr, "tinyscript: %s:%zu:%zu: %s%s\n",
                         (const char *)source.name.data, line, column, kind, diagnostic.message);
+        } else if (diagnostic.message != NULL) {
+            /* A source the compiler linked itself (a library body): no file to point into. */
+            const char *kind = status == TA_TINYSCRIPT_INVALID ? "syntax error: " :
+                status == TA_TINYSCRIPT_UNSUPPORTED ? "outside the supported profile: " : "";
+            fprintf(stderr, "tinyscript: library source %u, offset %u: %s%s\n", (unsigned)diagnostic.source,
+                    (unsigned)diagnostic.offset, kind, diagnostic.message);
         } else message("could not compile within the supported profile and workspace");
         free(output);
         output = NULL;

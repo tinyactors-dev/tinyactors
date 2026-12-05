@@ -38,10 +38,20 @@ static const struct {
 };
 enum { TA_LIBRARY_CALLS = sizeof ta_library_calls / sizeof ta_library_calls[0] };
 
+/* Whether the body is the library's: a visitor the library compiles, or a function of a driver's
+ * module (the promise and async generator drivers, linked as sources of the compilation's own). */
+static bool ta_library_body(const ta_tree_lowering *lowering)
+{
+    const ta_program *program = lowering->program;
+    uint32_t source = lowering->place->source_index + 1;
+    return lowering->body->library || (program->promise_source != 0 && source == program->promise_source) ||
+        (program->async_generator_source != 0 && source == program->async_generator_source);
+}
+
 /* The name at node when it is the library's and resolves to nothing. */
 static bool ta_library_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_bytes *name)
 {
-    if (!lowering->body->library || ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier)
+    if (!ta_library_body(lowering) || ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier)
         return false;
     if (ta_tree_resolve(lowering, node).kind != TA_TREE_NAME_NONE) return false;
     *name = ta_tree_text(lowering, node);

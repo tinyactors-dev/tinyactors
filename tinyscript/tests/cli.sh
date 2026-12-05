@@ -69,6 +69,10 @@ test "$("$binary" run tests/tree-optional-parameters.ts)" = 0
 test "$("$binary" run tests/tree-generators.js)" = 0
 test "$("$binary" run tests/tree-captured-vars.js)" = 0
 test "$("$binary" run tests/tree-block-functions.js)" = 0
+# A block's captured lexical bindings have cells from its entry: a closure may name one declared after it.
+test "$("$binary" run tests/block-cells.js)" = 'ticket 7
+o1 charged 32 o2 empty
+o3 ReferenceError attempt 1,attempt 2,attempt 3 13 card via acquirer manual'
 test "$("$binary" run tests/tree-generator-delegation.js)" = 0
 test "$("$binary" run tests/tree-arguments.js)" = 0
 test "$("$binary" run tests/tree-new-target.js)" = 0

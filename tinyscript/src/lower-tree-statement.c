@@ -733,6 +733,16 @@ static bool ta_tree_switch_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
     return frame->state[0] != 0;
 }
 
+/* A switch's case block (14.12.4): its captured lexical bindings get their cells before any case
+ * runs, in the switch's outer block. */
+static bool ta_tree_switch_body_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (lowering->frame_count < 2) return false;
+    const ta_tree_frame *statement = &lowering->frames[lowering->frame_count - 2];
+    if (statement->symbol != TA_GRAMMAR_switch_statement) return false;
+    return ta_tree_block_cells(lowering, &frame->node, statement->state[0]);
+}
+
 /* A case: its test and its statements; the default: its statements alone. */
 static bool ta_tree_switch_case(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -1351,7 +1361,7 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_continue_statement, TA_TREE_WALKED, ta_tree_branch, NULL},
     {TA_GRAMMAR_labeled_statement, TA_TREE_WALKED, ta_tree_labeled_enter, ta_tree_labeled},
     {TA_GRAMMAR_switch_statement, TA_TREE_WALKED, ta_tree_switch_enter, ta_tree_switch},
-    {TA_GRAMMAR_switch_body, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_switch_body, TA_TREE_WALKED, ta_tree_switch_body_enter, NULL},
     {TA_GRAMMAR_switch_case, TA_TREE_WALKED, NULL, ta_tree_switch_case},
     {TA_GRAMMAR_switch_default, TA_TREE_WALKED, NULL, ta_tree_switch_case},
     {TA_GRAMMAR_try_statement, TA_TREE_WALKED, ta_tree_try_enter, ta_tree_try},
