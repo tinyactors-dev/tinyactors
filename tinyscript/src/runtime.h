@@ -738,6 +738,36 @@ bool ta_value_add(ta_tinyscript_executor *state);
 bool ta_value_negate(ta_tinyscript_executor *state);
 bool ta_value_update(ta_tinyscript_executor *state);
 
+/* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
+ * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
+enum { TA_DRIVER_SLOTS = 8 };
+typedef enum { TA_DRIVER_JOBS, TA_DRIVER_KINDS } ta_driver_kind;
+typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
+/* How a driver resumes: its step, and the value its request returned or threw. */
+typedef struct { uint8_t how; uint32_t step; ta_binary64 value; } ta_driver_input;
+/* A driver's start: its kind, up to TA_DRIVER_SLOTS - 1 operands, and what its return does beyond
+ * giving its value, as a frame's (ta_frame). */
+typedef struct { uint8_t kind; const ta_binary64 *operands; uint32_t count; bool truth_result; uint8_t return_mode; } ta_driver_start_spec;
+/* A call request: the callee, its receiver and arguments, and the step that takes its outcome. */
+typedef struct { ta_binary64 callee, receiver; const ta_binary64 *arguments; uint32_t count, step; } ta_driver_call_spec;
+/* Pushes a driver's frame; the run loop's next step starts it. */
+bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec);
+/* Whether op is one of the driver function's instructions (ta_unreachable resumes it there). */
+bool ta_driver_code_at(const ta_instruction *op);
+/* Resumes the top driver at op, its resume instruction. */
+bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op);
+/* A step's end: a request outstanding, whose outcome step takes. ta_driver_await marks it for a
+ * request the kind starts itself (a frame, or a pending error the run loop answers on the stack). */
+void ta_driver_await(ta_frame *driver, uint32_t step);
+bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
+/* A step's end: the driver's value, as a frame's return (ta_leave_frame), or its throw. */
+bool ta_driver_return(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
+bool ta_driver_throw(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
+/* Leaves the top frame with the value on the stack as its result (interpreter.c). */
+bool ta_leave_frame(ta_tinyscript_executor *invocation);
+/* The kinds' steps. */
+bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
 /* The arguments past a generic entry's width, which its prologue takes once its count is past it

@@ -1,0 +1,95 @@
+# Native drivers
+
+A built-in that has to call guest code (a promise reaction's handler, an array callback, a getter,
+a reviver) cannot call it from C and continue. Guest code runs in the interpreter's run loop, which
+returns to the host whenever a run's fuel is spent, an effect needs the host, or a generator
+yields, and no C frame may stay below a guest frame across those returns. A native driver is how
+such a built-in is written in C anyway: a state machine whose state is a frame's locals. A step
+returns to the interpreter with the request it needs, and the interpreter resumes the driver with
+the request's result or exception at a later step of its run loop.
+
+The mechanism is in `src/driver.c`; its first user is the promise job loop (`ta_promise_jobs` in
+`src/promise.c`).
+
+## The driver frame
+
+Every driver runs in a frame whose function is `ta_driver_function`, one prepared function shared
+by every executor and module. It has five instructions:
+
+| Instruction | What it is |
+|---|---|
+| 0 | `try_table` to 3; its one handler catches everything and continues at 3 |
+| 1 | never runs |
+| 2 | *returned*: the outstanding request's result is on the value stack |
+| 3 | *threw*: the outstanding request threw; the exception is the executor's thrown value |
+| 4 | *continue*: no request; the next step runs |
+
+Instructions 2 to 4 are `unreachable`s that `ta_unreachable` recognizes as the driver's (before
+the linked bridge's) and hands to `ta_driver_resume`.
+
+One rule keeps the catch-all honest: **the frame's position is 2 exactly while a request is
+outstanding, and 4 otherwise.** The handler covers only position 2, so it catches what a request
+throws and never an error a step raises itself.
+
+The frame has `TA_DRIVER_SLOTS` (8) locals. Local 0 holds the driver's kind and its step
+(`kind + 256 * step`); locals 1 to 7 hold its operands as values. The collector roots them as it
+roots any frame's locals, parking a session copies them with the frame, and a generator saves only
+its own body's frame, so a driver below an async body needs nothing special. A driver that needs
+more state keeps a guest array in one of its operands.
+
+## Steps
+
+A kind is a function
+
+```c
+bool steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+```
+
+registered in `ta_driver_kinds`. The input says how the driver resumes (started, a request
+returned a value, a request threw a value) and at which step. Before a step runs, the value stack
+is back at the frame's base and the position is 4. A step does bounded work and ends in exactly one
+of these:
+
+- **A request.** `ta_driver_call` calls a value with a receiver and arguments through the
+  interpreter's generic call (`ta_call_native`). `ta_driver_await` marks a request the kind starts
+  itself: a guest body's frame, or a pending error the run loop answers on the stack (the promise
+  job take). Both record the step that takes the outcome and set the position to 2. If the request
+  starts a frame, the run loop goes on in it; if it finishes at once, its result is on the stack and
+  instruction 2 resumes the driver at the run loop's next step, for one unit of fuel.
+- **A return.** `ta_driver_return` gives the driver's value to its caller as a frame's return
+  does (`ta_leave_frame`), with the frame's truth conversion and return mode, and at the bottom of
+  the stack ends the export or the job drain.
+- **A throw.** `ta_driver_throw` pops the frame and throws the value.
+
+A driver never resumes synchronously: a request that finishes at once still returns to the run
+loop, so no C loop or C recursion grows with the number of native callees, and every step is
+charged fuel. A run can therefore pause between any two steps of a driver, its frame on the stack,
+and resume after a park, a yield or an effect as any frame does. Snapshots and hibernation are
+taken only between calls, when there are no frames.
+
+`ta_driver_start` pushes a driver's frame with its kind, up to seven operands, and the truth
+conversion and return mode its return applies; it runs no step itself, the run loop's next step
+does.
+
+## The promise job loop
+
+The job loop is the driver kind `TA_DRIVER_JOBS`. It starts at the end of a module's evaluation
+(the jobs it queued) and when an export ends with jobs queued (the drain, which keeps the export's
+outcome on the value stack below the driver and gives it back when the driver returns). Each step
+takes one job:
+
+- In a drain, the take goes through the run loop, which decides with its remaining fuel whether
+  the job starts or the drain ends with the rest of the queue waiting for the next call.
+- A reaction job calls its handler, then its capability's resolve or reject with the handler's
+  result or exception; a missing handler passes the argument through.
+- A thenable job, and an async function's job (its handlers are its promise), run as the guest
+  promise driver's mode for one job.
+
+## What a new driver needs
+
+1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.
+2. Its operands' layout and its steps, each ending in a request, a return or a throw.
+3. A start: the native that needs guest code calls `ta_driver_start` and returns; it sets no flag
+   on the top frame afterwards, since the start's spec carries them.
+4. A step never calls a native that can pause (a regular expression match): such work is a
+   request of its own.

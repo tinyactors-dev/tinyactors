@@ -655,7 +655,7 @@ static __attribute__((noinline, cold)) bool ta_notified(ta_tinyscript_executor *
     return true;
 }
 
-static bool ta_leave_frame(ta_tinyscript_executor *invocation)
+bool ta_leave_frame(ta_tinyscript_executor *invocation)
 {
     const ta_frame *frame = ta_pop_frame(invocation);
     bool has_result = frame->function->type->result != TA_VOID;

@@ -1751,31 +1751,14 @@ if (option === 13) {
 }
 const intrinsic = promiseOperation(5, undefined, undefined);
 if (option === 0) {
-  while (true) {
-    const job = promiseOperation(1, undefined, undefined);
-    if (job === undefined) return undefined;
-    if (job[0] === 1) {
-      const functions = resolving(job[1]);
-      try { invokeCallback(job[2], job[3], functions[0], functions[1]); }
-      catch (error) { try { invokeCallback(undefined, functions[1], error); } catch (ignored) {} }
-      continue;
-    }
-    if (job[2] !== undefined &amp;&amp; promiseOperation(3, job[2], undefined) !== undefined) {
-      asyncStep(job[1], job[2], job[5] ? 1 : 0, job[4]);
-      continue;
-    }
-    const handler = job[5] ? job[3] : job[2];
-    let result = job[4];
-    let failed = job[5];
-    if (handler !== undefined) {
-      try { result = invokeCallback(undefined, handler, job[4]); failed = false; }
-      catch (error) { result = error; failed = true; }
-    }
-    const record = job[1];
-    if (record !== undefined) {
-      try { invokeCallback(undefined, failed ? record[2] : record[1], result); } catch (ignored) {}
-    }
+  if (list[0] === 1) {
+    const functions = resolving(list[1]);
+    try { invokeCallback(list[2], list[3], functions[0], functions[1]); }
+    catch (error) { try { invokeCallback(undefined, functions[1], error); } catch (ignored) {} }
+    return undefined;
   }
+  asyncStep(list[1], list[2], list[5] ? 1 : 0, list[4]);
+  return undefined;
 }
 if (option === 1) {
   const executor = callback[0];

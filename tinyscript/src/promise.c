@@ -9,7 +9,8 @@
 #include "runtime.h"
 
 enum ta_promise_operation {
-    TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_STATE, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
+    TA_PROMISE_QUEUE = 2, /* 1 was the guest job loop's take, now the native job loop's (ta_promise_jobs). */
+     TA_PROMISE_STATE, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
     TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD, TA_PROMISE_SETTLED,
     TA_PROMISE_FROM_SYNC, /* An async-from-sync iterator's step (27.1.6.4): the driver's from-sync mode. */
     TA_PROMISE_PERFORM, /* PerformPromiseThen's end (27.2.5.4.1): a reaction [capability, fulfilled, rejected]. */
@@ -19,7 +20,8 @@ enum ta_promise_operation {
 };
 
 enum ta_promise_mode {
-    TA_PROMISE_RUN = 0, TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
+    TA_PROMISE_JOB = 0, /* One job of the native job loop: a thenable's, or an async function's. */
+    TA_PROMISE_CONSTRUCT, TA_PROMISE_THEN_MODE, TA_PROMISE_CATCH_MODE, TA_PROMISE_FINALLY_MODE,
     TA_PROMISE_RESOLVE_MODE, TA_PROMISE_REJECT_MODE, TA_PROMISE_WITH_RESOLVERS_MODE, TA_PROMISE_TRY_MODE,
     TA_PROMISE_ALL_MODE, TA_PROMISE_ALL_SETTLED_MODE, TA_PROMISE_ANY_MODE, TA_PROMISE_RACE_MODE, TA_PROMISE_ASYNC_MODE,
     TA_PROMISE_AWAIT_MODE, TA_PROMISE_SETTLE_MODE,
@@ -153,20 +155,75 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
     return ta_function_info(state, value).callable_kind >= TA_JS_CONSTRUCTOR;
 }
 
-/* The next queued job, or undefined once the queue is empty, which then lets the queue go. In a
- * drain the run loop decides whether the job starts (TA_ERROR_JOB_TAKE, ta_promise_next). */
-static bool ta_promise_take(ta_tinyscript_executor *state)
+/* The job loop (27.2.2.1, 27.2.2.2), a native driver of kind TA_DRIVER_JOBS: the drain at the end of an
+ * export starts it with the export's outcome kept below it (ta_promise_drain). Each job is taken
+ * through the run loop, which decides with its fuel whether it starts (TA_ERROR_JOB_TAKE,
+ * ta_promise_next); a reaction job calls its handler, then its capability's resolve or reject with
+ * the result; a thenable job and an async function's job run as the promise driver's mode for one
+ * job. Its operands: the job, the handler's result, whether that was a throw. */
+enum { TA_JOBS_TAKE, TA_JOBS_TAKEN, TA_JOBS_HANDLED, TA_JOBS_DONE };
+enum { TA_JOBS_JOB = 1, TA_JOBS_RESULT, TA_JOBS_FAILED };
+
+/* The next job, or the drain's end once the queue is empty, which then lets the queue go. */
+static bool ta_promise_take(ta_tinyscript_executor *state, ta_frame *driver)
 {
     const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
     if (!queue || state->promise_head >= queue->length) {
         state->promise_jobs = state->promise_head = 0;
-        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+        return ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
     }
-    if (state->promise_draining) {
-        state->hot.pending_error = TA_ERROR_JOB_TAKE;
-        return false;
+    ta_driver_await(driver, TA_JOBS_TAKEN);
+    if (!state->promise_draining) return ta_promise_next(state, true); /* A module's end runs every job. */
+    state->hot.pending_error = TA_ERROR_JOB_TAKE;
+    return false;
+}
+
+/* A reaction job's handler has given its result: its capability's resolve or reject takes it. */
+static bool ta_promise_capability(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    const ta_array *job = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_JOBS_JOB]));
+    ta_binary64 capability = {.bits = job ? ta_array_element(state, job, 1) : ta_pack_value(TA_VOID, 0).bits};
+    if (ta_tag_kind(capability.bits) != TA_ARRAY) return ta_promise_take(state, driver);
+    const ta_array *record = ta_array_at(state, ta_unpack_scalar(capability));
+    if (!record || record->length < 3) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool failed = driver->locals[TA_JOBS_FAILED].number != 0;
+    ta_binary64 settle = {.bits = ta_array_element(state, record, failed ? 2 : 1)};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){settle, ta_pack_value(TA_VOID, 0), &driver->locals[TA_JOBS_RESULT], 1, TA_JOBS_DONE});
+}
+
+/* A job taken: [0, capability, on fulfilled, on rejected, argument, rejection] or a thenable's
+ * [1, promise, thenable, then]. */
+static bool ta_promise_job(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) == TA_VOID) return ta_driver_return(state, driver, value); /* No room left: the jobs wait. */
+    const ta_array *job = ta_tag_kind(value.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
+    if (!job || job->length < 4) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    driver->locals[TA_JOBS_JOB] = value;
+    ta_binary64 fulfilled = {.bits = ta_array_element(state, job, 2)};
+    if (ta_array_element(state, job, 0) != ta_pack_value(TA_NUMBER, 0).bits || ta_promise_is(state, fulfilled)) {
+        /* A thenable's job, or an async function's (its handlers its promise): the driver's mode for it. */
+        ta_driver_await(driver, TA_JOBS_DONE);
+        return ta_promise_start(state, &(ta_promise_call){value, ta_pack_value(TA_VOID, 0), TA_PROMISE_JOB, false});
     }
-    return ta_promise_next(state, true);
+    if (job->length < 6) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool rejection = ta_array_element(state, job, 5) == ta_pack_value(TA_BOOLEAN, 1).bits;
+    ta_binary64 handler = {.bits = ta_array_element(state, job, rejection ? 3 : 2)};
+    driver->locals[TA_JOBS_RESULT] = (ta_binary64){.bits = ta_array_element(state, job, 4)};
+    driver->locals[TA_JOBS_FAILED] = (ta_binary64){.number = rejection};
+    if (ta_tag_kind(handler.bits) == TA_VOID) return ta_promise_capability(state, driver);
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){handler, ta_pack_value(TA_VOID, 0), &driver->locals[TA_JOBS_RESULT], 1, TA_JOBS_HANDLED});
+}
+
+bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    switch (input->step) {
+        case TA_JOBS_TAKEN: return ta_promise_job(state, driver, input->value);
+        case TA_JOBS_HANDLED:
+            driver->locals[TA_JOBS_RESULT] = input->value;
+            driver->locals[TA_JOBS_FAILED] = (ta_binary64){.number = input->how == TA_DRIVER_INPUT_THREW};
+            return ta_promise_capability(state, driver);
+        default: return ta_promise_take(state, driver); /* Started, or a job done (what its capability threw is ignored). */
+    }
 }
 
 bool ta_promise_next(ta_tinyscript_executor *state, bool room)
@@ -301,12 +358,13 @@ static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body)
 bool ta_promise_operation(ta_tinyscript_executor *state)
 {
     ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
+    /* The jobs a module's evaluation queued, run at its end (compiler.c, TA_PROMISE_RUN_JOBS). */
+    if (operation.number == (double)TA_PROMISE_DRIVER + (double)TA_PROMISE_JOB) return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JOBS});
     unsigned mode = (unsigned)operation.number - TA_PROMISE_DRIVER;
     if (mode < TA_PROMISE_CALLED_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, false});
     mode = (unsigned)operation.number - TA_PROMISE_GENERATOR_DRIVER;
     if (mode < TA_ASYNC_GENERATOR_MODES) return ta_promise_start(state, &(ta_promise_call){first, second, mode, true});
     switch ((unsigned)operation.number) {
-        case TA_PROMISE_TAKE: return ta_promise_take(state);
         case TA_PROMISE_QUEUE: return ta_promise_queue(state, first);
         case TA_PROMISE_STATE: { /* A promise's state, or undefined for another value. */
             const ta_promise_record *promise = ta_promise_at(state, first);
@@ -369,8 +427,7 @@ bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *o
     state->hot.value_count = 0;
     if (!ta_push_slot(state, outcome->value) || !ta_push(state, kept)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->promise_draining = true;
-    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
-    return ta_promise_start(state, &(ta_promise_call){undefined, undefined, TA_PROMISE_RUN, false});
+    return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JOBS});
 }
 
 /* The driver has run every job: the outcome it kept is the invocation's. */

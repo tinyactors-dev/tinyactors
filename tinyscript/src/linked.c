@@ -251,6 +251,7 @@ bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result)
 
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
 {
+    if (ta_driver_code_at(op)) return ta_driver_resume(state, op);
     const ta_linked_cache *cache = state->linked;
     if (!cache || (op != &cache->bridge_code[2] && op != &cache->bridge_code[3])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_frame *frame = ta_frame_top(state);
