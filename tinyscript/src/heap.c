@@ -78,7 +78,8 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
  * cache entry of a RegExp made at run time. Out of line, so the common record pays one test. */
 static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const ta_object *object)
 {
-    if (object->value.ordinary.brand == TA_BRAND_DATE) return; /* Its time value is a Number. */
+    /* A Date's time value is a Number; a collection's box traces its primitive as any box does. */
+    if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION) return;
     if (object->value.ordinary.brand == TA_BRAND_REGEXP) {
         ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
         return;
