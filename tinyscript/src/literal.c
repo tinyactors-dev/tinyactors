@@ -151,7 +151,8 @@ bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset
     data->length += 4;
     bool decoded = literal.kind == TA_LITERAL_REGEX ?
         true : literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
-        literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) : ta_string_decode(literal.text, data);
+        literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) :
+        literal.kind == TA_TEMPLATE_RAW ? ta_template_raw(literal.text, data) : ta_string_decode(literal.text, data);
     if (literal.kind == TA_LITERAL_REGEX) {
         ta_buffer raw = {data->data + data->length, data->capacity - data->length, 0};
         decoded = ta_tinyscript_decode_utf8(literal.text, &raw) == TA_TINYSCRIPT_OK;

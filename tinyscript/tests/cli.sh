@@ -2148,3 +2148,7 @@ for escape in '\x0' '\u{110000}' '\01' '\u00g0'; do
     if "$binary" run --script "$scratch/template-escape.js" 2> "$scratch/template-escape.err"; then exit 1; fi
     grep -q 'syntax error: an invalid escape in a template literal' "$scratch/template-escape.err"
 done
+# A tag's template after an optional chain is a SyntaxError (tests/tagged-template.js has the rest).
+printf 'const o = { f() {} };\no?.f`x`;\n' > "$scratch/tagged-optional.js"
+if "$binary" run --script "$scratch/tagged-optional.js" 2> "$scratch/tagged-optional.err"; then exit 1; fi
+grep -q 'syntax error: a tagged template in an optional chain' "$scratch/tagged-optional.err"

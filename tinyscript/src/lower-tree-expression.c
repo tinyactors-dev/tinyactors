@@ -2032,7 +2032,7 @@ static ta_tree_frame *ta_tree_chain(ta_tree_lowering *lowering)
     return chain->symbol == TA_GRAMMAR_member_or_call && chain->state[1] == TA_TREE_CHAIN_VALUE ? chain : NULL;
 }
 
-/* Whether the tail after node is a call: its first child the arguments. */
+/* Whether the tail after node is a call: its first child the arguments or a tag's template. */
 static bool ta_tree_called(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     tinyparse_tree_cursor_storage next = *node;
@@ -2052,7 +2052,8 @@ static bool ta_tree_called(const ta_tree_lowering *lowering, const tinyparse_tre
         return false;
     if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_type_arguments && !tinyparse_tree_cursor_goto_next_sibling(cursor))
         return false;
-    return ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arguments;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+    return symbol == TA_GRAMMAR_arguments || symbol == TA_GRAMMAR_template_string;
 }
 
 /* Whether node is the last tail of the member target ta_tree_member_reference asked the walk for:
@@ -2544,8 +2545,30 @@ static uint32_t ta_tree_collection_call(ta_tree_lowering *lowering, ta_tree_fram
 }
 
 
+/* Whether the tail is a tag's template after an optional chain (a?.b`c`): an early error (13.3.1.1),
+ * reported. */
+static bool ta_tree_optional_tag(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage first = frame->node, tail;
+    if (lowering->frame_count < 2 || !ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_template_string) return false;
+    tail = lowering->frames[lowering->frame_count - 2].node;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
+    do {
+        if (tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail) >= start) return false;
+        first = tail;
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) == TA_GRAMMAR_call_tail &&
+            ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) &&
+            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_TOKEN_QUESTION_DOT)
+            return (void)ta_tree_early_error(lowering, &frame->node, "a tagged template in an optional chain"), true;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    return false;
+}
+
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    if (ta_tree_optional_tag(lowering, frame)) return false;
     if (lowering->enum_skip_link == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) + 1) {
         lowering->enum_skip_link = 0; /* The folded const enum member's link (lower-tree-enum.c). */
         frame->visit = TA_TREE_NONE;
@@ -2609,7 +2632,12 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         /* TypeScript's x! and f<T>: erased, the chain's value as it is. */
         frame->visit = TA_TREE_NONE;
         return true;
-    default: return false; /* A tagged template is not lowered yet. */
+    case TA_GRAMMAR_template_string: /* A tag's call: the template's values are its arguments (ta_tree_tagged_values). */
+        frame->visit = TA_TREE_FIELD;
+        frame->field = TA_GRAMMAR_FIELD_template;
+        frame->state[0] = 2;
+        return true;
+    default: return false;
     }
 }
 
@@ -3333,24 +3361,31 @@ static bool ta_tree_new_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         .type = TA_DYNAMIC, .site = site, .arguments = {arguments, arity + 3}}));
 }
 
-/* A template's text between two delimiters, cooked into an image literal (ECMA-262, 13.2.8.6). */
-/* A template's text between substitutions, cooked. An escape that cooks to nothing (\x0, \u{110000},
- * \01) is an early error in a template that is not tagged (13.15.1 via 12.9.6). */
+/* A template chunk's cooked string (13.2.8.6), or 0: with *invalid, for an escape that cooks to
+ * nothing (\x0, \u{110000}, \01); without, for a short workspace. The chunk is cooked first into
+ * scratch room enough for any text (a source byte gives at most one unit), so an invalid escape is
+ * no error of the intern's. */
+static uint32_t ta_tree_cooked(ta_tree_lowering *lowering, ta_bytes text, bool *invalid)
+{
+    ta_arena *scratch = lowering->program->scratch;
+    size_t used = scratch->used, room = text.length * 2 + 2;
+    uint8_t *units = ta_allocate(scratch, room, 2);
+    *invalid = units != NULL && !ta_template_decode(text, &(ta_buffer){units, room, 0});
+    scratch->used = used;
+    uint32_t offset;
+    if (units == NULL || *invalid || !ta_intern_string((ta_emitter){lowering->place, lowering->body},
+        (ta_string_request){.literal = (ta_literal){.kind = TA_TEMPLATE_CHUNK, .text = text}}, &offset)) return 0;
+    return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
+}
+
+/* A template's text between substitutions, cooked. An invalid escape is an early error in a
+ * template that is not tagged (13.15.1 via 12.9.6). */
 static uint32_t ta_tree_template_text(ta_tree_lowering *lowering, ta_bytes text, const tinyparse_tree_cursor_storage *node)
 {
-    uint32_t offset;
-    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_TEMPLATE_CHUNK, .text = text}}, &offset)) {
-        /* Cooked again into room enough for any text (a source byte gives at most one unit): failing
-         * there too, the escape is invalid; otherwise the workspace was short. */
-        ta_arena *scratch = lowering->program->scratch;
-        size_t used = scratch->used, room = text.length * 2 + 2;
-        uint8_t *units = ta_allocate(scratch, room, 2);
-        bool invalid = units != NULL && !ta_template_decode(text, &(ta_buffer){units, room, 0});
-        scratch->used = used;
-        if (invalid) return (void)ta_tree_early_error(lowering, node, "an invalid escape in a template literal"), 0;
-        return 0;
-    }
-    return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
+    bool invalid;
+    uint32_t cooked = ta_tree_cooked(lowering, text, &invalid);
+    if (invalid) return (void)ta_tree_early_error(lowering, node, "an invalid escape in a template literal"), 0;
+    return cooked;
 }
 
 /* A part of a template appended to what came before: each substitution converted with ToString as
@@ -3375,12 +3410,132 @@ static uint32_t ta_tree_template_append(ta_tree_lowering *lowering, ta_tree_temp
         .site = site, .arguments = {(uint32_t[]){prefix, part}, 2}});
 }
 
-/* A template literal (not tagged: a tagged one is its call tail's): its substitutions walked, then
- * the text between delimiters and each substitution's string joined in order. The text is the
+/* A native function called through the dispatch driver with undefined as its receiver and count
+ * tagged arguments, its result dropped; 0 when the image's frame is narrower. */
+typedef struct {
+    uint32_t native, count, site;
+    const uint32_t *values;
+} ta_tree_native_call;
+
+static uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *call)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t arity = lowering->program->arity, arguments[TA_MAX_LOCALS + 3];
+    if (arity < call->count || arity + 3 > TA_MAX_LOCALS) return 0;
+    arguments[0] = ta_tree_undefined(ir);
+    arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | call->native, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < arity; ++index)
+        arguments[2 + index] = index < call->count ? call->values[index] : ta_tree_undefined(ir);
+    arguments[2 + arity] = ta_tree_word(ir, (int32_t)call->count);
+    return ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = call->site, .arguments = {arguments, arity + 3}})});
+}
+
+/* An interned string of the text, as a tagged value; 0 when the image cannot hold it. */
+static uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal literal, uint32_t site)
+{
+    uint32_t offset;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = literal}, &offset)) return 0;
+    return ta_ir_box(&lowering->ir, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset,
+        .type = TA_STRING}), site);
+}
+
+/* Whether the template is a tag's: the template of its call tail. */
+static bool ta_tree_tagged_template(const ta_tree_lowering *lowering)
+{
+    if (lowering->frame_count < 2) return false;
+    const ta_tree_frame *tail = &lowering->frames[lowering->frame_count - 2];
+    return tail->symbol == TA_GRAMMAR_call_tail && tail->field == TA_GRAMMAR_FIELD_template;
+}
+
+/* A tagged template's object (13.2.8.3, GetTemplateObject): made the first time its site runs and
+ * kept in the site's module binding (ta_template_site, binding.c), the same object on every later
+ * run. It is an array of the chunks' cooked strings (undefined for an invalid escape) with raw, an
+ * array of their raw strings, as a property neither writable, enumerable nor configurable; both
+ * frozen. */
+static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t base = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    uint32_t site = ta_tree_site(lowering, &frame->node), text = 1;
+    const ta_module_binding *binding = NULL;
+    for (const ta_module_binding *b = lowering->program->bindings; b && binding == NULL; b = b->next)
+        if (b->source == lowering->place->source_index && b->begin == base && ta_equal(b->name, ta_template_site_name)) binding = b;
+    ta_bytes whole = ta_tree_text(lowering, &frame->node);
+    uint32_t cooked = ta_tree_temporary(lowering, TA_ARRAY), raw = ta_tree_temporary(lowering, TA_ARRAY);
+    if (binding == NULL || whole.length < 2 || cooked == UINT32_MAX || raw == UINT32_MAX) return 0;
+    uint32_t arrays[2] = {
+        ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site}),
+        ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site})};
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol != TA_GRAMMAR_template_substitution && symbol != TA_GRAMMAR_TOKEN_BACKTICK) continue;
+        ta_bytes chunk = {whole.data + text, tinyparse_tree_cursor_start_byte(cursor) - base - text};
+        bool invalid;
+        uint32_t value = ta_tree_cooked(lowering, chunk, &invalid);
+        if (value == 0 && !invalid) return 0;
+        uint32_t strings[2] = {invalid ? ta_tree_undefined(ir) : ta_ir_box(ir, value, site),
+            ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_TEMPLATE_RAW, .text = chunk}, site)};
+        if (strings[1] == 0) return 0;
+        for (uint32_t index = 0; index < 2; ++index)
+            arrays[index] = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_APPEND,
+                .type = TA_ARRAY, .site = site, .arguments = {(uint32_t[]){arrays[index], strings[index]}, 2}});
+        if (symbol == TA_GRAMMAR_TOKEN_BACKTICK) break;
+        text = tinyparse_tree_cursor_end_byte(cursor) - base;
+    }
+    uint32_t key = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = ta_text("value")}, site);
+    uint32_t name = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = ta_text("raw")}, site);
+    if (key == 0 || name == 0) return 0;
+    uint32_t descriptor = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_DEFINE, .type = TA_RECORD,
+        .site = site, .arguments = {(uint32_t[]){ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_LITERAL,
+            .type = TA_RECORD, .site = site}), key, ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = raw,
+            .type = TA_ARRAY}), site)}, 3}});
+    uint32_t steps[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cooked, .variable = TA_ARRAY, .value = arrays[0]}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = raw, .variable = TA_ARRAY, .value = arrays[1]}),
+        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+            ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = raw, .type = TA_ARRAY}), site)}}),
+        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, 3, site, (uint32_t[]){
+            ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site), name,
+            ta_ir_box(ir, descriptor, site)}}),
+        ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+            ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}}),
+        ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = binding->index, .variable = TA_DYNAMIC, .site = site,
+            .value = ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}),
+    };
+    for (size_t index = 0; index < sizeof steps / sizeof steps[0]; ++index)
+        if (steps[index] == 0) return 0;
+    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}),
+        .right = ta_tree_undefined(ir)});
+    uint32_t made = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {steps, sizeof steps / sizeof steps[0]}})});
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {(uint32_t[]){made,
+        ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC})}, 2}});
+}
+
+/* A tagged template's values for its call (13.3.11): the template object, then each substitution's
+ * value as it is, unconverted. */
+static bool ta_tree_tagged_values(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (!ta_tree_push(lowering, ta_tree_template_object(lowering, frame))) return false;
+    for (uint32_t index = 0; index < values.count; ++index)
+        if (!ta_tree_push(lowering, values.nodes[index])) return false;
+    return true;
+}
+
+/* A template literal: its substitutions walked, then
+ * the text between delimiters and each substitution's string joined in order. A tag's gives its
+ * call the template object and the substitutions' values (ta_tree_tagged_values). The text is the
  * source between the opening backtick or a substitution's } and the next ${ or closing backtick,
  * whatever chunks the grammar splits it into. */
 static bool ta_tree_template(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    if (ta_tree_tagged_template(lowering)) return ta_tree_tagged_values(lowering, frame);
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_bytes whole = ta_tree_text(lowering, &frame->node);
     uint32_t base = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);

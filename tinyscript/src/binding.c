@@ -1019,6 +1019,35 @@ static void ta_supplied(ta_compilation *compilation, const ta_syntax_node *argum
     if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
 }
 
+
+/* The name of a tagged template's site binding (ta_template_site): no identifier spells it. */
+const ta_bytes ta_template_site_name = {(const uint8_t *)"#template", 9};
+
+/* A tagged template (13.2.8.3, GetTemplateObject): its site's template object is made once and kept
+ * in a module binding of its own, which starts undefined; the call supplies the object and each
+ * substitution, and making the object calls Object.defineProperty with three. */
+static bool ta_template_site(ta_closure_walk *walk, const ta_syntax_node *node)
+{
+    ta_program *program = walk->scan->program;
+    ta_compilation *compilation = walk->scan->compilation;
+    uint32_t count = 1;
+    ta_syntax_node child = *node;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
+        if (ta_node_symbol(&child) == TA_GRAMMAR_template_substitution) ++count;
+    if (count > TA_SOURCE_PARAMETERS) count = TA_SOURCE_PARAMETERS;
+    if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
+    if (program->scan_arity < 3) program->scan_arity = 3;
+    ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+    if (!binding) {
+        ta_place place = ta_walk_place(walk, ta_node_start(node));
+        return ta_error(&place, "template sites exceed workspace");
+    }
+    *binding = (ta_module_binding){.name = ta_template_site_name, .writable = true, .hoisted = true, .source = walk->tree->source,
+        .index = program->binding_count++, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID), .begin = ta_node_start(node),
+        .end = ta_node_end(node)};
+    ta_append_binding(program, binding);
+    return true;
+}
 static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
 {
     ta_syntax_node name = *node;
@@ -1067,6 +1096,10 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
     }
     if (!walk->first) return true;
     if (symbol == TA_GRAMMAR_arguments) ta_supplied(walk->scan->compilation, node);
+    else if (symbol == TA_GRAMMAR_template_string &&
+             ta_field(node->syntax, (const tinyparse_tree_cursor *)&node->storage) == TA_GRAMMAR_FIELD_template) {
+        if (!ta_template_site(walk, node)) return false;
+    }
     else if (symbol == TA_GRAMMAR_import_expression) {
         /* import() settles through a promise: the source links the promise driver. */
         if (!walk->tree->facts->promise) walk->tree->facts->promise = start + 1;

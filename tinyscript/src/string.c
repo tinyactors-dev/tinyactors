@@ -190,6 +190,24 @@ bool ta_template_decode(ta_bytes text, ta_buffer *units)
     return ta_cook_string(text, units, 0);
 }
 
+/* A template chunk's raw text (TRV, ECMA-262 13.2.8.6): the source as written, its line terminators
+ * CR and CR LF read as LF. */
+bool ta_template_raw(ta_bytes text, ta_buffer *units)
+{
+    ta_writer out = {units, false};
+    for (size_t position = 0; position < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &position, &point)) return false;
+        if (point == '\r') {
+            if (position < text.length && text.data[position] == '\n') ++position;
+            point = '\n';
+        }
+        ta_write_point(&out, point);
+        if (out.failed) return false;
+    }
+    return true;
+}
+
 static uint32_t ta_unit_at(ta_bytes units, size_t pos)
 {
     return units.data[pos] | ((uint32_t)units.data[pos + 1] << 8);

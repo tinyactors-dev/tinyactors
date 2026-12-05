@@ -143,7 +143,7 @@ enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 enum { TA_METHOD_STATIC = 1, TA_METHOD_GET = 2, TA_METHOD_SET = 4, TA_METHOD_LITERAL = 8 };
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR, TA_FORM_DERIVED_CTOR };
 
-enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK };
+enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK, TA_TEMPLATE_RAW };
 
 /* A function compiled at run time (d-linked-images): where its wrapper put the parameters' parentheses
  * and the body's braces, as byte offsets in source 0. Its parameters and body are each valid alone
@@ -186,7 +186,7 @@ typedef struct ta_ts_declaration {
 } ta_ts_declaration;
 
 /* A literal as written, and which: TA_WORD (a name, interned as its text), TA_LITERAL_STRING
- * (quoted, decoded), TA_LITERAL_NUMBER, TA_LITERAL_REGEX or TA_TEMPLATE_CHUNK (cooked). */
+ * (quoted, decoded), TA_LITERAL_NUMBER, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK (cooked) or TA_TEMPLATE_RAW. */
 typedef struct {
     ta_bytes text;
     uint8_t kind;
@@ -441,6 +441,7 @@ void ta_write_utf8_point(ta_writer *out, uint32_t point);
 bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii);
 bool ta_string_decode(ta_bytes literal, ta_buffer *units);
 bool ta_template_decode(ta_bytes text, ta_buffer *units);
+bool ta_template_raw(ta_bytes text, ta_buffer *units);
 /* String iteration consumes a valid surrogate pair together. A lone
  * surrogate is itself an element, including at the end of the string. */
 static inline uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
