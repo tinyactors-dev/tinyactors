@@ -223,8 +223,8 @@
   <feature key="web-platform:Headers" status="planned" frequency="0.0078" projects="7" everyday-projects="1" tier="complete" keys="@Headers"/>
   <feature key="web-platform:Request" status="planned" frequency="0.0063" projects="7" everyday-projects="1" tier="complete" keys="@Request"/>
   <feature key="web-platform:Response" status="planned" frequency="0.1056" projects="10" everyday-projects="6" tier="everyday" keys="@Response"/>
-  <feature key="web-platform:TextDecoder" status="planned" frequency="0.0144" projects="7" everyday-projects="2" tier="complete" keys="@TextDecoder"/>
-  <feature key="web-platform:TextEncoder" status="planned" frequency="0.0236" projects="6" everyday-projects="3" tier="complete" keys="@TextEncoder"/>
+  <feature key="web-platform:TextDecoder" status="partial" frequency="0.0144" projects="7" everyday-projects="2" tier="complete" keys="@TextDecoder"/>
+  <feature key="web-platform:TextEncoder" status="implemented" frequency="0.0236" projects="6" everyday-projects="3" tier="complete" keys="@TextEncoder"/>
   <feature key="web-platform:URL" status="planned" frequency="0.1060" projects="10" everyday-projects="9" tier="everyday" keys="@URL"/>
   <feature key="web-platform:URLSearchParams" status="planned" frequency="0.0082" projects="6" everyday-projects="1" tier="complete" keys="@URLSearchParams"/>
   <feature key="web-platform:atob" status="implemented" frequency="0.0076" projects="8" everyday-projects="2" tier="complete" keys="@atob"/>
@@ -1294,6 +1294,15 @@
   <member area="web" path="DOMException.code" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="web" path="DOMException.message" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <member area="web" path="DOMException.name" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextDecoder.TextDecoder" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextDecoder.decode" status="partial" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextDecoder.encoding" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextDecoder.fatal" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextDecoder.ignoreBOM" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextEncoder.TextEncoder" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextEncoder.encode" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextEncoder.encodeInto" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
+  <member area="web" path="TextEncoder.encoding" status="implemented" claimed="true" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <unmapped members-not-shown="27925" member-listing="0.01">
     <key name=".stringify" share="0.2217" projects="10" everyday-projects="10"/>
     <key name=".id" share="0.1857" projects="10" everyday-projects="10"/>

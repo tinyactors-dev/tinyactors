@@ -8,7 +8,7 @@ static const double ta_most_bytes = 1073741824.0;
 enum { TA_JOIN_BATCH = 64 }; /* Parts a join gathers on the stack before it collapses them. */
 
 /* The Uint8Array a value is, or NULL. */
-static ta_byte_box *ta_byte_record(const ta_tinyscript_executor *state, ta_binary64 value)
+ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
     ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
@@ -18,7 +18,7 @@ static ta_byte_box *ta_byte_record(const ta_tinyscript_executor *state, ta_binar
 /* ValidateTypedArray (23.2.4.4): the receiver as a Uint8Array, or a TypeError. */
 static ta_byte_box *ta_valid_bytes(ta_tinyscript_executor *state, ta_binary64 receiver)
 {
-    ta_byte_box *box = ta_byte_record(state, receiver);
+    ta_byte_box *box = ta_byte_array_at(state, receiver);
     if (!box) ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
     return box;
 }
@@ -123,7 +123,7 @@ static ta_byte_box *ta_new_bytes(ta_tinyscript_executor *state, ta_byte_view vie
 }
 
 /* A new Uint8Array of length zero bytes with the prototype, pushed; its record, or NULL when it failed. */
-static ta_byte_box *ta_new_length(ta_tinyscript_executor *state, double length, ta_binary64 prototype)
+ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype)
 {
     if (!(length >= 0 && length <= 9007199254740991.0)) {
         ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid typed array length");
@@ -139,7 +139,7 @@ static ta_byte_box *ta_new_length(ta_tinyscript_executor *state, double length, 
 /* A new Uint8Array holding a copy of the bytes, pushed. */
 static bool ta_new_copy(ta_tinyscript_executor *state, ta_bytes bytes)
 {
-    ta_byte_box *copy = ta_new_length(state, (double)bytes.length, ta_pack_value(TA_VOID, 0));
+    ta_byte_box *copy = ta_new_byte_array(state, (double)bytes.length, ta_pack_value(TA_VOID, 0));
     if (!copy) return false;
     if (bytes.length) ta_copy((void *)(uintptr_t)copy->bytes.data, bytes.data, bytes.length);
     return true;
@@ -154,7 +154,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
     uint64_t length;
     if (!ta_array_like_length(state, fill->source, &length)) return false;
     if (!fill->target) {
-        fill->target = ta_new_length(state, (double)length, fill->prototype);
+        fill->target = ta_new_byte_array(state, (double)length, fill->prototype);
         if (!fill->target) return false;
     } else if ((double)length + (double)fill->offset > (double)fill->target->bytes.length)
         return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
@@ -187,9 +187,9 @@ static bool ta_other_iterable(ta_tinyscript_executor *state, ta_binary64 object)
 /* The bytes of an object for a new Uint8Array with the prototype, pushed (23.2.5.1.2 to 23.2.5.1.5). */
 static bool ta_bytes_from_object(ta_tinyscript_executor *state, ta_binary64 object, ta_binary64 prototype)
 {
-    const ta_byte_box *source = ta_byte_record(state, object);
+    const ta_byte_box *source = ta_byte_array_at(state, object);
     if (source) {
-        ta_byte_box *made = ta_new_length(state, (double)source->bytes.length, prototype);
+        ta_byte_box *made = ta_new_byte_array(state, (double)source->bytes.length, prototype);
         if (!made) return false;
         if (source->bytes.length) ta_copy((void *)(uintptr_t)made->bytes.data, source->bytes.data, source->bytes.length);
         return true;
@@ -210,7 +210,7 @@ bool ta_typedarray_construct(ta_tinyscript_executor *state, ta_binary64 new_targ
     if (ta_object_type(ta_tag_kind(first.bits))) return ta_bytes_from_object(state, first, prototype);
     double length = 0; /* ToIndex (7.1.22). */
     if (ta_tag_kind(first.bits) != TA_VOID && !ta_integer_of(state, first, &length)) return false;
-    return ta_new_length(state, length, prototype) != NULL;
+    return ta_new_byte_array(state, length, prototype) != NULL;
 }
 
 /* %TypedArray%.from and of (23.2.2.1, 23.2.2.2): this must be Uint8Array, the one constructor. */
@@ -222,7 +222,7 @@ static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedar
         return ta_callable(receiver) ? ta_unsupported(state, "a typed array method's static from a constructor other than Uint8Array")
                                      : ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a constructor");
     if (call->id == TA_NATIVE_STATIC_TYPEDARRAY_OF) {
-        ta_byte_box *made = ta_new_length(state, args.count, ta_pack_value(TA_VOID, 0));
+        ta_byte_box *made = ta_new_byte_array(state, args.count, ta_pack_value(TA_VOID, 0));
         if (!made) return false;
         for (uint32_t index = 0; index < args.count; ++index)
             if (!ta_byte_of(state, args.values[index], (uint8_t *)(uintptr_t)made->bytes.data + index)) return false;
@@ -235,7 +235,7 @@ static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedar
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Uint8Array.from requires an array-like or iterable");
     if (kind == TA_STRING) return ta_unsupported(state, "Uint8Array.from of a string, an iterable");
-    if (!ta_object_type(kind)) return ta_new_length(state, 0, ta_pack_value(TA_VOID, 0)) != NULL; /* No length: empty. */
+    if (!ta_object_type(kind)) return ta_new_byte_array(state, 0, ta_pack_value(TA_VOID, 0)) != NULL; /* No length: empty. */
     return ta_bytes_from_object(state, source, ta_pack_value(TA_VOID, 0));
 }
 
@@ -325,7 +325,7 @@ static bool ta_set_bytes(ta_tinyscript_executor *state, ta_byte_box *target, ta_
     double offset = 0;
     if (args.count > 1 && !ta_integer_of(state, args.values[1], &offset)) return false;
     if (offset < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
-    const ta_byte_box *bytes = ta_byte_record(state, source);
+    const ta_byte_box *bytes = ta_byte_array_at(state, source);
     if (bytes) {
         if ((double)bytes->bytes.length + offset > (double)target->bytes.length)
             return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
@@ -357,7 +357,7 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
     ta_native_arguments args = call->args;
-    ta_byte_box *box = ta_byte_record(state, receiver);
+    ta_byte_box *box = ta_byte_array_at(state, receiver);
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_binary64 first = args.count ? args.values[0] : undefined, second = args.count > 1 ? args.values[1] : undefined;
     ta_binary64 third = args.count > 2 ? args.values[2] : undefined;
@@ -401,12 +401,12 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
                 return ta_push_slot(state, receiver);
             }
             if (!ta_new_copy(state, box->bytes)) return false;
-            ta_sort_bytes((uint8_t *)(uintptr_t)ta_byte_record(state, *ta_peek(state, 0))->bytes.data, length);
+            ta_sort_bytes((uint8_t *)(uintptr_t)ta_byte_array_at(state, *ta_peek(state, 0))->bytes.data, length);
             return true;
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_TOREVERSED:
             if (!ta_new_copy(state, box->bytes)) return false;
-            ta_reverse_bytes((uint8_t *)(uintptr_t)ta_byte_record(state, *ta_peek(state, 0))->bytes.data, length);
+            ta_reverse_bytes((uint8_t *)(uintptr_t)ta_byte_array_at(state, *ta_peek(state, 0))->bytes.data, length);
             return true;
         case TA_NATIVE_PROTO_TYPEDARRAY_WITH: {
             double relative;
@@ -415,7 +415,7 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             double index = relative >= 0 ? relative : (double)length + relative;
             if (!(index >= 0 && index < (double)length)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid typed array index");
             if (!ta_new_copy(state, box->bytes)) return false;
-            ((uint8_t *)(uintptr_t)ta_byte_record(state, *ta_peek(state, 0))->bytes.data)[(size_t)index] = byte;
+            ((uint8_t *)(uintptr_t)ta_byte_array_at(state, *ta_peek(state, 0))->bytes.data)[(size_t)index] = byte;
             return true;
         }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

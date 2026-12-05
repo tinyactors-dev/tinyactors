@@ -412,6 +412,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION) { /* Over Error.prototype (ta_exception_prototype). */
             if (!ta_exception_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
+            if (!ta_encoding_prototype(state, native)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
             prototype = ta_record_ref(ta_object_prototype(state));
@@ -662,6 +665,8 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_UINT8ARRAY) return ta_typedarray_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
+    if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
+        return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_REGEXP)
         return ta_regexp_construct(state, &(ta_regexp_construction){new_target, first,
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});

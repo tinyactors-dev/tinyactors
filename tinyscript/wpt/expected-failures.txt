@@ -1,2 +1,40 @@
 # The entries of the Web Platform Tests suites (wpt/run.sh) that fail, as suite/index. The list only
 # shrinks: an entry leaves it with the change that makes it pass.
+# labels/1 to 35 and 39: the encodings TextDecoder refuses as unsupported (it decodes UTF-8, UTF-16LE
+# and UTF-16BE only).
+labels/1
+labels/2
+labels/3
+labels/4
+labels/5
+labels/6
+labels/7
+labels/8
+labels/9
+labels/10
+labels/11
+labels/12
+labels/13
+labels/14
+labels/15
+labels/16
+labels/17
+labels/18
+labels/19
+labels/20
+labels/21
+labels/22
+labels/23
+labels/24
+labels/25
+labels/26
+labels/27
+labels/28
+labels/29
+labels/30
+labels/31
+labels/32
+labels/33
+labels/34
+labels/35
+labels/39
