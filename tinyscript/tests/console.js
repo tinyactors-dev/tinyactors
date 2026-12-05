@@ -1,5 +1,5 @@
 // console.log, warn and error with any number of arguments (WHATWG Console, Logger and Formatter):
-// one console.write message each; cli.sh compares the output.
+// one console.write message each; tests/cases/ compares the output.
 export function main() {
   console.log(1, "a", 2n, true, null, undefined);
   console.log("%s is %d years, %f%%, %i", "Ann", "42.9px", "3.5", 7.9, "extra", 8);

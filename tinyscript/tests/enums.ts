@@ -1,7 +1,7 @@
 // TypeScript enums as tsc emits them: numeric members counting on from the previous one, string
 // members, the reverse map for numeric members only, merged declarations, initializers naming
 // earlier members and other enums, enums in functions and blocks, a const enum, whose member reads
-// are its constants, and a declare enum, a value from elsewhere (here none: a ReferenceError). tests/cli.sh compares the output with tsc's under Node.
+// are its constants, and a declare enum, a value from elsewhere (here none: a ReferenceError). tests/cases/ compares the output with tsc's under Node.
 enum OrderState { Draft, Paid = 5, Shipped, Label = "x", Doubled = Paid * 2, Reset = 3 }
 enum OrderState { Archived = 10, Purged }
 enum Permission { None = 0, Read = 1 << 0, Write = 1 << 1, All = Read | Write, Negative = -1, Inverted = ~Read,

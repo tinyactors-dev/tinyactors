@@ -1,6 +1,6 @@
 // Member reads of an enum whose object never escapes or changes fold to their constants; a read
 // before the declaration has run still throws the TypeError tsc's emit throws, and an enum written
-// through any, or passed away, keeps its run-time reads. tests/cli.sh compares the output with
+// through any, or passed away, keeps its run-time reads. tests/cases/ compares the output with
 // tsc's under Node (tests/enum-folding.expected).
 function early() { try { return Status.Paid; } catch (error) { return (error as Error).name; } }
 const before = early();

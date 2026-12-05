@@ -1,4 +1,4 @@
-// Promises and their jobs (tests/cli.sh compares the lines): the jobs run after main returns, in
+// Promises and their jobs (tests/cases/ compares the lines): the jobs run after main returns, in
 // the order they were queued, so each line says when it ran.
 
 class Order {

@@ -1,6 +1,6 @@
 // Enum members whose initializers run when the declaration does, as tsc's emit runs them: a call,
 // a member named alone or through the enum, a name an arrow inside an initializer declares, a
-// string from a method, and a counter the initializers change in order. tests/cli.sh compares the
+// string from a method, and a counter the initializers change in order. tests/cases/ compares the
 // output with tsc's under Node (tests/enum-initializers.expected).
 const base = 10;
 function fee(n: number) { return n * 2; }

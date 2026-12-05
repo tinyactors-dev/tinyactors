@@ -1,6 +1,6 @@
 // Ticket checks whose matches outlast a run's fuel (tests/embedding.c, paused_matches): each match
 // pauses in its engine run and goes on in a later run, after its session was parked while another
-// session ran, and after a collection. main runs them all with fuel to spare (tests/cli.sh).
+// session ran, and after a collection. main runs them all with fuel to spare (tests/cases/).
 
 // A naive check of a ticket's subject: it backtracks through every way to split the letters before
 // it fails at the "!".

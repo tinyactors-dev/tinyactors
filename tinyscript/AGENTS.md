@@ -124,6 +124,22 @@ these are the rules an agent follows (d-private-workspaces).
 - Generated files (`build/*.inc`, the parsers) come from the
   specification and the grammars; edit their sources, not them.
 
+## Command-line tests
+
+- **A test of the `tinyscript` tool is a case in `tests/cases/`**, an XML
+  file per area validated by `spec/cases.xsd` (d-cli-cases): the case's
+  files (a generated program is a `<repeat>`, not a shell loop), its
+  commands, and what each must give (exit status, stdout, a part of
+  stderr, disassembly lines and calls, two images' relation). Add a case
+  to the file of its area, with an id and a description; no test is
+  written in shell. A check the schema cannot express extends the schema
+  with a new kind of expectation, general enough for other cases.
+- `mise run cases` runs them all in parallel (`make test` does too),
+  `--case ID` one, `--file F` one file; each failure is reported by id,
+  with what was expected and what came. A case that fails on main is
+  kept, marked `fails="..."` with the failure it shows; the runner
+  reports it by name, and fails the run once it passes, so the mark goes.
+
 ## C rules
 
 - **At most three parameters** per function, public or static; group the

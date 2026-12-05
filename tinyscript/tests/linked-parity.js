@@ -7,7 +7,7 @@ return x;
 // compiled ahead of time (d-transparent-compiler). Each pair below is a function expression whose
 // text is CreateDynamicFunction's (20.2.1.1.1: "function anonymous(" parameters "\n) {\n" body
 // "\n}") and compile() of its parameters and body. main returns 0, else logs each difference and
-// returns their count. tests/cli.sh runs it as a release image and as a debug one (which keeps the
+// returns their count. tests/cases/ runs it as a release image and as a debug one (which keeps the
 // source text toString prints), and compares the positions of what anonymous above and its compiled
 // twin throw (tests/linked-parity-throw.js).
 import { compile } from "tinyscript:compiler";
