@@ -656,27 +656,27 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
     }
     /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time, for
      * the definitions and then for the generic entries of nested functions. */
-    ta_tree_source held = {0};
-    const ta_tree_unit unit = {&compilation, compiler, &held};
+    ta_tree_trees trees = {0};
+    const ta_tree_unit unit = {&compilation, compiler, &trees};
     bool lowered = ta_inventory_closures(&compilation, program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
     ta_library_causes causes = {asked, UINT32_MAX};
     if (!lowered) {
-        ta_tree_release(&held);
+        ta_tree_release(&trees);
         return ta_library_refusal(&compilation, program, &causes);
     }
     if ((program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) ||
         !ta_reserve_sources(&compilation, program, compilation.source_count + 1)) {
-        ta_tree_release(&held);
+        ta_tree_release(&trees);
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     }
     causes.visitor_source = compilation.source_count;
     if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
-        ta_tree_release(&held);
+        ta_tree_release(&trees);
         return ta_library_refusal(&compilation, program, &causes);
     }
-    ta_tree_release(&held);
+    ta_tree_release(&trees);
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {

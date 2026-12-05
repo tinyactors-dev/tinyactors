@@ -1,7 +1,10 @@
 # The guest library lowered ahead of time (p2-library-ahead): design note
 
-Status: step 0 (measurement) done; the linker is not written. From the orders.js audit
-(docs/audits/orders-a5e9ad93.xml, S3 and f-library-source).
+Status: step 1 (each source parsed once for lowering) landed; orders.js compiles in 221.7 M, from
+318.3 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
+yet. What remains is the scan's parse and the parser's cost per byte (step 2), and the guest library
+left after p2-native-builtins (step 3). From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
+S3 and f-library-source).
 
 ## Whom it serves, who pays
 
@@ -50,6 +53,27 @@ The lowering rows include the parses they cause. What the numbers say:
    in 1.19 M (`ta_compile_linked`), because a small body reaches no library. The audit's 20 M was
    measured on bodies that reach library code: the compile of the library image itself, which links
    the visitors. Prebuilding the visitors serves that case.
+
+## Step 1: a tree cache (measured 2026-12-05)
+
+Lowering keeps up to eight parsed trees, by source, and evicts the least recently used one. The
+cache is not a limit: a ninth source evicts a tree, which is parsed again if lowering returns to
+it. When the parser's pool runs out, every kept tree is released, the scanner is reset and the
+source is parsed again. The trees are released before a visitor's scan, which may reset the
+parser.
+
+| | before | after |
+|---|---|---|
+| orders.js's compile | 318.3 M | 221.7 M |
+| parses in `ta_tree_hold` | 11 (143.6 M) | 5 (52.1 M) |
+| `ta_scan` | 102.6 M | 99.6 M |
+| `new Function("a", "b", "return a * b + 1;")` | 1.19 M | 1.19 M |
+
+orders.js's image is byte-identical to origin's. The new Function parses one source once, so the
+cache does not change it: its cost is the inventory (0.76 M, most of it `ta_scan`) and lowering
+(0.60 M, of which 0.35 M is the lowering parse). Keeping the scan's tree for lowering would remove
+that second parse, but the scan may reset the parser's pool, so its trees cannot be kept as they are
+(unverified how much a pool that survives the scan would cost).
 
 ## Form: emitted functions with relocations
 
@@ -154,7 +178,7 @@ Not refuted:
 ## Order of work
 
 1. Lower functions grouped by source, or keep the scan's trees, so no source is parsed twice for
-   lowering: most of 143.6 M, no output change. Measured, then landed.
+   lowering: most of 143.6 M, no output change. Done: a tree cache, 318.3 M to 221.7 M.
 2. Wait for S1 (the promise drivers in C).
 3. Prebuild what remains: the visitors and the wide lowered bodies, in two forms, with the
    relocations above.

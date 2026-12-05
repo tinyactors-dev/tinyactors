@@ -670,7 +670,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
     uint32_t source = reader->source_index;
     if (facts->tree_facts == NULL || !ta_tree_hold(unit, source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
-    ta_tree_source *held = unit->held;
+    ta_tree_source *held = ta_tree_held(unit);
     ta_tree_unlowered error = {reader, &held->syntax, NULL};
     tinyparse_tree_cursor_storage program;
     tinyparse_tree_cursor_init(&program, held->syntax.tree);

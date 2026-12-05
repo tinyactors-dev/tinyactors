@@ -745,24 +745,49 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
     return !lowering->ir.failed;
 }
 
-void ta_tree_release(ta_tree_source *held)
+static void ta_tree_free(ta_tree_source *tree)
 {
-    if (held->parser) tinyparse_parser_free(held->parser);
-    held->parser = NULL;
+    if (tree->parser) tinyparse_parser_free(tree->parser);
+    tree->parser = NULL;
+}
+
+void ta_tree_release(ta_tree_trees *trees)
+{
+    for (uint32_t i = 0; i < TA_TREE_KEPT; ++i) ta_tree_free(&trees->kept[i]);
+    trees->current = NULL;
+}
+
+ta_tree_source *ta_tree_held(const ta_tree_unit *unit)
+{
+    return unit->trees->current;
 }
 
 /* The held tree of the function's source, parsed again when another source's is held. */
 bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
 {
-    ta_tree_source *held = unit->held;
-    if (held->parser != NULL && held->source == source) return true;
-    ta_tree_release(held);
+    ta_tree_trees *trees = unit->trees;
+    uint32_t slot = 0;
+    for (uint32_t i = 0; i < TA_TREE_KEPT; ++i) {
+        if (trees->kept[i].parser != NULL && trees->kept[i].source == source) {
+            trees->used[i] = ++trees->clock;
+            trees->current = &trees->kept[i];
+            return true;
+        }
+        /* An empty slot, else the least recently used. */
+        if (trees->kept[slot].parser != NULL && (trees->kept[i].parser == NULL || trees->used[i] < trees->used[slot])) slot = i;
+    }
+    ta_tree_source *held = &trees->kept[slot];
+    ta_tree_free(held);
+    trees->current = NULL;
     ta_tree_parsed parsed = {0};
     tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
-    /* The pool reuses its freed chunks without merging them: lowering parses sources again and again,
-     * so a parse that once fit can run out. No parser is alive here: the engine starts over. */
-    if (parser == NULL && parsed.status == TA_TINYSCRIPT_LIMIT && ta_scanner_reset(unit->scanner))
-        parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
+    /* The pool reuses its freed chunks without merging them, and kept trees hold some of it, so a parse
+     * that once fit can run out: every kept tree is freed, and with no parser alive the engine starts
+     * over. */
+    if (parser == NULL && parsed.status == TA_TINYSCRIPT_LIMIT) {
+        ta_tree_release(trees);
+        if (ta_scanner_reset(unit->scanner)) parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
+    }
     if (parser == NULL) {
         /* It parsed once, in the scan: what fails now is a limit, which the diagnostic names. */
         parsed.diagnostic.source = source;
@@ -770,6 +795,8 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
         return false;
     }
     *held = (ta_tree_source){parser, {tinyparse_parser_tree(parser), parsed.grammar}, source};
+    trees->used[slot] = ++trees->clock;
+    trees->current = held;
     return true;
 }
 
@@ -1110,7 +1137,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_source_facts *facts = reader->source;
     if (facts->tree_facts == NULL || !ta_tree_hold(unit, source->source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
-    ta_tree_source *held = unit->held;
+    ta_tree_source *held = ta_tree_held(unit);
     ta_tree_unlowered error = {reader, &held->syntax, NULL};
     tinyparse_tree_cursor_storage declaration;
     uint8_t member = ta_tree_class_member(&(ta_tree_class_unit){&held->syntax, reader, lexical}, &declaration);

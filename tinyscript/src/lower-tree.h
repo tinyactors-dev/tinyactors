@@ -613,17 +613,29 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
 /* Compiles the function from its tree: true when its code is written. On false the compilation has
  * failed: "not lowered yet: <construct>" at the construct, or the status a step set. held keeps the
  * source's tree. */
+/* The trees kept parsed while functions lower, so lowering that moves between sources (a program's
+ * functions, their generic entries, the library's) parses each source once: a cache, not a limit. Past
+ * TA_TREE_KEPT sources the least recently used tree is parsed again; a parse that runs out of parser
+ * workspace frees every kept tree and parses again. current is the tree the last ta_tree_hold gave. */
+enum { TA_TREE_KEPT = 8 };
+typedef struct ta_tree_trees {
+    ta_tree_source kept[TA_TREE_KEPT];
+    uint32_t used[TA_TREE_KEPT], clock;
+    ta_tree_source *current;
+} ta_tree_trees;
+
 typedef struct ta_tree_unit {
     ta_compilation *compilation;
     ta_tinyscript_compiler *scanner;
-    ta_tree_source *held;
+    ta_tree_trees *trees;
 } ta_tree_unit;
 bool ta_tree_function(const ta_tree_unit *unit, ta_place *place, ta_body *body);
-/* Frees the held tree. */
-void ta_tree_release(ta_tree_source *held);
-/* The source's tree held in unit->held, parsed again when another source's is held; false when the
+/* Frees every kept tree. */
+void ta_tree_release(ta_tree_trees *trees);
+/* The source's tree, kept or parsed now, as the unit's current tree (ta_tree_held); false when the
  * parser refuses it. */
 bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source);
+ta_tree_source *ta_tree_held(const ta_tree_unit *unit);
 
 /* The compile error for code not lowered: "not lowered yet: " and what, or the node's kind, at the
  * node. */
