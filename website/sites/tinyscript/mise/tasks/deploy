@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+#MISE description="Build the site and deploy it to Cloudflare Workers at https://tinyscript.tinyactors.dev (wrangler.jsonc)"
+#MISE depends=["build"]
+#USAGE flag "--dry-run" help="Build and check the upload with wrangler, but deploy nothing"
+# vim:ft=ruby
+
+# The build is the Worker's static assets: no code runs in front of them
+# (wrangler.jsonc). Wrangler reads its credentials from
+# CLOUDFLARE_API_TOKEN, which fnox reads from 1Password (the root
+# fnox.toml), or from `wrangler login` where fnox is not installed.
+
+require_relative '../site'
+
+site = Tinyscript.site
+dry = ENV['usage_dry_run'] == 'true'
+secrets = system('sh', '-c', 'command -v fnox', out: File::NULL) ? %w[fnox exec --] : []
+site.run(*secrets, 'npx', '--yes', Kit::WRANGLER, 'deploy', *(dry ? %w[--dry-run] : []))
+puts "tinyscript: deployed to #{site.origin}" unless dry

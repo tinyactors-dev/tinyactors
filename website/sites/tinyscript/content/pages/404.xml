@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="not-found" path="/404">
+  <title>Not found</title>
+  <description>No page has this address.</description>
+
+  <hero>
+    <headline>Not found</headline>
+    <lede>No page has this address.</lede>
+    <actions>
+      <action to="home">Go home</action>
+      <action to="reference">Open the reference</action>
+    </actions>
+  </hero>
+</page>

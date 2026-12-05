@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="news" path="/news/">
+  <title>tinyscript news</title>
+  <description>Releases of tinyscript and posts from its maintainers on what they built, tried and measured, newest first.</description>
+  <purpose kind="reference" for="embedder script-author"/>
+
+  <reference>
+    <headline>News</headline>
+    <p>Releases of tinyscript and the maintainers' posts, newest first. The <link href="https://tinyscript.tinyactors.dev/news/feed.xml">Atom feed</link> has every entry.</p>
+    <news>
+      <post>Post</post>
+      <release>Release</release>
+    </news>
+  </reference>
+</page>

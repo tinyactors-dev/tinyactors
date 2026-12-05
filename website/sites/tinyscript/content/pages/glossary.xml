@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="glossary" path="/glossary/">
+  <title>Glossary</title>
+  <description>The words tinyscript's documentation uses for its compiler, its images and its interpreter, each with what it means.</description>
+  <purpose kind="reference" for="embedder script-author" answers="script-author.words"/>
+
+  <reference>
+    <headline>Glossary</headline>
+    <p>The words tinyscript uses for its compiler, its images and its interpreter. <link href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">How the compiler works</link> uses each in context.</p>
+    <glossary>
+      <term id="boxing"><name>boxing</name><text>Converting a value from its native representation, such as a number, to a dynamic word. Unboxing is the reverse.</text></term>
+      <term id="case"><name>case</name><text>A grammar symbol and the steps that lower its node. The cases are also the coverage check, so the compiler accepts exactly what it has a case for.</text></term>
+      <term id="cell"><name>cell</name><text>A heap object holding a variable that a closure captures, so the closure and its defining scope see the same value.</text></term>
+      <term id="driver"><name>driver</name><text>A function the compiler adds to an image that needs it, implementing a protocol that calls back into the program, such as running promise jobs.</text></term>
+      <term id="dynamic-word"><name>dynamic word</name><text>A tagged 64-bit value for a binding whose type the compiler cannot prove, such as TypeScript's <code>any</code>. Numbers keep their binary64 bits; other kinds are encoded in NaN space.</text></term>
+      <term id="effect"><name>effect</name><text>A request a program makes of its host, such as a clock read or a message sent. The interpreter parks the call until the host replies.</text></term>
+      <term id="fragment"><name>fragment</name><text>A short, fixed instruction sequence declared once and generated into the compiler.</text></term>
+      <term id="fuel"><name>fuel</name><text>What the interpreter counts as it runs code, so an application can bound how long a call may run.</text></term>
+      <term id="image"><name>image</name><text>A compiled program: a standard WebAssembly module with tinyscript's custom sections. Standard WebAssembly tools can inspect it.</text></term>
+      <term id="intrinsic"><name>intrinsic</name><text>A function of the tinyscript library that compiled code imports and calls, such as reading a property. An image imports each intrinsic on its first use.</text></term>
+      <term id="linked-image"><name>linked image</name><text>The image of code compiled at run time through <code>new Function</code>. It is prepared beside the program that made it and cached by its text.</text></term>
+      <term id="lowering"><name>lowering</name><text>Turning a function's syntax tree into the intermediate representation the compiler writes WebAssembly from.</text></term>
+      <term id="preparation"><name>preparation</name><text>The step that runs once per image before any call: it validates the module, decodes its instructions and builds register blocks. Every session running the program can share the prepared image.</text></term>
+      <term id="realm"><name>realm</name><text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text></term>
+      <term id="register-block"><name>register block</name><text>A stretch of numeric code that preparation turns into a form the interpreter runs faster than the stack machine the image describes.</text></term>
+      <term id="representation"><name>representation</name><text>How a value is stored: number, boolean, handle, dynamic or void. The compiler infers it across function calls.</text></term>
+      <term id="session-variable"><name>session variable</name><text>A name the host keeps in each session, such as a data element of an SCXML chart, with a slot and a read-only flag.</text></term>
+      <term id="shape"><name>shape</name><text>The order of an object's fields as the compiler predicts it, from TypeScript types or the host's hints. The run time checks each prediction and falls back to ordinary lookup on a miss.</text></term>
+      <term id="site"><name>site</name><text>The source position a call or a throw reports in an error message.</text></term>
+      <term id="summary"><name>summary</name><text>What a function's callers need from it: the representations of its parameters and its result. The compiler compiles callees first, against their summaries.</text></term>
+      <term id="widening"><name>widening</name><text>Giving a binding the dynamic representation and lowering its function again.</text></term>
+      <term id="workspace"><name>workspace</name><text>The one block of memory the compiler works in, which the application supplies and gets back when compilation returns.</text></term>
+    </glossary>
+  </reference>
+</page>

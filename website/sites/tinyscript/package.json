@@ -1,0 +1,10 @@
+{
+  "name": "tinyscript-website",
+  "private": true,
+  "type": "module",
+  "description": "What the site's pages load in the browser, vendored by the build into build/site/vendor/ (site.xml, <vendor>): highlight.js (its browser ES modules) for code, and Lucide's icons, which the stylesheet inlines",
+  "dependencies": {
+    "@highlightjs/cdn-assets": "11.12.0",
+    "lucide-static": "0.460.0"
+  }
+}

@@ -1,0 +1,12 @@
+# tinyscript's website, https://tinyscript.tinyactors.dev, on the site kit
+# (website/kit/): content in XML (content/), its schema (schema/site.xsd,
+# over the kit's), the stylesheet that adds the reference generated from
+# tinyscript's specification (render/site.xsl) and the site's own styles
+# (style/site.css). Tasks are Ruby file tasks in mise/tasks/.
+
+[tools]
+# sxml validates the sources against their schemas and runs the XSLT 4.0
+# stylesheet that writes the pages: its newest release, as everywhere.
+"github:tinyactors-dev/sxml" = "0.5.0"
+# Node.js runs the local server and wrangler, which deploys.
+node = "22"

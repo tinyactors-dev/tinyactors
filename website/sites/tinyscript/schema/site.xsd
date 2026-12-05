@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  tinyscript.tinyactors.dev's content model: the site kit's
+  (website/kit/schema/site.xsd, which documents every element), with what
+  only this site's site.xml says, at its end: the tinyscript specification
+  the reference is made from, and the analytics beacon.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/site"
+           targetNamespace="https://www.tinyactors.dev/ns/site"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:override schemaLocation="../../../kit/schema/site.xsd">
+    <xs:group name="site-extension">
+      <xs:choice>
+        <xs:element name="spec">
+          <xs:annotation><xs:documentation>
+            tinyscript's specification, which the reference is generated
+            from (render/site.xsl): `src` and `schema` are its files in
+            `repository` at `commit` (the branch tinyscript is developed
+            on, `branch`), read from git at that commit, so the reference
+            and every link into the source name one version. Move `commit`
+            to publish a newer one.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="repository" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:anyURI"><xs:pattern value="https://github\.com/[a-z0-9-]+/[a-z0-9-]+"/></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="branch" type="xs:NCName" use="required"/>
+            <xs:attribute name="commit" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{40}"/></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="src" type="path" use="required"/>
+            <xs:attribute name="schema" type="path" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="analytics">
+          <xs:annotation><xs:documentation>
+            Cloudflare Web Analytics: every page loads its beacon with this
+            site's `token`, which counts visits without cookies.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="token" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{32}"/></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:choice>
+    </xs:group>
+  </xs:override>
+
+</xs:schema>

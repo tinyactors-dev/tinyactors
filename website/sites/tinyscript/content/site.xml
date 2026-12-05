@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+  <name>tinyscript</name>
+  <tagline>JavaScript and TypeScript compiled to standard WebAssembly, run inside your application with bounded time, memory and effects.</tagline>
+
+  <!-- Who reads the site. Pages name them in their purpose, sections the
+       needs they answer. -->
+  <audiences>
+    <audience id="embedder">
+      <name>Embedder</name>
+      <description>An engineer who runs other people's code inside an application (statechart expressions, rules, plugins, request handlers) and is choosing the engine for it, in C or through WebAssembly.</description>
+      <knows>QuickJS and QuickJS-ng; WebAssembly runtimes such as wasmtime; Lua; V8 isolates and what one costs in memory.</knows>
+      <want id="instructions">What a call costs against QuickJS, with the benchmark behind the number</want>
+      <want id="bounds">Bounds on each call: how long it may run and how much memory it may take</want>
+      <want id="no-io">No ambient I/O: every clock read, message and file goes through the host</want>
+      <want id="standard">Standard WebAssembly out, which standard tools inspect</want>
+      <want id="design">How the compiler and the interpreter work, before depending on them</want>
+      <task id="evaluate">Evaluate it against QuickJS</task>
+      <task id="embed">Embed it in a C or WebAssembly host</task>
+      <objection id="subset">Which parts of JavaScript are missing?</objection>
+      <objection id="maturity">Is it ready to replace QuickJS?</objection>
+    </audience>
+    <audience id="script-author">
+      <name>Script author</name>
+      <description>A developer or a coding agent writing the JavaScript or TypeScript an application runs inside tinyscript: a chart's expressions, a tool, a small program.</description>
+      <knows>JavaScript and TypeScript, MDN and Node.js. Little about WebAssembly.</knows>
+      <want id="coverage">Which language features work, by their MDN names, and how far</want>
+      <want id="typescript">TypeScript without a separate build step</want>
+      <want id="errors">A clear error for a construct that is not supported, instead of a guess</want>
+      <want id="words">What the words in the documentation mean</want>
+      <task id="look-up">Look up whether a feature works</task>
+      <task id="run">Compile and run a script</task>
+      <objection id="rewrite">Do I have to rewrite my code for it?</objection>
+    </audience>
+  </audiences>
+
+  <!-- One voice per kind of page, as on tinyactors.dev: the reference
+       voice's rules hold in every other. -->
+  <voices>
+    <voice id="reference" kinds="reference">
+      <name>Reference</name>
+      <description>The developer voice at its plainest, and the rules every other voice keeps: facts a reader looks up, said once, with the product as the subject.</description>
+      <rule id="headings">Headlines, headings and claims' statements are 1 to 8 words, sentence case, with no period at the end; a question keeps its question mark.</rule>
+      <rule id="findings">A headline states a benefit, a heading its finding, and a sentence before a block what the block shows.</rule>
+      <rule id="lede">A lede states the page's strongest facts, never a list of what is coming.</rule>
+      <rule id="rhythm">Sentences are at most 30 words and vary in length: most under 20, about a third under 8, so a short sentence lands each point.</rule>
+      <rule id="paragraphs">A paragraph is one to three sentences; reference prose is one or two before each table, list or block, saying what it holds.</rule>
+      <rule id="cause">Join a cause to its effect in one sentence with "so", "because" or "which is why", rather than two sentences side by side.</rule>
+      <rule id="numbers">A number says what was measured, on what and with what, and which way the setup leans; a measured number replaces any adjective.</rule>
+      <rule id="plain">No adjective that does not measure something, no hype words, no emoji. Never write "formal verification".</rule>
+      <rule id="negatives">A negative names the reader's current tool or belief ("no second evaluator", "no ambient clock"); never deny what nobody assumed.</rule>
+      <rule id="address">The reader is "you". No "we" and no contractions in reference.</rule>
+      <rule id="questions">No rhetorical questions. A question only quotes the reader: an objection, or a heading of frequently asked questions.</rule>
+      <rule id="actions">Actions are a verb and an object, 2 to 4 words.</rule>
+      <rule id="terms">Name JavaScript, TypeScript and WebAssembly terms exactly (module, realm, image, import, export), and the glossary's words as it defines them. The product name is lowercase: tinyscript.</rule>
+      <rule id="status">Say how far a feature works, as the reference's status does: implemented, partial, planned or excluded. Never call a partial feature supported.</rule>
+      <rule id="commas">No serial comma: "numbers, strings and objects".</rule>
+      <rule id="examples">Examples are things people build: an order, a payment, a retry policy, a chat session; never a door, a light switch or a traffic light.</rule>
+      <rule id="facts">Never add a claim, number, name or capability that the page or its sources do not state.</rule>
+      <rule id="audience">Never name the reader's role ("as an embedder"); write for them by choosing what to explain.</rule>
+      <rule id="site">Never explain how the site is made (that a page is generated or checked); say what the thing does for the reader.</rule>
+    </voice>
+    <voice id="pitch" kinds="pitch" extends="reference">
+      <name>Pitch</name>
+      <description>A peer with an opinion about running other people's code, showing a reader who is choosing an engine what tinyscript does about it, with proof under every claim.</description>
+      <rule id="address">The reader is "you"; contractions are fine. No "we": the product is the subject.</rule>
+      <rule id="problem">Open with a problem the reader has had, in their code or their words, before the answer: the cost or the risk first, then what tinyscript does.</rule>
+      <rule id="proof">Each section is a few sentences and then the proof: a measurement, a table or a claim with its source.</rule>
+      <rule id="honest">Say where tinyscript loses or is not done yet, beside where it wins: a benchmark it lost, a feature still planned.</rule>
+      <rule id="analogy">At most one concrete analogy per page, to something the reader runs; no decorative metaphors.</rule>
+    </voice>
+    <voice id="how-to" kinds="how-to" extends="reference">
+      <name>How-to</name>
+      <description>A colleague's runbook: the situation the reader is in, the steps that get them out, and what each line of code does.</description>
+      <rule id="address">The reader is "you"; contractions are fine. No "we".</rule>
+      <rule id="problem">Each section opens with the situation it solves, in the reader's terms, before the mechanism.</rule>
+      <rule id="lines">Under a block of code, one line for each part that matters, joining it to its effect.</rule>
+      <rule id="example">Carry one example, one retry policy or one order, through every section of a guide.</rule>
+    </voice>
+    <voice id="tutorial" kinds="tutorial" extends="reference">
+      <name>Tutorial</name>
+      <description>Someone at the learner's side: each step says what to do, what they will see and why it matters for what they are building.</description>
+      <rule id="address">The reader is "you"; contractions are fine. No "we".</rule>
+      <rule id="step">A step opens with the problem the previous step left, says what you do, then shows the command or code and its output.</rule>
+      <rule id="output">After the output, one sentence names what to look for in it; no fact the step's own output does not show.</rule>
+      <rule id="example">One thing is built across all the steps, and each step adds one idea to it.</rule>
+    </voice>
+    <voice id="explanation" kinds="explanation" extends="reference">
+      <name>Explanation</name>
+      <description>A chapter of a book that argues: a reader follows it from start to end to understand the compiler and the interpreter, and their costs, before depending on them.</description>
+      <rule id="address">The reader is "you"; "we" is the maintainers, for what they decided, measured or got wrong. Contractions are fine.</rule>
+      <rule id="lede">The lede sets the context a newcomer lacks: what the thing is, what problem the page explains, and what the reader can judge after it.</rule>
+      <rule id="paragraphs">The prose is passages of up to five sentences, each at most 32 words, varying in length.</rule>
+      <rule id="proof">Each section opens with a problem, the concrete situation it solves with its stakes, never a question; passages build the idea, then a figure, a table or a claim with its source proves it.</rule>
+      <rule id="limits">Say what the design does not fix and what it costs.</rule>
+      <rule id="order">Terms are introduced before they are used, and each section ends where the next one's question starts.</rule>
+    </voice>
+    <voice id="news" kinds="news">
+      <name>News</name>
+      <description>A post the maintainers write by hand: what changed or what they learned, why it matters to the reader, and where to check it. People write it, so this voice sets no length for a heading, a paragraph or a sentence.</description>
+      <rule id="changed">Say early what changed, shipped or was learned, concretely: the release, the feature, the measurement or the decision, with its version or date.</rule>
+      <rule id="matters">Say why it matters to the reader: what they can do now that they could not, what it costs them, what to change when they upgrade.</rule>
+      <rule id="sources">Every number, claim and comparison links its source, something a reader can open: a commit, a release, a measurement; a claim block has its source.</rule>
+      <rule id="facts">Never state a claim, number or capability the sources do not; say what is not done yet, and what the change does not fix.</rule>
+      <rule id="length">No counts of words or sentences: a heading, a paragraph or a sentence is as long as its writer needs.</rule>
+      <rule id="address">The writers say "I" or "we", as it happened; the reader is "you".</rule>
+      <rule id="terms">The product name is lowercase: tinyscript. Never write "formal verification".</rule>
+      <rule id="examples">Examples are things people build: an order, a payment, a retry policy, a chat session; never a door, a light switch or a traffic light.</rule>
+    </voice>
+  </voices>
+
+  <nav>
+    <link to="architecture">Architecture</link>
+    <link to="reference">Reference</link>
+    <link to="glossary">Glossary</link>
+    <link to="news">News</link>
+  </nav>
+
+  <pages>
+    <page src="pages/home.xml"/>
+    <page src="pages/architecture.xml"/>
+    <page src="pages/glossary.xml"/>
+    <page src="pages/news.xml"/>
+    <page src="pages/404.xml"/>
+    <posts src="news/"/>
+  </pages>
+
+  <footer>
+    <note>tinyscript is part of <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed and maintained by <link href="https://x.com/_dhamidi">_dhamidi</link> at <link href="https://ampcode.com">Amp</link>.</note>
+    <links>
+      <link href="https://github.com/tinyactors-dev/tinyactors/tree/tinyscript/tinyscript">Source</link>
+      <link href="https://tinyactors.dev">tinyactors</link>
+    </links>
+  </footer>
+
+  <!-- How the kit builds the site (website/kit/schema/site.xsd, <build>). -->
+  <build>
+    <!-- The design system's brand files. -->
+    <brand>
+      <file name="favicon.svg" src="assets/brand/favicon/favicon.svg"/>
+      <file name="favicon.ico" src="assets/brand/favicon/favicon.ico"/>
+      <file name="apple-touch-icon.png" src="assets/brand/favicon/apple-touch-icon.png"/>
+      <file name="logo-mark.svg" src="assets/logo-mark.svg"/>
+      <file name="logo-mark-dark.svg" src="assets/brand/svg/tinyactors-symbol-parchment.svg"/>
+    </brand>
+    <vendor>
+      <package id="highlight.js" name="@highlightjs/cdn-assets" files="LICENSE es/core.min.js es/languages/{xml,javascript,typescript,python,c,bash,yaml,ini,json,markdown}.min.js"/>
+      <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
+      <package id="lucide" name="lucide-static" files="LICENSE"/>
+    </vendor>
+    <copywriter/>
+  </build>
+
+  <!-- The specification the reference is made from, on the branch
+       tinyscript is developed on. -->
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="tinyscript"
+        commit="cf16b49be65fe039b38c80ac5631b90cb48bd166"
+        src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+</site>

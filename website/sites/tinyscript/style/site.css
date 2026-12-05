@@ -1,0 +1,5 @@
+/* tinyscript.tinyactors.dev's own styles, after the kit's (website/kit/style/). */
+
+/* The reference's area tables (four columns): a feature's notes are sentences, so its column
+   wraps in body text; the kit's cells are measurements, set in one line. */
+.reference .table td:nth-child(3):nth-last-child(2) { white-space: normal; font-family: var(--font-sans); font-size: var(--fs-14); min-width: 36ch; line-height: 1.5; }

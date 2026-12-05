@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+  <title>tinyscript · JavaScript compiled to WebAssembly</title>
+  <description>tinyscript compiles JavaScript and TypeScript to standard WebAssembly and runs it inside your application, with fuel, a caller-owned workspace and no ambient I/O.</description>
+  <purpose kind="pitch" for="embedder script-author"/>
+
+  <hero>
+    <headline>JavaScript that asks your application before it acts</headline>
+    <lede>tinyscript compiles JavaScript and TypeScript to a standard WebAssembly module and runs it with a small interpreter inside your application. Every clock read and message goes through your code.</lede>
+    <stats>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
+    </stats>
+    <actions>
+      <action to="reference">Read the reference</action>
+      <action to="architecture">See how it works</action>
+    </actions>
+  </hero>
+
+  <section id="effects" answers="embedder.no-io">
+    <heading>No clock, file or socket of its own</heading>
+    <p>A script that reads the clock or opens a socket inside your engine is a script you can't replay or bound. tinyscript's core has no ambient filesystem, clock, output or random source.</p>
+    <p>A program asks for each of them as an effect. The interpreter parks the call, and your code replies when it chooses.</p>
+    <claims>
+      <claim>
+        <statement>Effects cross a message boundary</statement>
+        <p>The runtime parks an invocation on a request and resumes it on a validated reply with the same request number.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Effects</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="instructions" answers="embedder.instructions embedder.evaluate">
+    <heading>Fewer instructions than QuickJS on 17 workloads</heading>
+    <p>Callgrind counted the instructions each engine retired on the same 18 JavaScript workloads, with identical output required. tinyscript retired fewer than upstream QuickJS on 17 of them.</p>
+    <p>It lost one: folding byte counts across telemetry batches took 0.1% more.</p>
+    <table>
+      <caption>Instructions retired, counted by Callgrind 3.24.0 on an AMD EPYC 9V74 at tinyscript commit <code>18ad163d</code>, 4 December 2026, against QuickJS's 2026-06-04 release. Six of the 18 workloads.</caption>
+      <head><cell>Workload</cell><cell>tinyscript</cell><cell>QuickJS</cell><cell>Change</cell></head>
+      <row><cell>Clamp a retry deadline with <code>Math.min</code> and <code>Math.max</code></cell><cell>31,802,378</cell><cell>95,503,891</cell><cell>66.7% fewer</cell></row>
+      <row><cell>Dispatch decoded telemetry event tags</cell><cell>44,218,969</cell><cell>105,763,163</cell><cell>58.2% fewer</cell></row>
+      <row><cell>Select a delivery policy for each event</cell><cell>4,991,776</cell><cell>9,702,991</cell><cell>48.6% fewer</cell></row>
+      <row><cell>Branching reconnect policy</cell><cell>221,553,748</cell><cell>328,454,104</cell><cell>32.5% fewer</cell></row>
+      <row><cell>Deduplicate message IDs within each batch</cell><cell>31,287,525</cell><cell>35,740,038</cell><cell>12.5% fewer</cell></row>
+      <row><cell>Fold delivered byte counts across telemetry batches</cell><cell>4,079,393</cell><cell>4,074,794</cell><cell>0.1% more</cell></row>
+    </table>
+    <claims>
+      <claim>
+        <statement>All 18 workloads, with how to rerun them</statement>
+        <p>The results list every workload, QuickJS-ng beside upstream QuickJS, and the commands that reproduce the counts.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="bounds" answers="embedder.bounds">
+    <heading>Bound each call's time and memory</heading>
+    <p>An engine that allocates as it pleases turns one script's spike into every tenant's outage. tinyscript compiles in a workspace your application supplies, and each call runs in an arena its invocation owns.</p>
+    <p>The interpreter counts fuel as it runs, so your application decides how long a call may run.</p>
+    <claims>
+      <claim>
+        <statement>Fuel bounds a call</statement>
+        <p>The interpreter counts fuel, so that an application can bound how long a call may run.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
+      </claim>
+      <claim>
+        <statement>Memory comes from the caller</statement>
+        <p>The compiler works in one block of memory the request supplies. An invocation owns an arena, which a tracing collector compacts.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/spec/tinyscript.xml">tinyscript, <code>spec/tinyscript.xml</code>, Heap and identity</source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="standard" answers="embedder.standard">
+    <heading>Standard WebAssembly you can inspect</heading>
+    <p>An image is an ordinary WebAssembly module, so standard tools read it. tinyscript's own data, such as source positions and layouts, travels in custom sections that other hosts may ignore.</p>
+    <p>The command-line tool disassembles an image, and a debug build carries its source text.</p>
+    <claims>
+      <claim>
+        <statement>Custom sections carry the rest</statement>
+        <p>Sections such as <code>tinyscript.abi</code> and <code>tinyscript.positions</code> say how exports take values and where each call and throw is in the source.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/docs/compiler.md">tinyscript, <code>docs/compiler.md</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="typescript" answers="script-author.typescript">
+    <heading>TypeScript types become layout predictions</heading>
+    <p>tinyscript parses erasable TypeScript itself, with no separate build step. A record type tells the compiler which slot a field is likely in.</p>
+    <p>The run time checks each prediction, so an object of another shape still works through ordinary lookup.</p>
+    <claims>
+      <claim>
+        <statement>A type is a hint, not a promise</statement>
+        <p>Reading <code>session.attempt</code> on a parameter typed <code>{ id: number, attempt: number }</code> tries the second own slot first, and looks the property up normally when the key there differs.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/cf16b49be65fe039b38c80ac5631b90cb48bd166/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="status" answers="script-author.coverage script-author.errors embedder.subset">
+    <heading>Every feature with its status</heading>
+    <p>tinyscript compiles a profile of JavaScript, not all of it yet. The reference names each feature as MDN does and says whether it is implemented, partial, planned or excluded.</p>
+    <p>A construct the compiler has no case for fails with an error that names it, instead of a guess.</p>
+    <actions>
+      <action to="reference">Read the reference</action>
+      <action to="glossary">Learn the words</action>
+    </actions>
+  </section>
+</page>

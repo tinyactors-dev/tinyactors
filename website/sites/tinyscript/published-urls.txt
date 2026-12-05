@@ -1,0 +1,16 @@
+# Every URL path the sitemap of tinyscript.tinyactors.dev has ever held,
+# one a line. Append only: never remove or change a line. mise run test
+# fails when a line is neither a page or file of the build nor a redirect
+# in _redirects, and when the sitemap lists a path this file lacks.
+/
+/architecture/
+/glossary/
+/news/
+/reference/
+/reference/language/
+/reference/statements/
+/reference/expressions/
+/reference/operators/
+/reference/built-in/
+/reference/web-platform/
+/reference/typescript/

@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+#MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
+#MISE sources=["content/**/*", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE depends=["validate"]
+#MISE outputs={auto=true}
+# vim:ft=ruby
+
+# 1. test/invalid/: each document must be refused by this site's schema,
+#    with the rule its comment names (`expect: <rule>`). The kit's own
+#    refusals are tested by tinyactors.dev's test (website/mise/tasks/test).
+# 2. The build, then Kit::Checks (website/kit/lib/checks.rb).
+# 3. The reference: one row for every feature of the specification, so a
+#    feature the specification adds is never left off the site.
+
+require_relative '../site'
+require_relative '../../../../kit/lib/checks'
+
+site = Tinyscript.site
+failures = []
+
+invalid = site.root.glob('test/invalid/*.xml').sort
+invalid.each do |file|
+  rule = file.read[/expect: (.+?)\s*-->/m, 1] or site.fail!("#{file}: no `expect:` in its comment")
+  out, ok = site.capture('sxml', 'validate', "--schema=#{site.schema}", file)
+  failures << "#{file.basename}: valid, but must be refused (#{rule})" if ok
+  failures << "#{file.basename}: refused, but not by #{rule}:\n#{out}" if !ok && !out.include?(rule)
+end
+puts "tinyscript: the schema refuses #{invalid.size} invalid documents, each by its rule"
+
+site.build!
+Kit::Checks.new(site, failures).all!
+
+features = site.spec_file.read.scan(/<feature\s/).size
+rows = site.out.glob('reference/*/index.html').sum { |file| file.read.scan(/<tr>/).size - 1 }
+failures << "the reference lists #{rows} features, the specification has #{features}" unless rows == features
+puts "tinyscript: the reference lists #{rows} of #{features} features"
+
+abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
+puts 'tinyscript: test passed'

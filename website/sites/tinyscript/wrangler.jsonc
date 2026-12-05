@@ -1,0 +1,17 @@
+// tinyscript's website on Cloudflare Workers: build/site as static assets,
+// with no code in front of them. A directory is served as its index.html
+// ("/reference/"), and a path the site does not have gets 404.html with a
+// 404. The custom domain is a subdomain of the tinyactors.dev zone, so
+// Cloudflare makes its DNS record and certificate. `mise run deploy`.
+{
+  "name": "tinyscript-website",
+  "compatibility_date": "2026-09-01",
+  "account_id": "a29df5518d09371e56d0d4e6bf522e48",
+  "assets": {
+    "directory": "build/site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "tinyscript.tinyactors.dev", "custom_domain": true }],
+  "workers_dev": false
+}

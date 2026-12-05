@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+#MISE description="Build the site, then serve build/site on http://localhost:4322 as Cloudflare serves it (directories as index.html, 404.html for what is missing)"
+#MISE depends=["build"]
+#USAGE flag "--port <port>" default="4322" help="The port to listen on"
+# vim:ft=ruby
+
+require_relative '../site'
+
+site = Tinyscript.site
+site.run('node', Kit::ROOT.join('tools/serve.mjs'), site.out, ENV.fetch('usage_port', '4322'))
