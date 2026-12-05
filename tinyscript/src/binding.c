@@ -142,7 +142,8 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
         function->text_start = reader.source->tokens[head].offset;
         function->exported = exported;
         function->generator = ta_take(&reader, "*");
-        if (async && function->generator) return ta_error(&reader, "async generator functions are not supported yet");
+        if (async && function->generator && exported) return ta_error(&reader, "an exported async generator has no host form");
+        function->async_generator = async && function->generator;
         function->async = async;
         function->generator |= async;
         if (!ta_signature(&reader, function)) return false;
@@ -163,30 +164,31 @@ static bool ta_inventory_module(ta_compilation *compilation, ta_program *program
  * the generated text's TypeScript first line is replaced by this one, whose initializers keep the
  * parameters dynamic, as the any of the TypeScript line did. */
 static const char ta_promise_header[] = "function promiseJob(list = undefined, callback = undefined, option = undefined) {";
+static const char ta_async_generator_header[] = "function asyncGeneratorJob(list = undefined, callback = undefined, option = undefined) {";
 
-static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
+/* One driver's library body: its lowered text, the header that replaces its first line, and its
+ * source's names. */
+typedef struct {
+    ta_tinyscript_compiler *scanner;
+    unsigned lowered;
+    const char *header, *typescript_name, *javascript_name;
+} ta_library_link;
+
+static bool ta_link_library(ta_compilation *compilation, ta_program *program, const ta_library_link *link)
 {
-    for (uint32_t index = 0; index < compilation->source_count && !program->uses_promise; ++index) {
-        if (!program->wanted[index]) continue;
-        const ta_tokens *source = program->sources[index];
-        for (uint32_t j = 0; j < source->count && !program->uses_promise; ++j)
-            if ((source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) || ta_is(source->tokens[j], "async"))
-                program->uses_promise = true;
-    }
-    if (!program->uses_promise) return true;
     if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return false;
     uint32_t index = compilation->source_count++;
-    ta_bytes generated = ta_text(ta_lowered_visitors[TA_LOWERED_PROMISEJOB].source);
+    ta_bytes generated = ta_text(ta_lowered_visitors[link->lowered].source), header = ta_text(link->header);
     size_t line = 0;
     while (line < generated.length && generated.data[line] != '\n') ++line;
-    size_t header = sizeof ta_promise_header - 1, length = header + generated.length - line;
+    size_t length = header.length + generated.length - line;
     uint8_t *text = ta_allocate(&compilation->arena, length, 1);
     if (!text) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0});
         return false;
     }
-    ta_copy(text, ta_promise_header, header);
-    length = header;
+    ta_copy(text, header.data, header.length);
+    length = header.length;
     for (size_t at = line; at < generated.length; ++at) {
         /* Without its indentation: a shorter text lets the parser's pool reuse the chunks it freed. */
         if (generated.data[at] == ' ' && text[length - 1] == '\n') continue;
@@ -194,10 +196,42 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
     }
     ta_bytes entry = compilation->sources[0].name;
     bool typescript = entry.length >= 3 && ta_equal((ta_bytes){entry.data + entry.length - 3, 3}, ta_text(".ts"));
-    compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? "tinyscript:promise.ts" : "tinyscript:promise.js"), {text, length}};
-    program->promise_source = index + 1;
+    compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? link->typescript_name : link->javascript_name), {text, length}};
     ta_include_module(program, index);
-    return ta_inventory_module(compilation, program, scanner, index);
+    return ta_inventory_module(compilation, program, link->scanner, index);
+}
+
+/* The async generator driver, a sibling library body, is linked when a source has an async
+ * generator: async function* or an async * method. */
+static bool ta_async_generator_source(const ta_tokens *source)
+{
+    for (uint32_t j = 0; j + 1 < source->count; ++j)
+        if (ta_is(source->tokens[j], "async") && (ta_is(source->tokens[j + 1], "*") ||
+            (j + 2 < source->count && ta_is(source->tokens[j + 1], "function") && ta_is(source->tokens[j + 2], "*"))))
+            return true;
+    return false;
+}
+
+static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
+{
+    bool generators = false;
+    for (uint32_t index = 0; index < compilation->source_count; ++index) {
+        if (!program->wanted[index]) continue;
+        const ta_tokens *source = program->sources[index];
+        for (uint32_t j = 0; j < source->count && !program->uses_promise; ++j)
+            if ((source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) || ta_is(source->tokens[j], "async"))
+                program->uses_promise = true;
+        generators = generators || (program->uses_promise && ta_async_generator_source(source));
+    }
+    if (!program->uses_promise) return true;
+    if (!ta_link_library(compilation, program, &(ta_library_link){scanner, TA_LOWERED_PROMISEJOB, ta_promise_header,
+            "tinyscript:promise.ts", "tinyscript:promise.js"})) return false;
+    program->promise_source = compilation->source_count;
+    if (!generators) return true;
+    if (!ta_link_library(compilation, program, &(ta_library_link){scanner, TA_LOWERED_ASYNCGENERATORJOB, ta_async_generator_header,
+            "tinyscript:async-generator.ts", "tinyscript:async-generator.js"})) return false;
+    program->async_generator_source = compilation->source_count;
+    return true;
 }
 
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
@@ -293,9 +327,9 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
         prefix.position = 0;
         uint32_t first = ta_token_at_byte(&prefix, head.function_start);
         if (ta_is(reader->source->tokens[first], "static") && !ta_is(reader->source->tokens[first + 1], "(")) ++first;
-        if (!ta_is(reader->source->tokens[first], "*") && ta_is(reader->source->tokens[first + 1], "*"))
-            return ta_error(reader, "async callback requires asynchronous execution"); /* async *, an async generator */
-        fn->source.generator = ta_is(reader->source->tokens[first], "*");
+        /* async *, an async generator method (15.6) */
+        fn->source.generator = ta_is(reader->source->tokens[first], "*") ||
+            (ta_is(reader->source->tokens[first], "async") && ta_is(reader->source->tokens[first + 1], "*"));
         fn->source.async = ta_is(reader->source->tokens[first], "async") && !ta_is(reader->source->tokens[first + 1], "(");
     }
     if (ta_is(head, "async") && !ta_is(reader->source->tokens[reader->position + 1], "=>")) {
@@ -305,7 +339,7 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
     if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR && !ta_expect(reader, "function")) return false;
     if (!fn->arrow && head.form != TA_FORM_METHOD && head.form != TA_FORM_CLASS_CTOR && head.form != TA_FORM_DERIVED_CTOR)
         fn->source.generator = ta_take(reader, "*");
-    if (fn->source.async && fn->source.generator) return ta_error(reader, "async generator functions are not supported yet");
+    fn->source.async_generator = fn->source.async && fn->source.generator;
     fn->source.generator |= fn->source.async;
     if (!fn->arrow && ta_peek(reader).type_fact != TA_TS_PARAMETERS &&
         !ta_is(ta_peek(reader), "(") && !ta_identifier(reader, &fn->source.name)) return false;

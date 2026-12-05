@@ -110,14 +110,14 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
     <xsl:variable name="accessors" select="member-coverage/member/(@getter-name | @setter-name)"/>
     <xsl:text>    TA_NATIVE_COUNT };
 static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
-    <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(substring-after(., '.')), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.))))"/>
+    <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(wasm:member-name(.)), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.))))"/>
     <xsl:text>]; uint8_t arity, intrinsic, result, owner; } ta_native_methods[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="object-prototype/method">
       <xsl:value-of select="'    [' || @id || '] = { &quot;' || @name || '&quot;, ' || (2 * string-length(@name)) || ', {' || string-join(string-to-codepoints(@name) ! (string(.) || ', 0'), ', ') || '}, ' || (if (@name=('hasOwnProperty','isPrototypeOf','propertyIsEnumerable')) then '1' else '0') || ', 0, 0, TA_RECORD },&#xA;'"/>
     </xsl:for-each>
     <xsl:for-each select="$callable-methods">
-      <xsl:variable name="name" select="substring-after(@member, '.')"/>
+      <xsl:variable name="name" select="wasm:member-name(@member)"/>
       <xsl:value-of select="'    [TA_NATIVE_' || upper-case(@name) || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') || '}, ' || @function-length || ', ' || (if (@id) then @id else 0) || ', TA_' || upper-case(@result-kind) || ', TA_' || upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_')) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:for-each select="$global-functions">

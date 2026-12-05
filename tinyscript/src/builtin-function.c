@@ -224,6 +224,65 @@ static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary
     return true;
 }
 
+/* %AsyncGeneratorPrototype% (27.6.1), over %AsyncIteratorPrototype% (27.1.3), whose @@asyncIterator
+ * returns its receiver: next, return and throw and the tag "AsyncGenerator". The function registry
+ * keeps it under index 3, which names no function. */
+static bool ta_async_generator_prototype_base(ta_tinyscript_executor *state, ta_binary64 *prototype)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(3);
+    if (ta_record_lookup(state, registry, &slot, &prototype->bits)) return true;
+    if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double iterator = ta_pop(state);
+    if (!ta_hidden_field(state, ta_new_record_at(state, iterator), ta_protocol_key(TA_WELL_KNOWN_ASYNCITERATOR),
+            ta_pack_value(TA_NATIVE, TA_NATIVE_ASYNC_ITERATOR)) ||
+        !ta_new_record(state, ta_record_at(state, iterator), NULL)) return false;
+    ta_record *base = ta_new_record_at(state, ta_pop(state));
+    for (unsigned id = TA_NATIVE_ASYNC_GENERATOR_NEXT; id <= TA_NATIVE_ASYNC_GENERATOR_THROW; ++id)
+        if (!ta_hidden_field(state, base, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+    if (!ta_ascii_value(state, ta_text("AsyncGenerator"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, base, tag, ta_pop_slot(state))) return false;
+    *prototype = ta_pack_value(TA_RECORD, base->identity);
+    registry = ta_get_function_registry(state);
+    if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
+/* %AsyncGeneratorFunction.prototype% (27.4.3): over Function.prototype, its prototype
+ * %AsyncGeneratorPrototype% (whose constructor it is) and its tag. Registry index 4. */
+static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state, ta_binary64 *prototype)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(4);
+    if (ta_record_lookup(state, registry, &slot, &prototype->bits)) return true;
+    ta_binary64 generator;
+    if (!ta_ensure_function_prototype(state) || !ta_async_generator_prototype_base(state, &generator) ||
+        !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_record *base = ta_new_record_at(state, ta_pop(state));
+    base->prototype = ta_function_proto_ref();
+    ta_key field = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    field.read_only = true;
+    if (!ta_hidden_field(state, base, field, generator) || !ta_ascii_value(state, ta_text("AsyncGeneratorFunction"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, base, tag, ta_pop_slot(state))) return false;
+    *prototype = ta_pack_value(TA_RECORD, base->identity);
+    ta_record *generator_record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(generator)));
+    field = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    field.read_only = true;
+    if (!generator_record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_hidden_field(state, generator_record, field, *prototype)) return false;
+    registry = ta_get_function_registry(state);
+    if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
 /* Ordinary closures have no spare cell. Only a source method containing a
  * lexical super property reserves one, filled once at its definition site. */
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home)
@@ -260,15 +319,19 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         if (function.callable_kind >= TA_JS_CLASS && !ta_install_home(state, *receiver, prototype)) return false;
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, function.callable_kind < TA_JS_CLASS, false), prototype)) return false;
-    } else if (function.callable_kind == TA_JS_GENERATOR) {
+    } else if (function.callable_kind == TA_JS_GENERATOR || function.callable_kind == TA_JS_ASYNC_GENERATOR) {
         /* A generator function's prototype: writable, neither enumerable nor configurable, over
-         * %GeneratorPrototype% and with no constructor (27.3.4.3). */
+         * %GeneratorPrototype% (an async one's over %AsyncGeneratorPrototype%) and with no
+         * constructor (27.3.4.3, 27.4.4.3). */
+        bool async = function.callable_kind == TA_JS_ASYNC_GENERATOR;
         ta_binary64 base;
-        if (!ta_generator_prototype_base(state, &base) || !ta_new_record(state, ta_record_at(state, ta_unpack_scalar(base)), NULL))
+        if (!(async ? ta_async_generator_prototype_base(state, &base) : ta_generator_prototype_base(state, &base)) ||
+            !ta_new_record(state, ta_record_at(state, ta_unpack_scalar(base)), NULL))
             return false;
         ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_hidden_field(state, record, ta_fixed_attributes(TA_FIELD_PROTOTYPE, true, false), prototype)) return false;
-        if (!ta_generator_function_prototype(state, &prototype)) return false;
+        if (!(async ? ta_async_generator_function_prototype(state, &prototype) : ta_generator_function_prototype(state, &prototype)))
+            return false;
         record->prototype = prototype;
     } else if (function.callable_kind == TA_JS_ASYNC) {
         ta_binary64 prototype; /* An async function has no prototype property (27.7.4). */
@@ -497,7 +560,10 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype)
 {
     if (!ta_constructor_prototype(state, callee, prototype)) return false;
-    return ta_object_type(ta_tag_kind(prototype->bits)) || ta_generator_prototype_base(state, prototype);
+    if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
+    return slot && ta_module_function(state, slot).callable_kind == TA_JS_ASYNC_GENERATOR ?
+        ta_async_generator_prototype_base(state, prototype) : ta_generator_prototype_base(state, prototype);
 }
 
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target)

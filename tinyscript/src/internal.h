@@ -44,6 +44,8 @@ enum {
     TA_REGEXP = 250, /* Method owner. RegExp instances carry the ordinary object value tag. */
     TA_GENERATOR = 251, /* Method owner. Generator objects carry the ordinary object value tag. */
     TA_PROMISE = 252, /* Method owner. Promises carry the ordinary object value tag. */
+    TA_ASYNCGENERATOR = 253, /* Method owner. Async generator objects carry the ordinary object value tag. */
+    TA_ASYNCITERATOR = 254, /* Method owner: %AsyncIteratorPrototype%'s @@asyncIterator. */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
@@ -213,7 +215,7 @@ static inline const ta_token *ta_after_record_type(const ta_tokens *source, cons
  * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
 #define TA_UNBOUND_HOME (ta_tag_prefix(0) | UINT64_C(1))
 
-enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
+enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_ASYNC_GENERATOR, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
 /* A formal parameter beyond a plain name: the one-based tokens of its pattern
  * and of its initializer, 0 for none. */
@@ -241,6 +243,7 @@ typedef struct {
     bool arguments_main;
     bool generator;
     bool async; /* An async function: a generator body the promise driver steps (27.7). */
+    bool async_generator; /* Also async: a generator body whose requests the async generator driver queues (27.6). */
     bool script;
     bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
     uint8_t callable_kind, source_arity;
@@ -272,6 +275,7 @@ typedef struct {
     uint32_t entry_source;
     uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
     uint32_t promise_driver; /* One-based definition index of the promise driver, or zero. */
+    uint32_t async_generator_driver; /* One-based definition index of the async generator driver, or zero. */
     bool wide_visitor; /* The visitor takes the wide form: its section is version 2. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;

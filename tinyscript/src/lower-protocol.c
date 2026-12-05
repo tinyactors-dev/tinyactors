@@ -977,8 +977,9 @@ bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
         if (!ta_compile_visitor(compilation, p, scanner, source, code, ta_array_visitors[method].result, reducer)) return false;
     }
-    for (uint32_t i = 0; p->promise_source && i < p->definitions; ++i) /* The promise driver's module has one function. */
+    for (uint32_t i = 0; p->promise_source && i < p->definitions; ++i) /* Each driver's module has one function. */
         if (p->functions[i].source + 1 == p->promise_source) p->promise_driver = i + 1;
+        else if (p->functions[i].source + 1 == p->async_generator_source) p->async_generator_driver = i + 1;
     if (p->dispatch && p->dynamic_visitors) {
         /* The wider visitor only where the program names one of its members: elsewhere
          * the program compiles exactly the visitor it did before. */

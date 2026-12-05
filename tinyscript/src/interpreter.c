@@ -171,6 +171,12 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
+    if (slot && ta_module_function(state, slot).callable_kind == TA_JS_ASYNC_GENERATOR) {
+        /* An async generator's request queue (27.6.3.1): its driver fills it at the first request. */
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        ta_generator_at(state, handle)->requests = (uint32_t)(int32_t)ta_pop(state);
+    }
     return ta_generator_save(state, handle) && ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
 }
 
@@ -275,7 +281,7 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     state->hot.value_count += saved->value_count;
     bool start = generator->state == TA_GENERATOR_SUSPENDED_START;
     generator->state = TA_GENERATOR_EXECUTING;
-    generator->depth = state->frame_count - 1;
+    generator->depth = (uint16_t)(state->frame_count - 1);
     generator->frame->local_count = generator->frame->value_count = 0; /* Nothing for the collector to keep. */
     if (start) return ta_push(state, handle);
     state->resume_kind = call->method == TA_NATIVE_GENERATOR_NEXT ? TA_TINYSCRIPT_NEXT :

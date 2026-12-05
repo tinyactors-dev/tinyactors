@@ -537,7 +537,7 @@ static bool ta_for_in_head(const ta_reader *reader)
 static bool ta_for_start(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     scope->awaits = ta_take(reader, "await");
-    if (scope->awaits && !ta_async_body(body)) return ta_early_error(reader, "for await needs an async function");
+    if (scope->awaits && !ta_awaits(body)) return ta_early_error(reader, "for await needs an async function");
     if (!ta_expect(reader, "(")) return false;
     if (scope->awaits) return ta_for_of(reader, body, scope);
     if (ta_for_in_head(reader)) return ta_for_in(reader, body, scope);

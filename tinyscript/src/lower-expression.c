@@ -445,8 +445,9 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .value_type = TA_NUMBER, .code_start = body->writer.output->length};
         return true;
     }
-    /* The promise driver's module is a library body that is compiled as a module (ta_link_promise). */
-    bool library = body->library || reader->source_index + 1 == body->program->promise_source;
+    /* The drivers' modules are library bodies that are compiled as modules (ta_link_promise). */
+    bool library = body->library || reader->source_index + 1 == body->program->promise_source ||
+        reader->source_index + 1 == body->program->async_generator_source;
     if (library && (ta_is(token, "invokeCallback") || ta_is(token, "requireCallable"))) {
         bool invoke = ta_is(token, "invokeCallback");
         ++reader->position;
@@ -661,10 +662,10 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         ta_write_signed(&body->writer, ta_is(token, "true"));
         expression->types[expression->depth++] = ta_is(token, "null") ? TA_NULL : TA_BOOLEAN;
         expression->wants_operand = false;
-    } else if (ta_is(token, "await") && ta_async_body(body)) {
+    } else if (ta_is(token, "await") && ta_awaits(body)) {
         /* await (27.7.5.3): the generator's yield, which the promise driver answers when the
          * awaited promise settles; a UnaryExpression. */
-        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .precedence = 11};
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_YIELD_EXPRESSION, .precedence = 11, .function = 1};
     } else if (ta_is(token, "yield")) {
         if (!ta_generator_body(body) || ta_async_body(body) || (expression->count != 0 &&
             expression->operators[expression->count - 1].kind >= TA_UNARY &&
@@ -676,6 +677,7 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         /* yield* delegates (15.5.5); a yield with nothing after it on its line yields undefined. */
         bool delegate = ta_is(ta_peek(reader), "*") && !ta_line_break(reader);
         if (delegate && !body->generator) return ta_error(reader, "yield* needs a generator object");
+        if (delegate && ta_async_generator_body(body)) return ta_error(reader, "yield* in an async generator is not supported yet");
         ta_token next = ta_peek(reader);
         bool bare = !delegate && (reader->position == reader->source->count || ta_line_break(reader) ||
             ta_is(next, ";") || ta_is(next, "}") || ta_is(next, ")") || ta_is(next, "]") || ta_is(next, ",") || ta_is(next, ":"));
