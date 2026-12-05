@@ -63,6 +63,11 @@ module Tinyscript
       ATTEMPTS.times do
         target = Workspace.fetch(@git)
         @out.puts "land: origin/tinyscript moved to #{target[0, 12]} since the base; applying the change again" if target != base
+        own = @git.changed_paths(base, target, 'tinyscript/mise/lib', 'tinyscript/mise/tasks')
+        unless own.empty?
+          raise Failed, "origin/tinyscript #{target[0, 12]} changed land's own code (#{own.first(3).join(', ')}), " \
+                        'and this run uses the old one: run mise run workspace --refresh, then land again'
+        end
         tree = merge(change, readme, updates, base, target)
         raise Failed, "nothing to land: origin/tinyscript #{target[0, 12]} already holds this change" if tree == @git.tree(target)
 
