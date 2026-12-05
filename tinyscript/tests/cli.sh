@@ -1093,3 +1093,10 @@ for target in 'this' 'eval' 'arguments' 'total()' 'cart?.total' '(new.target)'; 
     echo "function f() { $target++; }" > "$scratch/update-invalid.js"
     if "$binary" run --script "$scratch/update-invalid.js" 2> /dev/null; then exit 1; fi
 done
+# `accessor x` is an auto-accessor field, refused until it is lowered; `accessor` alone is a field's
+# name, and a block comment ends at a `*/` after other stars (p1-grammar-census).
+printf 'class Order { accessor total = 1; }\n' > "$scratch/auto-accessor.js"
+if "$binary" run "$scratch/auto-accessor.js" 2> "$scratch/auto-accessor.err"; then exit 1; fi
+grep -q 'accessor class fields are not supported' "$scratch/auto-accessor.err"
+printf '/*\n**/\nclass Order { accessor = 2; static accessor; }\nconsole.log(new Order().accessor, Order.accessor);\n' > "$scratch/accessor-name.js"
+test "$("$binary" run "$scratch/accessor-name.js")" = '2 undefined'

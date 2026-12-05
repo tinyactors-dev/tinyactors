@@ -1,0 +1,25 @@
+# `accessor` before a name on the same line is an auto-accessor field; alone or
+# before a line break it is the field's name (test262
+# language/statements/class/elements/syntax/valid/grammar-field-accessor.js).
+<<<grammar
+std.javascript
+<<<input
+class C {
+  accessor $;
+  accessor x = 1;
+  static accessor y;
+  accessor #z;
+  static accessor ['k'];
+  accessor;
+  accessor = 2;
+  static accessor = 3;
+  accessor
+  w;
+  accessor() {}
+}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 5 kw_accessor
+out-count 10 field_definition
+out-count 1 method_definition

@@ -235,7 +235,8 @@
   ; Keywords. Each ends before the next identifier part (an ASCII letter or
   ; digit, `_`, `$`, a `\u` escape or a non-ASCII character that is not a
   ; space), so `returning`, `letters` and `constant` are single identifiers.
-  (token kw_as (not (seq "as" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "as"))
+  (token kw_accessor (not (seq "accessor" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "accessor"))
+  (token kw_as (not (seq "as" (not (choice (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xA8\xA9\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF")) (regex "[A-Za-z0-9_$\\\x80-\xFF]"))) "as"))
   (token kw_assert (not (seq "assert" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "assert"))
   (token kw_async (not (seq "async" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "async"))
   (token kw_await (not (seq "await" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "await"))
@@ -692,9 +693,15 @@
       (seq "*" (field name: property_key))
       (field name: property_key)))
 
+  ; `accessor` before a name on the same line makes an auto-accessor field
+  ; (`accessor x = 1`, the decorators proposal); alone, or before a line break,
+  ; `accessor` is the field's own name (`accessor;`, `accessor = 1`). As with
+  ; `static`, each prefix is a full alternative ending in a name.
   (rule field_definition
     (seq (repeat decorator)
-         (choice (seq kw_static (field property: property_key))
+         (choice (seq kw_static kw_accessor (not line_break_next (field property: property_key)))
+                 (seq kw_static (field property: property_key))
+                 (seq kw_accessor (not line_break_next (field property: property_key)))
                  (field property: property_key))
          (optional (seq "=" (field value: assignment_expression)))
          (not same_line_next semi)))

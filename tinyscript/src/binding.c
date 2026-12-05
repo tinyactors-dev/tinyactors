@@ -510,7 +510,7 @@ static bool ta_class_named_key(ta_literal key, const char *name)
 /* A class element read from its node: static, a getter's or setter's accessor, whether its head is
  * its key alone, and its key. */
 typedef struct {
-    bool is_static, plain;
+    bool is_static, plain, auto_accessor;
     uint8_t accessor;
     ta_syntax_node key;
     bool keyed;
@@ -523,6 +523,7 @@ static ta_element_head ta_element(const ta_syntax_node *element)
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_static) head.is_static = true;
+        else if (symbol == TA_GRAMMAR_kw_accessor) head.auto_accessor = true;
         else if (symbol == TA_GRAMMAR_property_key && ta_node_symbol(element) == TA_GRAMMAR_field_definition) {
             head.key = child;
             head.keyed = true;
@@ -685,6 +686,10 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
             continue;
         }
         if (symbol != TA_GRAMMAR_field_definition && symbol != TA_GRAMMAR_class_static_block) continue;
+        place.offset = ta_node_start(&element);
+        /* `accessor x` defines a getter and setter over hidden storage (decorators proposal): not lowered yet. */
+        if (symbol == TA_GRAMMAR_field_definition && ta_element(&element).auto_accessor)
+            return ta_error(&place, "accessor class fields are not supported");
         ta_class_field *field = ta_allocate(program->scratch, sizeof *field, _Alignof(ta_class_field));
         if (!field) return ta_error(&place, "class exceeds workspace");
         uint8_t kind = symbol == TA_GRAMMAR_class_static_block ? TA_FIELD_BLOCK :
