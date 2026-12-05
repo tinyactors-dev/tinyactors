@@ -316,6 +316,8 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
     if ((op == TA_INTRINSIC_REFLECT_KEYS && !ta_object_type(ta_tag_kind(receiver.bits))) ||
         !ta_own_source_for(state, receiver, &source)) {
         if (ta_tag_kind(receiver.bits) == TA_NAMESPACE) return ta_module_namespace_keys(state, receiver, op);
+        if (ta_proxy_object(state, receiver)) /* Its keys are its ownKeys and getOwnPropertyDescriptor traps' (d-proxy-slice). */
+            return ta_unsupported(state, "a for-in or a key listing of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     ta_property_order order;

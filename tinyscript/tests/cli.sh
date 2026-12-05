@@ -398,6 +398,10 @@ test "$("$binary" run tests/arraybuffer.js)" = 0
 test "$("$binary" run tests/typedarrays.js)" = 0
 test "$("$binary" run tests/dataview.js)" = 0
 test "$("$binary" run tests/proxy.js)" = 0
+# A for-in over a Proxy is refused by name until its traps run in guest code, never a trap of the engine.
+echo 'for (const key in new Proxy({ id: 1 }, {})) console.log(key);' > "$scratch/proxy-for-in.js"
+if "$binary" run "$scratch/proxy-for-in.js" 2> "$scratch/error"; then exit 1; fi
+grep -q "unsupported runtime operation: a for-in or a key listing of a Proxy" "$scratch/error"
 test "$("$binary" run tests/json-guest.js)" = 0
 test "$("$binary" run tests/finalization-registry.js)" = 0
 # Intrinsic families (d-intrinsic-families): a program that names no typed array and no Proxy says so
