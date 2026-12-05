@@ -291,6 +291,16 @@
   ; expressed: where the source omits it the rule simply matches nothing.
   (rule semi (optional ";"))
 
+  ; A guard for `not`, never matched as a terminal: a line terminator comes
+  ; before the next token, the [no LineTerminator here] of the grammar. A `not`
+  ; whose operand names a rule or token tries its guard before the extras are
+  ; consumed, so the guard sees the bytes right after the previous token: spaces
+  ; and block comments that hold no line terminator, then the next token. A line
+  ; comment, or a block comment that holds a line terminator, counts as a line
+  ; break (12.3).
+  (token line_break_next (seq (repeat (choice (regex "[ \x09\x0B\x0C]") (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\xE2\x80[\xA8\xA9]")) any)) "*/"))) (choice "\n" "\r" (regex "\xE2\x80[\xA8\xA9]") "//" "/*" "<!--")))
+
+
   ; =============================================================== statements
   (hidden
     (rule statement
@@ -340,11 +350,29 @@
         variable_declaration))
   )
 
+  ; `using` and `await using` declarations (explicit resource management):
+  ; `await` [no LineTerminator here] `using` [no LineTerminator here] a list of
+  ; names, each with an initializer, never a destructuring pattern. Where these
+  ; do not hold, `using` is an identifier: `using[0] = x`, `using = 1`.
+  (rule using_declarator
+    (seq (field name: identifier) "=" (field value: assignment_expression)))
+
   (rule lexical_declaration
-    (seq (field kind: (choice kw_let kw_const))
-         variable_declarator
-         (repeat (seq "," variable_declarator))
-         semi))
+    (choice
+      (seq kw_await (not line_break_next kw_using)
+           (not line_break_next
+                (seq (alias variable_declarator: using_declarator)
+                     (repeat (seq "," (alias variable_declarator: using_declarator)))))
+           semi)
+      (seq (field kind: kw_using)
+           (not line_break_next
+                (seq (alias variable_declarator: using_declarator)
+                     (repeat (seq "," (alias variable_declarator: using_declarator)))))
+           semi)
+      (seq (field kind: (choice kw_let kw_const))
+           variable_declarator
+           (repeat (seq "," variable_declarator))
+           semi)))
 
   (rule variable_declaration
     (seq (field kind: kw_var)
@@ -455,8 +483,19 @@
   ; for-classic declarations consume their own `;`, so they are written without
   ; the trailing semi the statement-level forms carry.
   (rule lexical_declaration_noterm
-    (seq (field kind: (choice kw_let kw_const))
-         variable_declarator (repeat (seq "," variable_declarator)) ";"))
+    (choice
+      (seq kw_await (not line_break_next kw_using)
+           (not line_break_next
+                (seq (alias variable_declarator: using_declarator)
+                     (repeat (seq "," (alias variable_declarator: using_declarator)))))
+           ";")
+      (seq (field kind: kw_using)
+           (not line_break_next
+                (seq (alias variable_declarator: using_declarator)
+                     (repeat (seq "," (alias variable_declarator: using_declarator)))))
+           ";")
+      (seq (field kind: (choice kw_let kw_const))
+           variable_declarator (repeat (seq "," variable_declarator)) ";")))
   (rule variable_declaration_noterm
     (seq (field kind: kw_var)
          variable_declarator (repeat (seq "," variable_declarator)) ";"))

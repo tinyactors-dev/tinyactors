@@ -152,6 +152,11 @@ silently, with a wrong tree and exit status 0.
       semi [19-19] [1,9]-[1,9]
   ```
 
+- **`using` declarations:** `using x = f()` and `await using x = f()` are
+  `lexical_declaration` nodes. `using` carries the field `kind:`; `await using`
+  is a `kw_await` and a `kw_using` leaf with no field, as in a `for` head. Each
+  name is a `variable_declarator` that must have an initializer. Where a line
+  break, a `[` or no name follows `using`, it is an identifier: `using[0] = 1`.
 - **Conformance:** the tree-sitter-javascript corpus files `destructuring`,
   `expressions`, `literals`, `semicolon_insertion`, `statements` and
   `injectables`, in `test/suite/jsfamily/`. Every case is an accept test except
