@@ -139,7 +139,6 @@ built-ins/AggregateError/message-tostring-abrupt.js
 built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
-built-ins/AggregateError/proto-from-ctor-realm.js
 
 # built-ins/Array: 379 failing (40 run now: unsupported 1, runtime-error 39; 339 not run); most often unsupported runtime operation: BigInt64Array
 built-ins/Array/S15.4.1_A2.2_T1.js
@@ -150,7 +149,6 @@ built-ins/Array/from/iter-cstm-ctor.js
 built-ins/Array/from/iter-set-elem-prop-err.js
 built-ins/Array/from/iter-set-elem-prop-non-writable.js
 built-ins/Array/from/iter-set-length-err.js
-built-ins/Array/from/proto-from-ctor-realm.js
 built-ins/Array/from/source-object-constructor.js
 built-ins/Array/from/source-object-iterator-2.js
 built-ins/Array/from/source-object-length-set-elem-prop-err.js
@@ -254,18 +252,13 @@ built-ins/Array/isArray/proxy.js
 built-ins/Array/length/S15.4.5.1_A1.3_T2.js
 built-ins/Array/length/define-own-prop-length-coercion-order-set.js
 built-ins/Array/length/define-own-prop-length-coercion-order.js
-built-ins/Array/length/define-own-prop-length-overflow-realm.js
 built-ins/Array/of/construct-this-with-the-number-of-arguments.js
-built-ins/Array/of/proto-from-ctor-realm.js
 built-ins/Array/of/return-a-custom-instance.js
 built-ins/Array/of/return-abrupt-from-contructor.js
 built-ins/Array/of/return-abrupt-from-data-property-using-proxy.js
 built-ins/Array/of/return-abrupt-from-data-property.js
 built-ins/Array/of/return-abrupt-from-setting-length.js
 built-ins/Array/of/sets-length.js
-built-ins/Array/proto-from-ctor-realm-one.js
-built-ins/Array/proto-from-ctor-realm-two.js
-built-ins/Array/proto-from-ctor-realm-zero.js
 built-ins/Array/prototype/at/coerced-index-resize.js
 built-ins/Array/prototype/at/index-argument-tointeger.js
 built-ins/Array/prototype/at/typed-array-resizable-buffer.js
@@ -281,8 +274,6 @@ built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws
 built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
 built-ins/Array/prototype/concat/create-ctor-poisoned.js
-built-ins/Array/prototype/concat/create-proto-from-ctor-realm-array.js
-built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/concat/create-proxy.js
 built-ins/Array/prototype/concat/create-revoked-proxy.js
 built-ins/Array/prototype/concat/create-species-abrupt.js
@@ -324,8 +315,6 @@ built-ins/Array/prototype/fill/return-abrupt-from-start.js
 built-ins/Array/prototype/fill/return-abrupt-from-this-length.js
 built-ins/Array/prototype/fill/typed-array-resize.js
 built-ins/Array/prototype/filter/callbackfn-resize-arraybuffer.js
-built-ins/Array/prototype/filter/create-proto-from-ctor-realm-array.js
-built-ins/Array/prototype/filter/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/filter/create-proxy.js
 built-ins/Array/prototype/filter/create-revoked-proxy.js
 built-ins/Array/prototype/filter/resizable-buffer-grow-mid-iteration.js
@@ -392,8 +381,6 @@ built-ins/Array/prototype/lastIndexOf/coerced-position-grow.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-shrink.js
 built-ins/Array/prototype/lastIndexOf/resizable-buffer.js
 built-ins/Array/prototype/map/callbackfn-resize-arraybuffer.js
-built-ins/Array/prototype/map/create-proto-from-ctor-realm-array.js
-built-ins/Array/prototype/map/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/map/create-proxy.js
 built-ins/Array/prototype/map/create-revoked-proxy.js
 built-ins/Array/prototype/map/create-species-undef-invalid-len.js
@@ -427,8 +414,6 @@ built-ins/Array/prototype/slice/coerced-start-end-grow.js
 built-ins/Array/prototype/slice/coerced-start-end-shrink.js
 built-ins/Array/prototype/slice/create-ctor-poisoned.js
 built-ins/Array/prototype/slice/create-non-array-invalid-len.js
-built-ins/Array/prototype/slice/create-proto-from-ctor-realm-array.js
-built-ins/Array/prototype/slice/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/slice/create-proxied-array-invalid-len.js
 built-ins/Array/prototype/slice/create-proxy.js
 built-ins/Array/prototype/slice/create-revoked-proxy.js
@@ -478,8 +463,6 @@ built-ins/Array/prototype/splice/S15.4.4.12_A2.2_T5.js
 built-ins/Array/prototype/splice/S15.4.4.12_A6.1_T3.js
 built-ins/Array/prototype/splice/create-ctor-poisoned.js
 built-ins/Array/prototype/splice/create-non-array-invalid-len.js
-built-ins/Array/prototype/splice/create-proto-from-ctor-realm-array.js
-built-ins/Array/prototype/splice/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/splice/create-proxy.js
 built-ins/Array/prototype/splice/create-revoked-proxy.js
 built-ins/Array/prototype/splice/create-species-abrupt.js
@@ -536,7 +519,6 @@ built-ins/ArrayBuffer/options-maxbytelength-excessive.js
 built-ins/ArrayBuffer/options-maxbytelength-negative.js
 built-ins/ArrayBuffer/options-maxbytelength-object.js
 built-ins/ArrayBuffer/options-maxbytelength-poisoned.js
-built-ins/ArrayBuffer/proto-from-ctor-realm.js
 built-ins/ArrayBuffer/prototype-from-newtarget.js
 built-ins/ArrayBuffer/prototype/detached/detached-buffer-resizable.js
 built-ins/ArrayBuffer/prototype/maxByteLength/return-maxbytelength-resizable.js
@@ -586,7 +568,6 @@ built-ins/AsyncDisposableStack/length.js
 built-ins/AsyncDisposableStack/name.js
 built-ins/AsyncDisposableStack/newtarget-prototype-is-not-object.js
 built-ins/AsyncDisposableStack/prop-desc.js
-built-ins/AsyncDisposableStack/proto-from-ctor-realm.js
 built-ins/AsyncDisposableStack/proto.js
 built-ins/AsyncDisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/AsyncDisposableStack/prototype-from-newtarget-custom.js
@@ -691,13 +672,10 @@ built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-cl
 # built-ins/AsyncFunction: 3 failing (runtime-error 3); most often uncaught exception: Error: Prototype of constructor is Function Expected SameValue(«function () { [native code] }», «function Function() { [native code] }») to be true
 built-ins/AsyncFunction/AsyncFunction-is-subclass.js
 built-ins/AsyncFunction/is-a-constructor.js
-built-ins/AsyncFunction/proto-from-ctor-realm.js
 
 # built-ins/AsyncGeneratorFunction: 4 failing (runtime-error 4); most often uncaught exception: TypeError: Value is not callable
 built-ins/AsyncGeneratorFunction/has-instance.js
 built-ins/AsyncGeneratorFunction/is-a-constructor.js
-built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
-built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/AsyncIteratorPrototype: 9 failing (wrong-output 4, runtime-error 5); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a CatchError to be thrown asynchronously but the function threw synchronously
 built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/invokes-return.js
@@ -732,13 +710,11 @@ built-ins/BigInt/nan-throws-rangeerror.js
 built-ins/BigInt/negative-infinity-throws.rangeerror.js
 built-ins/BigInt/prototype/toString/length.js
 built-ins/BigInt/prototype/toString/radix-tointegerorinfinity-throws-toprimitive-or-bigint.js
-built-ins/BigInt/prototype/valueOf/cross-realm.js
 built-ins/BigInt/tostring-throws.js
 built-ins/BigInt/valueof-throws.js
 built-ins/BigInt/wrapper-object-ordinary-toprimitive.js
 
 # built-ins/Boolean: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
-built-ins/Boolean/proto-from-ctor-realm.js
 
 # built-ins/DataView: 114 failing (runtime-error 114); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/DataView/custom-proto-access-detaches-buffer.js
@@ -748,7 +724,6 @@ built-ins/DataView/custom-proto-access-resizes-buffer-valid-by-length.js
 built-ins/DataView/custom-proto-access-resizes-buffer-valid-by-offset.js
 built-ins/DataView/custom-proto-access-throws.js
 built-ins/DataView/detached-buffer.js
-built-ins/DataView/proto-from-ctor-realm.js
 built-ins/DataView/prototype/byteLength/resizable-array-buffer-auto.js
 built-ins/DataView/prototype/byteLength/resizable-array-buffer-fixed.js
 built-ins/DataView/prototype/byteOffset/resizable-array-buffer-auto.js
@@ -868,9 +843,6 @@ built-ins/Date/UTC/coercion-errors.js
 built-ins/Date/UTC/coercion-order.js
 built-ins/Date/coercion-errors.js
 built-ins/Date/coercion-order.js
-built-ins/Date/proto-from-ctor-realm-one.js
-built-ins/Date/proto-from-ctor-realm-two.js
-built-ins/Date/proto-from-ctor-realm-zero.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-invalid.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-non-callable.js
 built-ins/Date/prototype/Symbol.toPrimitive/hint-default-first-valid.js
@@ -982,7 +954,6 @@ built-ins/DisposableStack/length.js
 built-ins/DisposableStack/name.js
 built-ins/DisposableStack/newtarget-prototype-is-not-object.js
 built-ins/DisposableStack/prop-desc.js
-built-ins/DisposableStack/proto-from-ctor-realm.js
 built-ins/DisposableStack/proto.js
 built-ins/DisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/DisposableStack/prototype-from-newtarget-custom.js
@@ -1073,16 +1044,12 @@ built-ins/DisposableStack/undefined-newtarget-throws.js
 built-ins/Error/cause_abrupt.js
 built-ins/Error/constructor.js
 built-ins/Error/error-message-tostring-toprimitive.js
-built-ins/Error/isError/errors-other-realm.js
-built-ins/Error/isError/non-error-objects-other-realm.js
-built-ins/Error/proto-from-ctor-realm.js
 built-ins/Error/prototype/toString/called-as-function.js
 built-ins/Error/prototype/toString/invalid-receiver.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 
 # built-ins/FinalizationRegistry: 3 failing (runtime-error 3); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
-built-ins/FinalizationRegistry/proto-from-ctor-realm.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js
 
@@ -1130,30 +1097,20 @@ built-ins/Function/S15.3.2.1_A3_T10.js
 built-ins/Function/S15.3.2.1_A3_T2.js
 built-ins/Function/S15.3.2.1_A3_T3.js
 built-ins/Function/StrictFunction_restricted-properties.js
-built-ins/Function/call-bind-this-realm-undef.js
-built-ins/Function/call-bind-this-realm-value.js
-built-ins/Function/internals/Call/class-ctor-realm.js
-built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-built-ins/Function/internals/Construct/derived-return-val-realm.js
-built-ins/Function/internals/Construct/derived-this-uninitialized-realm.js
 built-ins/Function/length/S15.3.5.1_A1_T3.js
 built-ins/Function/length/S15.3.5.1_A2_T3.js
 built-ins/Function/length/S15.3.5.1_A3_T3.js
 built-ins/Function/length/S15.3.5.1_A4_T3.js
-built-ins/Function/proto-from-ctor-realm-prototype.js
-built-ins/Function/proto-from-ctor-realm.js
 built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/S15.3.4.3_A5_T1.js
 built-ins/Function/prototype/apply/S15.3.4.3_A5_T2.js
 built-ins/Function/prototype/apply/S15.3.4.3_A7_T3.js
 built-ins/Function/prototype/apply/S15.3.4.3_A7_T4.js
-built-ins/Function/prototype/apply/argarray-not-object-realm.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
 built-ins/Function/prototype/apply/get-length-abrupt.js
 built-ins/Function/prototype/apply/resizable-buffer.js
-built-ins/Function/prototype/apply/this-not-callable-realm.js
 built-ins/Function/prototype/arguments/prop-desc.js
 built-ins/Function/prototype/bind/15.3.4.5-20-2.js
 built-ins/Function/prototype/bind/15.3.4.5-20-3.js
@@ -1162,10 +1119,7 @@ built-ins/Function/prototype/bind/15.3.4.5-21-3.js
 built-ins/Function/prototype/bind/BoundFunction_restricted-properties.js
 built-ins/Function/prototype/bind/S15.3.4.5_A1.js
 built-ins/Function/prototype/bind/S15.3.4.5_A2.js
-built-ins/Function/prototype/bind/get-fn-realm-recursive.js
-built-ins/Function/prototype/bind/get-fn-realm.js
 built-ins/Function/prototype/bind/instance-name-error.js
-built-ins/Function/prototype/bind/proto-from-ctor-realm.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T1.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T2.js
 built-ins/Function/prototype/call/S15.3.4.4_A6_T3.js
@@ -1180,8 +1134,6 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/has-instance.js
 built-ins/GeneratorFunction/instance-restricted-properties.js
 built-ins/GeneratorFunction/is-a-constructor.js
-built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
-built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/Iterator: 582 failing (runtime-error 582); most often uncaught exception: TypeError: Value is not callable
 built-ins/Iterator/concat/arguments-checked-in-order.js
@@ -1239,7 +1191,6 @@ built-ins/Iterator/from/return-method-returns-iterator-result.js
 built-ins/Iterator/from/return-method-throws-for-invalid-this.js
 built-ins/Iterator/from/supports-iterable.js
 built-ins/Iterator/from/supports-iterator.js
-built-ins/Iterator/proto-from-ctor-realm.js
 built-ins/Iterator/prototype/Symbol.dispose/invokes-return.js
 built-ins/Iterator/prototype/Symbol.dispose/is-function.js
 built-ins/Iterator/prototype/Symbol.dispose/length.js
@@ -1787,7 +1738,6 @@ built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
 built-ins/JSON/stringify/replacer-array-abrupt.js
 built-ins/JSON/stringify/replacer-array-number-object.js
-built-ins/JSON/stringify/replacer-array-proxy-revoked-realm.js
 built-ins/JSON/stringify/replacer-array-proxy-revoked.js
 built-ins/JSON/stringify/replacer-array-proxy.js
 built-ins/JSON/stringify/replacer-array-string-object.js
@@ -1798,7 +1748,6 @@ built-ins/JSON/stringify/space-string-object.js
 built-ins/JSON/stringify/value-array-abrupt.js
 built-ins/JSON/stringify/value-array-proxy-revoked.js
 built-ins/JSON/stringify/value-array-proxy.js
-built-ins/JSON/stringify/value-bigint-cross-realm.js
 built-ins/JSON/stringify/value-object-proxy-revoked.js
 built-ins/JSON/stringify/value-object-proxy.js
 
@@ -1809,20 +1758,12 @@ built-ins/Map/iterator-close-after-set-failure.js
 built-ins/Map/iterator-close-failure-after-set-failure.js
 built-ins/Map/iterator-items-are-not-object.js
 built-ins/Map/map-iterable-throws-when-set-is-not-callable.js
-built-ins/Map/proto-from-ctor-realm.js
 built-ins/Map/valid-keys.js
 
 # built-ins/NativeErrors: 7 failing (runtime-error 7); most often uncaught exception: TypeError: Value is not callable
-built-ins/NativeErrors/EvalError/proto-from-ctor-realm.js
-built-ins/NativeErrors/RangeError/proto-from-ctor-realm.js
-built-ins/NativeErrors/ReferenceError/proto-from-ctor-realm.js
-built-ins/NativeErrors/SyntaxError/proto-from-ctor-realm.js
-built-ins/NativeErrors/TypeError/proto-from-ctor-realm.js
-built-ins/NativeErrors/URIError/proto-from-ctor-realm.js
 built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 
 # built-ins/Number: 3 failing (runtime-error 3); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/Number/proto-from-ctor-realm.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
@@ -1887,7 +1828,6 @@ built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
 built-ins/Object/preventExtensions/abrupt-completion.js
 built-ins/Object/preventExtensions/throws-when-false.js
-built-ins/Object/proto-from-ctor-realm.js
 built-ins/Object/prototype/__defineGetter__/define-abrupt.js
 built-ins/Object/prototype/__defineGetter__/define-existing.js
 built-ins/Object/prototype/__defineGetter__/define-new.js
@@ -1981,57 +1921,34 @@ built-ins/Object/values/order-after-define-property.js
 
 # built-ins/Promise: 2 failing (runtime-error 2); most often uncaught exception: TypeError: Value is not callable
 built-ins/Promise/get-prototype-abrupt.js
-built-ins/Promise/proto-from-ctor-realm.js
 
 # built-ins/Proxy: 181 failing (runtime-error 181); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-built-ins/Proxy/apply/arguments-realm.js
-built-ins/Proxy/apply/null-handler-realm.js
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/apply/trap-is-not-callable-realm.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
 built-ins/Proxy/apply/trap-is-undefined-no-property.js
 built-ins/Proxy/apply/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-undefined.js
-built-ins/Proxy/construct/arguments-realm.js
-built-ins/Proxy/construct/null-handler-realm.js
-built-ins/Proxy/construct/return-not-object-throws-boolean-realm.js
-built-ins/Proxy/construct/return-not-object-throws-null-realm.js
-built-ins/Proxy/construct/return-not-object-throws-number-realm.js
-built-ins/Proxy/construct/return-not-object-throws-string-realm.js
-built-ins/Proxy/construct/return-not-object-throws-symbol-realm.js
-built-ins/Proxy/construct/return-not-object-throws-undefined-realm.js
 built-ins/Proxy/construct/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/construct/trap-is-not-callable-realm.js
 built-ins/Proxy/construct/trap-is-null-target-is-proxy.js
 built-ins/Proxy/construct/trap-is-null.js
 built-ins/Proxy/construct/trap-is-undefined-no-property.js
-built-ins/Proxy/construct/trap-is-undefined-proto-from-cross-realm-newtarget.js
-built-ins/Proxy/construct/trap-is-undefined-proto-from-newtarget-realm.js
 built-ins/Proxy/construct/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/construct/trap-is-undefined.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
 built-ins/Proxy/create-target-is-revoked-function-proxy.js
 built-ins/Proxy/create-target-is-revoked-proxy.js
 built-ins/Proxy/defineProperty/call-parameters.js
-built-ins/Proxy/defineProperty/desc-realm.js
-built-ins/Proxy/defineProperty/null-handler-realm.js
 built-ins/Proxy/defineProperty/null-handler.js
 built-ins/Proxy/defineProperty/return-boolean-and-define-target.js
 built-ins/Proxy/defineProperty/return-is-abrupt.js
-built-ins/Proxy/defineProperty/targetdesc-configurable-desc-not-configurable-realm.js
 built-ins/Proxy/defineProperty/targetdesc-configurable-desc-not-configurable.js
-built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-not-configurable-target-realm.js
 built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-not-configurable-target.js
-built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-realm.js
 built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor.js
 built-ins/Proxy/defineProperty/targetdesc-not-configurable-writable-desc-not-writable.js
-built-ins/Proxy/defineProperty/targetdesc-undefined-not-configurable-descriptor-realm.js
 built-ins/Proxy/defineProperty/targetdesc-undefined-not-configurable-descriptor.js
-built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js
 built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible.js
 built-ins/Proxy/defineProperty/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/defineProperty/trap-is-not-callable-realm.js
 built-ins/Proxy/defineProperty/trap-is-not-callable.js
 built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js
 built-ins/Proxy/defineProperty/trap-is-undefined-target-is-proxy.js
@@ -2043,26 +1960,20 @@ built-ins/Proxy/deleteProperty/return-false-strict.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/deleteProperty/targetdesc-is-not-configurable.js
 built-ins/Proxy/deleteProperty/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/deleteProperty/trap-is-not-callable-realm.js
 built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-strict.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/enumerate/removed-does-not-trigger.js
-built-ins/Proxy/get-fn-realm-recursive.js
-built-ins/Proxy/get-fn-realm.js
 built-ins/Proxy/get/accessor-get-is-undefined-throws.js
 built-ins/Proxy/get/not-same-value-configurable-false-writable-false-throws.js
 built-ins/Proxy/get/return-trap-result-accessor-property.js
 built-ins/Proxy/get/return-trap-result-configurable-false-writable-true.js
 built-ins/Proxy/get/return-trap-result-same-value-configurable-false-writable-false.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/get/trap-is-not-callable-realm.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js
 built-ins/Proxy/get/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-type-is-not-object-nor-undefined-realm.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/trap-is-not-callable-realm.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-null-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined.js
@@ -2075,7 +1986,6 @@ built-ins/Proxy/getPrototypeOf/not-extensible-same-proto.js
 built-ins/Proxy/getPrototypeOf/null-handler.js
 built-ins/Proxy/getPrototypeOf/return-is-abrupt.js
 built-ins/Proxy/getPrototypeOf/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/getPrototypeOf/trap-is-not-callable-realm.js
 built-ins/Proxy/getPrototypeOf/trap-is-not-callable.js
 built-ins/Proxy/getPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/getPrototypeOf/trap-is-undefined-target-is-proxy.js
@@ -2091,7 +2001,6 @@ built-ins/Proxy/has/call-object-create.js
 built-ins/Proxy/has/return-false-target-not-extensible.js
 built-ins/Proxy/has/return-false-targetdesc-not-configurable.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/has/trap-is-not-callable-realm.js
 built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/isExtensible/call-parameters.js
@@ -2101,14 +2010,11 @@ built-ins/Proxy/isExtensible/return-is-boolean.js
 built-ins/Proxy/isExtensible/return-is-different-from-target.js
 built-ins/Proxy/isExtensible/return-same-result-from-target.js
 built-ins/Proxy/isExtensible/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/isExtensible/trap-is-not-callable-realm.js
 built-ins/Proxy/isExtensible/trap-is-not-callable.js
 built-ins/Proxy/isExtensible/trap-is-null-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined.js
-built-ins/Proxy/ownKeys/return-not-list-object-throws-realm.js
 built-ins/Proxy/ownKeys/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/ownKeys/trap-is-not-callable-realm.js
 built-ins/Proxy/ownKeys/trap-is-null-target-is-proxy.js
 built-ins/Proxy/ownKeys/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/preventExtensions/call-parameters.js
@@ -2118,7 +2024,6 @@ built-ins/Proxy/preventExtensions/return-is-abrupt.js
 built-ins/Proxy/preventExtensions/return-true-target-is-extensible.js
 built-ins/Proxy/preventExtensions/return-true-target-is-not-extensible.js
 built-ins/Proxy/preventExtensions/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/preventExtensions/trap-is-not-callable-realm.js
 built-ins/Proxy/preventExtensions/trap-is-not-callable.js
 built-ins/Proxy/preventExtensions/trap-is-null-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
@@ -2144,7 +2049,6 @@ built-ins/Proxy/set/target-property-is-not-configurable-not-writable-not-equal-t
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls-index.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls.js
 built-ins/Proxy/set/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/set/trap-is-not-callable-realm.js
 built-ins/Proxy/set/trap-is-null-receiver.js
 built-ins/Proxy/set/trap-is-null-target-is-proxy.js
 built-ins/Proxy/set/trap-is-undefined-target-is-proxy.js
@@ -2160,7 +2064,6 @@ built-ins/Proxy/setPrototypeOf/return-abrupt-from-trap.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-false.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 built-ins/Proxy/setPrototypeOf/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/setPrototypeOf/trap-is-not-callable-realm.js
 built-ins/Proxy/setPrototypeOf/trap-is-not-callable.js
 built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
@@ -2208,7 +2111,6 @@ built-ins/RegExp/S15.10.4.1_A8_T5.js
 built-ins/RegExp/S15.10.4.1_A8_T6.js
 built-ins/RegExp/S15.10.4.1_A8_T7.js
 built-ins/RegExp/S15.10.4.1_A8_T8.js
-built-ins/RegExp/escape/cross-realm.js
 built-ins/RegExp/escape/escaped-control-characters.js
 built-ins/RegExp/escape/escaped-lineterminator.js
 built-ins/RegExp/escape/escaped-otherpunctuators.js
@@ -2672,7 +2574,6 @@ built-ins/RegExp/property-escapes/generated/Variation_Selector.js
 built-ins/RegExp/property-escapes/generated/White_Space.js
 built-ins/RegExp/property-escapes/generated/XID_Continue.js
 built-ins/RegExp/property-escapes/generated/XID_Start.js
-built-ins/RegExp/proto-from-ctor-realm.js
 built-ins/RegExp/prototype/Symbol.match/builtin-success-g-set-lastindex.js
 built-ins/RegExp/prototype/Symbol.match/builtin-y-coerce-lastindex-err.js
 built-ins/RegExp/prototype/Symbol.match/coerce-global.js
@@ -2728,7 +2629,6 @@ built-ins/RegExp/prototype/Symbol.split/species-ctor-err.js
 built-ins/RegExp/prototype/Symbol.split/species-ctor-species-get-err.js
 built-ins/RegExp/prototype/Symbol.split/species-ctor-y.js
 built-ins/RegExp/prototype/Symbol.split/species-ctor.js
-built-ins/RegExp/prototype/Symbol.split/splitter-proto-from-ctor-realm.js
 built-ins/RegExp/prototype/Symbol.split/str-coerce-lastindex-err.js
 built-ins/RegExp/prototype/Symbol.split/str-coerce-lastindex.js
 built-ins/RegExp/prototype/Symbol.split/str-empty-match-err.js
@@ -2741,7 +2641,6 @@ built-ins/RegExp/prototype/Symbol.split/str-result-get-length-err.js
 built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-err.js
 built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-match.js
 built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-no-match.js
-built-ins/RegExp/prototype/dotAll/cross-realm.js
 built-ins/RegExp/prototype/exec/S15.10.6.2_A1_T12.js
 built-ins/RegExp/prototype/exec/S15.10.6.2_A1_T15.js
 built-ins/RegExp/prototype/exec/S15.10.6.2_A1_T4.js
@@ -2764,23 +2663,15 @@ built-ins/RegExp/prototype/flags/coercion-sticky.js
 built-ins/RegExp/prototype/flags/coercion-unicode.js
 built-ins/RegExp/prototype/flags/get-order.js
 built-ins/RegExp/prototype/flags/rethrow.js
-built-ins/RegExp/prototype/global/cross-realm.js
-built-ins/RegExp/prototype/hasIndices/cross-realm.js
-built-ins/RegExp/prototype/ignoreCase/cross-realm.js
-built-ins/RegExp/prototype/multiline/cross-realm.js
-built-ins/RegExp/prototype/source/cross-realm.js
 built-ins/RegExp/prototype/source/value-empty.js
 built-ins/RegExp/prototype/source/value-line-terminator.js
 built-ins/RegExp/prototype/source/value-slash.js
 built-ins/RegExp/prototype/source/value-u.js
 built-ins/RegExp/prototype/source/value.js
-built-ins/RegExp/prototype/sticky/cross-realm.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T12.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T15.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T4.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T5.js
-built-ins/RegExp/prototype/unicode/cross-realm.js
-built-ins/RegExp/prototype/unicodeSets/cross-realm.js
 built-ins/RegExp/unicode_full_case_folding.js
 
 # built-ins/RegExpStringIteratorPrototype: 8 failing (runtime-error 8); most often unsupported runtime operation
@@ -2794,7 +2685,6 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 
 # built-ins/Set: 13 failing (timeout 1, unsupported 7, runtime-error 5); most often test: outside the supported profile: not lowered yet: spread_element
-built-ins/Set/proto-from-ctor-realm.js
 built-ins/Set/prototype/difference/subclass-receiver-methods.js
 built-ins/Set/prototype/intersection/subclass-receiver-methods.js
 built-ins/Set/prototype/isDisjointFrom/subclass-receiver-methods.js
@@ -2816,7 +2706,6 @@ built-ins/String/S15.5.2.1_A1_T12.js
 built-ins/String/S15.5.2.1_A1_T13.js
 built-ins/String/S15.5.2.1_A1_T7.js
 built-ins/String/S15.5.2.1_A1_T8.js
-built-ins/String/proto-from-ctor-realm.js
 built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js
 built-ins/String/prototype/concat/S15.5.4.6_A2.js
 built-ins/String/prototype/indexOf/S15.5.4.7_A1_T9.js
@@ -2851,9 +2740,7 @@ built-ins/String/prototype/toLocaleLowerCase/special_casing_conditional.js
 built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T9.js
 built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T9.js
 built-ins/String/prototype/toLowerCase/special_casing_conditional.js
-built-ins/String/prototype/toString/non-generic-realm.js
 built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T9.js
-built-ins/String/prototype/valueOf/non-generic-realm.js
 
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js
@@ -2865,34 +2752,15 @@ built-ins/SuppressedError/message-tostring-abrupt.js
 built-ins/SuppressedError/newtarget-proto-custom.js
 built-ins/SuppressedError/newtarget-proto-fallback.js
 built-ins/SuppressedError/order-of-args-evaluation.js
-built-ins/SuppressedError/proto-from-ctor-realm.js
 
 # built-ins/Symbol: 22 failing (runtime-error 22); most often uncaught exception: TypeError: Value is not callable
-built-ins/Symbol/asyncDispose/cross-realm.js
-built-ins/Symbol/asyncIterator/cross-realm.js
 built-ins/Symbol/desc-to-string.js
-built-ins/Symbol/dispose/cross-realm.js
-built-ins/Symbol/for/cross-realm.js
 built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
-built-ins/Symbol/hasInstance/cross-realm.js
-built-ins/Symbol/isConcatSpreadable/cross-realm.js
-built-ins/Symbol/iterator/cross-realm.js
-built-ins/Symbol/keyFor/cross-realm.js
-built-ins/Symbol/match/cross-realm.js
-built-ins/Symbol/matchAll/cross-realm.js
 built-ins/Symbol/prototype/Symbol.toPrimitive/removed-symbol-wrapper-ordinary-toprimitive.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
-built-ins/Symbol/replace/cross-realm.js
-built-ins/Symbol/search/cross-realm.js
-built-ins/Symbol/species/cross-realm.js
-built-ins/Symbol/split/cross-realm.js
-built-ins/Symbol/toPrimitive/cross-realm.js
-built-ins/Symbol/toStringTag/cross-realm.js
-built-ins/Symbol/unscopables/cross-realm.js
 
 # built-ins/ThrowTypeError: 6 failing (runtime-error 6); most often uncaught exception: TypeError: Value is not callable
-built-ins/ThrowTypeError/distinct-cross-realm.js
 built-ins/ThrowTypeError/extensible.js
 built-ins/ThrowTypeError/frozen.js
 built-ins/ThrowTypeError/length.js
@@ -4127,7 +3995,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/length-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/length-is-symbol-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/length-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/new-instance-extensibility.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/returns-new-instance.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/toindex-bytelength.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/toindex-byteoffset.js
@@ -4139,7 +4006,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/length-arg/is-infinity-throws-rang
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/is-negative-integer-throws-rangeerror.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/is-symbol-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/new-instance-extensibility.js
-built-ins/TypedArrayConstructors/ctors-bigint/length-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/returns-object.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/toindex-length.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/undefined-newtarget-throws.js
@@ -4147,7 +4013,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/length-arg/use-custom-proto-if-obj
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/use-default-proto-if-custom-proto-is-not-object.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/new-instance-extensibility.js
-built-ins/TypedArrayConstructors/ctors-bigint/no-args/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/returns-object.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/use-custom-proto-if-object.js
@@ -4167,7 +4032,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/object-arg/length-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/new-instance-extensibility.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/null-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/number-tobigint.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/string-nan-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/string-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/symbol-tobigint.js
@@ -4188,7 +4052,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/new-instance-extens
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/other-ctor-buffer-ctor-species-null.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/other-ctor-buffer-ctor-species-undefined.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/other-ctor-returns-new-typedarray.js
-built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/same-ctor-buffer-ctor-species-null.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/same-ctor-buffer-ctor-species-undefined.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/same-ctor-returns-new-cloned-typedarray.js
@@ -4200,18 +4063,15 @@ built-ins/TypedArrayConstructors/ctors/buffer-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/excessive-offset-throws-resizable-ab.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/length-access-throws.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/length-to-number-detachbuffer.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/resizable-out-of-bounds.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/toindex-bytelength.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/toindex-byteoffset.js
 built-ins/TypedArrayConstructors/ctors/length-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/length-arg/init-zeros.js
 built-ins/TypedArrayConstructors/ctors/length-arg/new-instance-extensibility.js
-built-ins/TypedArrayConstructors/ctors/length-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors/length-arg/returns-object.js
 built-ins/TypedArrayConstructors/ctors/length-arg/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/ctors/no-args/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/no-args/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors/object-arg/as-generator-iterable-returns.js
 built-ins/TypedArrayConstructors/ctors/object-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-changed-by-tonumber.js
@@ -4220,7 +4080,6 @@ built-ins/TypedArrayConstructors/ctors/object-arg/iterating-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterator-not-callable-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterator-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/length-throws.js
-built-ins/TypedArrayConstructors/ctors/object-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-from-property.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-to-primitive-typeerror.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-to-primitive.js
@@ -4230,7 +4089,6 @@ built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-valueof.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-property.js
 built-ins/TypedArrayConstructors/ctors/object-arg/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/ctors/typedarray-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/typedarray-arg/proto-from-ctor-realm.js
 built-ins/TypedArrayConstructors/ctors/typedarray-arg/same-ctor-buffer-ctor-species-null.js
 built-ins/TypedArrayConstructors/ctors/typedarray-arg/same-ctor-buffer-ctor-species-undefined.js
 built-ins/TypedArrayConstructors/ctors/typedarray-arg/same-ctor-returns-new-cloned-typedarray.js
@@ -4337,7 +4195,6 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/set-value.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/this-is-not-extensible.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-key-is-not-numeric-index.js
-built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/indexed-value-ab-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/infinity-detached-buffer.js
@@ -4347,7 +4204,6 @@ built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-not-numeric-inde
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-not-numeric-index-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-out-of-bounds-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Delete/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Delete/indexed-value-ab-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-not-minus-zero-strict.js
@@ -4357,7 +4213,6 @@ built-ins/TypedArrayConstructors/internals/Delete/key-is-out-of-bounds-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/detached-buffer-key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/detached-buffer-key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Get/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/indexed-value.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/infinity-detached-buffer.js
@@ -4368,7 +4223,6 @@ built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-not-numeric-index-g
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Get/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Get/indexed-value.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-not-minus-zero.js
@@ -4378,7 +4232,6 @@ built-ins/TypedArrayConstructors/internals/Get/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/detached-buffer-key-is-not-number.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/detached-buffer-key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/enumerate-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/index-prop-desc.js
@@ -4388,7 +4241,6 @@ built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-not-inte
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/index-prop-desc.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/key-is-minus-zero.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/key-is-not-canonical-index.js
@@ -4399,7 +4251,6 @@ built-ins/TypedArrayConstructors/internals/GetOwnProperty/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/detached-buffer-key-is-not-number.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/detached-buffer-key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/indexed-value.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/inherited-property.js
@@ -4411,7 +4262,6 @@ built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-not-integer
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
-built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/HasProperty/indexed-value.js
 built-ins/TypedArrayConstructors/internals/HasProperty/inherited-property.js
 built-ins/TypedArrayConstructors/internals/HasProperty/key-is-greater-than-last-index.js
@@ -4437,7 +4287,6 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/bigint-tobiguint64.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/boolean-tobigint.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/detached-buffer-key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/detached-buffer-key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Set/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/indexed-value.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-prototype-chain-set.js
@@ -4461,7 +4310,6 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-throws.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/undefined-tobigint.js
 built-ins/TypedArrayConstructors/internals/Set/bigint-tonumber.js
 built-ins/TypedArrayConstructors/internals/Set/conversion-operation-consistent-nan.js
-built-ins/TypedArrayConstructors/internals/Set/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Set/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/indexed-value.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
@@ -4597,7 +4445,6 @@ built-ins/WeakMap/get-set-method-failure.js
 built-ins/WeakMap/iterable-with-object-keys.js
 built-ins/WeakMap/iterable-with-symbol-keys.js
 built-ins/WeakMap/iterator-close-after-set-failure.js
-built-ins/WeakMap/proto-from-ctor-realm.js
 built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js
 built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js
 built-ins/WeakMap/prototype/getOrInsert/getOrInsert.js
@@ -4625,7 +4472,6 @@ built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-
 built-ins/WeakMap/set-not-callable-throws.js
 
 # built-ins/WeakRef: 3 failing (runtime-error 3); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
-built-ins/WeakRef/proto-from-ctor-realm.js
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js
 built-ins/WeakRef/prototype-from-newtarget-custom.js
 
@@ -4635,7 +4481,6 @@ built-ins/WeakSet/get-add-method-failure.js
 built-ins/WeakSet/iterable-with-object-values.js
 built-ins/WeakSet/iterable-with-symbol-values.js
 built-ins/WeakSet/iterator-close-after-add-failure.js
-built-ins/WeakSet/proto-from-ctor-realm.js
 
 # built-ins/decodeURI: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/decodeURI/S15.1.3.1_A6_T1.js
@@ -4721,7 +4566,6 @@ language/eval-code/indirect/cptn-nrml-expr-prim.js
 language/eval-code/indirect/non-definable-global-function.js
 language/eval-code/indirect/non-definable-global-generator.js
 language/eval-code/indirect/non-definable-global-var.js
-language/eval-code/indirect/realm.js
 language/eval-code/indirect/switch-case-decl-strict.js
 language/eval-code/indirect/switch-dflt-decl-strict.js
 language/eval-code/indirect/var-env-func-init-global-new.js
@@ -4737,7 +4581,6 @@ language/eval-code/indirect/var-env-var-non-strict.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/async-arrow-function/prototype.js
-language/expressions/async-generator/eval-body-proto-realm.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
 language/expressions/call/eval-spread.js
@@ -4771,9 +4614,6 @@ language/expressions/class/elements/private-setter-is-not-a-own-property.js
 language/expressions/class/elements/static-private-fields-proxy-default-handler-throws.js
 language/expressions/class/elements/static-private-methods-proxy-default-handler-throws.js
 language/expressions/class/elements/syntax/early-errors/grammar-private-field-on-object-destructuring.js
-language/expressions/class/private-getter-brand-check-multiple-evaluations-of-class-realm-function-ctor.js
-language/expressions/class/private-method-brand-check-multiple-evaluations-of-class-realm-function-ctor.js
-language/expressions/class/private-setter-brand-check-multiple-evaluations-of-class-realm-function-ctor.js
 language/expressions/class/restricted-properties.js
 language/expressions/class/subclass-builtins/subclass-BigInt64Array.js
 language/expressions/class/subclass-builtins/subclass-BigUint64Array.js
@@ -4874,7 +4714,6 @@ language/expressions/dynamic-import/usage/nested-if-import-then-specifier-tostri
 language/expressions/dynamic-import/usage/nested-while-import-then-specifier-tostring.js
 language/expressions/dynamic-import/usage/syntax-nested-block-labeled-specifier-tostring.js
 language/expressions/dynamic-import/usage/top-level-import-then-specifier-tostring.js
-language/expressions/generators/eval-body-proto-realm.js
 language/expressions/in/private-field-invalid-assignment-reference.js
 language/expressions/in/private-field-rhs-await-absent.js
 language/expressions/instanceof/prototype-getter-with-object-throws.js
@@ -4882,7 +4721,6 @@ language/expressions/instanceof/prototype-getter-with-object.js
 language/expressions/instanceof/symbol-hasinstance-get-err.js
 language/expressions/logical-and/tco-right.js
 language/expressions/logical-or/tco-right.js
-language/expressions/new/non-ctor-err-realm.js
 language/expressions/object/__proto__-fn-name.js
 language/expressions/object/dstr/object-rest-proxy-get-not-called-on-dontenum-keys.js
 language/expressions/object/dstr/object-rest-proxy-gopd-not-called-on-excluded-keys.js
@@ -4895,13 +4733,11 @@ language/expressions/super/prop-dot-obj-val-from-eval.js
 language/expressions/super/prop-expr-cls-val-from-eval.js
 language/expressions/super/prop-expr-getsuperbase-before-topropertykey-putvalue.js
 language/expressions/super/prop-expr-obj-val-from-eval.js
-language/expressions/super/realm.js
 language/expressions/tagged-template/cache-differing-expressions-eval.js
 language/expressions/tagged-template/cache-differing-expressions-new-function.js
 language/expressions/tagged-template/cache-eval-inner-function.js
 language/expressions/tagged-template/cache-identical-source-eval.js
 language/expressions/tagged-template/cache-identical-source-new-function.js
-language/expressions/tagged-template/cache-realm.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
 language/expressions/tco-pos.js
@@ -5220,7 +5056,5 @@ language/statements/with/12.10.1-11gs.js
 language/statements/with/strict-script.js
 
 # language/types: 3 failing (runtime-error 3); most often uncaught exception: TypeError: Value is not callable
-language/types/reference/get-value-prop-base-primitive-realm.js
-language/types/reference/put-value-prop-base-primitive-realm.js
 language/types/reference/put-value-prop-base-primitive.js
 
