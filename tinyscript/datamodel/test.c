@@ -43,8 +43,10 @@ static ta_allocator counting_allocator(counting *count) {
 }
 
 static int failures;
+static int passes;
 
 static void check(bool ok, const char *what) {
+    if (ok) ++passes;
     if (!ok) {
         ++failures;
         fprintf(stderr, "FAIL %s\n", what);
@@ -343,6 +345,6 @@ int main(void) {
     test_runaway();
     test_jobs();
     test_global_changes();
-    printf("%s datamodel-test\n", failures ? "FAIL" : "PASS");
+    printf("%s datamodel-test: %d checks passed\n", failures ? "FAIL" : "PASS", passes);
     return failures != 0;
 }

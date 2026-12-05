@@ -12,8 +12,10 @@
 #USAGE are refused.
 #USAGE
 #USAGE The change and the updates are applied to the current origin/tinyscript (a three-way
-#USAGE merge where origin moved since the base); the tree passes make test, the transcripts,
-#USAGE spec.valid and the W3C suite on a clean export (--san: the sanitizers too); the commit
+#USAGE merge where origin moved since the base); on a clean export the tree passes the gates
+#USAGE (acronyms, make test-gates, spec.valid; --san: the sanitizers too), and the counted
+#USAGE suites (CLI, embedding, datamodel, SCXML fixtures, W3C, transcripts) may not count
+#USAGE worse than tests/counts.txt on origin, which land rewrites when a count changes; the commit
 #USAGE is pushed, never forced. When origin moves meanwhile, it is all done again on the new
 #USAGE origin. Then the shared checkout and the workspace move to the pushed commit.
 #USAGE
@@ -30,6 +32,7 @@
 #USAGE flag "--patch <file>" help="land this patch instead of the workspace's files"
 #USAGE flag "--san" help="run the sanitizer checks too"
 #USAGE flag "--no-push" help="merge and check only"
+#USAGE flag "--reset-counts" help="accept counts worse than origin's as the new floor (the message says why)"
 #USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
@@ -49,6 +52,7 @@ begin
     parser.on('--patch FILE') { |file| options[:patch] = file }
     parser.on('--san') { options[:sanitizers] = true }
     parser.on('--no-push') { options[:push] = false }
+    parser.on('--reset-counts') { options[:reset_counts] = true }
   end.parse(ARGV)
   abort 'land: give paths or --patch, not both' if options[:patch] && !paths.empty?
 
