@@ -97,7 +97,8 @@ early_error() {
     if "$binary" compile --out "$scratch/build/" "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q "syntax error: $2" "$scratch/error"
 }
-early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'missing semicolon'
+# The grammar refuses these two itself now (no automatic semicolon there): a syntax error, at 1:1 until it reports where.
+early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'unsupported token or invalid source'
 early_error 'export function main() { L: { break M; } return 0; }' 'undefined label'
 early_error 'export function main() { break; }' 'break outside a loop or switch'
 early_error 'export function main() { with ({}) {} return 0; }' 'Strict mode code may not include a with statement'
@@ -110,8 +111,11 @@ early_error 'export function main() { try {} catch ([e]) { var e; } return 0; }'
 early_error 'export function main() { { function g() {} function g() {} } return 0; }' 'a lexical name declared again'
 early_error 'export function main() { for (this of []) ; return 0; }' 'invalid assignment target'
 early_error 'export function main() { let x, y; for ([(x, y)] of []) ; return 0; }' 'invalid assignment target'
-early_error 'export function main() { for (let x = 1 of []) ; return 0; }' 'a for-in or for-of declaration with an initializer'
+early_error 'export function main() { for (let x = 1 of []) ; return 0; }' 'a for-in or for-of head may not have an initializer'
 early_error 'export function main() { let x; for (x of [], []) ; return 0; }' 'a comma expression after of'
+early_error 'export function main() { for (const x of []) let z = 1; return 0; }' 'a declaration as the body of a loop, an if or a label'
+early_error 'export function main() { if (0) ; else function f() {} return 0; }' 'a declaration as the body of a loop, an if or a label'
+early_error 'class C { static { (class { [argument\u0073]() {} }); } } export function main() { return 0; }' 'arguments in a class field initializer or static block'
 # A let redeclared by a var in a block of a script's top level (no function to hoist it to).
 printf '{ let f; var f; }\n' > "$scratch/redeclared.js"
 if "$binary" run --script "$scratch/redeclared.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -126,7 +130,7 @@ export function main() {
 JS
 test "$("$binary" run "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
-1 }' 'line break after throw'
+1 }' 'unsupported token or invalid source'
 test "$("$binary" run tests/tree-classes.js)" = 0
 test "$("$binary" run tests/tree-derived-classes.js)" = 0
 test "$("$binary" run tests/tree-class-fields.js)" = 0

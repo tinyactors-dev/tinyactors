@@ -107,6 +107,60 @@ static void ta_tree_switch_zones(const ta_syntax *syntax, ta_resolved_source *re
     }
 }
 
+/* A declaration where a statement stands alone, the body of a loop, an if, an else or a label: a
+ * let, const or using declaration, a class, or a function (strict code has no Annex B.3.2 or
+ * B.3.3), an early error (14.6.1, 14.7.1.1, 14.13.1). Its start, or TA_RESOLVE_NONE. */
+static uint32_t ta_tree_lone_declaration(const ta_syntax *syntax)
+{
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        ta_grammar_field field = TA_GRAMMAR_NO_FIELD;
+        if (symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_while_statement || symbol == TA_GRAMMAR_do_statement ||
+            symbol == TA_GRAMMAR_labeled_statement || symbol == TA_GRAMMAR_with_statement) field = TA_GRAMMAR_FIELD_body;
+        else if (symbol == TA_GRAMMAR_if_statement) field = TA_GRAMMAR_FIELD_consequence;
+        else if (symbol == TA_GRAMMAR_else_clause) field = TA_GRAMMAR_FIELD_alternative;
+        tinyparse_tree_cursor_storage body = storage;
+        if (field != TA_GRAMMAR_NO_FIELD && ta_goto_field(syntax, (tinyparse_tree_cursor *)&body, field)) {
+            ta_grammar_symbol held = ta_symbol(syntax, (tinyparse_tree_cursor *)&body);
+            if (held == TA_GRAMMAR_lexical_declaration || held == TA_GRAMMAR_class_declaration ||
+                held == TA_GRAMMAR_abstract_class_declaration || held == TA_GRAMMAR_function_declaration)
+                return tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body);
+        }
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return TA_RESOLVE_NONE;
+    }
+}
+
+static bool ta_identifier_byte(uint8_t byte)
+{
+    return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+        byte == '_' || byte == '$' || byte >= 0x80;
+}
+
+/* arguments in a class field's initializer or a static block, or in an arrow within one: an early
+ * error (15.7.1, ContainsArguments). The resolve pass gives such an initializer or block the form
+ * TA_FORM_NONE. The reference's start, or TA_RESOLVE_NONE. */
+static uint32_t ta_tree_class_arguments(const ta_resolved_source *resolved, ta_bytes text)
+{
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        uint32_t function = resolved->references[i].function, start = resolved->references[i].start, end = start;
+        /* An arrow's body, and a method's computed key (before its parameters), are in the context
+         * around them. */
+        while (function != TA_RESOLVE_NONE && (resolved->functions[function].form == TA_FORM_ARROW ||
+               (resolved->functions[function].form == TA_FORM_METHOD && resolved->functions[function].parameters > start)))
+            function = resolved->functions[function].parent;
+        if (function == TA_RESOLVE_NONE || resolved->functions[function].form != TA_FORM_NONE) continue;
+        while (end < text.length && (ta_identifier_byte(text.data[end]) || text.data[end] == '\\' ||
+                                     text.data[end] == '{' || text.data[end] == '}')) ++end;
+        if (ta_resolve_same_name((ta_bytes){text.data + start, end - start}, ta_text("arguments"))) return start;
+    }
+    return TA_RESOLVE_NONE;
+}
+
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 {
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));
@@ -120,6 +174,18 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);
     if (start != TA_RESOLVE_NONE) {
         ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start});
+        return false;
+    }
+    start = ta_tree_class_arguments(&facts->resolved, request->compilation->sources[request->source].text);
+    if (start != TA_RESOLVE_NONE) {
+        ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+            "arguments in a class field initializer or static block", request->source, start});
+        return false;
+    }
+    start = ta_tree_lone_declaration(request->syntax);
+    if (start != TA_RESOLVE_NONE) {
+        ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+            "a declaration as the body of a loop, an if or a label", request->source, start});
         return false;
     }
     ta_tree_switch_zones(request->syntax, &facts->resolved);

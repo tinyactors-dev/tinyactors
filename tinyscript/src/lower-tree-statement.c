@@ -1364,10 +1364,6 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
  * that exist (ta_tree_bind). An initializer (for (var x = 1 in o), Annex B.3.5) is refused. */
 static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t value)
 {
-    /* An initializer is Annex B.3.5's, for a var of a for-in in sloppy code only (14.7.5.1). */
-    tinyparse_tree_cursor_storage init = *head;
-    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_init, &init))
-        return ta_tree_early_error(lowering, &init, "a for-in or for-of declaration with an initializer");
     uint32_t using = ta_tree_using_form(lowering, head);
     /* for (using x of e) and for (await using x of e) with a block for their body: x a constant,
      * the body's first resource (ta_tree_scope_enter). Neither is allowed in a for-in (14.7.5.1). */
