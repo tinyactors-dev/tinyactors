@@ -347,6 +347,9 @@ if "$binary" run tests/top-level-await/declined.js 2> "$scratch/error"; then exi
 test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: RangeError: payment declined'
 if "$binary" run tests/top-level-await/stalled.js 2> "$scratch/error"; then exit 1; fi
 test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: Error: top-level await did not settle'
+test "$("$binary" run tests/await-names.js)" = 17
+"$binary" compile --out "$scratch/build/" tests/await-names.js
+if "$binary" disassemble "$scratch/build/await-names.wasm" | grep -q promise_operation; then exit 1; fi
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0

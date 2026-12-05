@@ -148,6 +148,7 @@ typedef struct {
     uint8_t try_clauses; /* Direct catch/finally children of try_statement. */
     bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
     bool escaped_identifier;
+    bool property_name; /* An IdentifierName or a private name: a key or a member, never a keyword or a reference. */
     bool widened; /* Unannotated local requires a tagged representation. */
     bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */

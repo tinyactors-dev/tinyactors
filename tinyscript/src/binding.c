@@ -234,7 +234,8 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
     return true;
 }
 
-/* Whether a module's top level awaits (16.2.1.5.3): an await outside every nested function. */
+/* Whether a module's top level awaits (16.2.1.5.3): an await outside every nested function. A key, a
+ * member or a method spelled await (an IdentifierName) is no AwaitExpression. */
 static bool ta_top_level_await(ta_compilation *compilation, const ta_program *program)
 {
     for (uint32_t i = 0; i < program->module_count; ++i) {
@@ -243,7 +244,7 @@ static bool ta_top_level_await(ta_compilation *compilation, const ta_program *pr
         const ta_token *tokens = reader.source->tokens;
         for (const ta_module_step *step = program->plans[index].first; step; step = step->next)
             for (uint32_t j = step->begin; j < step->end; ++j) {
-                if (ta_is(tokens[j], "await")) return true;
+                if (!tokens[j].property_name && ta_is(tokens[j], "await")) return true;
                 if (tokens[j].form) j = ta_token_at_byte(&reader, tokens[j].function_end) - 1;
             }
     }
