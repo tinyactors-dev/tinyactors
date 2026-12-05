@@ -357,6 +357,25 @@ typedef struct {
 ta_tinyscript_status ta_tinyscript_read_exception(const ta_tinyscript_invocation *invocation,
                                                  ta_tinyscript_buffer *storage,
                                                  ta_tinyscript_exception *exception);
+/* The settlement of the promise a DONE call returned (an async function's, say), read once the call's
+ * jobs ran: each call drains its jobs at its end, and ta_tinyscript_run_jobs runs any it left. state
+ * is pending, fulfilled or rejected. A fulfilled value, and a rejection's reason, is value as
+ * ta_tinyscript_read_result reads a result; a rejection's reason also has name and message, the
+ * strings ta_tinyscript_read_exception gives a thrown object (empty for a primitive), as UTF-16LE
+ * in storage before value's bytes. INVALID: no DONE result, or a result that is no promise.
+ * UNSUPPORTED: the value is an object or a symbol (state, and a reason's name and message, are
+ * set). LIMIT: storage.length reports the size needed; retry with a larger buffer without rerunning. */
+typedef enum {
+    TA_TINYSCRIPT_PROMISE_PENDING, TA_TINYSCRIPT_PROMISE_FULFILLED, TA_TINYSCRIPT_PROMISE_REJECTED
+} ta_tinyscript_promise_state;
+typedef struct {
+    uint32_t state; /* ta_tinyscript_promise_state */
+    ta_tinyscript_value value;
+    ta_tinyscript_bytes reason_name, reason_message;
+} ta_tinyscript_settled;
+ta_tinyscript_status ta_tinyscript_read_settled(const ta_tinyscript_invocation *invocation,
+                                               ta_tinyscript_buffer *storage,
+                                               ta_tinyscript_settled *settled);
 typedef struct {
     size_t before_bytes, after_bytes; /* Payload plus handle slots. */
     uint32_t live_handles;

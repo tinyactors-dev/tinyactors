@@ -50,6 +50,17 @@ bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value)
     return ta_promise_at(state, value) != NULL;
 }
 
+bool ta_promise_settled_state(const ta_tinyscript_executor *state, ta_binary64 value, ta_promise_settlement *settlement)
+{
+    const ta_promise_record *promise = ta_promise_at(state, value);
+    const ta_array *slots = promise ? ta_array_at(state, (int32_t)promise->slots) : NULL;
+    if (!slots) return false;
+    double kind = ((ta_binary64){.bits = ta_array_element(state, slots, 0)}).number;
+    settlement->state = kind == 1 ? 1u : kind == 2 ? 2u : 0u;
+    settlement->result = (ta_binary64){.bits = settlement->state ? ta_array_element(state, slots, 1) : ta_pack_value(TA_VOID, 0).bits};
+    return true;
+}
+
 /* Starts the driver in mode over (list, callback); its result is the call's (d-native-reentry). The
  * async generator driver, the promise driver's sibling, takes the request's kind as its mode. */
 typedef struct { ta_binary64 list, callback; unsigned mode; bool async_generator; } ta_promise_call;

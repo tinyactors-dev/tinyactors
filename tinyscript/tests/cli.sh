@@ -1115,9 +1115,19 @@ SOURCE
 "$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
-# An object result (a promise included) is said, not printed, and the run succeeds.
+# An async main's promise (ta_tinyscript_read_settled): a fulfilled primitive is printed, a
+# rejection is an uncaught exception, one that never settles fails; any other object is said.
 printf 'export async function main() { console.log("charged"); return 0; }\n' > "$scratch/async-main.js"
-test "$("$binary" run "$scratch/async-main.js" 2> "$scratch/error")" = charged
+test "$("$binary" run "$scratch/async-main.js")" = "charged
+0"
+printf 'export async function main() { await null; throw new RangeError("declined"); }\n' > "$scratch/async-rejected.js"
+if "$binary" run "$scratch/async-rejected.js" 2> "$scratch/error"; then exit 1; fi
+grep -qx "tinyscript: uncaught exception in main's promise: RangeError: declined" "$scratch/error"
+printf 'export function main() { return new Promise(() => {}); }\n' > "$scratch/async-pending.js"
+if "$binary" run "$scratch/async-pending.js" 2> "$scratch/error"; then exit 1; fi
+grep -qx "tinyscript: main's promise did not settle" "$scratch/error"
+printf 'export function main() { return {total: 3}; }\n' > "$scratch/object-main.js"
+test -z "$("$binary" run "$scratch/object-main.js" 2> "$scratch/error")"
 grep -qx 'tinyscript: main returned an object; the CLI prints only primitive results' "$scratch/error"
 # A function compiled at run time from tinyscript:compiler is called.
 printf 'import {compile} from "tinyscript:compiler";\nconst rate = compile("price, quantity", "return price * quantity;");\nconsole.log(rate(21, 2));\n' > "$scratch/compiled.js"

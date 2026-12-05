@@ -1665,21 +1665,28 @@ static ta_tinyscript_status ta_result_bytes(ta_bytes bytes, ta_buffer *storage, 
     return TA_TINYSCRIPT_OK;
 }
 
-static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor *invocation,
-                                              ta_tinyscript_buffer *storage,
-                                              ta_tinyscript_value *value)
+/* A value the host reads: its representation (kind, TA_DYNAMIC for a tagged word), the number lane
+ * and the word's bits, and where it goes: the value, its bytes in storage. */
+typedef struct {
+    uint8_t kind;
+    double number;
+    uint64_t bits;
+    ta_tinyscript_buffer *storage;
+    ta_tinyscript_value *value;
+} ta_result_word;
+
+/* The value as ta_tinyscript_value gives it: a primitive, its bytes in storage; UNSUPPORTED for an
+ * object or a symbol. */
+static ta_tinyscript_status ta_read_word(const ta_tinyscript_executor *invocation, const ta_result_word *word)
 {
-    if (invocation == NULL || (invocation->hot.status != TA_TINYSCRIPT_DONE && invocation->hot.status != TA_TINYSCRIPT_THROWN && invocation->hot.status != TA_TINYSCRIPT_SUSPENDED) || value == NULL ||
-        storage == NULL || (storage->capacity != 0 && storage->data == NULL)) return TA_TINYSCRIPT_INVALID;
-    *value = (ta_tinyscript_value){0};
-    storage->length = 0;
-    if (!invocation->effect.has_result) return TA_TINYSCRIPT_OK;
-    double result = invocation->effect.number;
-    uint8_t kind = invocation->hot.status == TA_TINYSCRIPT_SUSPENDED ? (ta_tagged_yield(invocation) ? TA_DYNAMIC : TA_NUMBER) : invocation->result_type;
+    ta_tinyscript_buffer *storage = word->storage;
+    ta_tinyscript_value *value = word->value;
+    double result = word->number;
+    uint8_t kind = word->kind;
     if (kind == TA_DYNAMIC) {
-        ta_binary64 word = {.bits = invocation->result_bits};
-        kind = ta_tag_kind(word.bits);
-        result = ta_unpack_scalar(word);
+        ta_binary64 tagged = {.bits = word->bits};
+        kind = ta_tag_kind(tagged.bits);
+        result = ta_unpack_scalar(tagged);
         if (kind == TA_VOID)
             return result == 0 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
     }
@@ -1688,7 +1695,7 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
     switch (kind) {
         case TA_I64: {
             uint8_t bytes[8];
-            for (unsigned i = 0; i < 8; ++i) bytes[i] = (uint8_t)(invocation->result_bits >> (8 * i));
+            for (unsigned i = 0; i < 8; ++i) bytes[i] = (uint8_t)(word->bits >> (8 * i));
             value->kind = TA_TINYSCRIPT_I64_VALUE;
             return ta_result_bytes((ta_bytes){bytes, sizeof bytes}, storage, value);
         }
@@ -1726,6 +1733,19 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
     value->kind = TA_TINYSCRIPT_NUMBER_VALUE;
     value->number = result;
     return TA_TINYSCRIPT_OK;
+}
+
+static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor *invocation,
+                                              ta_tinyscript_buffer *storage,
+                                              ta_tinyscript_value *value)
+{
+    if (invocation == NULL || (invocation->hot.status != TA_TINYSCRIPT_DONE && invocation->hot.status != TA_TINYSCRIPT_THROWN && invocation->hot.status != TA_TINYSCRIPT_SUSPENDED) || value == NULL ||
+        storage == NULL || (storage->capacity != 0 && storage->data == NULL)) return TA_TINYSCRIPT_INVALID;
+    *value = (ta_tinyscript_value){0};
+    storage->length = 0;
+    if (!invocation->effect.has_result) return TA_TINYSCRIPT_OK;
+    uint8_t kind = invocation->hot.status == TA_TINYSCRIPT_SUSPENDED ? (ta_tagged_yield(invocation) ? TA_DYNAMIC : TA_NUMBER) : invocation->result_type;
+    return ta_read_word(invocation, &(ta_result_word){kind, invocation->effect.number, invocation->result_bits, storage, value});
 }
 
 /* The string a thrown object has, or inherits, under a fixed key: its UTF-16 units, empty when none. */
@@ -1773,6 +1793,44 @@ static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invoc
     exception->line = position.line;
     exception->column = position.column;
     return TA_TINYSCRIPT_OK;
+}
+
+/* The settlement of the promise a DONE call returned (ta_tinyscript_read_settled). */
+static ta_tinyscript_status ta_executor_read_settled(const ta_tinyscript_executor *state, ta_buffer *storage,
+                                                    ta_tinyscript_settled *settled)
+{
+    if (state->hot.status != TA_TINYSCRIPT_DONE || settled == NULL || storage == NULL ||
+        (storage->capacity != 0 && storage->data == NULL)) return TA_TINYSCRIPT_INVALID;
+    *settled = (ta_tinyscript_settled){0};
+    storage->length = 0;
+    ta_promise_settlement settlement;
+    /* The result as a tagged word: a dynamic result is one; a typed object's lane is its handle. */
+    ta_binary64 result = {.bits = state->result_bits};
+    if (state->result_type != TA_DYNAMIC) result = ta_object_type(state->result_type) ?
+        ta_pack_value(state->result_type, state->effect.number) : ta_pack_value(TA_VOID, 0);
+    if (!state->effect.has_result || !ta_promise_settled_state(state, result, &settlement)) return TA_TINYSCRIPT_INVALID;
+    settled->state = settlement.state;
+    if (settlement.state == TA_TINYSCRIPT_PROMISE_REJECTED) {
+        /* The reason's name and message, as an uncaught exception's, before its value. */
+        ta_bytes name = ta_exception_text(state, settlement.result, TA_FIELD_NAME);
+        ta_bytes message = ta_exception_text(state, settlement.result, TA_FIELD_MESSAGE);
+        size_t text = name.length + message.length;
+        if (text > storage->capacity) {
+            storage->length = text;
+            return TA_TINYSCRIPT_LIMIT;
+        }
+        if (name.length) ta_copy(storage->data, name.data, name.length);
+        if (message.length) ta_copy(storage->data + name.length, message.data, message.length);
+        settled->reason_name = (ta_bytes){storage->data, name.length};
+        settled->reason_message = (ta_bytes){storage->data + name.length, message.length};
+        ta_tinyscript_buffer rest = {storage->data + text, storage->capacity - text, 0};
+        ta_tinyscript_status status = ta_read_word(state, &(ta_result_word){TA_DYNAMIC, 0, settlement.result.bits, &rest,
+            &settled->value});
+        storage->length = text + rest.length;
+        return status;
+    }
+    if (settlement.state != TA_TINYSCRIPT_PROMISE_FULFILLED) return TA_TINYSCRIPT_OK;
+    return ta_read_word(state, &(ta_result_word){TA_DYNAMIC, 0, settlement.result.bits, storage, &settled->value});
 }
 
 /* Compacts down within the main block; its payloads end below the gap again. */
@@ -2367,6 +2425,14 @@ ta_tinyscript_status ta_tinyscript_read_exception(const ta_tinyscript_invocation
     if (!invocation) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_invocation *session = (ta_tinyscript_invocation *)(uintptr_t)invocation;
     return ta_enter(session) ? ta_executor_read_exception(session, storage, exception) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_read_settled(const ta_tinyscript_invocation *invocation,
+                                               ta_tinyscript_buffer *storage, ta_tinyscript_settled *settled)
+{
+    if (!invocation) return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_executor *state = ta_enter((ta_tinyscript_invocation *)(uintptr_t)invocation);
+    return state ? ta_executor_read_settled(state, storage, settled) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,

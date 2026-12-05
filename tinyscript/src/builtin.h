@@ -433,6 +433,13 @@ typedef struct {
 bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call);
 bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result);
 bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value);
+/* A promise's state (0 pending, 1 fulfilled, 2 rejected) and its value or reason; false when value is
+ * no promise. */
+typedef struct {
+    uint32_t state;
+    ta_binary64 result;
+} ta_promise_settlement;
+bool ta_promise_settled_state(const ta_tinyscript_executor *state, ta_binary64 value, ta_promise_settlement *settlement);
 bool ta_promise_operation(ta_tinyscript_executor *state);
 bool ta_promise_prototype(ta_tinyscript_executor *state);
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);

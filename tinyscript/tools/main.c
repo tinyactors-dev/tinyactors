@@ -282,24 +282,12 @@ static int output_effect(ta_wire_value value)
         print_text((ta_bytes){output.data, output.length}) && putchar('\n') != EOF;
 }
 
-static int print_result(ta_tinyscript_invocation *invocation)
+static int print_units(ta_bytes units);
+
+/* A primitive as the CLI prints it, on a line of its own; undefined prints nothing. */
+static int print_value(ta_tinyscript_value value)
 {
-    ta_tinyscript_value value;
-    ta_buffer storage = {0};
-    ta_tinyscript_status status = ta_tinyscript_read_result(invocation, &storage, &value);
-    if (status == TA_TINYSCRIPT_LIMIT && storage.length != 0) {
-        storage.capacity = storage.length;
-        storage.data = malloc(storage.capacity);
-        if (storage.data == NULL) return 0;
-        status = ta_tinyscript_read_result(invocation, &storage, &value);
-    }
-    /* An object (a promise included) has no form the CLI prints: say so, and succeed. */
-    if (status == TA_TINYSCRIPT_UNSUPPORTED) {
-        free(storage.data);
-        return fputs("tinyscript: main returned an object; the CLI prints only primitive results\n", stderr) != EOF;
-    }
-    int good = status == TA_TINYSCRIPT_OK;
-    if (good) {
+    int good = 1;
         switch (value.kind) {
             case TA_TINYSCRIPT_STRING_VALUE: {
                 size_t units = value.bytes.length / 2;
@@ -326,7 +314,79 @@ static int print_result(ta_tinyscript_invocation *invocation)
             case TA_TINYSCRIPT_UNDEFINED_VALUE: break;
             default: good = printf("%.17g\n", value.number) >= 0; break;
         }
+    return good;
+}
+
+/* Reads into a buffer from malloc, again with the size a short one reports; NULL data when that fails. */
+static ta_tinyscript_status read_settled(ta_tinyscript_invocation *invocation, ta_buffer *storage, ta_tinyscript_settled *settled)
+{
+    ta_tinyscript_status status = ta_tinyscript_read_settled(invocation, storage, settled);
+    if (status == TA_TINYSCRIPT_LIMIT && storage->length != 0) {
+        storage->capacity = storage->length;
+        storage->data = malloc(storage->capacity);
+        if (storage->data == NULL) return TA_TINYSCRIPT_LIMIT;
+        status = ta_tinyscript_read_settled(invocation, storage, settled);
     }
+    return status;
+}
+
+/* main's promise once its jobs ran (an async main's): a fulfilled primitive printed as a result is;
+ * a rejection reported as an uncaught exception is, and one that never settles reported: both are
+ * failures (RESULT_FAILED). Any other object is said, not printed. */
+enum { RESULT_FAILED = 2 };
+
+static int print_promise(ta_tinyscript_invocation *invocation)
+{
+    ta_tinyscript_settled settled;
+    ta_buffer storage = {0};
+    ta_tinyscript_status status = read_settled(invocation, &storage, &settled);
+    int outcome = 1;
+    if (status == TA_TINYSCRIPT_INVALID || (status == TA_TINYSCRIPT_UNSUPPORTED && settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED))
+        outcome = fputs("tinyscript: main returned an object; the CLI prints only primitive results\n", stderr) != EOF;
+    else if (settled.state == TA_TINYSCRIPT_PROMISE_PENDING && status == TA_TINYSCRIPT_OK) {
+        fputs("tinyscript: main's promise did not settle\n", stderr);
+        outcome = RESULT_FAILED;
+    } else if (settled.state == TA_TINYSCRIPT_PROMISE_REJECTED &&
+               (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_UNSUPPORTED)) {
+        fputs("tinyscript: uncaught exception in main's promise", stderr);
+        if (settled.reason_name.length || settled.reason_message.length) {
+            fputs(": ", stderr);
+            if (settled.reason_name.length) print_units(settled.reason_name);
+            else fputs("Error", stderr);
+            if (settled.reason_message.length) {
+                fputs(": ", stderr);
+                print_units(settled.reason_message);
+            }
+        } else if (status == TA_TINYSCRIPT_OK && settled.value.kind == TA_TINYSCRIPT_STRING_VALUE) {
+            fputs(": ", stderr);
+            print_units(settled.value.bytes);
+        } else if (status == TA_TINYSCRIPT_OK && settled.value.kind == TA_TINYSCRIPT_NUMBER_VALUE)
+            fprintf(stderr, ": %.17g", settled.value.number);
+        fputc('\n', stderr);
+        outcome = RESULT_FAILED;
+    } else if (status == TA_TINYSCRIPT_OK) outcome = print_value(settled.value);
+    else outcome = 0;
+    free(storage.data);
+    return outcome;
+}
+
+static int print_result(ta_tinyscript_invocation *invocation)
+{
+    ta_tinyscript_value value;
+    ta_buffer storage = {0};
+    ta_tinyscript_status status = ta_tinyscript_read_result(invocation, &storage, &value);
+    if (status == TA_TINYSCRIPT_LIMIT && storage.length != 0) {
+        storage.capacity = storage.length;
+        storage.data = malloc(storage.capacity);
+        if (storage.data == NULL) return 0;
+        status = ta_tinyscript_read_result(invocation, &storage, &value);
+    }
+    /* An object: a promise's settlement, or said. */
+    if (status == TA_TINYSCRIPT_UNSUPPORTED) {
+        free(storage.data);
+        return print_promise(invocation);
+    }
+    int good = status == TA_TINYSCRIPT_OK && print_value(value);
     free(storage.data);
     return good;
 }
@@ -476,7 +536,14 @@ static int run_program(const command *options, const program_run *run)
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
         if (status == TA_TINYSCRIPT_DONE) {
-            if (outcome.has_result && !print_result(invocation)) status = TA_TINYSCRIPT_TRAP;
+            int printed = outcome.has_result ? print_result(invocation) : 1;
+            if (printed == RESULT_FAILED) {
+                ta_tinyscript_close_realm(invocation);
+                free(workspace);
+                free(arguments);
+                return 1;
+            }
+            if (!printed) status = TA_TINYSCRIPT_TRAP;
             break;
         }
         if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
