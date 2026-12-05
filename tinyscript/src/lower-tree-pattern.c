@@ -34,6 +34,8 @@ typedef struct {
     uint32_t depth, key_count;
     uint32_t taken[TA_TREE_SPARE]; /* The temporaries it took, given back when it is done. */
     uint32_t taken_count;
+    bool shared;          /* A collection's construction: its locals are the function's collection slots. */
+    uint32_t shared_used; /* Those it took, by index. */
 } ta_pattern_walk;
 
 /* An element: its target, where the value goes, and its initializer when it has one. */
@@ -70,6 +72,22 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
     ta_tree_lowering *lowering = walk->lowering;
     ta_function *function = lowering->body->function;
     uint32_t slot = UINT32_MAX;
+    if (walk->shared) {
+        for (uint32_t i = 0; i < lowering->collection_slot_count; ++i) {
+            uint32_t shared = lowering->collection_slots[i];
+            if (!(walk->shared_used & (1u << i)) && function->local_types[shared - function->parameter_count] == type) {
+                walk->shared_used |= 1u << i;
+                return shared;
+            }
+        }
+        if (lowering->collection_slot_count >= TA_TREE_COLLECTION_SLOTS) return ta_tree_frame_full(lowering);
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
+        slot = function->parameter_count + function->local_count;
+        function->local_types[function->local_count++] = type;
+        walk->shared_used |= 1u << lowering->collection_slot_count;
+        lowering->collection_slots[lowering->collection_slot_count++] = slot;
+        return slot;
+    }
     for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
         if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
             slot = lowering->spare[i];
@@ -1079,7 +1097,7 @@ uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request
 
 uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_collection_request *request)
 {
-    ta_pattern_walk walk = {.lowering = lowering, .ir = &lowering->ir, .site = request->site};
+    ta_pattern_walk walk = {.lowering = lowering, .ir = &lowering->ir, .site = request->site, .shared = true};
     ta_ir *ir = walk.ir;
     uint8_t kind = request->kind;
     uint32_t source = request->source;
@@ -1118,4 +1136,15 @@ uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_colle
     return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = fast,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&request->fast, 1}}),
         .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow, 1}})});
+}
+
+uint32_t ta_tree_collection_source(ta_tree_lowering *lowering)
+{
+    if (lowering->collection_source) return lowering->collection_source - 1;
+    ta_function *function = lowering->body->function;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
+    uint32_t slot = function->parameter_count + function->local_count;
+    function->local_types[function->local_count++] = TA_DYNAMIC;
+    lowering->collection_source = slot + 1;
+    return slot;
 }

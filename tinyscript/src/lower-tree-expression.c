@@ -3298,7 +3298,7 @@ static bool ta_tree_new_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (frame->state[1] != 0 && values.count == 2) {
         /* new Map(x) and its kin: x once, then the native constructor or the iterator protocol. */
         size_t row = frame->state[1] - 1;
-        uint32_t target = ta_tree_temporary(lowering, TA_DYNAMIC), source = ta_tree_temporary(lowering, TA_DYNAMIC);
+        uint32_t target = ta_tree_temporary(lowering, TA_DYNAMIC), source = ta_tree_collection_source(lowering);
         if (target == UINT32_MAX || source == UINT32_MAX || !ta_tree_operand(ir->nodes[values.nodes[0]].type) ||
             !ta_tree_operand(ir->nodes[values.nodes[1]].type)) return false;
         uint32_t kept[] = {

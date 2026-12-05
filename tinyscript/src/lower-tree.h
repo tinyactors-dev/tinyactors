@@ -113,6 +113,8 @@ enum { TA_TREE_DEAD_READS = 8 };
 
 /* The pattern temporaries a finished destructuring gave back, for the next one to take. */
 enum { TA_TREE_SPARE = 256 };
+/* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
+enum { TA_TREE_COLLECTION_SLOTS = 32 };
 
 struct ta_tree_lowering {
     ta_compilation *compilation;
@@ -165,6 +167,12 @@ struct ta_tree_lowering {
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
+    /* The frame slots every new Map(x) and its kin of the function share for the iterator protocol
+     * (ta_tree_collection_from): that code runs no expression of the frame, so two never overlap. */
+    uint32_t collection_slots[TA_TREE_COLLECTION_SLOTS];
+    uint32_t collection_slot_count;
+    /* Their source, set once the argument is evaluated, which may build another: local + 1, or 0. */
+    uint32_t collection_source;
     uint32_t spare_count;
     /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
      * those it took when it is lowered (ta_tree_close). */
@@ -451,6 +459,8 @@ typedef struct {
     uint8_t kind; /* TA_MAP, TA_SET, TA_WEAK_MAP or TA_WEAK_SET */
 } ta_tree_collection_request;
 uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_collection_request *request);
+/* The frame slot new Map(x) and its kin keep x in, shared by the function's sites; UINT32_MAX when the frame is full. */
+uint32_t ta_tree_collection_source(ta_tree_lowering *lowering);
 
 /* A call or a construction whose arguments spread (13.3.8.1 ArgumentListEvaluation): the
  * operands before the arguments (the receiver and the callee, or new.target and the constructor)
