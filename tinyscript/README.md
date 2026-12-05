@@ -518,6 +518,7 @@ the plan, so update both in one commit):
 | p1-lower-patterns | todo | Patterns lowered from the tree |
 | p1-lower-functions | todo | Functions, closures, generators, async functions and classes lowered from the tree |
 | p1-lower-modules | todo | Modules and the entry's host forms lowered from the tree |
+| p1-code-quality | todo | The lowering stays generated and data-driven, without arbitrary limits, and agents are told how |
 | p1-summaries | todo | Functions compiled callees first, against summaries |
 | p1-retire | doing | The token compiler removed |
 | p1-estree | done (8cb62966) | The ESTree projection generated from a mapping in the spec |
