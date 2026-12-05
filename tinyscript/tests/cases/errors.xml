@@ -1412,4 +1412,22 @@ class C { #f; m() { return #f in #f in this; } }</file>
   <file name="early.js">export function main() { let rest; ({...{ rest }} = {}); return 0; }</file>
   <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
   </case>
+  <case id="early-error-uncalled-async-function">
+  <description>An async function nothing calls still has its early errors reported.</description>
+  <file name="early.js">async function f() { (await 1) += 1; }
+export function main() { return 1; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="early-error-uncalled-generator">
+  <description>A generator nothing calls still has its early errors reported.</description>
+  <file name="early.js">function* f() { (yield 1) += 1; }
+export function main() { return 1; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="early-error-uncalled-async-generator">
+  <description>An async generator nothing calls still has its early errors reported.</description>
+  <file name="early.js">async function* f() { (yield 1) += 1; }
+export function main() { return 1; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
+  </case>
 </cases>

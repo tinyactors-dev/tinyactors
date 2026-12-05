@@ -40,4 +40,12 @@ function AsyncGeneratorFunction 1 true true true false false false false false t
   <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
   <command args="run tests/linked-parity.js"><stdout>0</stdout></command>
   </case>
+  <case id="import-meta-compiled-at-run-time">
+  <description>import.meta in code compiled at run time, a function body or eval code and never a module's, is a SyntaxError.</description>
+  <file name="import-meta.js">const kinds = [Function, Object.getPrototypeOf(async function () {}).constructor, Object.getPrototypeOf(function* () {}).constructor];
+const names = kinds.map((K) =&gt; { try { K("import.meta"); return "none"; } catch (e) { return e.name; } });
+try { (0, eval)("import.meta"); names.push("none"); } catch (e) { names.push(e.name); }
+console.log(names.join());</file>
+  <command args="run --script import-meta.js"><stdout>SyntaxError,SyntaxError,SyntaxError,SyntaxError</stdout></command>
+  </case>
 </cases>

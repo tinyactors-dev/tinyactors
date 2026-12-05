@@ -1309,6 +1309,10 @@ static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *fra
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_kw_import) {
+        /* Code compiled at run time is a function body or eval code, never a module's (20.2.1.1.1,
+         * 19.2.1.1): import.meta there is an early error. */
+        if (lowering->compilation->wrapped.body_close)
+            return ta_tree_early_error(lowering, &frame->node, "import.meta outside a module");
         frame->visit = TA_TREE_NONE;
         return ta_tree_push(lowering, ta_tree_import_meta(lowering, ta_tree_site(lowering, &frame->node)));
     }

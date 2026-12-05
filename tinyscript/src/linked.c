@@ -672,9 +672,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
             ta_linked_release(state, scratch, bytes);
             if (status == TA_TINYSCRIPT_LIMIT) continue;
-            bool async_kind = source->kind == TA_LINKED_KIND_ASYNC || source->kind == TA_LINKED_KIND_ASYNC_GENERATOR;
-            ta_unsupported(state, async_kind ? "an async function or async generator compiled at run time (linked images hold no promise driver yet)" :
-                "the source uses what compiling at run time does not support");
+            ta_unsupported(state, "the source uses what compiling at run time does not support");
             return NULL;
         }
         size_t header = (sizeof(ta_linked_entry) + 7u) & ~(size_t)7u;
