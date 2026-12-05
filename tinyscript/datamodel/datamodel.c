@@ -858,7 +858,7 @@ static int ta_adapter_initialize_system(ta_adapter_session *instance, const ta_d
 
 static bool ta_adapter_ensure_dom(ta_adapter_session *instance) {
     if (!instance->has_dom)
-        instance->has_dom = ta_adapter_run(instance, &(ta_adapter_call){"createDom", NULL, 0}) &&
+        instance->has_dom = ta_adapter_run(instance, &(ta_adapter_call){"createDOM", NULL, 0}) &&
             ta_tinyscript_save_result(instance->realm, DOM) == TA_TINYSCRIPT_OK;
     return instance->has_dom;
 }

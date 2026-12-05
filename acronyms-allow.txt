@@ -205,3 +205,8 @@ sessionId      experiments/corpo-oauth/lab/**/*                          # @tiny
 activeStateIds experiments/corpo-oauth/lab/**/*                          # @tinyactors/scxmljs session method
 baseUri        experiments/corpo-oauth/verify/**/*                       # @tinyactors/sxml compileQuery option
 activeStateIds experiments/corpo-oauth/lab-browser-test.mjs                  # @tinyactors/scxmljs session method
+
+# Callgrind names its instruction count `Ir`; Tinyscript's bench reports quote it.
+Ir             tinyscript/bench/**                                       # Callgrind's event name
+# Linux's /proc/<pid>/status field; Tinyscript's memory bench reads it.
+RssAnon        tinyscript/{bench/memory/sessions.c,docs/memory.md}       # /proc status field

@@ -410,8 +410,8 @@ existing modules. Images with managed exports declare their source types
 in version 2 of the `tinyscript.abi` custom section.
 
 An invocation that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
-in `outcome.message`. A request is `[1, requestId, method, arguments]`.
-Respond using `ta_tinyscript_reply` with `[1, requestId, result]` on the same
+in `outcome.message`. A request is `[1, requestID, method, arguments]`.
+Respond using `ta_tinyscript_reply` with `[1, requestID, result]` on the same
 invocation. The host chooses how to transport and authorize these calls.
 The request bytes remain valid until a matching reply succeeds.
 Invalid or stale replies leave it parked. The protocol and admitted payload

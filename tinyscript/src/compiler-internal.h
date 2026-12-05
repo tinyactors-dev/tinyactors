@@ -400,7 +400,7 @@ typedef struct { uint8_t opcode; ta_update_result result; } ta_member_update_ope
 typedef struct { uint32_t slots[TA_MAX_PARAMETERS]; uint32_t count; } ta_arguments;
 
 /* Small scalar helpers can run in the caller's frame. Their explicit
- * returns become branches to the end of one Wasm block with a result. */
+ * returns become branches to the end of one WebAssembly block with a result. */
 typedef enum { TA_NO_INLINE, TA_FALLTHROUGH, TA_RETURN_BLOCK } ta_inline_exit;
 
 enum { TA_LITERAL_NAME, TA_COMPUTED_NAME, TA_LITERAL_VALUE, TA_LITERAL_NAMED_VALUE, TA_LITERAL_PROTO, TA_LITERAL_SPREAD };

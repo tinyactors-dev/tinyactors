@@ -1,6 +1,6 @@
 #include "heap.h"
 
-/* Ids past the session's handles name the image heap's objects, which live as long as the module
+/* IDs past the session's handles name the image heap's objects, which live as long as the module
  * and are never traced: they refer to no session object. */
 static void ta_mark_id(ta_heap_trace *trace, double candidate)
 {
