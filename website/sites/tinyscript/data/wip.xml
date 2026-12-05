@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 4dd7a592 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 9ecc1aab of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -676,6 +676,7 @@
         <item>Bare specifiers resolved as Node's ES module resolution, per d-bare-specifiers, tested on a scratch project whose node_modules links Pi's packages from corpus/vendor (found running Pi's dist entries, 2026-12-05).</item>
         <item>Extensionless and .js relative specifiers from TypeScript importers, per d-typescript-specifiers (xstate src/machineFromJSON.ts:2 imports './serialize').</item>
         <item>Each compile diagnostic names its source, per d-diagnostic-source-name; the CLI and tests/replay.c print it.</item>
+        <item>CommonJS modules per d-commonjs-interop: detection by Node's rules, the wrapper, require of literals at compile time, the default and lexer-found named exports for ES importers; tested on partial-json through pi-ai's dist/utils/json-parse.js and on test262-independent cases compared with Node.</item>
       </list>
       <list label="Done when">
         <item>suite: as p1-lower-expressions, with no function lowered by the old compiler.</item>
