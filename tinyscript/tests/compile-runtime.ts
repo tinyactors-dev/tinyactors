@@ -75,3 +75,11 @@ export function stringify(seed: number): number {
         (value: unknown, replacer: unknown, space: unknown) => string;
     return text({total: seed}, null, 0) === '{"total":' + seed + '}' ? seed : 0;
 }
+
+// A trap inside compiled code (a gap of linked code, p2-linked-parity: a function expression's
+// name): the run ends with no bridge frame left to restore the program's module.
+export function trapping(seed: number): number {
+    const named = compile("", "const g = function () { return 1; }; return g.name;") as () => unknown;
+    named();
+    return seed;
+}

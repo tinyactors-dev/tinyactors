@@ -453,6 +453,8 @@ void ta_linked_collected(ta_tinyscript_executor *state);
 void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session);
 /* Gives every entry, instance and link of the executor's cache back to its allocator. */
 void ta_linked_close(ta_tinyscript_executor *executor);
+/* The program a session runs: module itself, or the program a linked instance runs beside. */
+const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);

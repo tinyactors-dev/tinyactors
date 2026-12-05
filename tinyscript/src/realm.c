@@ -783,6 +783,8 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
     ta_heap_safe_point(realm);
     if (!ta_between_calls(realm) || !request || (request->argument_count && !request->slots))
         return TA_TINYSCRIPT_INVALID;
+    /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
+    realm->module = ta_linked_program(realm->module);
     if (!realm->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     const ta_prepared_function *function = ta_find_export(realm->module, request->name);

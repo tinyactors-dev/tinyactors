@@ -418,12 +418,16 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     return NULL;
 }
 
+const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module)
+{
+    return module->linked ? ((const ta_linked_instance *)(uintptr_t)module)->program : module;
+}
+
 /* The instance of entry beside the running session's program, and the session's link to it. */
 static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state, ta_linked_entry *entry)
 {
     ta_linked_cache *cache = state->linked;
-    const ta_tinyscript_module *program = state->module->linked ?
-        ((const ta_linked_instance *)(uintptr_t)state->module)->program : state->module;
+    const ta_tinyscript_module *program = ta_linked_program(state->module);
     ta_linked_instance *instance = entry->instances;
     while (instance && instance->program != program) instance = instance->next;
     for (uint32_t i = 0; instance && i < cache->link_count; ++i)
