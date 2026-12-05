@@ -506,18 +506,18 @@ bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta
     return ta_new_date(state, ta_time_clip(time), prototype);
 }
 
-bool ta_date_primitive(ta_tinyscript_executor *state, const ta_record *record, uint32_t method, ta_binary64 *result)
+bool ta_date_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call)
 {
-    const ta_boxed_record *date = ta_date_record(state, ta_pack_value(TA_RECORD, record->identity));
+    const ta_boxed_record *date = ta_date_record(state, ta_pack_value(TA_RECORD, call->record->identity));
     /* thisTimeValue (21.4.4.41, 21.4.4.44): an object that only inherits Date.prototype is no Date. */
     if (!date) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a Date object.");
     double time = date->primitive.number;
-    if (method == TA_NATIVE_PROTO_DATE_VALUEOF) {
-        *result = ta_pack_value(TA_NUMBER, time);
+    if ((uint32_t)call->method == TA_NATIVE_PROTO_DATE_VALUEOF) {
+        *call->result = ta_pack_value(TA_NUMBER, time);
         return true;
     }
     if (!ta_date_string(state, time, TA_DATE_PART_DATE | TA_DATE_PART_TIME)) return false;
-    *result = ta_pop_slot(state);
+    *call->result = ta_pop_slot(state);
     return true;
 }
 
@@ -557,9 +557,6 @@ static const struct { uint8_t first, most; bool utc; } ta_date_setters[] = {
     [TA_NATIVE_PROTO_DATE_SETUTCMONTH - TA_NATIVE_PROTO_DATE_SETDATE] = {1, 2, true},
     [TA_NATIVE_PROTO_DATE_SETUTCFULLYEAR - TA_NATIVE_PROTO_DATE_SETDATE] = {0, 3, true},
 };
-
-/* A method's call: its id, receiver and arguments. */
-typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_date_call;
 
 /* Replaces the Date's time value and pushes it. */
 static bool ta_date_store(ta_tinyscript_executor *state, ta_binary64 receiver, double time)
@@ -644,8 +641,11 @@ static bool ta_date_to_primitive(ta_tinyscript_executor *state, ta_binary64 rece
     return ta_ordinary_primitive(state, &value, first) && ta_push_slot(state, value);
 }
 
-bool ta_date_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args)
+bool ta_date_method(ta_tinyscript_executor *state, const ta_date_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver;
+    ta_native_arguments args = call->args;
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), first = args.count ? args.values[0] : undefined;
     if (id == TA_NATIVE_STATIC_DATE_UTC) {
         double time;
@@ -661,7 +661,7 @@ bool ta_date_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rece
     if (!date) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a Date object.");
     double time = date->primitive.number;
     if (id >= TA_NATIVE_PROTO_DATE_SETDATE && id <= TA_NATIVE_PROTO_DATE_SETYEAR)
-        return ta_date_set(state, &(ta_date_call){id, receiver, args}, time);
+        return ta_date_set(state, call, time);
     switch (id) {
         case TA_NATIVE_PROTO_DATE_GETTIME: case TA_NATIVE_PROTO_DATE_VALUEOF:
             return ta_push_slot(state, ta_pack_value(TA_NUMBER, time));
