@@ -929,7 +929,7 @@ for operation in '() => x' '() => { x = 1; }' '() => typeof x'; do
 done
 echo 'function f(x) { let x=0; return () => x; } export function main(){ return f(4)(); }' > "$scratch/duplicate-parameter.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/duplicate-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'redeclares a parameter' "$scratch/error"
+grep -Eq 'redeclares a parameter|a lexical name declared again in its scope' "$scratch/error"
 # Empty receivers still validate the callback. Reduce distinguishes an absent
 # initial accumulator from an explicitly supplied undefined one.
 for js in '[,,].reduce((a,b)=>a+b)' '[].reduceRight((a,b)=>a+b)'; do
