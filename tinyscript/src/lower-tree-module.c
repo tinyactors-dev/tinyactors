@@ -652,7 +652,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         if (lowering.early) {
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);
-            return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
+            return ta_tree_report(reader, &lowering);
         }
         compilation->status = TA_TINYSCRIPT_OK;
         *compilation->diagnostic = (ta_tinyscript_diagnostic){0};

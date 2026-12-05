@@ -222,6 +222,10 @@ bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 /* Refuses with a reason (TA_TINYSCRIPT_UNSUPPORTED) at node, in place of "not lowered yet": for a
  * construct the compiler declines on purpose, whatever the types. message is static text. */
 bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
+/* A function's frame is full: a LIMIT naming its locals, at the node lowered now. UINT32_MAX. */
+uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
+/* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */
+bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering);
 
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
  * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */

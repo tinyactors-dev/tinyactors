@@ -21,7 +21,7 @@ static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, 
 {
     ta_function *function = lowering->body->function;
     uint32_t slot = function->parameter_count + function->local_count;
-    if (lowering->local_count >= TA_MAX_LOCALS || slot >= TA_MAX_LOCALS) return UINT32_MAX;
+    if (lowering->local_count >= TA_MAX_LOCALS || slot >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     function->local_types[function->local_count++] = cell ? TA_BOOLEAN : TA_DYNAMIC;
     lowering->locals[lowering->local_count++] = (ta_tree_local){binding, slot, TA_DYNAMIC, cell};
     return slot;
@@ -709,7 +709,7 @@ static bool ta_tree_parameter_environment(ta_tree_lowering *lowering, const tiny
 static uint32_t ta_tree_frame_slot(ta_tree_lowering *lowering, uint8_t type)
 {
     ta_function *function = lowering->body->function;
-    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     uint32_t slot = function->parameter_count + function->local_count;
     function->local_types[function->local_count++] = type;
     return slot;

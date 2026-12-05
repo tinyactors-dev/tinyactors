@@ -76,7 +76,7 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
             lowering->spare[i] = lowering->spare[--lowering->spare_count];
         }
     if (slot == UINT32_MAX) {
-        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         slot = function->parameter_count + function->local_count;
         function->local_types[function->local_count++] = type;
     }

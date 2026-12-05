@@ -380,8 +380,9 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type)
 {
     ta_function *function = lowering->body->function;
-    if (binding == TA_RESOLVE_NONE || lowering->local_count >= TA_MAX_LOCALS ||
-        function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+    if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
+    if (lowering->local_count >= TA_MAX_LOCALS || function->parameter_count + function->local_count >= TA_MAX_LOCALS)
+        return ta_tree_frame_full(lowering);
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     if (entry->captured || resolved->scopes[entry->scope].function != lowering->function) return UINT32_MAX;
@@ -436,6 +437,21 @@ bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return false;
 }
 
+bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering)
+{
+    if (lowering->early_status == TA_TINYSCRIPT_INVALID) return ta_early_error(reader, lowering->early);
+    if (lowering->early_status == TA_TINYSCRIPT_LIMIT) return ta_limit(reader, lowering->early);
+    return ta_error(reader, lowering->early);
+}
+
+uint32_t ta_tree_frame_full(ta_tree_lowering *lowering)
+{
+    if (lowering->frame_count && ta_tree_message(lowering, &lowering->frames[lowering->frame_count - 1].node,
+            "a function needs more than 256 locals (its bindings and temporaries)"))
+        lowering->early_status = TA_TINYSCRIPT_LIMIT;
+    return UINT32_MAX;
+}
+
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
 {
     ta_function *function = lowering->body->function;
@@ -446,7 +462,7 @@ uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
             lowering->spare[i] = lowering->spare[--lowering->spare_count];
         }
     if (slot == UINT32_MAX) {
-        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         slot = function->parameter_count + function->local_count;
         function->local_types[function->local_count++] = type;
     }
@@ -899,7 +915,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         if (lowering.early) { /* An early error, or a refusal with its reason, stands whatever the types. */
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);
-            return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
+            return ta_tree_report(reader, &lowering);
         }
         function->result_type = widening.result || generic.result ? TA_DYNAMIC : result;
         function->local_count = 0;

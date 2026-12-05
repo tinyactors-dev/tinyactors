@@ -59,6 +59,10 @@ test "$("$binary" run tests/tree-patterns.ts)" = 0
 test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0
 test "$("$binary" run tests/for-in.js)" = 0
+# A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.
+{ echo 'function pick(t) { let a = 0;'; i=0; while [ $i -lt 300 ]; do echo "if (t === $i) { const x$i = { k: t }; a += x$i.k; }"; i=$((i + 1)); done
+  echo 'return a; }'; echo 'console.log(pick(7));'; } > "$scratch/locals.js"
+"$binary" run "$scratch/locals.js" 2>&1 | grep -q 'a function needs more than 256 locals'
 test "$("$binary" run tests/call-depth.js)" = '64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200'
 test "$("$binary" run tests/language-core.js)" = 0
 test "$("$binary" run tests/tree-statements.js)" = 0

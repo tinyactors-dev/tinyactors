@@ -17,7 +17,7 @@ enum { TA_TREE_NORMAL = 0, TA_TREE_THROWN = 1, TA_TREE_FIRST_EXIT = 2 };
 static uint32_t ta_tree_temporary(ta_tree_lowering *lowering, uint8_t type)
 {
     ta_function *function = lowering->body->function;
-    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     uint32_t slot = function->parameter_count + function->local_count;
     function->local_types[function->local_count++] = type;
     return slot;
