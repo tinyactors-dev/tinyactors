@@ -69,6 +69,7 @@ test "$("$binary" run tests/tree-optional-parameters.ts)" = 0
 test "$("$binary" run tests/tree-generators.js)" = 0
 test "$("$binary" run tests/tree-captured-vars.js)" = 0
 test "$("$binary" run tests/tree-block-functions.js)" = 0
+test "$("$binary" run tests/tree-generator-delegation.js)" = 0
 test "$("$binary" run tests/tree-calls.js)" = 0
 test "$("$binary" run tests/tree-switch.js)" = 0
 test "$("$binary" run tests/tree-asi.js)" = 0
