@@ -510,6 +510,7 @@ the plan, so update both in one commit):
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
+| p2-async-memory | todo | A pending promise and a suspended async generator at QuickJS's size |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | done (1affed2c) | Classes and errors complete |
@@ -520,7 +521,8 @@ the plan, so update both in one commit):
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
 | p2-linked-parity | done (39330ed4) | Code compiled at run time is indistinguishable from code compiled ahead of time |
 | p2-complete | todo | The complete tier |
-| p3-datamodel | todo | The SCXML adapter becomes a datamodel |
+| p3-datamodel | done (043887c8) | The SCXML adapter becomes a datamodel |
+| p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 
