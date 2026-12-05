@@ -9,13 +9,16 @@ module Tinyscript
   # tree: make test (the lint, spec.valid, the CLI and embedding tests),
   # the transcripts, spec.valid, and the W3C SCXML suite; with sanitizers,
   # the embedding and regexp tests and the W3C suite under ASan and UBSan.
+  # Quick (a retry after origin moved without touching the change's files):
+  # make test, spec.valid and the W3C suite only.
   class Checks
     # What an export holds: Tinyscript and the projects its Makefile reads.
     PROJECTS = %w[tinyscript tinyparse tinyactors-core].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
-    def initialize(workspace, tree, sanitizers: false, out: $stdout)
+    def initialize(workspace, tree, sanitizers: false, quick: false, out: $stdout)
       @workspace = workspace
+      @quick = quick
       @tree = tree
       @sanitizers = sanitizers
       @out = out
@@ -31,10 +34,10 @@ module Tinyscript
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
       passed = check('test', 'test') &&
-               check('transcripts', 'transcripts') &&
+               (@quick || check('transcripts', 'transcripts')) &&
                check('spec.valid', 'build/v/spec.valid') &&
                check('w3c', 'scxml-test', summary: true) &&
-               (!@sanitizers || sanitizer_checks)
+               (@quick || !@sanitizers || sanitizer_checks)
       FileUtils.rm_rf(@directory) if passed
       passed
     end

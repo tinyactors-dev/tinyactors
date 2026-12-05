@@ -13,7 +13,8 @@ module Tinyscript
   # private index, README.md's Plan table is generated from the result, the
   # tree passes the checks on a clean export (Checks), and the commit is
   # made on origin/tinyscript and pushed. When origin moves meanwhile, the
-  # change is applied again on the new commit and checked again. Then the
+  # change is applied again on the new commit and checked again (only the
+  # quick checks when origin's new commits touch none of its files). Then the
   # shared checkout and the workspace move to the pushed commit.
   class Land
     # Appended to every message that lacks them.
@@ -56,6 +57,8 @@ module Tinyscript
       raise Failed, 'nothing to land: the workspace does not differ from its base' if change.empty? && readme.nil? && updates.empty?
 
       verified = {}
+      checked = nil
+      touched = change.keys + (readme ? [Spec::README] : []) + (updates.empty? ? [] : [Spec::DOCUMENT, Spec::README])
       commit = nil
       ATTEMPTS.times do
         target = Workspace.fetch(@git)
@@ -64,10 +67,15 @@ module Tinyscript
         raise Failed, "nothing to land: origin/tinyscript #{target[0, 12]} already holds this change" if tree == @git.tree(target)
 
         unless verified[tree]
-          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, out: @out)
+          # A retry whose new origin commits touch none of the change's files
+          # reruns only the quick checks: the full set passed on the change.
+          quick = checked && (@git.changed_paths(checked, target) & touched).empty?
+          @out.puts "land: origin moved without touching the change's files; quick checks only" if quick
+          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, quick: quick, out: @out)
           raise Failed, "not landed: a check failed on #{checks.directory}" unless checks.run
 
           verified[tree] = true
+          checked = target
         end
         unless @push
           @out.puts "land: checks passed on tree #{tree[0, 12]}; not pushed (--no-push)"
