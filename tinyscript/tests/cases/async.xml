@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="async">
   <case id="tree-generators">
   <description>tests/tree-generators.js runs and prints what it should.</description>

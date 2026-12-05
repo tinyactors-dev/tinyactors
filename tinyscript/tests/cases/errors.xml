@@ -1,5 +1,1251 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="errors">
+  <case id="max-memory-invalid">
+    <description>--max-memory takes bytes, or K, M or G: another suffix is refused.</description>
+    <command args="run --max-memory 12X tests/conversions.js"><exit>failure</exit></command>
+  </case>
+  <case id="locals-limit">
+    <description>A function past its 256 frame locals is refused as a LIMIT that names them, not as an unlowered construct.</description>
+    <file name="locals.js">
+function sum(t) {
+<repeat count="300">const x<i/> = t + <i/>;
+</repeat>return x0 + x299; }
+console.log(sum(1));
+    </file>
+    <command args="run locals.js"><exit>any</exit><contains stream="output">a function needs more than 256 locals</contains></command>
+  </case>
+  <case id="assertion-invalid-and">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &amp; the type cannot use.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as number &amp; -b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="assertion-invalid-or">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: | the type cannot use.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a satisfies number | -b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="assertion-invalid-shift">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &lt;&lt; after a type's name.</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as Foo &lt;&lt; 2);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="assertion-invalid-less">
+    <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &lt; after a type's name (its type arguments).</description>
+    <file name="assertion-invalid.ts">
+type Foo = any;
+const a = 1, b = 2;
+console.log(a as Foo &lt; b);
+    </file>
+    <command args="run --script assertion-invalid.ts"><exit>failure</exit><matches stream="output" pattern="syntax error: (a type expected|type arguments expected)"/></command>
+  </case>
+  <case id="script-let-var-redeclared">
+    <description>A let redeclared by a var in a block of a script's top level (no function to hoist it to).</description>
+    <file name="redeclared.js">{ let f; var f; }</file>
+    <command args="run --script redeclared.js"><exit>failure</exit><contains stream="output">syntax error: a var redeclares a lexical name</contains></command>
+  </case>
+  <case id="expected-token">
+    <description>A syntax error with no reason of its own names what the parser expected there, keywords as written.</description>
+    <file name="expected.js">class Order { total( }</file>
+    <command args="compile --out build/ expected.js"><exit>failure</exit><matches stream="stderr" pattern="expected.js:1:22: syntax error: expected .*`\)` here"/></command>
+  </case>
+  <case id="too-deep">
+    <description>Nesting deeper than the parsers take (20,000 parentheses) is a limit at its position, never a syntax error.</description>
+    <file name="too-deep.js">export function main() { return <repeat count="20000">(</repeat>1<repeat count="20000">)</repeat>; }</file>
+    <command args="compile --out build/ too-deep.js"><exit>failure</exit><matches stream="stderr" pattern="too-deep.js:1:[0-9]*: nesting deeper than"/></command>
+  </case>
+  <case id="invalid-private-undeclared">
+    <description>A private name read that its class does not declare is an early error.</description>
+    <file name="invalid-private.js">export function main(){ class C { #a = 1; m() { return this.#b; } } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="invalid-private-outside">
+    <description>A private name outside any class is an early error.</description>
+    <file name="invalid-private.js">export function main(){ function f(o) { return o.#a; } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="invalid-private-bare">
+    <description>A bare private name, not after a dot or before in, is an early error.</description>
+    <file name="invalid-private.js">export function main(){ class C { #a = 1; m() { return #a; } } return 0; }</file>
+    <command args="compile --out build/ invalid-private.js"><exit>failure</exit><matches stream="output" pattern="private name must be declared|private name is read only"/></command>
+  </case>
+  <case id="planned-global">
+    <description>A planned global is absent to feature detection and refused, by name, where it is used.</description>
+    <file name="planned.js">export function main() { try { BigUint64Array.of(1); } catch (error) { return 1; } return 2; }</file>
+    <command args="run planned.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: BigUint64Array</contains></command>
+  </case>
+  <case id="this-parameter-arrow">
+    <description>An arrow function has no 'this' parameter: a syntax error.</description>
+    <file name="this-parameter.ts">const f = (this: number) =&gt; 1;</file>
+    <command args="run this-parameter.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: this-parameter.ts:1:[0-9]*: syntax error: .*'this' parameter"/></command>
+  </case>
+  <case id="this-parameter-not-first">
+    <description>A 'this' parameter that is not the first is a syntax error.</description>
+    <file name="this-parameter.ts">function f(a: number, this: number) {}</file>
+    <command args="run this-parameter.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: this-parameter.ts:1:[0-9]*: syntax error: .*'this' parameter"/></command>
+  </case>
+  <case id="entry-async-generator">
+    <description>The entry module's exports are the embedder's: an exported async generator there has no host form, refused.</description>
+    <file name="entry-async-generator.js">export async function* g() { yield 1; }</file>
+    <command args="run entry-async-generator.js"><exit>failure</exit><contains stream="stderr">an exported async generator has no host form</contains></command>
+  </case>
+  <case id="entry-async-generator-list">
+    <description>An async generator exported by an export list from the entry module is refused too.</description>
+    <file name="entry-async-generator-list.js">
+async function* g() { yield 1; }
+export { g };
+export function main() { return 1; }
+    </file>
+    <command args="run entry-async-generator-list.js"><exit>failure</exit><contains stream="stderr">an exported async generator has no host form</contains></command>
+  </case>
+  <case id="direct-eval-module-binding">
+    <description>A module's bindings are out of a direct eval's reach: refused where the eval code reads one, never read wrong.</description>
+    <file name="direct-eval.js">
+let x = 1;
+export function main() { return (function () { return eval("x"); })(); }
+    </file>
+    <command args="run direct-eval.js"><exit>failure</exit><contains stream="stderr">a direct eval reading a binding of</contains></command>
+  </case>
+  <case id="direct-eval-module-top">
+    <description>At a module's top level its bindings are out of a direct eval's reach: refused where it runs.</description>
+    <file name="direct-eval.js">
+export function main() { return 1; }
+eval("2");
+    </file>
+    <command args="run direct-eval.js"><exit>failure</exit><contains stream="stderr">direct eval at a module's top level</contains></command>
+  </case>
+  <case id="collection-iterable-refusal">
+    <description>A built-in's refusal carries its reason too.</description>
+    <file name="collection.js">export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }</file>
+    <command args="run collection.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string</contains></command>
+  </case>
+  <case id="proxy-for-in">
+    <description>A for-in over a Proxy is refused by name until its traps run in guest code, never a trap of the engine.</description>
+    <file name="proxy-for-in.js">for (const key in new Proxy({ id: 1 }, {})) console.log(key);</file>
+    <command args="run proxy-for-in.js"><exit>failure</exit><contains stream="stderr">unsupported runtime operation: a for-in or a key listing of a Proxy</contains></command>
+  </case>
+  <case id="date-subclass-no-arguments">
+    <description>A Date subclass constructed with no arguments is refused, naming why.</description>
+    <file name="date.js">export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }</file>
+    <command args="run date.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments</contains></command>
+  </case>
+  <case id="reflect-construct-value">
+    <description>Reflect.construct read as a value is refused, by name: its call needs a construct path of its own.</description>
+    <file name="construct-value.js">export function main() { const make = Reflect.construct; return 0; }</file>
+    <command args="compile --out build/ construct-value.js"><exit>failure</exit><contains stream="output">Reflect.construct as a value waits for the library image (d-effect-natives)</contains></command>
+  </case>
+  <case id="bigint-cast-0-5">
+    <description>BigInt of 0.5 throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(0.5, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-infinity">
+    <description>BigInt of Infinity throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(Infinity, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-nan">
+    <description>BigInt of NaN throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt(Number.NaN, later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-plus">
+    <description>BigInt of "+" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("+", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-negative-hex">
+    <description>BigInt of "-0xff" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("-0xff", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-octal-digit">
+    <description>BigInt of "0o8" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("0o8", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-empty-hex">
+    <description>BigInt of "0x" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("0x", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-separator">
+    <description>BigInt of "1_2" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("1_2", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-cast-suffix">
+    <description>BigInt of "123n" throws after its other arguments ran.</description>
+    <file name="invalid-cast.js">
+function later() { console.log(17); }
+export function main() { return BigInt("123n", later()); }
+    </file>
+    <command args="run invalid-cast.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-divide-zero">
+    <description>1n / 0n throws, from a compiled image.</description>
+    <file name="zero.js">export function main() { return 1n / 0n; }</file>
+    <command args="compile --out build/ zero.js"/>
+    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="bigint-remainder-zero">
+    <description>1n % 0n throws, from a compiled image.</description>
+    <file name="zero.js">export function main() { return 1n % 0n; }</file>
+    <command args="compile --out build/ zero.js"/>
+    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-list-let-twice">
+    <description>A declaration list that declares a let twice is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1,a=2; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-list-let-var">
+    <description>A var redeclaring a let is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1; var a; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-list-second-let-var">
+    <description>A var redeclaring the second let of a list is refused.</description>
+    <file name="invalid-list.js">export function main(){ let a=1,b=2; var b; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-list-const-uninitialized">
+    <description>A const without an initializer in a list is refused.</description>
+    <file name="invalid-list.js">export function main(){ const a=1,b; return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-list-for-let-twice">
+    <description>A for head's let list that declares a name twice is refused.</description>
+    <file name="invalid-list.js">export function main(){ for(let a=1,a=2;false;){} return 0; }</file>
+    <command args="compile --out build/ invalid-list.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-field-constructor">
+    <description>A field named constructor is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { constructor = 1; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="invalid-field-static-prototype">
+    <description>A static field named prototype is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { static prototype = 1; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="invalid-field-static-return">
+    <description>A return in a static block is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { static { return; } } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="invalid-field-arguments">
+    <description>arguments in a field initializer is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { x = arguments; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="invalid-field-arrow-arguments">
+    <description>arguments in an arrow of a field initializer is an early error.</description>
+    <file name="invalid-field.js">export function main(){ class C { x = () =&gt; typeof arguments; } return C; }</file>
+    <command args="compile --out build/ invalid-field.js"><exit>failure</exit><matches stream="output" pattern="reserved class field|return outside a function|arguments is forbidden|arguments in a class field"/></command>
+  </case>
+  <case id="invalid-accessor-getter-parameter">
+    <description>A getter with a parameter is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { get v(x){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="invalid-accessor-setter-none">
+    <description>A setter without a parameter is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { set v(){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="invalid-accessor-setter-two">
+    <description>A setter with two parameters is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { set v(x,y){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="invalid-accessor-constructor">
+    <description>A getter named constructor is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { get constructor(){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="invalid-accessor-static-prototype">
+    <description>A static setter named prototype is an early error.</description>
+    <file name="invalid-accessor.js">export function main(){ class C { static set prototype(v){} } return C; }</file>
+    <command args="compile --out build/ invalid-accessor.js"><exit>failure</exit><matches stream="output" pattern="getter|setter|reserved class accessor"/></command>
+  </case>
+  <case id="invalid-delete-name">
+    <description>delete of an unqualified name is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete field; }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="invalid-delete-parenthesized">
+    <description>delete of a parenthesized unqualified name is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete ((field)); }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="invalid-delete-undefined">
+    <description>delete undefined is an early error.</description>
+    <file name="invalid-delete.js">export function main(){ return delete undefined; }</file>
+    <command args="compile --out build/ invalid-delete.js"><exit>failure</exit><contains stream="output">unqualified</contains></command>
+  </case>
+  <case id="invalid-new-target-top">
+    <description>new.target at a module's top level is an early error.</description>
+    <file name="invalid-new-target.js">const invalid = new.target; export function main() { return invalid; }</file>
+    <command args="compile --out build/ invalid-new-target.js"><exit>failure</exit><matches stream="output" pattern="new.target requires an enclosing function|new.target outside a function"/></command>
+  </case>
+  <case id="invalid-new-target-arrow">
+    <description>new.target in an arrow at a module's top level is an early error.</description>
+    <file name="invalid-new-target.js">const invalid = () =&gt; new.target; export function main() { return invalid; }</file>
+    <command args="compile --out build/ invalid-new-target.js"><exit>failure</exit><matches stream="output" pattern="new.target requires an enclosing function|new.target outside a function"/></command>
+  </case>
+  <case id="invalid-debugger">
+    <description>A debugger statement followed by another on the same line is a syntax error.</description>
+    <file name="invalid-debugger.js">export function main(){ debugger return 1; }</file>
+    <command args="compile --out build/ invalid-debugger.js"><exit>failure</exit></command>
+  </case>
+  <case id="cover-initializer">
+    <description>{ a = 1 } in an object literal is a SyntaxError.</description>
+    <file name="cover-name.js">export function main() { const o = { a = 1 }; return 0; }</file>
+    <command args="run cover-name.js"><exit>failure</exit><contains stream="output">syntax error: an initializer in an object literal</contains></command>
+  </case>
+  <case id="static-await-parameter">
+    <description>In a class static block, an arrow's parameters may not bind await.</description>
+    <file name="static-await-parameter.js">class Ledger { static { ((await) =&gt; 0); } }</file>
+    <command args="run --script static-await-parameter.js"><exit>failure</exit><contains stream="output">syntax error: </contains></command>
+  </case>
+  <case id="script-using">
+    <description>A using declaration at a script's top level is a syntax error.</description>
+    <file name="script-using.js">using c = null;</file>
+    <command args="run --script script-using.js"><exit>failure</exit><contains stream="output">syntax error: a using declaration at a script's top level</contains></command>
+  </case>
+  <case id="linked-parity-throw-positions">
+    <description>What a function compiled at run time throws is at the same line and column as the same function compiled ahead of time, in the file "anonymous".</description>
+    <command args="run tests/linked-parity-aot.js"><exit>failure</exit><matches stream="stderr" pattern="at linked-parity-aot.js:3:13$"/></command>
+    <command args="run tests/linked-parity-throw.js"><exit>failure</exit><matches stream="stderr" pattern="at anonymous:3:13$"/></command>
+  </case>
+  <case id="template-symbol">
+    <description>A Symbol in a template throws a TypeError before later substitutions run.</description>
+    <file name="template-symbol.js">
+function later() { console.log(17); return 1; }
+export function main() { return `${Symbol()}${later()}`; }
+    </file>
+    <command args="run template-symbol.js"><exit>failure</exit><stdout exact="true"/><contains stream="stderr">TypeError: Cannot convert a Symbol to a string</contains></command>
+  </case>
+  <case id="bit-error-1">
+    <description>A bitwise operator on 1n | later() throws after evaluating its operands.</description>
+    <file name="bit-error.js">function later(){console.log(17);return 1;} export function main(){return 1n | later();}</file>
+    <command args="run bit-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bit-error-2">
+    <description>A bitwise operator on Symbol() &amp; later() throws after evaluating its operands.</description>
+    <file name="bit-error.js">function later(){console.log(17);return 1;} export function main(){return Symbol() &amp; later();}</file>
+    <command args="run bit-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bit-error-3">
+    <description>A bitwise operator on 2n &gt;&gt;&gt; BigInt(later()) throws after evaluating its operands.</description>
+    <file name="bit-error.js">function later(){console.log(17);return 1;} export function main(){return 2n &gt;&gt;&gt; BigInt(later());}</file>
+    <command args="run bit-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="bit-error-4">
+    <description>A bitwise operator on ~Symbol(later()) throws after evaluating its operands.</description>
+    <file name="bit-error.js">function later(){console.log(17);return 1;} export function main(){return ~Symbol(later());}</file>
+    <command args="run bit-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-bindings-1">
+    <description>let x=1; var x; is refused at compile time.</description>
+    <file name="invalid-bindings.js">export function main(){ let x=1; var x; return 0; }</file>
+    <command args="compile --out build/ invalid-bindings.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-bindings-2">
+    <description>var x; let x=2; is refused at compile time.</description>
+    <file name="invalid-bindings.js">export function main(){ var x; let x=2; return 0; }</file>
+    <command args="compile --out build/ invalid-bindings.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-bindings-3">
+    <description>let x; if(false){var x;} is refused at compile time.</description>
+    <file name="invalid-bindings.js">export function main(){ let x; if(false){var x;} return 0; }</file>
+    <command args="compile --out build/ invalid-bindings.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-bindings-4">
+    <description>{var x; let x;} is refused at compile time.</description>
+    <file name="invalid-bindings.js">export function main(){ {var x; let x;} return 0; }</file>
+    <command args="compile --out build/ invalid-bindings.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-bindings-5">
+    <description>const x; is refused at compile time.</description>
+    <file name="invalid-bindings.js">export function main(){ const x; return 0; }</file>
+    <command args="compile --out build/ invalid-bindings.js"><exit>failure</exit></command>
+  </case>
+  <case id="math-error-1">
+    <description>Math.max(1n, later()) throws after evaluating every argument.</description>
+    <file name="math-error.js">function later(){console.log(17);return 1;} export function main(){return Math.max(1n, later());}</file>
+    <command args="run math-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="math-error-2">
+    <description>Math.floor(Symbol(), later()) throws after evaluating every argument.</description>
+    <file name="math-error.js">function later(){console.log(17);return 1;} export function main(){return Math.floor(Symbol(), later());}</file>
+    <command args="run math-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="math-error-3">
+    <description>Math.min(0, Symbol(), later()) throws after evaluating every argument.</description>
+    <file name="math-error.js">function later(){console.log(17);return 1;} export function main(){return Math.min(0, Symbol(), later());}</file>
+    <command args="run math-error.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="json-cycle-1">
+    <description>JSON.stringify throws on a cycle or a bigint (const o = {}; o.self = o; return JSON.stringify(o);).</description>
+    <file name="json-cycle.js">export function main(){ const o = {}; o.self = o; return JSON.stringify(o); }</file>
+    <command args="compile --out build/ json-cycle.js"/>
+    <command args="run build/json-cycle.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-cycle-2">
+    <description>JSON.stringify throws on a cycle or a bigint (return JSON.stringify([1n]);).</description>
+    <file name="json-cycle.js">export function main(){ return JSON.stringify([1n]); }</file>
+    <command args="compile --out build/ json-cycle.js"/>
+    <command args="run build/json-cycle.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-1">
+    <description>JSON.parse refuses 01 with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('01'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-2">
+    <description>JSON.parse refuses +1 with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('+1'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-3">
+    <description>JSON.parse refuses 1. with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('1.'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-4">
+    <description>JSON.parse refuses 1e+ with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('1e+'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-5">
+    <description>JSON.parse refuses TRUE with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('TRUE'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-6">
+    <description>JSON.parse refuses null false with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('null false'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-7">
+    <description>JSON.parse refuses [1,] with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('[1,]'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-8">
+    <description>JSON.parse refuses {"x":1,} with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('{"x":1,}'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-9">
+    <description>JSON.parse refuses {"x" 2} with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('{"x" 2}'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-10">
+    <description>JSON.parse refuses [} with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('[}'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-11">
+    <description>JSON.parse refuses "\\x41" with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('"\\x41"'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-12">
+    <description>JSON.parse refuses "\\u123" with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('"\\u123"'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="json-parse-error-13">
+    <description>JSON.parse refuses /*comment*/ 0 with a SyntaxError.</description>
+    <file name="json-error.js">export function main(){ return JSON.parse('/*comment*/ 0'); }</file>
+    <command args="compile --out build/ json-error.js"/>
+    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-1">
+    <description>new WeakMap().set(1,2) throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakMap().set(1,2); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-2">
+    <description>new WeakSet().add(Symbol.for("registered")) throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakSet().add(Symbol.for("registered")); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-3">
+    <description>new WeakMap([[null, 1]]) throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakMap([[null, 1]]); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-4">
+    <description>new WeakSet([undefined]) throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakSet([undefined]); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-5">
+    <description>new WeakRef() throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakRef(); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-weak-6">
+    <description>new WeakRef(Symbol.for("registered")) throws: the value cannot be held weakly.</description>
+    <file name="invalid-weak.js">export function main(){ new WeakRef(Symbol.for("registered")); return 0; }</file>
+    <command args="compile --out build/ invalid-weak.js"/>
+    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="tdz-closure-1">
+    <description>Capturing a binding is legal before its declaration; () =&gt; x called before it throws.</description>
+    <file name="tdz.js">export function main(){ const f = () =&gt; x; f(); let x = 42; return x; }</file>
+    <command args="compile --out build/ tdz.js"/>
+    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="tdz-closure-2">
+    <description>Capturing a binding is legal before its declaration; () =&gt; { x = 1; } called before it throws.</description>
+    <file name="tdz.js">export function main(){ const f = () =&gt; { x = 1; }; f(); let x = 42; return x; }</file>
+    <command args="compile --out build/ tdz.js"/>
+    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="tdz-closure-3">
+    <description>Capturing a binding is legal before its declaration; () =&gt; typeof x called before it throws.</description>
+    <file name="tdz.js">export function main(){ const f = () =&gt; typeof x; f(); let x = 42; return x; }</file>
+    <command args="compile --out build/ tdz.js"/>
+    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="duplicate-parameter">
+    <description>A let redeclaring a parameter is an early error.</description>
+    <file name="duplicate-parameter.js">function f(x) { let x=0; return () =&gt; x; } export function main(){ return f(4)(); }</file>
+    <command args="compile --out build/ duplicate-parameter.js"><exit>failure</exit><matches stream="output" pattern="redeclares a parameter|a lexical name declared again in its scope"/></command>
+  </case>
+  <case id="invalid-visitor-1">
+    <description>Empty receivers still validate the callback: [,,].reduce((a,b)=&gt;a+b) with no initial accumulator throws.</description>
+    <file name="invalid-visitor.js">export function main() { [,,].reduce((a,b)=&gt;a+b); return 0; }</file>
+    <command args="compile --out build/ invalid-visitor.js"/>
+    <command args="run build/invalid-visitor.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-visitor-2">
+    <description>Empty receivers still validate the callback: [].reduceRight((a,b)=&gt;a+b) with no initial accumulator throws.</description>
+    <file name="invalid-visitor.js">export function main() { [].reduceRight((a,b)=&gt;a+b); return 0; }</file>
+    <command args="compile --out build/ invalid-visitor.js"/>
+    <command args="run build/invalid-visitor.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="missing-method">
+    <description>A call of a missing method throws after evaluating its arguments.</description>
+    <file name="missing-method.ts">function note(){ console.log(17); } function use(v:any){ return v.map(note()); } export function main(){ return use(3); }</file>
+    <command args="run missing-method.ts"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-call">
+    <description>Invalid callees still evaluate their arguments before failing.</description>
+    <file name="invalid-call.js">function note(){ console.log(17); } export function main(){ const f = 2; f(note()); }</file>
+    <command args="run invalid-call.js"><exit>failure</exit><stdout>17</stdout><contains stream="stderr">uncaught exception</contains></command>
+  </case>
+  <case id="prototype-cycle">
+    <description>Object.setPrototypeOf refuses a cycle.</description>
+    <file name="prototype-cycle.js">export function main() { const a=Object.create(null); const b=Object.create(a); Object.setPrototypeOf(a,b); }</file>
+    <command args="run prototype-cycle.js"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="duplicate-proto">
+    <description>Two __proto__ properties in one object literal are an early error, escapes decoded.</description>
+    <file name="duplicate-proto.js">export function main(){ return { __proto__:null, "__pr\u006fto__": null }; }</file>
+    <command args="compile --out build/ duplicate-proto.js"><exit>failure</exit><matches stream="output" pattern="duplicate object literal prototype|syntax"/></command>
+  </case>
+  <case id="type-error-1">
+    <description>Object.setPrototypeOf(Object.prototype,{}) throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { Object.setPrototypeOf(Object.prototype,{}); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="type-error-2">
+    <description>[].some(1) throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { [].some(1); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="type-error-3">
+    <description>Reflect.apply(3,null,[]) throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { Reflect.apply(3,null,[]); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="type-error-4">
+    <description>Reflect.apply(()=&gt;0,null,null) throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { Reflect.apply(()=&gt;0,null,null); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="type-error-5">
+    <description>Reflect.apply(()=&gt;0,null,"abc") throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { Reflect.apply(()=&gt;0,null,"abc"); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="type-error-6">
+    <description>Reflect.apply(()=&gt;0,null,{length:1n}) throws a TypeError the program catches.</description>
+    <file name="invalid-list.js">export function main(){ try { Reflect.apply(()=&gt;0,null,{length:1n}); return 1; } catch(e) { return e.name==='TypeError' ? 0 : 2; }}</file>
+    <command args="run invalid-list.js"><stdout>0</stdout></command>
+  </case>
+  <case id="oversized-list">
+    <description>Reflect.apply with more arguments than a call can carry is a limit.</description>
+    <file name="oversized-list.js">export function main(){ return Reflect.apply(()=&gt;1,null,Array(17)); }</file>
+    <command args="run oversized-list.js"><exit>failure</exit><contains stream="output">limit</contains></command>
+  </case>
+  <case id="invalid-primitive-1">
+    <description>String(Object.create(null)) throws a TypeError: no primitive.</description>
+    <file name="invalid-primitive.js">export function main() { String(Object.create(null)); return 0; }</file>
+    <command args="compile --out build/ invalid-primitive.js"/>
+    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+  </case>
+  <case id="invalid-primitive-2">
+    <description>String({toString:0}) throws a TypeError: no primitive.</description>
+    <file name="invalid-primitive.js">export function main() { String({toString:0}); return 0; }</file>
+    <command args="compile --out build/ invalid-primitive.js"/>
+    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+  </case>
+  <case id="invalid-primitive-3">
+    <description>String({[Symbol.toPrimitive]:Object.prototype.valueOf}) throws a TypeError: no primitive.</description>
+    <file name="invalid-primitive.js">export function main() { String({[Symbol.toPrimitive]:Object.prototype.valueOf}); return 0; }</file>
+    <command args="compile --out build/ invalid-primitive.js"/>
+    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+  </case>
+  <case id="regexp-test-symbol" fails="/x/.test(Symbol()) converts the Symbol without throwing: exit 0, prints 0">
+    <description>RegExp.prototype.test of a Symbol throws a TypeError.</description>
+    <file name="invalid-primitive.js">export function main() { /x/.test(Symbol()); return 0; }</file>
+    <command args="run invalid-primitive.js"><exit>failure</exit><contains stream="output">TypeError: Cannot convert a Symbol to a string</contains></command>
+  </case>
+  <case id="invalid-chain-1">
+    <description>An optional chain as an assignment target or a new callee (v?.x = 1) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; v?.x = 1; return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-chain-2">
+    <description>An optional chain as an assignment target or a new callee (v?.x.y += 1) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; v?.x.y += 1; return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-chain-3">
+    <description>An optional chain as an assignment target or a new callee (v?.[0] = 2) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; v?.[0] = 2; return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-chain-4">
+    <description>An optional chain as an assignment target or a new callee (v?.x++) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; v?.x++; return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-chain-5">
+    <description>An optional chain as an assignment target or a new callee (++v?.x) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; ++v?.x; return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-chain-6">
+    <description>An optional chain as an assignment target or a new callee (new v?.x()) is refused.</description>
+    <file name="invalid-chain.js">export function main(){let v={x:1}; new v?.x(); return 0;}</file>
+    <command args="compile --out build/ invalid-chain.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-power-js-1">
+    <description>A unary operator before ** (-2 ** 2) is a syntax error in .js.</description>
+    <file name="invalid-power.js">export function main(){ return -2 ** 2; }</file>
+    <command args="compile --out build/ invalid-power.js"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-js-2">
+    <description>A unary operator before ** (+1 ** 2) is a syntax error in .js.</description>
+    <file name="invalid-power.js">export function main(){ return +1 ** 2; }</file>
+    <command args="compile --out build/ invalid-power.js"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-js-3">
+    <description>A unary operator before ** (2 ** -3 ** 1) is a syntax error in .js.</description>
+    <file name="invalid-power.js">export function main(){ return 2 ** -3 ** 1; }</file>
+    <command args="compile --out build/ invalid-power.js"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-js-4">
+    <description>A unary operator before ** (!true ** 2) is a syntax error in .js.</description>
+    <file name="invalid-power.js">export function main(){ return !true ** 2; }</file>
+    <command args="compile --out build/ invalid-power.js"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-js-5">
+    <description>A unary operator before ** (typeof 2 ** 3) is a syntax error in .js.</description>
+    <file name="invalid-power.js">export function main(){ return typeof 2 ** 3; }</file>
+    <command args="compile --out build/ invalid-power.js"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-ts-1">
+    <description>A unary operator before ** (-2 ** 2) is a syntax error in .ts.</description>
+    <file name="invalid-power.ts">export function main(){ return -2 ** 2; }</file>
+    <command args="compile --out build/ invalid-power.ts"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-ts-2">
+    <description>A unary operator before ** (+1 ** 2) is a syntax error in .ts.</description>
+    <file name="invalid-power.ts">export function main(){ return +1 ** 2; }</file>
+    <command args="compile --out build/ invalid-power.ts"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-ts-3">
+    <description>A unary operator before ** (2 ** -3 ** 1) is a syntax error in .ts.</description>
+    <file name="invalid-power.ts">export function main(){ return 2 ** -3 ** 1; }</file>
+    <command args="compile --out build/ invalid-power.ts"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-ts-4">
+    <description>A unary operator before ** (!true ** 2) is a syntax error in .ts.</description>
+    <file name="invalid-power.ts">export function main(){ return !true ** 2; }</file>
+    <command args="compile --out build/ invalid-power.ts"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-power-ts-5">
+    <description>A unary operator before ** (typeof 2 ** 3) is a syntax error in .ts.</description>
+    <file name="invalid-power.ts">export function main(){ return typeof 2 ** 3; }</file>
+    <command args="compile --out build/ invalid-power.ts"><exit>failure</exit><matches stream="output" pattern="syntax|invalid source"/></command>
+  </case>
+  <case id="invalid-length-1">
+    <description>Setting an array's length to -1 throws a RangeError.</description>
+    <file name="length.js">export function main() { const a = []; a.length = -1; return 0; }</file>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-length-2">
+    <description>Setting an array's length to 0.5 throws a RangeError.</description>
+    <file name="length.js">export function main() { const a = []; a.length = 0.5; return 0; }</file>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-length-3">
+    <description>Setting an array's length to NaN throws a RangeError.</description>
+    <file name="length.js">export function main() { const a = []; a.length = NaN; return 0; }</file>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-length-4">
+    <description>Setting an array's length to Infinity throws a RangeError.</description>
+    <file name="length.js">export function main() { const a = []; a.length = Infinity; return 0; }</file>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-length-5">
+    <description>Setting an array's length to 4294967296 throws a RangeError.</description>
+    <file name="length.js">export function main() { const a = []; a.length = 4294967296; return 0; }</file>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="tdz-typeof-1">
+    <description>typeof of a let in its dead zone throws (let name = typeof name;).</description>
+    <file name="tdz.js">export function main() { let name = typeof name; return 1; }</file>
+    <command args="compile --out build/ tdz.js"/>
+    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="tdz-typeof-2">
+    <description>typeof of a let in its dead zone throws (let result = typeof (name); let name = 3;).</description>
+    <file name="tdz.js">export function main() { let result = typeof (name); let name = 3; return 1; }</file>
+    <command args="compile --out build/ tdz.js"/>
+    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="invalid-string-1">
+    <description>The string escape \01 is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\01"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-string-2">
+    <description>The string escape \9 is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\9"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-string-3">
+    <description>The string escape \xGG is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\xGG"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-string-4">
+    <description>The string escape \uDA is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\uDA"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-string-5">
+    <description>The string escape \u{} is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\u{}"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="invalid-string-6">
+    <description>The string escape \u{110000} is refused.</description>
+    <file name="invalid-string.js">export function main() { console.log("\u{110000}"); }</file>
+    <command args="compile --out build/ invalid-string.js"><exit>failure</exit></command>
+  </case>
+  <case id="nullish-mix-1">
+    <description>?? mixed with || or &amp;&amp; without parentheses (0 ?? 1 || 2) is a syntax error.</description>
+    <file name="invalid.js">export function main() { return 0 ?? 1 || 2; }</file>
+    <command args="compile --out build/ invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="nullish-mix-2">
+    <description>?? mixed with || or &amp;&amp; without parentheses (0 &amp;&amp; 1 ?? 2) is a syntax error.</description>
+    <file name="invalid.js">export function main() { return 0 &amp;&amp; 1 ?? 2; }</file>
+    <command args="compile --out build/ invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="error-suspended-parameter-1">
+    <description>yield and await are early errors in a generator's or async function's parameters: (async function* (total = await 1) {});</description>
+    <file name="suspended-parameter.js">(async function* (total = await 1) {});</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="error-suspended-parameter-2">
+    <description>yield and await are early errors in a generator's or async function's parameters: (function* (total = yield) {});</description>
+    <file name="suspended-parameter.js">(function* (total = yield) {});</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="error-suspended-parameter-3">
+    <description>yield and await are early errors in a generator's or async function's parameters: async (total = await 1) =&gt; total;</description>
+    <file name="suspended-parameter.js">async (total = await 1) =&gt; total;</file>
+    <command args="run --script suspended-parameter.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: suspended-parameter.js:1:[0-9]*: syntax error: [a-z]* in a function's parameters"/></command>
+  </case>
+  <case id="error-strict-names-1">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: (async function* eval() {});</description>
+    <file name="strict-names.js">(async function* eval() {});</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="error-strict-names-2">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: (function (arguments) {});</description>
+    <file name="strict-names.js">(function (arguments) {});</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="error-strict-names-3">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: class eval {}</description>
+    <file name="strict-names.js">class eval {}</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="error-strict-names-4">
+    <description>Strict code binds neither eval nor arguments, even in a function that never runs: try {} catch (eval) {}</description>
+    <file name="strict-names.js">try {} catch (eval) {}</file>
+    <command args="run --script strict-names.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: strict-names.js:1:[0-9]*: syntax error: Unexpected eval or arguments in strict mode$"/></command>
+  </case>
+  <case id="error-super-property-1">
+    <description>super.x only where a home object is: (function () { super.total; });</description>
+    <file name="super-property.js">(function () { super.total; });</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="error-super-property-2">
+    <description>super.x only where a home object is: (async function* (a = super.total) {});</description>
+    <file name="super-property.js">(async function* (a = super.total) {});</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="error-super-property-3">
+    <description>super.x only where a home object is: class C { [super.total]() {} }</description>
+    <file name="super-property.js">class C { [super.total]() {} }</file>
+    <command args="run --script super-property.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: super-property.js:1:[0-9]*: syntax error: 'super' keyword unexpected here$"/></command>
+  </case>
+  <case id="error-rest-comma-1">
+    <description>A rest parameter ends its list: a comma after it is an early error: function f(...a,) {}</description>
+    <file name="rest-comma.js">function f(...a,) {}</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="error-rest-comma-2">
+    <description>A rest parameter ends its list: a comma after it is an early error: var g = async function*(...a,) {};</description>
+    <file name="rest-comma.js">var g = async function*(...a,) {};</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="error-rest-comma-3">
+    <description>A rest parameter ends its list: a comma after it is an early error: (...a,) =&gt; 1;</description>
+    <file name="rest-comma.js">(...a,) =&gt; 1;</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="error-rest-comma-4">
+    <description>A rest parameter ends its list: a comma after it is an early error: class C { m(...a,) {} }</description>
+    <file name="rest-comma.js">class C { m(...a,) {} }</file>
+    <command args="run rest-comma.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: rest-comma.js:1:[0-9]*: syntax error: a rest parameter must be last, with no comma after it$"/></command>
+  </case>
+  <case id="error-await-1">
+    <description>await misused in a module is a syntax error: await;</description>
+    <file name="await.js">await;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-2">
+    <description>await misused in a module is a syntax error: new await 1;</description>
+    <file name="await.js">new await 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-3">
+    <description>await misused in a module is a syntax error: (await 1) = 1;</description>
+    <file name="await.js">(await 1) = 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-4" fails="(await 1) += 1 inside an async function compiles and runs with exit 0; no syntax error">
+
+    <description>await misused in a module is a syntax error: async function f() { (await 1) += 1; }</description>
+    <file name="await.js">async function f() { (await 1) += 1; }</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-5">
+    <description>await misused in a module is a syntax error: aw\u0061it 1;</description>
+    <file name="await.js">aw\u0061it 1;</file>
+    <command args="run await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-1">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: let await = 1;</description>
+    <file name="await-binding.js">let await = 1;</file>
+    <command args="run --script await-binding.js"><exit>any</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-2">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: async function f(await) {}</description>
+    <file name="await-binding.js">async function f(await) {}</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-3">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: class C { static { let await; } }</description>
+    <file name="await-binding.js">class C { static { let await; } }</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-4">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: var o = { async m() { await: ; } };</description>
+    <file name="await-binding.js">var o = { async m() { await: ; } };</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-5">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: class C { async m() { var await; } }</description>
+    <file name="await-binding.js">class C { async m() { var await; } }</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="error-await-binding-6">
+    <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block: var o = { async *m() { await: ; } };</description>
+    <file name="await-binding.js">var o = { async *m() { await: ; } };</file>
+    <command args="run --script await-binding.js"><exit>failure</exit></command>
+    <command args="run await-binding.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: await-binding.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="mixed-nullish">
+    <description>?? beside &amp;&amp; unparenthesized is a SyntaxError (p1-lower-expressions).</description>
+    <file name="mixed-nullish.js">console.log(0 &amp;&amp; 0 ?? true);</file>
+    <command args="run --script mixed-nullish.js"><exit>failure</exit><contains stream="stderr">needs parentheses</contains></command>
+  </case>
+  <case id="strict-defaults">
+    <description>"use strict" beside non-simple parameters is a syntax error.</description>
+    <file name="strict-defaults.js">function f(a = 1) { "use strict"; return a; }</file>
+    <command args="run --script strict-defaults.js"><exit>failure</exit><matches stream="output" pattern="strict-defaults\.js:1:[0-9]*: syntax error: &quot;use strict&quot; in a function with non-simple parameters"/></command>
+  </case>
+  <case id="update-invalid-this">
+    <description>An update of this is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { this++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="update-invalid-eval">
+    <description>An update of eval is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { eval++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="update-invalid-arguments">
+    <description>An update of arguments is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { arguments++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="update-invalid-call">
+    <description>An update of total() is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { total()++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="update-invalid-optional">
+    <description>An update of cart?.total is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { cart?.total++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="update-invalid-new-target">
+    <description>An update of (new.target) is a SyntaxError (p1-lower-expressions).</description>
+    <file name="update-invalid.js">function f() { (new.target)++; }</file>
+    <command args="run --script update-invalid.js"><exit>failure</exit></command>
+  </case>
+  <case id="assignment-invalid-literal">
+    <description>An assignment to (1) (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { (1) += 1; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="assignment-invalid-call">
+    <description>An assignment to total() (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { total() = 2; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="assignment-invalid-optional">
+    <description>An assignment to order?.total (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { order?.total = 2; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="assignment-invalid-this">
+    <description>An assignment to this (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { this = 2; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="assignment-invalid-parenthesized-pattern">
+    <description>An assignment to ([total]) (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { ([total]) = [2]; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="assignment-invalid-compound-pattern">
+    <description>An assignment to [total] (a literal, a call, an optional chain, this or a parenthesized pattern) is a SyntaxError.</description>
+    <file name="assignment-invalid.js">function f() { [total] += 2; }</file>
+    <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+  </case>
+  <case id="auto-accessor">
+    <description>`accessor x` is an auto-accessor field, refused until it is lowered (p1-grammar-census).</description>
+    <file name="auto-accessor.js">class Order { accessor total = 1; }</file>
+    <command args="run auto-accessor.js"><exit>failure</exit><contains stream="stderr">accessor class fields are not supported</contains></command>
+  </case>
+  <case id="import-defer">
+    <description>An import phase is refused, not imported eagerly (p1-grammar-census).</description>
+    <file name="phases/orders.js">export default 7;</file>
+    <file name="phases/main.js">import defer * as orders from "./orders.js"; console.log(orders.default);</file>
+    <command args="run phases/main.js"><exit>failure</exit><contains stream="stderr">import defer and import source are not supported</contains></command>
+  </case>
+  <case id="early-class-1">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class static {}</description>
+    <file name="early.js">class static {}</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-2">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class let {}</description>
+    <file name="early.js">class let {}</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-3">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class yield {}</description>
+    <file name="early.js">class yield {}</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-4">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): let static = 1;</description>
+    <file name="early.js">let static = 1;</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-5">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): function f(implements) {}</description>
+    <file name="early.js">function f(implements) {}</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-6">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C { *constructor() {} }</description>
+    <file name="early.js">class C { *constructor() {} }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-7">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C { async constructor() {} }</description>
+    <file name="early.js">class C { async constructor() {} }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-8">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C extends () =&gt; {} {}</description>
+    <file name="early.js">class C extends () =&gt; {} {}</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-9">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C extends (o =&gt; o.#x) { #x; }</description>
+    <file name="early.js">class C extends (o =&gt; o.#x) { #x; }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-10">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C { #m() {} n() { super.#m; } }</description>
+    <file name="early.js">class C { #m() {} n() { super.#m; } }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-11">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): class C { m() { delete this.#x; } #x; }</description>
+    <file name="early.js">class C { m() { delete this.#x; } #x; }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-class-12">
+    <description>Early errors of classes, strict names and delete (p1-lower-functions): let q = 1; delete q;</description>
+    <file name="early.js">let q = 1; delete q;</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-call-1">
+    <description>super() outside a derived constructor and a private key in an object literal are early errors: const o = { m() { super(); } };</description>
+    <file name="early.js">const o = { m() { super(); } };</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-call-2">
+    <description>super() outside a derived constructor and a private key in an object literal are early errors: class A { constructor() { super(); } }</description>
+    <file name="early.js">class A { constructor() { super(); } }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-call-3">
+    <description>super() outside a derived constructor and a private key in an object literal are early errors: class A extends Object { x = super(); }</description>
+    <file name="early.js">class A extends Object { x = super(); }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-call-4">
+    <description>super() outside a derived constructor and a private key in an object literal are early errors: class C { f = { *#m() {} }; }</description>
+    <file name="early.js">class C { f = { *#m() {} }; }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-label-yield-1">
+    <description>A duplicate label and yield outside a generator (a static block's, an arrow's) are early errors: a: a: ;</description>
+    <file name="early.js">a: a: ;</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-label-yield-2">
+    <description>A duplicate label and yield outside a generator (a static block's, an arrow's) are early errors: a: { b: { a: ; } }</description>
+    <file name="early.js">a: { b: { a: ; } }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-label-yield-3">
+    <description>A duplicate label and yield outside a generator (a static block's, an arrow's) are early errors: class C { static { yield; } }</description>
+    <file name="early.js">class C { static { yield; } }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-arrow-1">
+    <description>super in an arrow outside every method, and super() outside a derived constructor's, are early errors: async () =&gt; super.x;</description>
+    <file name="early.js">async () =&gt; super.x;</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-arrow-2">
+    <description>super in an arrow outside every method, and super() outside a derived constructor's, are early errors: function f() { return () =&gt; super.x; }</description>
+    <file name="early.js">function f() { return () =&gt; super.x; }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-arrow-3">
+    <description>super in an arrow outside every method, and super() outside a derived constructor's, are early errors: async () =&gt; super();</description>
+    <file name="early.js">async () =&gt; super();</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="early-super-arrow-4">
+    <description>super in an arrow outside every method, and super() outside a derived constructor's, are early errors: class A { m() { return () =&gt; super(); } }</description>
+    <file name="early.js">class A { m() { return () =&gt; super(); } }</file>
+    <command args="run --script early.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: early\.js:[0-9]*:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="template-escape-1">
+    <description>An invalid escape in a template that is not tagged is a SyntaxError: \x0</description>
+    <file name="template-escape.js">const quote = `\x0`;</file>
+    <command args="run --script template-escape.js"><exit>failure</exit><contains stream="stderr">syntax error: an invalid escape in a template literal</contains></command>
+  </case>
+  <case id="template-escape-2">
+    <description>An invalid escape in a template that is not tagged is a SyntaxError: \u{110000}</description>
+    <file name="template-escape.js">const quote = `\u{110000}`;</file>
+    <command args="run --script template-escape.js"><exit>failure</exit><contains stream="stderr">syntax error: an invalid escape in a template literal</contains></command>
+  </case>
+  <case id="template-escape-3">
+    <description>An invalid escape in a template that is not tagged is a SyntaxError: \01</description>
+    <file name="template-escape.js">const quote = `\01`;</file>
+    <command args="run --script template-escape.js"><exit>failure</exit><contains stream="stderr">syntax error: an invalid escape in a template literal</contains></command>
+  </case>
+  <case id="template-escape-4">
+    <description>An invalid escape in a template that is not tagged is a SyntaxError: \u00g0</description>
+    <file name="template-escape.js">const quote = `\u00g0`;</file>
+    <command args="run --script template-escape.js"><exit>failure</exit><contains stream="stderr">syntax error: an invalid escape in a template literal</contains></command>
+  </case>
+  <case id="tagged-optional">
+    <description>A tag's template after an optional chain is a SyntaxError (tests/tagged-template.js has the rest).</description>
+    <file name="tagged-optional.js">const o = { f() {} };
+o?.f`x`;</file>
+    <command args="run --script tagged-optional.js"><exit>failure</exit><contains stream="stderr">syntax error: a tagged template in an optional chain</contains></command>
+  </case>
+  <case id="meta-target-1">
+    <description>import.meta is not an assignment target: import.meta = 1;</description>
+    <file name="meta-target.js">export function main() { import.meta = 1; }</file>
+    <command args="run meta-target.js"><exit>failure</exit><contains stream="stderr">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="meta-target-2">
+    <description>import.meta is not an assignment target: import.meta++;</description>
+    <file name="meta-target.js">export function main() { import.meta++; }</file>
+    <command args="run meta-target.js"><exit>failure</exit><contains stream="stderr">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="meta-target-3">
+    <description>import.meta is not an assignment target: for (import.meta of []) ;</description>
+    <file name="meta-target.js">export function main() { for (import.meta of []) ; }</file>
+    <command args="run meta-target.js"><exit>failure</exit><contains stream="stderr">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="meta-script">
+    <description>import.meta is not in a Script.</description>
+    <file name="meta-script.js">import.meta;</file>
+    <command args="run --script meta-script.js"><exit>failure</exit><contains stream="stderr">syntax error: import.meta outside a module</contains></command>
+  </case>
+  <case id="duplicate-parameter-1">
+    <description>Two parameters of one function with the same name, either inside a pattern, are an early error: (x, [x]) =&gt; 1;</description>
+    <file name="pattern-parameters.js">(x, [x]) =&gt; 1;</file>
+    <command args="run --script pattern-parameters.js"><exit>failure</exit><contains stream="stderr">syntax error: duplicate parameter</contains></command>
+  </case>
+  <case id="duplicate-parameter-2">
+    <description>Two parameters of one function with the same name, either inside a pattern, are an early error: ({y: x, x}) =&gt; 1;</description>
+    <file name="pattern-parameters.js">({y: x, x}) =&gt; 1;</file>
+    <command args="run --script pattern-parameters.js"><exit>failure</exit><contains stream="stderr">syntax error: duplicate parameter</contains></command>
+  </case>
+  <case id="duplicate-parameter-3">
+    <description>Two parameters of one function with the same name, either inside a pattern, are an early error: ([x], ...x) =&gt; 1;</description>
+    <file name="pattern-parameters.js">([x], ...x) =&gt; 1;</file>
+    <command args="run --script pattern-parameters.js"><exit>failure</exit><contains stream="stderr">syntax error: duplicate parameter</contains></command>
+  </case>
+  <case id="duplicate-parameter-4">
+    <description>Two parameters of one function with the same name, either inside a pattern, are an early error: function f(a, {b: [a]}) {}</description>
+    <file name="pattern-parameters.js">function f(a, {b: [a]}) {}</file>
+    <command args="run --script pattern-parameters.js"><exit>failure</exit><contains stream="stderr">syntax error: duplicate parameter</contains></command>
+  </case>
+  <case id="no-in-1">
+    <description>Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside the forms that allow it, a private name on in's right side: f(1,,2);</description>
+    <file name="no-in.js">function f() {}
+f(1,,2);</file>
+    <command args="run --script no-in.js"><exit>failure</exit><contains stream="stderr">syntax error: </contains></command>
+  </case>
+  <case id="no-in-2">
+    <description>Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside the forms that allow it, a private name on in's right side: for (true ? 0 : 0 in {}; false;) ;</description>
+    <file name="no-in.js">function f() {}
+for (true ? 0 : 0 in {}; false;) ;</file>
+    <command args="run --script no-in.js"><exit>failure</exit><contains stream="stderr">syntax error: </contains></command>
+  </case>
+  <case id="no-in-3">
+    <description>Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside the forms that allow it, a private name on in's right side: for ('' in {} ? 0 : 0; false;) ;</description>
+    <file name="no-in.js">function f() {}
+for ('' in {} ? 0 : 0; false;) ;</file>
+    <command args="run --script no-in.js"><exit>failure</exit><contains stream="stderr">syntax error: </contains></command>
+  </case>
+  <case id="no-in-4">
+    <description>Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside the forms that allow it, a private name on in's right side: for (x =&gt; x in {};;) break;</description>
+    <file name="no-in.js">function f() {}
+for (x =&gt; x in {};;) break;</file>
+    <command args="run --script no-in.js"><exit>failure</exit><contains stream="stderr">syntax error: </contains></command>
+  </case>
+  <case id="no-in-5">
+    <description>Early errors the grammar takes: an empty argument, an in in a for statement's initializer outside the forms that allow it, a private name on in's right side: class C { #f; m() { return #f in #f in this; } }</description>
+    <file name="no-in.js">function f() {}
+class C { #f; m() { return #f in #f in this; } }</file>
+    <command args="run --script no-in.js"><exit>failure</exit><contains stream="stderr">syntax error: </contains></command>
+  </case>
   <case id="early-error-missing-semicolon">
   <description>Early errors of statements: each a syntax error with its message.</description>
   <file name="early.js">export function main() { let a = 1 let b = 2; return a + b; }</file>

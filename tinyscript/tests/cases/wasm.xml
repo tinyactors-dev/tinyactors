@@ -1,50 +1,49 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm">
-  <case id="c-wasm-integer">
+  <case id="wasm-integer">
     <description>A standalone module (func (export "main") (result i32) i32.const 5 i32.const 2 i32.shl i32.const 3 i32.xor) runs.</description>
     <file name="integer.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 0c 01 0a 00 41 05 41 02 74 41 03 73 0b</file>
     <command args="run integer.wasm"><stdout>23</stdout></command>
   </case>
-  <case id="c-wasm-maximum-leb">
+  <case id="wasm-maximum-leb">
     <description>A full-width signed LEB128 i64.const runs and disassembles.</description>
     <file name="maximum.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7e 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 0f 01 0d 00 42 ff ff ff ff ff ff ff ff ff 00 0b</file>
     <command args="run maximum.wasm"><stdout>9223372036854775807</stdout></command>
     <command args="disassemble maximum.wasm"><contains>i64.const bits=0x7fffffffffffffff</contains></command>
   </case>
-  <case id="c-wasm-oversized-leb">
+  <case id="wasm-oversized-leb">
     <description>A malformed tenth byte of a signed LEB128 is refused.</description>
     <file name="oversized.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7e 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 0f 01 0d 00 42 80 80 80 80 80 80 80 80 80 01 0b</file>
     <command args="disassemble oversized.wasm"><exit>failure</exit></command>
   </case>
-  <case id="c-wasm-wrong-abi">
+  <case id="wasm-wrong-abi">
     <description>Custom sections may follow code; the loader checks a source tag against the declared carrier even when the section arrives last: a wrong one is refused.</description>
     <file name="wrong-abi.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 0c 01 0a 00 41 05 41 02 74 41 03 73 0b</file>
     <append name="wrong-abi.wasm" encoding="hex">00 14 0e 74 69 6e 79 73 63 72 69 70 74 2e 61 62 69 02 00 01 00 7c</append>
     <command args="disassemble wrong-abi.wasm"><exit>failure</exit></command>
   </case>
-  <case id="c-wasm-late-abi">
+  <case id="wasm-late-abi">
     <description>A tinyscript.abi section after the code disassembles; the raw function returns 23, which cannot represent null, so the run fails.</description>
     <file name="late-abi.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 0c 01 0a 00 41 05 41 02 74 41 03 73 0b</file>
     <append name="late-abi.wasm" encoding="hex">00 14 0e 74 69 6e 79 73 63 72 69 70 74 2e 61 62 69 02 00 01 00 02</append>
     <command args="disassemble late-abi.wasm"/>
     <command args="run late-abi.wasm"><exit>failure</exit></command>
   </case>
-  <case id="c-wasm-typed-block">
+  <case id="wasm-typed-block">
     <description>A typed block preserves 10 below it and carries 23 while discarding its sibling 7.</description>
     <file name="typed-block.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 16 01 14 00 41 0a 02 7f 41 07 41 17 41 01 0d 00 1a 1a 41 09 0b 6a 0b</file>
     <command args="run typed-block.wasm"><stdout>33</stdout></command>
   </case>
-  <case id="c-wasm-divide-by-zero">
+  <case id="wasm-divide-by-zero">
     <description>i32.const 1, i32.const 0, i32.div_s traps.</description>
     <file name="divide.wasm" encoding="hex">00 61 73 6d 01 00 00 00 01 05 01 60 00 01 7f 03 02 01 00 07 08 01 04 6d 61 69 6e 00 00 0a 09 01 07 00 41 01 41 00 6d 0b</file>
     <command args="run divide.wasm"><exit>failure</exit><contains stream="output">execution trapped</contains></command>
   </case>
-  <case id="c-wasm-invalid-image">
+  <case id="wasm-invalid-image">
     <description>A file that is not a WebAssembly image (the text \000asm\001\000, as printf %s writes it) is refused.</description>
     <file name="invalid.wasm" encoding="hex">5c 30 30 30 61 73 6d 5c 30 30 31 5c 30 30 30</file>
     <command args="run invalid.wasm"><exit>failure</exit><contains stream="output">invalid or unsupported WebAssembly image</contains></command>
   </case>
-  <case id="c-help-usage">
+  <case id="help-usage">
     <description>tinyscript help prints a usage line.</description>
     <command args="help"><matches pattern="^Usage:"/></command>
   </case>

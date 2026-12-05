@@ -90,23 +90,14 @@ private
 # The counted suites: each runs to its end and is counted, never refused here.
 def counted
   tinyscript = @directory.join('tinyscript')
+  # The command-line cases of tests/cases/ (d-cli-cases): each failing case
+  # counts, known or not. A run that does not report (a timeout, an invalid
+  # file) counts as UNFINISHED, worse than any count, so the ratchet refuses it.
   count('cli.failures') do |log|
-    script = @directory.join('cli-counted.sh')
-    trap = %(set -Eu\ntrap 'echo "cli: a check failed at line $LINENO" >&2' ERR)
-    # An `if ...; then exit 1; fi` check fails by exiting, which would end
-    # the count early: it is made a failing command, which the trap counts.
-    # A run that does not reach the end (an exit, a timeout) counts as
-    # UNFINISHED, worse than any count, so the ratchet refuses it.
-    text = tinyscript.join('tests/cli.sh').read.sub(/^set -eu$/) { trap }.gsub('then exit 1; fi', 'then false; fi')
-    File.write(script, "#{text}\necho 'cli: reached the end'\n")
-    run_logged(log, 'timeout', '1800', 'bash', script.to_s, './build/v/tinyscript', chdir: tinyscript)
-    output = log.read
-    shell = output.include?("cli: reached the end\n") ? output.scan(/^cli: a check failed at line/).size : UNFINISHED
-    # The cases of tests/cases/ (d-cli-cases): each failing case counts, known or not.
     run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/cases',
-               '--build', 'build/v', chdir: tinyscript, append: true)
+               '--build', 'build/v', chdir: tinyscript)
     summary = log.read[/^cases: \d+ run, \d+ passed, (\d+) known failures, (\d+) failed/]
-    summary ? shell + Regexp.last_match(1).to_i + Regexp.last_match(2).to_i : UNFINISHED
+    summary ? Regexp.last_match(1).to_i + Regexp.last_match(2).to_i : UNFINISHED
   end
   count('embedding.passed') do |log|
     run_logged(log, 'timeout', '1800', './build/v/embedding-test', chdir: tinyscript)

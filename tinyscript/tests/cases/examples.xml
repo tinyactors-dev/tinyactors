@@ -1,5 +1,25 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="examples">
+  <case id="bigint-source">
+    <description>examples/bigint prints its values exactly, from source.</description>
+    <command args="run examples/bigint"><stdout exact="true">
+-18014398509613055
+9007199254806528
+0
+-1
+340282366920938463463374607431768211455
+    </stdout></command>
+  </case>
+  <case id="bigint-compiled">
+    <description>examples/bigint prints its values exactly, compiled.</description>
+    <command args="compile --out build/ examples/bigint"/>
+    <command args="run build/index.wasm"><stdout exact="true">
+-18014398509613055
+9007199254806528
+0
+-1
+340282366920938463463374607431768211455
+    </stdout></command>
+  </case>
   <case id="examples-retry">
   <description>examples/retry runs and prints what it should.</description>
   <command args="run examples/retry"><stdout>16</stdout></command>

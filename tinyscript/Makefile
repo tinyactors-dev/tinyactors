@@ -174,7 +174,6 @@ protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vec
 
 test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
 	SXML=$(SXML) ruby mise/tasks/cases --binary ./$(BUILD)/tinyscript
-	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
 	./$(BUILD)/ir-test

@@ -1,5 +1,217 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="builtins">
+  <case id="library-conversion-unlinked">
+    <description>A library call that must convert an object through guest code, in a program that links no wide visitor, runs in the library image the CLI's compile cache holds (p1-runtime-compiler; p2-library's repro).</description>
+    <file name="unlinked.js">export function main(){ const u=(n)=&gt;({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }</file>
+    <command args="run unlinked.js"><stdout>0</stdout></command>
+  </case>
+  <case id="library-conversion-linked">
+    <description>With the wide visitor linked (a flatMap names it), the same call converts through valueOf.</description>
+    <file name="linked.js">export function main(){ const u=(n)=&gt;({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=&gt;[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }</file>
+    <command args="run linked.js"><stdout>0</stdout></command>
+  </case>
+  <case id="stringify-library-throw">
+    <description>JSON.stringify's library body throws a TypeError, a construction the program itself need not make: its image prepares, and the call answers.</description>
+    <file name="stringify.js">export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }</file>
+    <command args="run stringify.js"><stdout>0</stdout></command>
+  </case>
+  <case id="generic-nested-arrays">
+    <description>Array.prototype's generic visitors on values the library image converts: String of nested arrays prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1,[2,[3]]])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2,3
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="generic-numbers">
+    <description>String of an array of numbers prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1.5,-0,1e300])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1.5,0,1e+300
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="generic-array">
+    <description>String of a flat array prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1,2])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="generic-index-of">
+    <description>indexOf called on an array-like prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(Array.prototype.indexOf.call(((o) =&gt; { o.length = 3; o[0] = "x"; o[2] = "y"; return o; })(new Object()), "y")); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+2
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="generic-sort">
+    <description>sort then join prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(((a) =&gt; { a.sort(); return a.join(","); })([3,1,2])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2,3
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="families-computed">
+    <description>Intrinsic families (d-intrinsic-families): a program that can reach a global by a name made at run time builds every family.</description>
+    <file name="families-computed.js">export function main() { const name = ["Uint8", "Array"].join(""); return new globalThis[name]([7, 8])[1]; }</file>
+    <command args="run families-computed.js"><stdout>8</stdout></command>
+  </case>
+  <case id="families-script">
+    <description>A script that reaches typed arrays and Proxy through this by computed names builds their families.</description>
+    <file name="families-script.js">var bytes = new this["Float" + "64Array"](2); bytes[1] = 2.5; console.log(bytes[1], typeof this["Pro" + "xy"]);</file>
+    <command args="run --script families-script.js"><stdout>2.5 function</stdout></command>
+  </case>
+  <case id="families-compiled">
+    <description>Code compiled at run time can reach a family the program does not name.</description>
+    <file name="families-compiled.js">export function main() { const make = (() =&gt; 0).constructor; return make("return new Int8Array([300])[0]")(); }</file>
+    <command args="run families-compiled.js"><stdout>44</stdout></command>
+  </case>
+  <case id="families-collections">
+    <description>Collections reached by a computed name build their family.</description>
+    <file name="families-collections.js">var cache = new this["Weak" + "Map"](); var key = {}; cache.set(key, new Map([[1, new Set([2])]])); console.log(cache.get(key).get(1).size);</file>
+    <command args="run --script families-collections.js"><stdout>1</stdout></command>
+  </case>
+  <case id="families-date">
+    <description>Date reached by a computed name builds its family.</description>
+    <file name="families-date.js">var made = new this["Da" + "te"](86400000); console.log(made.toISOString(), JSON.stringify([made]));</file>
+    <command args="run --script families-date.js"><stdout>1970-01-02T00:00:00.000Z ["1970-01-02T00:00:00.000Z"]</stdout></command>
+  </case>
+  <case id="families-web">
+    <description>atob's DOMException is an Error with its name and code.</description>
+    <file name="families-web.js">try { atob("*"); } catch (error) { console.log(error.name, error.code, error instanceof Error); }</file>
+    <command args="run --script families-web.js"><stdout>InvalidCharacterError 5 true</stdout></command>
+  </case>
+  <case id="replacer-wide">
+    <description>A replacer function in a program whose own calls are narrower than the replace bodies' calls.</description>
+    <file name="replacer.js">console.log("ab".replace("a", (c) =&gt; c + 1), "ab".replace(/b/, (c) =&gt; c + 2), "abab".replaceAll("a", () =&gt; "x"));</file>
+    <command args="run replacer.js"><stdout>a1b ab2 xbxb</stdout></command>
+  </case>
+  <case id="effect-natives">
+    <description>console.log and Date.now read as values finish their call with the direct call's effect; map's call logs every argument it passes.</description>
+    <file name="effect-natives.js">
+export function main() { const log = console.log, now = Date.now;
+  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);
+  return typeof now() === "number" &amp;&amp; log(0) === undefined ? 0 : 1; }
+    </file>
+    <command args="run effect-natives.js"><stdout>
+order 7
+order 7
+7
+1
+8 0 8
+0
+0
+</stdout></command>
+  </case>
+  <case id="concat-sparse">
+    <description>tests/concat-sparse.js prints each sparse concatenation.</description>
+    <command args="run tests/concat-sparse.js"><stdout>
+33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
+0
+</stdout></command>
+  </case>
+  <case id="collection-iterables">
+    <description>Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).</description>
+    <command args="run tests/collection-iterables.js"><stdout file="tests/collection-iterables.expected" exact="true"/></command>
+  </case>
+  <case id="collection-sites">
+    <description>A function's new Set(x) sites share the iterator protocol's frame slots: 120 bindings of them fit its 256 locals.</description>
+    <file name="collection-sites.js">
+function* g(n) { for (let i = 0; i &lt; n; i++) yield i; }
+function many() {
+<repeat count="120" from="1">  const s<i/> = new Set(g(<i mod="3" plus="1"/>));
+</repeat>  return s1.size + s120.size; }
+console.log(many(), new Map(new Map((function* () { yield [1, new Set(g(2))]; })()).entries()).get(1).size);
+    </file>
+    <command args="run collection-sites.js"><stdout>3 2</stdout></command>
+  </case>
+  <case id="spread-sites">
+    <description>Spreads of iterables share the iterator protocol's frame slots too: 120 of them in one function.</description>
+    <file name="spread-sites.js">
+function many(t, s) {
+<repeat count="120" from="1">  const a<i/> = [...t, ...s];
+</repeat>  return a1.length + a120.length; }
+console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) =&gt; [...c + c]).flat()].join(""));
+    </file>
+    <command args="run spread-sites.js"><stdout>8 aabbcc</stdout></command>
+  </case>
+  <case id="performance">
+    <description>performance.now() and timeOrigin, as Node gives them (tests/performance.expected).</description>
+    <command args="run tests/performance.js"><stdout file="tests/performance.expected" exact="true"/></command>
+  </case>
+  <case id="regexp-strings">
+    <description>Properties of strings and \q{...} strings under v, as Node gives them (tests/regexp-strings.expected).</description>
+    <command args="run tests/regexp-strings.js"><stdout file="tests/regexp-strings.expected" exact="true"/></command>
+  </case>
+  <case id="backtrack">
+    <description>A backtrack stack grows from the executor's allocator: a quantified alternation over 20,000 iterations.</description>
+    <file name="backtrack.js">console.log(/^(?:ab|a)+$/.test("ab".repeat(20000)), "x".repeat(20000).replace(/(x|y)+/, "z"), /^\p{RGI_Emoji}+$/v.test("👍🏽".repeat(3000)));</file>
+    <command args="run backtrack.js"><stdout>true z true</stdout></command>
+  </case>
+  <case id="proxy-rest">
+    <description>An object spread or rest of a Proxy is refused, not trapped: its ownKeys and getOwnPropertyDescriptor traps are guest calls.</description>
+    <file name="proxy-rest.js">const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);</file>
+    <command args="run proxy-rest.js">
+      <exit>failure</exit>
+      <contains stream="stderr" line="true">tinyscript: unsupported runtime operation: an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)</contains>
+    </command>
+  </case>
+  <case id="object-assign">
+    <description>Object.assign reads and writes in order.</description>
+    <command args="run tests/object-assign.js"><stdout>
+writing first
+0
+</stdout></command>
+  </case>
+  <case id="define-properties">
+    <description>Object.defineProperties reads its bag first.</description>
+    <command args="run tests/define-properties.js"><stdout>
+reading bag
+0
+</stdout></command>
+  </case>
+  <case id="accessor-enumeration">
+    <description>Enumerating accessors calls each getter once, in order.</description>
+    <command args="run tests/accessor-enumeration.js"><stdout>
+read first
+read first
+read first
+0
+</stdout></command>
+  </case>
+  <case id="descriptor-input">
+    <description>A descriptor's fields are read from the input object.</description>
+    <command args="run tests/descriptor-input.js"><stdout>
+reading descriptor
+0
+</stdout></command>
+  </case>
+  <case id="accessors">
+    <description>Getters and setters are entered.</description>
+    <command args="run tests/accessors.js"><stdout>
+getter entered
+setter entered
+0
+</stdout></command>
+  </case>
   <case id="tree-objects">
   <description>tests/tree-objects.js runs and prints what it should.</description>
   <command args="run tests/tree-objects.js"><stdout>0</stdout></command>

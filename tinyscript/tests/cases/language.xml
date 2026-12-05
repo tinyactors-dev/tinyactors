@@ -1,5 +1,735 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="language">
+  <case id="words">
+    <description>Keywords end at identifier boundaries in both generated parsers.</description>
+    <file name="words.js">
+export function main() {
+    const letters = new Set("abc");
+    const constant = new Set(letters);
+    let returning = constant.size;
+    returning++;
+    return returning;
+}
+    </file>
+    <file name="words.ts">
+export function main() {
+    const letters = new Set("abc");
+    const constant = new Set(letters);
+    let returning = constant.size;
+    returning++;
+    return returning;
+}
+    </file>
+    <command args="run words.js"><stdout>4</stdout></command>
+    <command args="run words.ts"><stdout>4</stdout></command>
+  </case>
+  <case id="sibling-block-slots">
+    <description>A block's let, const, class and catch slots are reused after the block: 400 sibling blocks fit one frame.</description>
+    <file name="blocks.js">
+function pick(t) { let a = 0;
+<repeat count="400">if (t === <i/>) { const x<i/> = { k: t }; a += x<i/>.k; }
+</repeat>return a; }
+console.log(pick(7), pick(399));
+    </file>
+    <command args="run blocks.js"><stdout>7 399</stdout></command>
+  </case>
+  <case id="private-name-slots">
+    <description>A class's private names take their cells' slots back when the class ends: 60 classes of five private fields in one module fit the start function's frame.</description>
+    <file name="private-names.js">
+<repeat count="60">export class Order<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>export function main() { return new Order0().total() + new Order59().total(); }
+    </file>
+    <command args="run private-names.js"><stdout>79</stdout></command>
+  </case>
+  <case id="module-slots">
+    <description>A module's slots are the next module's once it ran: two modules of 30 classes of five private fields each fit the start function's frame.</description>
+    <file name="module-slots/orders.js">
+<repeat count="30">export class Order<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>
+    </file>
+    <file name="module-slots/payments.js">
+<repeat count="30">export class Payment<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>
+    </file>
+    <file name="module-slots/index.js">
+import { Order29 } from './orders.js';
+import { Payment29 } from './payments.js';
+export function main() { return new Order29().total() + new Payment29().total(); }
+    </file>
+    <command args="run module-slots/index.js"><stdout>78</stdout></command>
+  </case>
+  <case id="many-sources">
+    <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
+    <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>
+    <file name="many-sources/main.js">
+<repeat count="300" from="1">import { v<i/> } from './m<i/>.js';
+</repeat>console.log(v1 + v150 + v300);
+    </file>
+    <command args="run many-sources/main.js"><stdout>451</stdout></command>
+  </case>
+  <case id="temporaries">
+    <description>Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function, and a module of 120 statements and declarations each making a Set, fit in 256 locals.</description>
+    <file name="temporaries.js">
+function many() { let n = 0;
+<repeat count="100" from="1">{ const s = new Set([<i/>, 0]); n += s.size; }
+</repeat>return n; }
+<repeat count="60" from="1">console.log(new Set([<i/>, 0]).size);
+const s<i/> = new Set([<i/>, <i/>]).size;
+</repeat>console.log(many(), s60);
+    </file>
+    <command args="run temporaries.js"><matches pattern="^200 1\n*\z"/><matches pattern="^2$" count="60"/></command>
+  </case>
+  <case id="catch-parameter-var">
+    <description>A var a catch parameter of its name shadows writes the parameter (Annex B.3.4).</description>
+    <file name="caught.js">
+export function main() {
+    let r = "";
+    try { throw "ex"; } catch (e) { r += e; for (var e in { pn: 1 }) r += e; var e = "in"; r += e; }
+    return r + String(e);
+}
+    </file>
+    <command args="run --raw caught.js"><stdout>expninundefined</stdout></command>
+  </case>
+  <case id="void-arrow">
+    <description>An arrow whose body calls a function that returns nothing runs it and gives undefined, async too.</description>
+    <file name="void-arrow.js">
+function record(order) { order.lines += 1; }
+const add = (order) =&gt; record(order);
+const later = async (order) =&gt; record(order);
+const order = { lines: 1 };
+const orders = [{ lines: 1 }, { lines: 5 }];
+orders.forEach((each) =&gt; record(each));
+console.log(add(order), order.lines, orders.map((each) =&gt; each.lines).join());
+later(order).then((value) =&gt; console.log(value, order.lines));
+    </file>
+    <command args="run void-arrow.js"><stdout>
+undefined 2 2,6
+undefined 3
+</stdout></command>
+  </case>
+  <case id="deep-parens">
+    <description>Deep nesting: 400 parenthesized levels compile and run.</description>
+    <file name="deep-parens.js">export function main() { return <repeat count="400">(</repeat>1<repeat count="400">)</repeat>; }</file>
+    <command args="run deep-parens.js"><stdout>1</stdout></command>
+  </case>
+  <case id="deep-arrows">
+    <description>Deep nesting: 1000 nested arrows compile and run.</description>
+    <file name="deep-arrows.js">export function main() { const total = <repeat count="1000">() =&gt; </repeat>1; return (typeof total).length; }</file>
+    <command args="run deep-arrows.js"><stdout>8</stdout></command>
+  </case>
+  <case id="deep-calls">
+    <description>200 called arrows compile, past the generated parser's native depth: the VM parses them.</description>
+    <file name="deep-calls.js">export function main() { return <repeat count="200">(() =&gt; </repeat>1<repeat count="200">)()</repeat>; }</file>
+    <command args="compile --out build/ deep-calls.js"/>
+  </case>
+  <case id="direct-eval-dead-top">
+    <description>A direct eval at a module's top level that never runs is no refusal; one in a function runs.</description>
+    <file name="direct-eval.js">
+export function main() { return eval("1 + 1"); }
+if (false) eval("2");
+    </file>
+    <command args="run direct-eval.js"><stdout>2</stdout></command>
+  </case>
+  <case id="escaped-names">
+    <description>tests/escaped-names.js prints what it should.</description>
+    <command args="run tests/escaped-names.js"><stdout>
+ReferenceError async is not defined
+undefined function Infinity
+3 3
+</stdout></command>
+  </case>
+  <case id="function-tags">
+    <description>tests/function-tags.js prints each function kind's tag.</description>
+    <command args="run tests/function-tags.js"><stdout>[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]</stdout></command>
+  </case>
+  <case id="async-generator-ticks">
+    <description>tests/async-generator-ticks.js prints its ticks in order.</description>
+    <command args="run tests/async-generator-ticks.js"><stdout>tick 1,drained true,closed true,tick 2,refunded refund,settled settled,tick 3</stdout></command>
+  </case>
+  <case id="async-generator-methods">
+    <description>tests/async-generator-methods.js prints what it should.</description>
+    <command args="run tests/async-generator-methods.js"><stdout>
+inbox closed
+a,b,0,2,4,msg-3,msg-2,{"value":0,"done":false},{"value":9,"done":true},{"done":true}
+</stdout></command>
+  </case>
+  <case id="async-yield-star">
+    <description>tests/async-yield-star.js prints what it should.</description>
+    <command args="run tests/async-yield-star.js"><stdout>north got note 1,closed north,north done,north-1 north-2 manual-1 manual-2,closed south,south failed: offline,feed done,closed north,{"value":"cancelled","done":true},1+2,TypeError</stdout></command>
+  </case>
+  <case id="return-void-call">
+    <description>return f() of a call with no value gives undefined.</description>
+    <file name="return-void.js">
+let hits = 0;
+function bump() { hits++; }
+function relay(x) { if (x) return bump(); return 2; }
+export function main() { return relay(true) === undefined &amp;&amp; relay(false) === 2 &amp;&amp; hits === 1 ? 0 : 1; }
+    </file>
+    <command args="run return-void.js"><stdout>0</stdout></command>
+  </case>
+  <case id="asi-line-separators">
+    <description>U+2028 and U+2029 separate a keyword from the next statement.</description>
+    <file name="asi-debugger.js">export function main(){ debugger&#x2028;debugger return 5; }</file>
+    <command args="run asi-debugger.js"><stdout>5</stdout></command>
+  </case>
+  <case id="cover-pattern">
+    <description>{ a = 1 } as a destructuring pattern is a default.</description>
+    <file name="cover-pattern.js">
+let a, b;
+({a = 1} = {});
+[{b = 2}] = [{}];
+const f = ({c = 3}) =&gt; c;
+const {d = 5} = {};
+console.log(a, b, f({}), d);
+    </file>
+    <command args="run --script cover-pattern.js"><stdout>1 2 3 5</stdout></command>
+  </case>
+  <case id="proto-escape">
+    <description>A string key __proto__ sets the prototype by its value, its escapes decoded; a near miss or a computed key is a field.</description>
+    <file name="proto-escape.js">
+const p = {k: 1};
+const a = {'\x5f_proto__': p}, b = {"__proto\u{5f}_": p}, c = {"__proto__x": p}, d = {'\x5f_proto_': p}, e = {["__proto__"]: p};
+console.log([a, b, c, d, e].map(o =&gt; Object.getPrototypeOf(o) === p).join(), Object.keys(e).join());
+    </file>
+    <command args="run --script proto-escape.js"><stdout>true,true,false,false,false __proto__</stdout></command>
+  </case>
+  <case id="static-await-body">
+    <description>In a class static block, an arrow's body may bind await (ConciseBody is ~Await).</description>
+    <file name="static-await.js">
+class Ledger { static { (() =&gt; { var [await] = [1]; }); } }
+console.log("ok");
+    </file>
+    <command args="run --script static-await.js"><stdout>ok</stdout></command>
+  </case>
+  <case id="chain-comment">
+    <description>A comment between a chain's tails (pi-schema's idn-hostname.js: .replace(...) // c, then .normalize()).</description>
+    <file name="chain-comment.js">
+export function main() {
+    return "ab"
+        .replace("a", "x") // first
+        .replace("b", "y") /* second */ .toUpperCase();
+}
+    </file>
+    <command args="run --raw chain-comment.js"><stdout>XY</stdout></command>
+  </case>
+  <case id="case-clause-dead-zone">
+    <description>A case clause's let read from a later clause the switch entered directly is in its dead zone.</description>
+    <file name="case-zone.js">
+function read(k) { switch (k) { case 0: let c = "set"; case 1: return c; } }
+export function main() {
+    let r = read(0);
+    try { read(1); r += " no"; } catch (e) { r += " " + e.name; }
+    return r;
+}
+    </file>
+    <command args="run --raw case-zone.js"><stdout>set ReferenceError</stdout></command>
+  </case>
+  <case id="early-reads">
+    <description>A let, const or using read before its declaration, or in its own initializer, is in its dead zone.</description>
+    <file name="early-reads.js">
+export function main() {
+    let r = "";
+    try { { x; using x = null; } } catch (e) { r += e.name[0]; }
+    try { y; let y = 1; } catch (e) { r += e.name[0]; }
+    try { const z = z; } catch (e) { r += e.name[0]; }
+    return r + typeof (undeclared);
+}
+    </file>
+    <command args="run --raw early-reads.js"><stdout>RRRundefined</stdout></command>
+  </case>
+  <case id="async-comments">
+    <description>A function after a comment, with another between async and function (the parser attaches the second before the function among its parent's children).</description>
+    <file name="async-comments.js">
+let f = /* b */async /* a */ function F() { };
+console.log(String(f));
+    </file>
+    <command args="run async-comments.js"><stdout>async /* a */ function F() { }</stdout></command>
+  </case>
+  <case id="templates-as-js">
+    <description>tests/templates.ts runs as JavaScript.</description>
+    <file name="templates.js" from="tests/templates.ts"/>
+    <command args="run templates.js"><stdout>0</stdout></command>
+  </case>
+  <case id="vars-as-ts">
+    <description>tests/var.js runs as TypeScript.</description>
+    <file name="vars.ts" from="tests/var.js"/>
+    <command args="run vars.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="wrong-dialect">
+    <description>TypeScript syntax in a .js source is a syntax error.</description>
+    <file name="wrong-dialect.js">export function main(): number { return 12 / 3; }</file>
+    <command args="run wrong-dialect.js"><exit>failure</exit><contains stream="output">syntax error: TypeScript syntax in a JavaScript source</contains></command>
+  </case>
+  <case id="const-assignment-throws">
+    <description>Assigning a const throws at run time, an uncaught exception.</description>
+    <file name="invalid.js">export function main() { const n = 1; n = 2; return n; }</file>
+    <command args="run invalid.js"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+  </case>
+  <case id="typed-return-all-paths" fails="refused instead: outside the supported profile: not lowered yet: function_declaration (typed-return.ts:1:8)">
+    <description>A function typed number must return on all normal paths.</description>
+    <file name="typed-return.ts">export function main(): number { if (false) { return 12; } }</file>
+    <command args="run typed-return.ts"><exit>failure</exit><contains stream="output">all normal paths</contains></command>
+  </case>
+  <case id="order-id-ord">
+    <description>examples/order-id accepts ORD-314.</description>
+    <command args="run examples/order-id -- ORD-314"><stdout>valid</stdout></command>
+  </case>
+  <case id="order-id-inv">
+    <description>examples/order-id accepts INV-999.</description>
+    <command args="run examples/order-id -- INV-999"><stdout>valid</stdout></command>
+  </case>
+  <case id="order-id-short">
+    <description>examples/order-id refuses INV-31.</description>
+    <command args="run examples/order-id -- INV-31"><stdout>invalid</stdout></command>
+  </case>
+  <case id="order-id-non-ascii">
+    <description>examples/order-id refuses a non-ASCII digit.</description>
+    <command args="run examples/order-id -- ORD-00é"><stdout>invalid</stdout></command>
+  </case>
+  <case id="order-id-newline">
+    <description>examples/order-id refuses an id followed by a newline.</description>
+    <command><arg>run</arg><arg>examples/order-id</arg><arg>--</arg><arg>ORD-314
+</arg><stdout>invalid</stdout></command>
+  </case>
+  <case id="order-id-compiled">
+    <description>examples/order-id compiled to an image runs the same.</description>
+    <command args="compile --out build/ examples/order-id"/>
+    <command args="run build/index.wasm -- INV-123"><stdout>valid</stdout></command>
+  </case>
+  <case id="script-global-object">
+    <description>A Script (--script) is not a module: its declarations are the global object's and this is the global object; as a module the same file prints 0.</description>
+    <file name="script.js">
+var shared = 3; function twice() { return this === undefined ? shared * 2 : 0; }
+console.log(this === globalThis &amp;&amp; globalThis.shared === 3 ? twice() : 0);
+    </file>
+    <command args="run --script script.js"><stdout>6</stdout></command>
+    <command args="run script.js"><stdout>0</stdout></command>
+  </case>
+  <case id="script-function-identity">
+    <description>A Script's own top-level function, named in a nested function, is the global binding itself.</description>
+    <file name="script-identity.js">
+function a() {} a.f = function () { return 7; };
+function h() { return a === globalThis.a ? a.f() : 0; }
+console.log(h());
+    </file>
+    <command args="run --script script-identity.js"><stdout>7</stdout></command>
+  </case>
+  <case id="nested-await-in-default">
+    <description>An async arrow nested in a parameter's default awaits in its own body.</description>
+    <file name="nested-await.js">(async function (charge = async () =&gt; await 1) {}); console.log("ok");</file>
+    <command args="run --script nested-await.js"><stdout>ok</stdout></command>
+  </case>
+  <case id="self-assign-throws">
+    <description>A function expression's own name is immutable: assigning it throws a TypeError, in an async generator too.</description>
+    <file name="self-assign.js">
+var settle = async function* charge() { charge = 1; };
+settle().next().catch((error) =&gt; console.log(error.name));
+    </file>
+    <command args="run self-assign.js"><stdout>TypeError</stdout></command>
+  </case>
+  <case id="escaped-await">
+    <description>An escaped await (\u0061wait) is await: reserved in async code as await is.</description>
+    <file name="escaped-await.js">async function *drain() { var \u0061wait; }</file>
+    <command args="run --script escaped-await.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: escaped-await.js:1:[0-9]*: syntax error: "/></command>
+  </case>
+  <case id="undeclared-write-position">
+    <description>A write to an undeclared name throws its ReferenceError at the name, not at an earlier site.</description>
+    <file name="global-write.js">
+function f() {
+  console.log(1);
+  undeclared = 3;
+}
+f();
+    </file>
+    <command args="run --script global-write.js"><exit>failure</exit><matches stream="output" pattern="^    at global-write.js:3:3$"/></command>
+  </case>
+  <case id="script-export">
+    <description>A Script holds no export declaration.</description>
+    <file name="script-export.js">export default null;</file>
+    <command args="run --script script-export.js"><exit>failure</exit><contains stream="output">script-export.js:1:1: syntax error: </contains></command>
+  </case>
+  <case id="escaped-members">
+    <description>Member names with \u escapes are their decoded names: read, called, kept as a method (p1-lower-expressions).</description>
+    <file name="escaped-members.js">
+const order = { o: 1, total() { return this.o + 1; }, break: 5 };
+const items = new Set([1]);
+console.log(order.\u{6F}, order.o, order.\u{74}otal(), order.break, order?.\u{6F}, items.has(1), Math.max(1, 2));
+</file>
+    <command args="run --script escaped-members.js"><stdout>1 1 2 5 1 true 2</stdout></command>
+  </case>
+  <case id="logical-kinds">
+    <description>??, &amp;&amp; and || over operands of every kind: known null, undefined, objects, arrays, functions, a right that throws (p1-lower-expressions).</description>
+    <file name="logical-kinds.js">
+function decline() { throw new Error("declined"); }
+let pending;
+const order = { id: 3 }, items = [5];
+let outcome;
+try { outcome = pending ?? decline(); } catch (error) { outcome = error.message; }
+console.log(null ?? 42, null ?? undefined, null ?? order.id, (null ?? items)[0], 1 &amp;&amp; order.id, (1 &amp;&amp; items)[0],
+    typeof (1 &amp;&amp; decline), null &amp;&amp; 1, undefined || "draft", outcome, 0 ?? 1, items ?? 0);
+</file>
+    <command args="run --script logical-kinds.js"><stdout>42 undefined 3 5 3 5 function null draft declined 0 5</stdout></command>
+  </case>
+  <case id="parameter-scope">
+    <description>The parameters' scope: the body's declarations are not visible from it; a body var of a parameter's name is a second binding starting with its value.</description>
+    <file name="parameter-scope.js">
+let rate = "outer";
+function price(read = () =&gt; rate) { var rate = 1; return read(); }
+function total(amount, read = () =&gt; amount, write = (value) =&gt; { amount = value; }) {
+    var amount;
+    const before = amount;
+    write(5);
+    amount = 7;
+    return [before, amount, read()].join();
+}
+console.log(price(), total(1));
+</file>
+    <command args="run --script parameter-scope.js"><stdout>outer 1,7,5</stdout></command>
+  </case>
+  <case id="update-targets">
+    <description>++ and -- through parentheses; a computed key converted once for a read and a write of one reference, after a null base throws (p1-lower-expressions).</description>
+    <file name="update-targets.js">
+let quantity = 1;
+(quantity)++;
+((quantity))--;
+++(quantity);
+const cart = { total: 1 }, line = { toString() { conversions++; return "sku"; } };
+let conversions = 0;
+(cart.total)++;
+cart[line]++;
+cart[line] += 1;
+cart[line] ||= 9;
+let declined = "no";
+try { const missing = null; missing[line]++; } catch (error) { declined = error.constructor.name; }
+console.log(quantity, cart.total, conversions, cart.sku, declined);
+</file>
+    <command args="run --script update-targets.js"><stdout>2 2 3 9 TypeError</stdout></command>
+  </case>
+  <case id="assignment-targets">
+    <description>An assignment's target: parentheses looked through; undefined's write throws at run time.</description>
+    <file name="assignment-targets.js">
+let total = 1, tax = 2;
+const order = { total: 1 }, declined = [];
+(total) = 5;
+((order.total)) = 6;
+(order["total"]) += 1;
+[total, tax] = [tax, total];
+try { undefined = 1; } catch (error) { declined.push(error.name); }
+try { undefined++; } catch (error) { declined.push(error.name); }
+console.log(total, tax, order.total, declined.join());
+</file>
+    <command args="run --script assignment-targets.js"><stdout>2 5 7 TypeError,TypeError</stdout></command>
+  </case>
+  <case id="delete-super">
+    <description>delete super.name and delete super[key] throw a ReferenceError after evaluating the key, which is not converted (p1-lower-expressions).</description>
+    <file name="delete-super.js">
+class Ledger { total() { return 1; } }
+let evaluated = 0;
+class Invoice extends Ledger {
+    total() { try { delete super.total; } catch (error) { return error.constructor.name; } }
+    void(key) { try { delete super[(evaluated++, key)]; } catch (error) { return error.constructor.name; } }
+}
+const invoice = new Invoice();
+console.log(invoice.total(), invoice.void({ toString() { throw new Error("converted"); } }), evaluated);
+</file>
+    <command args="run --script delete-super.js"><stdout>ReferenceError ReferenceError 1</stdout></command>
+  </case>
+  <case id="super-writes">
+    <description>super.p = v, super[k] op= v and super.p++ write through the super base with this as the receiver; a refused write throws (p1-lower-expressions).</description>
+    <file name="super-writes.js">
+class Ledger { get balance() { return 10; } set balance(value) { this.recorded = value; } }
+class Account extends Ledger {
+    settle() { super.balance = 3; super["balance"] += 5; const before = super.balance++; return [this.recorded, before]; }
+    freeze() { Object.freeze(this); try { super.closed = true; } catch (error) { return error.constructor.name; } }
+}
+const account = new Account();
+console.log(account.settle().join(), account.freeze());
+</file>
+    <command args="run --script super-writes.js"><stdout>11,10 TypeError</stdout></command>
+  </case>
+  <case id="super-logical">
+    <description>super.p ||= v, &amp;&amp;= v, ??= v read the base once and evaluate v only when they assign; super[k] evaluates k before it reads the base (p1-lower-expressions).</description>
+    <file name="super-logical.js">
+class Ledger {}
+Object.assign(Ledger.prototype, { discount: 0, total: 1, note: null });
+let fees = 0;
+const fee = () =&gt; (++fees, 7);
+const replacement = { mark() { return "replaced"; } };
+class Invoice extends Ledger {
+    settle() { return [super.discount ||= fee(), super.total ||= fee(), super.total &amp;&amp;= fee(), super.note ??= fee(), fees]; }
+    read(key) { return super[key()](); }
+}
+const invoice = new Invoice();
+console.log(invoice.settle().join(), invoice.read(() =&gt; { Object.setPrototypeOf(Invoice.prototype, replacement); return "mark"; }));
+const prices = new Map([["sku", 3]]);
+console.log(prices.get?.("sku"), prices.missing?.("sku"));
+</file>
+    <command args="run --script super-logical.js"><stdout>
+7,1,7,7,3 replaced
+3 undefined
+</stdout></command>
+  </case>
+  <case id="accessor-name">
+    <description>`accessor` alone is a field's name, and a block comment ends at a `*/` after other stars (p1-grammar-census).</description>
+    <file name="accessor-name.js">
+/*
+**/
+class Order { accessor = 2; static accessor; }
+console.log(new Order().accessor, Order.accessor);
+</file>
+    <command args="run accessor-name.js"><stdout>2 undefined</stdout></command>
+  </case>
+  <case id="import-defer-name">
+    <description>`import defer from` is a default import (p1-grammar-census).</description>
+    <file name="phases/orders.js">export default 7;</file>
+    <file name="phases/main.js">import defer from "./orders.js"; console.log(defer);</file>
+    <command args="run phases/main.js"><stdout>7</stdout></command>
+  </case>
+  <case id="field-functions">
+    <description>An arguments label is no reference; a field's function value has locals of its own; typeof arguments.</description>
+    <file name="field-functions.js">
+class Ledger {
+    total = (amount) =&gt; { const fee = 1; arguments: for (;;) break arguments; return amount + fee; };
+    static rate = function (base) { let scaled = base * 2; return scaled; };
+}
+function kind() { return typeof arguments; }
+console.log(new Ledger().total(2), Ledger.rate(3), kind(), (function () { return (() =&gt; typeof arguments)(); })());
+</file>
+    <command args="run --script field-functions.js"><stdout>3 6 object object</stdout></command>
+  </case>
+  <case id="dead-parameters">
+    <description>A parameter its default reads in its dead zone throws when the default runs.</description>
+    <file name="dead-parameters.js">
+function charge(amount = fee, fee) { return amount; }
+function refund({ total = total }) { return total; }
+const kinds = [];
+try { charge(undefined, 1); } catch (error) { kinds.push(error.constructor.name); }
+try { refund({}); } catch (error) { kinds.push(error.constructor.name); }
+console.log(kinds.join(), charge(5, 1), refund({ total: 2 }));
+</file>
+    <command args="run --script dead-parameters.js"><stdout>ReferenceError,ReferenceError 5 2</stdout></command>
+  </case>
+  <case id="comments-everywhere">
+    <description>Comments anywhere in a class, a method's head, a parameter list, a key or before a function value.</description>
+    <file name="comments.js">
+class /* a */ Ledger /* b */ extends /* c */ Object /* d */ { /* e */ constructor /* f */ ( /* g */ ) /* h */ { super(); }
+    get /* i */ total /* j */ () { return 3; } static /* k */ kind /* l */ () { return "ledger"; } }
+const order = { get /* m */ id() { return 7; }, /* n */ amount: 2, line /* o */ () { return 1; } };
+let charge = /* p */ (a /* q */ = /* r */ 1, /* s */ { b /* t */ = 2 } = {}) /* u */ =&gt; a + b;
+console.log(new Ledger().total, Ledger.kind(), order.id, order.amount, order.line(), charge(), charge.name);
+</file>
+    <command args="run --script comments.js"><stdout>3 ledger 7 2 1 3 charge</stdout></command>
+  </case>
+  <case id="named-keys">
+    <description>A computed key names its function through parentheses and comments; Reflect.construct called.</description>
+    <file name="named-keys.js">
+const handlers = { ["refund"]: (/* c */ function () {}), ["charge"]: (/* d */ () =&gt; 0), ["void"]: (0, function () {}) };
+class Order { constructor(id) { this.id = id; this.kind = new.target.name; } }
+class Rush extends Order {}
+const made = Reflect.construct(Order, [4], Rush);
+console.log(handlers.refund.name, handlers.charge.name, JSON.stringify(handlers.void.name), made.id, made.kind, made instanceof Rush);
+</file>
+    <command args="run --script named-keys.js"><stdout>refund charge "" 4 Rush true</stdout></command>
+  </case>
+  <case id="later-parameters">
+    <description>A closure in a default reads a later parameter through its cell: uninitialized until the list reaches it.</description>
+    <file name="later-parameters.js">
+function quote(price = () =&gt; tax, tax = 2) { return price(); }
+function early(total = (() =&gt; fee)(), fee) { return total; }
+function rest(first = () =&gt; items.length, ...items) { return first(); }
+let caught = "none";
+try { early(undefined, 1); } catch (error) { caught = error.constructor.name; }
+console.log(quote(), quote(undefined, 5), caught, rest(undefined, "a", "b"));
+</file>
+    <command args="run --script later-parameters.js"><stdout>2 5 ReferenceError 2</stdout></command>
+  </case>
+  <case id="shadowed-globals">
+    <description>A binding named undefined shadows the global's (a parameter, a let, a capture); Number(x) after the global Number is replaced calls the replacement.</description>
+    <file name="shadowed-globals.js">
+function quote(Infinity, NaN, undefined) { return [Infinity, NaN, undefined].join(); }
+function counter() { let undefined = 4; undefined++; undefined += 2; return undefined; }
+function later(undefined) { return () =&gt; undefined; }
+function swap(value) { globalThis.Number = (amount) =&gt; "replaced " + amount; return value; }
+const before = Number(swap("4"));
+console.log(quote(1, 3, 13), counter(), later(8)(), typeof undefined, before, Number(4));
+</file>
+    <command args="run --script shadowed-globals.js"><stdout>1,3,13 7 8 undefined 4 replaced 4</stdout></command>
+  </case>
+  <case id="captured-patterns">
+    <description>A name a function's top-level pattern declares, captured by a closure: a cell the pattern writes.</description>
+    <file name="captured-patterns.js">
+function checker(rules) {
+    const { limit } = rules;
+    let [first, { fee }] = rules.pairs;
+    const early = () =&gt; late;
+    let caught = "none";
+    try { early(); } catch (error) { caught = error.constructor.name; }
+    const { late } = rules;
+    function within(amount, seen = []) { return amount &lt;= limit &amp;&amp; seen.length === 0; }
+    const total = () =&gt; first + fee;
+    first = 10;
+    return [within(3), total(), caught, early()].join();
+}
+console.log(checker({ limit: 5, pairs: [1, { fee: 2 }], late: "ok" }));
+</file>
+    <command args="run --script captured-patterns.js"><stdout>true,12,ReferenceError,ok</stdout></command>
+  </case>
+  <case id="logical-names">
+    <description>??=, ||= and &amp;&amp;= of a module binding, a captured local and an object value.</description>
+    <file name="logical-names.js">
+let prefix;
+let made = 0;
+function make() { ++made; return "run" + made; }
+export function main() {
+    const first = (prefix ??= make()), second = (prefix ??= make());
+    let failure;
+    const seen = () =&gt; failure;
+    failure ??= { error: "declined" };
+    let pending = 0;
+    pending ||= { count: 2 };
+    console.log(first, second, made, seen().error, pending.count);
+}
+</file>
+    <command args="run logical-names.js"><stdout>run1 run1 1 declined 2</stdout></command>
+  </case>
+  <case id="optional-spread">
+    <description>A spread in an optional call: the arguments spread only when the call takes place.</description>
+    <file name="optional-spread.js">
+let built = 0; const args = () =&gt; { ++built; return [1, 2]; };
+const order = { lines: [3, 4], total(a, b) { return a + b; } };
+console.log(order.total?.(...order.lines), order.refund?.(...args()), built, order?.total(...args()), built);
+</file>
+    <command args="run --script optional-spread.js"><stdout>7 undefined 0 3 1</stdout></command>
+  </case>
+  <case id="own-name">
+    <description>A function expression's body declares its own name again: the declaration shadows the name.</description>
+    <file name="own-name.js">
+const toJSON = function toJSON() { const { toJSON, ...rest } = this; return [toJSON, Object.keys(rest).join()].join(); };
+const retry = function retry(n) { if (n) return retry(n - 1) + 1; var count = 0; return count; };
+console.log(toJSON.call({ toJSON: 1, id: 2 }), retry(3));
+</file>
+    <command args="run --script own-name.js"><stdout>1,id 3</stdout></command>
+  </case>
+  <case id="math-spread">
+    <description>Math's and Number's calls with spread arguments in a function: the generic call.</description>
+    <file name="math-spread.js">
+function cheapest(prices) { return Math.min(...prices.map((p) =&gt; p[1])) + Number(...["1"]); }
+console.log(cheapest([["a", 3], ["b", 2]]));
+</file>
+    <command args="run --script math-spread.js"><stdout>3</stdout></command>
+  </case>
+  <case id="const-writes">
+    <description>A write to a function's const throws a TypeError once its value is made: c = v (a ReferenceError in its dead zone), c op= v after reading c, c++; a declaration may take the assignment's value.</description>
+    <file name="const-writes.js">
+const out = [];
+function attempt(label, f) { try { f(); out.push(label + ":none"); } catch (e) { out.push(label + ":" + e.constructor.name); } }
+function plain() { const c = 1; let seen = 0; attempt("set", () =&gt; { c = (seen++, 2); }); return seen + "/" + c; }
+out.push(plain());
+function compound() { const c = 1; attempt("add", () =&gt; { c += 2; }); return c; }
+out.push(compound());
+function update() { const c = 1; attempt("post", () =&gt; { c++; }); attempt("pre", () =&gt; { --c; }); return c; }
+out.push(update());
+function direct() { const c = 5; try { c = 6; } catch (e) { return e.constructor.name + c; } }
+out.push(direct());
+function dead() { try { c = 1; } catch (e) { return e.constructor.name; } const c = 0; }
+out.push(dead());
+function value() { const c = 1; try { const r = (c = 3); return r; } catch (e) { return e.name; } }
+out.push(value());
+console.log(out.join(" "));
+</file>
+    <command args="run --script const-writes.js"><stdout>set:TypeError 1/1 add:TypeError 1 post:TypeError pre:TypeError 1 TypeError5 ReferenceError TypeError</stdout></command>
+  </case>
+  <case id="delete-call">
+    <description>delete f() evaluates the call and is true; a call that throws throws (13.5.1.2).</description>
+    <file name="delete-call.js">
+let calls = 0;
+function foo() { calls++; return 1; }
+function boom() { throw new RangeError("x"); }
+const o = { f: foo, p: 1 };
+let thrown = "none";
+try { delete boom(); } catch (e) { thrown = e.name; }
+console.log(delete foo(), delete o.f(), delete o?.f(), delete o.p, "p" in o, calls, thrown, delete null?.f());
+</file>
+    <command args="run --script delete-call.js"><stdout>true true true true false 3 RangeError true</stdout></command>
+  </case>
+  <case id="const-logical">
+    <description>c ||= v, &amp;&amp;= v, ??= v of a const throw a TypeError only in the arm that assigns, after v.</description>
+    <file name="const-logical.js">
+function run() {
+    const fixed = 1, none = null, zero = 0, out = [];
+    let evaluated = 0;
+    const v = () =&gt; (++evaluated, 9);
+    const attempt = (label, f) =&gt; { try { out.push(label + "=" + f()); } catch (e) { out.push(label + ":" + e.name); } };
+    attempt("or", () =&gt; fixed ||= v());
+    attempt("and", () =&gt; fixed &amp;&amp;= v());
+    attempt("nullish", () =&gt; none ??= v());
+    attempt("set", () =&gt; fixed ??= v());
+    attempt("zero", () =&gt; zero &amp;&amp;= v());
+    fixed ||= v();
+    return out.join(" ") + " " + evaluated;
+}
+console.log(run());
+</file>
+    <command args="run --script const-logical.js"><stdout>or=1 and:TypeError nullish:TypeError set=1 zero=0 2</stdout></command>
+  </case>
+  <case id="super-chains">
+    <description>A chain on super goes on after super(...), super.x or super.x(...) as any value's does; super.x?.() calls with this, its arguments evaluated only when the method is there; ?. may have spaces around it.</description>
+    <file name="super-chains.js">
+class A { a() { return this.v ?? { c: 3 }; } get g() { return { h: 4 }; } }
+let evaluated = 0;
+class B extends A {
+    constructor() { super(); this.made = typeof super.a?.name; }
+    m() { return [super.a?.c, super.a()?.c, super.nope?.x, super["a"]?.name, super.g.h, super.a?.(), super.b?.(++evaluated)]; }
+}
+const b = new B(), o = { f() { return this.n; }, n: 7, a: { b: 2 } };
+console.log(JSON.stringify(b.m()), b.made, evaluated, o ?. f(), o ?. ["n"], o ?. a ?. b);
+</file>
+    <command args="run --script super-chains.js"><stdout>[null,3,null,"a",4,{"c":3},null] string 0 7 7 2</stdout></command>
+  </case>
+  <case id="import-meta">
+    <description>import.meta: one ordinary object per module, with a null prototype, made at its first read and the same in every function of the module; another module's is another.</description>
+    <file name="meta/other.js">export const meta = import.meta;</file>
+    <file name="meta/index.js">
+import { meta } from "./other.js";
+const first = import.meta;
+function read() { return import.meta; }
+export function main() {
+    import.meta.order = 7;
+    return [first === read(), first === (() =&gt; import.meta)(), first !== meta, Object.getPrototypeOf(first) === null,
+        Object.isExtensible(first), read().order, Object.keys(meta).length].join(" ");
+}
+</file>
+    <command args="run --raw meta/index.js"><stdout>true true true true true 7 0</stdout></command>
+  </case>
+  <case id="pattern-parameters">
+    <description>Parameters in patterns with distinct names, and a default that is a closure, run.</description>
+    <file name="pattern-parameters.js">
+const f = ({a: x}, [y], z = (x) =&gt; x) =&gt; [x, y, z(3)].join();
+console.log(f({a: 1}, [2]));
+</file>
+    <command args="run --script pattern-parameters.js"><stdout>1,2,3</stdout></command>
+  </case>
+  <case id="in-allowed">
+    <description>The forms that allow in in a for statement's initializer, a trailing comma in arguments, and #f in o in o run.</description>
+    <file name="in-allowed.js">
+function f(x) { return x; }
+for (var a = [1 in {}], b = f(2 in {}), c = true ? 3 in {} : 0, d = `${4 in {}}`, e = (5 in {}); false;) ;
+class C { #f; static has(o) { return #f in o in { true: 1 }; } }
+console.log(f(1, 2,), C.has(new C), a[0], b, c, d, e);
+</file>
+    <command args="run --script in-allowed.js"><stdout>1 true false false false false false</stdout></command>
+  </case>
+  <case id="nested-private">
+    <description>A class that is a field's value declares its private names in its own scope: they shadow the outer class's, and its methods' brand is its own.</description>
+    <file name="nested-private.js">
+class Order {
+    #total() { return "outer"; }
+    static Line = class { #total() { return "line"; } total() { return this.#total(); } };
+    Refund = class { #amount = 3; amount() { return this.#amount; } };
+}
+console.log(new Order.Line().total(), new (new Order().Refund)().amount());
+</file>
+    <command args="run --script nested-private.js"><stdout>line 3</stdout></command>
+  </case>
   <case id="conversions">
   <description>tests/conversions.js runs and prints what it should.</description>
   <command args="run tests/conversions.js"><stdout>0</stdout></command>
