@@ -22,7 +22,8 @@ typedef struct {
 
 /* What an import or export names, once followed through re-exports: a
  * module binding, a top-level function, or only a TypeScript type. */
-enum { TA_RESOLVED_NONE, TA_RESOLVED_VALUE, TA_RESOLVED_TYPE, TA_RESOLVED_AMBIGUOUS };
+enum { TA_RESOLVED_NONE, TA_RESOLVED_VALUE, TA_RESOLVED_TYPE, TA_RESOLVED_AMBIGUOUS,
+       TA_RESOLVED_LIMIT /* The compilation's arena ran out following re-exports. */ };
 typedef struct {
     const ta_module_binding *binding;
     uint32_t function;

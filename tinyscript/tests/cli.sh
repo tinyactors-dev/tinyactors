@@ -1494,6 +1494,13 @@ awk 'BEGIN { for (i = 0; i < 300; i++) printf "["; printf "1"; for (i = 0; i < 3
 printf '%s\n' 'import nested from "./nested.json" with { type: "json" };' 'let depth = 0, value = nested;' \
     'while (Array.isArray(value)) { value = value[0]; depth++; }' 'console.log(depth, value);' > "$scratch/dynamic/nested.js"
 test "$("$binary" run "$scratch/dynamic/nested.js")" = '300 1'
+# Re-exports followed through any number of modules: a chain of 150, and 100 export * lists (no fixed step count).
+mkdir -p "$scratch/chain"
+echo 'export const rate = 7;' > "$scratch/chain/m0.js"
+for i in $(seq 1 150); do echo "export { rate } from \"./m$((i - 1)).js\";" > "$scratch/chain/m$i.js"; done
+for i in $(seq 1 100); do echo "export const tax$i = $i;" > "$scratch/chain/s$i.js"; echo "export * from \"./s$i.js\";"; done > "$scratch/chain/star.js"
+printf '%s\n' 'import { rate } from "./m150.js";' 'import { tax99, tax1 } from "./star.js";' 'console.log(rate, tax99, tax1);' > "$scratch/chain/main.js"
+test "$("$binary" run "$scratch/chain/main.js")" = '7 99 1'
 # # specifiers through package.json's imports field (its conditions matched as import, then default;
 # a pattern's *); the CLI's root is the nearest package.json's folder, so a module below it sees it.
 mkdir -p "$scratch/package/src/checkout" "$scratch/package/src/taxes"

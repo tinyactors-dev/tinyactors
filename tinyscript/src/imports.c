@@ -1666,7 +1666,28 @@ static bool ta_declares_type(const ta_program *program, uint32_t source, ta_byte
 }
 
 typedef struct { uint32_t source; ta_bytes name; } ta_export_request;
-enum { TA_RESOLUTION_STEPS = 64 };
+
+/* A list of requests: its first entries in the caller's storage, then in the arena as it grows. */
+typedef struct {
+    ta_export_request *items;
+    uint32_t count, capacity;
+    ta_arena *arena;
+} ta_request_list;
+
+static bool ta_request_push(ta_request_list *list, ta_export_request request)
+{
+    if (list->count == list->capacity) {
+        uint32_t capacity = list->capacity * 2;
+        ta_export_request *grown = capacity > list->capacity ?
+            ta_allocate(list->arena, (size_t)capacity * sizeof *grown, _Alignof(ta_export_request)) : NULL;
+        if (grown == NULL) return false;
+        ta_copy(grown, list->items, (size_t)list->count * sizeof *grown);
+        list->items = grown;
+        list->capacity = capacity;
+    }
+    list->items[list->count++] = request;
+    return true;
+}
 
 /* What name means as a binding of source: its own binding or function, an
  * import followed on (*next), or a type. */
@@ -1696,19 +1717,19 @@ static ta_resolution ta_resolve_local(const ta_program *program, ta_export_reque
  * where no value is. */
 ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name)
 {
-    ta_export_request work[TA_RESOLUTION_STEPS], seen[TA_RESOLUTION_STEPS];
-    uint32_t pending = 1, visited = 0;
-    work[0] = (ta_export_request){source, name};
+    ta_export_request work_storage[64], seen_storage[64];
+    ta_request_list work = {work_storage, 0, 64, program->scratch}, seen = {seen_storage, 0, 64, program->scratch};
+    static const ta_resolution exhausted = {NULL, UINT32_MAX, TA_RESOLVED_LIMIT};
+    (void)ta_request_push(&work, (ta_export_request){source, name});
     ta_resolution found = {NULL, UINT32_MAX, TA_RESOLVED_NONE};
     bool type = false;
-    while (pending) {
-        ta_export_request request = work[--pending];
+    while (work.count) {
+        ta_export_request request = work.items[--work.count];
         bool repeated = false;
-        for (uint32_t i = 0; i < visited; ++i)
-            if (seen[i].source == request.source && ta_equal(seen[i].name, request.name)) repeated = true;
+        for (uint32_t i = 0; i < seen.count; ++i)
+            if (seen.items[i].source == request.source && ta_equal(seen.items[i].name, request.name)) repeated = true;
         if (repeated) continue;
-        if (visited == TA_RESOLUTION_STEPS) return (ta_resolution){NULL, UINT32_MAX, TA_RESOLVED_AMBIGUOUS};
-        seen[visited++] = request;
+        if (!ta_request_push(&seen, request)) return exhausted;
         ta_resolution here = {NULL, UINT32_MAX, TA_RESOLVED_NONE};
         ta_export_request next = {UINT32_MAX, {0}};
         bool direct = false;
@@ -1735,7 +1756,7 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
             direct = here.kind == TA_RESOLVED_VALUE || next.source != UINT32_MAX;
         }
         if (next.source != UINT32_MAX) {
-            work[pending++] = next;
+            if (!ta_request_push(&work, next)) return exhausted;
             continue;
         }
         if (here.kind == TA_RESOLVED_TYPE) type = true;
@@ -1748,8 +1769,7 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
         if (direct || ta_equal(request.name, ta_text("default"))) continue;
         for (const ta_export_entry *e = program->exports; e; e = e->next) {
             if (e->source != request.source || e->name.length || e->target == UINT32_MAX) continue;
-            if (pending == TA_RESOLUTION_STEPS) return (ta_resolution){NULL, UINT32_MAX, TA_RESOLVED_AMBIGUOUS};
-            work[pending++] = (ta_export_request){e->target, request.name};
+            if (!ta_request_push(&work, (ta_export_request){e->target, request.name})) return exhausted;
         }
     }
     if (found.kind == TA_RESOLVED_NONE && type) found.kind = TA_RESOLVED_TYPE;
@@ -1822,6 +1842,7 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
         ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
+        if (resolved.kind == TA_RESOLVED_LIMIT) return ta_limit(&at, "module resolution exceeds compilation workspace");
         if (resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "export names an ambiguous export")) return false; continue; }
         if (resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "export does not name an exported binding")) return false; continue; }
     }
@@ -1835,6 +1856,7 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         if (item->resolved.kind == TA_RESOLVED_NONE && ta_typescript_name(reader->compilation->sources[item->source].name) &&
             !ta_typescript_name(reader->compilation->sources[item->target].name))
             item->resolved.kind = TA_RESOLVED_TYPE;
+        if (item->resolved.kind == TA_RESOLVED_LIMIT) return ta_limit(&at, "module resolution exceeds compilation workspace");
         if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "import names an ambiguous export")) return false; continue; }
         if (item->resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "import does not name an exported binding")) return false; continue; }
     }
