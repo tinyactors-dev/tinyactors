@@ -1069,6 +1069,8 @@ static int runtime_compiler(regions memory)
             (!round || (out.message.length == sizeof cap - 1 && memcmp(out.message.data, cap, sizeof cap - 1) == 0)),
             round ? "a source above the cap is UNSUPPORTED" : "a body a linked image cannot hold is UNSUPPORTED");
         ta_tinyscript_close_realm(realm);
+        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
+            "closing the executor gives back its compile cache");
     }
     /* Without compile_cache_bytes an executor compiles nothing at run time. */
     ta_tinyscript_executor *plain;
@@ -1110,6 +1112,8 @@ static int library_image(regions memory)
     passed = passed && check(run_to_end(realm, "searched", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
         count.taken - taken < 65536 && count.blocks >= blocks, "a second member runs in the cached library image");
     ta_tinyscript_close_realm(realm);
+    passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
+        "closing the executor gives back the library image");
     ta_tinyscript_executor *plain;
     realm = NULL;
     passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
