@@ -113,6 +113,10 @@ typedef struct {
 typedef struct {
     ta_tinyscript_buffer workspace;    /* The executor's own storage; retained. */
     ta_tinyscript_allocator allocator; /* Optional: the heaps of realms opened without a workspace. */
+    /* The most bytes of compiled code the executor keeps for the tinyscript:compiler import, from
+     * its allocator: entries no session can reach are evicted, least recently used first. Zero, or
+     * no allocator: compiling at run time is unsupported. */
+    size_t compile_cache_bytes;
 } ta_tinyscript_executor_request;
 
 /* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,

@@ -1078,6 +1078,13 @@ static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result)
 {
+    return ta_prepare_module(&(ta_prepare_call){.request = request, .result = result});
+}
+
+ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
+{
+    const ta_tinyscript_prepare_request *request = call->request;
+    ta_tinyscript_prepare_result *result = call->result;
     if (request == NULL || result == NULL || request->image.data == NULL ||
         request->workspace.data == NULL) return TA_TINYSCRIPT_INVALID;
     *result = (ta_tinyscript_prepare_result){0};
@@ -1124,10 +1131,12 @@ ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *
         }
         ta_prepare_regions(fn, &arena);
     }
-    if (!ta_build_image(module, &arena)) {
+    if (!call->linked && !ta_build_image(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0};
         return TA_TINYSCRIPT_LIMIT;
     }
+    module->slot_functions = module->functions;
+    call->used = arena.used;
     result->module = module;
     return TA_TINYSCRIPT_OK;
 }

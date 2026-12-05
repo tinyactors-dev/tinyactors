@@ -347,7 +347,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
     if (ta_tag_kind(frame[1].bits) == TA_FUNCTION) {
         ta_binary64 target = frame[1];
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(target));
-        if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!slot) return ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count,
+            construct, truth_result});
         const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
         if (fn->type->count != width + 4u) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);

@@ -1,0 +1,56 @@
+// Functions compiled at run time (tests/embedding.c, runtime_compiler).
+import { compile } from "tinyscript:compiler";
+
+// The collector treats every number as a possible handle, and the program's initialized flags are
+// 1: an object made first takes handle 1, so the compiled function's handle is never pinned by them.
+let anchor: unknown = [7];
+let kept: unknown = undefined;
+
+// Compiles a function and keeps it: a session that holds it holds its compiled code.
+export function make(seed: number): number {
+    kept = compile("a, b", "return a * 10 + b;");
+    const call = kept as (a: number, b: number) => number;
+    return call(seed, 2);
+}
+
+// The same source again while the first function lives: one entry, two functions.
+export function again(seed: number): number {
+    const call = compile("a, b", "return a * 10 + b;") as (a: number, b: number) => number;
+    return call(seed, 3);
+}
+
+// Drops the function the session kept.
+export function drop(seed: number): number {
+    kept = undefined;
+    return seed;
+}
+
+// Compiled code that reads the realm's built-ins, makes an object with a literal key, returns a
+// literal string, throws, and calls back into the program.
+export function mixed(seed: number): number {
+    const label = compile("x", "const o = {total: x + 1}; return o.total + ':' + 'units';") as (x: number) => string;
+    const text = label(seed);
+    const thrower = compile("", "throw new RangeError('compiled');") as () => void;
+    let caught = 0;
+    try { thrower(); } catch (error) { caught = (error as Error).message === "compiled" ? 1 : 0; }
+    const caller = compile("f, v", "return f(v) + 1;") as (f: (v: number) => number, v: number) => number;
+    const back = caller((v: number) => v * 2, seed);
+    const builtins = compile("x", "return Math.max(x, 3) + String(x * 10).length + [x, x].join('-').length;") as (x: number) => number;
+    return (text === (seed + 1) + ":units" ? 1 : 0) + caught * 10 + back * 100 + builtins(seed) * 10000;
+}
+
+export function holds(seed: number): number {
+    return kept === undefined && anchor !== undefined ? seed : seed + 1000;
+}
+
+// A body that does not parse throws a SyntaxError the program can catch.
+export function invalid(seed: number): number {
+    try { compile("x", "return x +;"); } catch (error) { return error instanceof SyntaxError ? seed : 0; }
+    return 0;
+}
+
+// A body that needs what a linked image cannot have ends the run with UNSUPPORTED.
+export function generator(seed: number): number {
+    compile("", "function* steps() { yield 1; } return steps;");
+    return seed;
+}

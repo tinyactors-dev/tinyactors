@@ -295,7 +295,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
             ta_write_unsigned(&body, slot);
             ta_write_byte(&body, fn->callable_kind);
             ta_write_unsigned(&body, fn->source_arity);
-            ta_write_unsigned(&body, fn->name_offset);
+            ta_write_unsigned(&body, fn->name_offset - image->literal_base);
         }
         ta_section(&module, 0, &body);
     }

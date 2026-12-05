@@ -295,7 +295,7 @@ static void ta_forward_call(ta_body *body, bool construct)
 {
     ta_program *program = body->program;
     uint32_t callee = 1u;
-    if (program->table_count) {
+    if (program->table_count && !program->linked) {
         for (uint32_t i = 0; i < program->arity; ++i)
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + 1 + i);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);

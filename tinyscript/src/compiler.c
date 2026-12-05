@@ -503,10 +503,11 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     return true;
 }
 
-static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
-                                              const ta_tinyscript_compile_request *request,
-                                              ta_tinyscript_compile_result *result)
+static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
 {
+    ta_tinyscript_compiler *compiler = compile->compiler;
+    const ta_tinyscript_compile_request *request = compile->request;
+    ta_tinyscript_compile_result *result = compile->result;
     if (request == NULL || result == NULL || request->source_count == 0 ||
         request->entry_source >= request->source_count ||
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
@@ -536,6 +537,9 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
     program->scratch = &compilation.arena;
+    program->literal_base = compile->literal_base;
+    program->linked = compile->linked;
+    program->exception_tag = compile->linked;
     /* The host module, namespace modules and resolved imports join the
      * request's sources as the table grows. */
     if (!ta_reserve_sources(&compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
@@ -647,7 +651,7 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .regexps = program->regexps, .namespaces = program->namespace_section,
-        .positions = program->position_section,
+        .positions = program->position_section, .literal_base = program->literal_base,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {
@@ -661,7 +665,12 @@ static ta_tinyscript_status ta_compile_module(ta_tinyscript_compiler *compiler,
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result)
 {
-    return ta_compile_module(NULL, request, result);
+    return ta_compile_module(&(ta_compile_call){.request = request, .result = result});
+}
+
+ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)
+{
+    return ta_compile_module(compile);
 }
 
 ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
@@ -669,5 +678,5 @@ ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler
                                                 ta_tinyscript_compile_result *result)
 {
     if (compiler == NULL) return TA_TINYSCRIPT_INVALID;
-    return ta_compile_module(compiler, request, result);
+    return ta_compile_module(&(ta_compile_call){.compiler = compiler, .request = request, .result = result});
 }
