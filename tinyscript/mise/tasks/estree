@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+#MISE description="Compare the ESTree projection with acorn's trees over test262, against tests/estree-known.txt"
+#USAGE long_about """
+#USAGE Builds tests/estree.c (--build, default build/estree) and runs tools/estree-check.mjs: every
+#USAGE test262 test that is not a negative parse or early test and that acorn parses must have the
+#USAGE ESTree acorn gives it, less locations and literals' cooked values. tests/estree-known.txt lists
+#USAGE the tests whose tree the grammar reads otherwise (a path, a tab, the reason); a difference not
+#USAGE listed fails, and so does a listed test that matches. The paths are relative to test262's
+#USAGE test/ directory (default: all of it but staging). The checkout is t262's.
+#USAGE
+#USAGE   mise run estree
+#USAGE   mise run estree language/expressions/class
+#USAGE """
+#USAGE arg "[path]..." var=#true help="test262 paths, relative to its test/ directory"
+#USAGE flag "--build <dir>" help="the build directory (default build/estree)"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
+# vim:ft=ruby
+
+require 'optparse'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
+
+workspace = Tinyscript::Workspace.current
+options = { build: 'build/estree' }
+paths = OptionParser.new do |parser|
+  parser.on('--build DIR') { |directory| options[:build] = directory }
+end.parse(ARGV)
+
+root = Tinyscript::ROOT
+checkout = workspace ? workspace.repository.join('tinyscript/build/test262') : root.join('build/test262')
+system({ 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/fetch.sh').to_s, checkout.to_s) || abort('estree: could not fetch test262')
+Tinyscript.make("#{options[:build]}/estree-test", build: options[:build])
+exit(system('node', root.join('tools/estree-check.mjs').to_s, '--known', root.join('tests/estree-known.txt').to_s,
+            root.join(options[:build], 'estree-test').to_s, checkout.to_s, *paths) ? 0 : 1)

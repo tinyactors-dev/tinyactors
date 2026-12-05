@@ -19,7 +19,7 @@ PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 
 # Headers the sources include, made before any object (-MMD records the rest).
 GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc \
-	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc $(BUILD)/ir.inc
+	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc $(BUILD)/ir.inc $(BUILD)/estree.inc
 # The grammars' names and node types, from which tools/grammar-symbols.xq writes the symbol and field enums.
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
@@ -86,6 +86,11 @@ $(BUILD)/grammar-symbols.h: tools/grammar-symbols.xq $(GRAMMAR_FACTS)
 	$(GRAMMAR_SYMBOLS_QUERY) --param=part=header > $@.tmp
 	mv $@.tmp $@
 
+# The ESTree projection's tables, checked against the grammars' symbols and fields.
+$(BUILD)/estree.inc: spec/tinyscript.xml spec/estree.xq $(BUILD)/grammar-symbols.h | $(BUILD)/spec.valid
+	$(SXML) xquery --context-item=spec/tinyscript.xml --param=symbols=$(BUILD)/grammar-symbols.h spec/estree.xq > $@.tmp
+	mv $@.tmp $@
+
 $(BUILD)/grammar-tables.inc: tools/grammar-symbols.xq $(GRAMMAR_FACTS)
 	$(GRAMMAR_SYMBOLS_QUERY) --param=part=tables > $@.tmp
 	mv $@.tmp $@
@@ -114,12 +119,15 @@ $(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
 $(BUILD)/ir-test: tests/ir.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
+$(BUILD)/estree-test: tests/estree.c $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
 # The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/, a ratchet
 # against the offenders that predate it and their parameter counts (tools/lint/).
 lint:
 	$(RUBY) tools/lint/check.rb $(AST_GREP)
 
-test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test
+test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt

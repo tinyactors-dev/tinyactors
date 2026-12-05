@@ -2141,15 +2141,19 @@ return -1;</body></method>
     <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
     <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module><module path="build/grammar-symbols.h" layer="generated" needs="tools/grammar-symbols.xq tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="sxml">The grammars' symbol and field enums (ta_grammar_symbol, ta_grammar_field) and the table type that maps a grammar's ids onto them.</module><module path="build/grammar-tables.inc" layer="generated" needs="build/grammar-symbols.h tools/grammar-symbols.xq tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="sxml">JavaScript's and TypeScript's tables from their tree ids to the symbol and field enums, and from a field back to the grammar's id.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
-    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/image.c src/collection.c src/number.c src/math.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c src/interpreter.c src/prepare.c src/realm.c src/object.c src/property.c src/own-property.c src/value.c src/native.c src/builtin-function.c src/builtin-array.c src/builtin-string.c build/javascript-parser.c build/typescript-parser.c src/builtin-number.c src/builtin-bigint.c src/builtin-collection.c src/builtin-iterator.c src/builtin-object.c src/builtin-error.c src/builtin-json.c src/builtin-regexp.c src/builtin-symbol.c src/builtin-global.c src/reader.c src/hints.c src/imports.c src/binding.c src/lower-operator.c src/lower-expression.c src/lower-builtin.c src/lower-call.c src/lower-literal.c src/lower-class.c src/lower-declaration.c src/lower-statement.c src/lower-control.c src/lower-function.c src/lower-protocol.c src/builtin-date.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
+    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/image.c src/collection.c src/number.c src/math.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c src/interpreter.c src/prepare.c src/realm.c src/object.c src/property.c src/own-property.c src/value.c src/native.c src/builtin-function.c src/builtin-array.c src/builtin-string.c build/javascript-parser.c build/typescript-parser.c src/builtin-number.c src/builtin-bigint.c src/builtin-collection.c src/builtin-iterator.c src/builtin-object.c src/builtin-error.c src/builtin-json.c src/builtin-regexp.c src/builtin-symbol.c src/builtin-global.c src/reader.c src/hints.c src/imports.c src/binding.c src/lower-operator.c src/lower-expression.c src/lower-builtin.c src/lower-call.c src/lower-literal.c src/lower-class.c src/lower-declaration.c src/lower-statement.c src/lower-control.c src/lower-function.c src/lower-protocol.c src/builtin-date.c src/estree.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
-    <module path="src/source.c" layer="compiler" needs="src/resolve.h src/internal.h src/number.h build/unicode.inc build/grammar-symbols.h build/grammar-tables.inc src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection over the grammar symbol and field enums, and original source locations.</module><module path="src/resolve.h" layer="compiler" needs="src/internal.h build/grammar-symbols.h" uses="tinyparse">The resolve pass's side tables, keyed by node in document order: scopes, bindings, references, functions, classes, class elements, calls, shapes and members of one source's tree; and the tree helpers the scanner shares.</module><module path="src/resolve.c" layer="compiler" needs="src/resolve.h src/common.c" uses="tinyparse">The resolve pass: three walks of a source's tree, with explicit stacks, into the side tables in the compilation's arena.</module><module path="src/resolve-check.c" layer="compiler" needs="src/resolve.h">The resolve pass's differential check, built only with TA_RESOLVE_CHECK: the pass's facts against the scanner's for each source, each difference reported to the check's drivers (mise run resolve-check).</module>
+    <module path="src/source.c" layer="compiler" needs="src/resolve.h src/internal.h src/number.h build/unicode.inc build/grammar-symbols.h build/grammar-tables.inc src/common.c build/javascript-parser.c build/typescript-parser.c src/estree.h" uses="tinyparse">Generated-parser selection, tree terminal projection over the grammar symbol and field enums, and original source locations.</module><module path="src/resolve.h" layer="compiler" needs="src/internal.h build/grammar-symbols.h" uses="tinyparse">The resolve pass's side tables, keyed by node in document order: scopes, bindings, references, functions, classes, class elements, calls, shapes and members of one source's tree; and the tree helpers the scanner shares.</module><module path="src/resolve.c" layer="compiler" needs="src/resolve.h src/common.c" uses="tinyparse">The resolve pass: three walks of a source's tree, with explicit stacks, into the side tables in the compilation's arena.</module><module path="src/resolve-check.c" layer="compiler" needs="src/resolve.h">The resolve pass's differential check, built only with TA_RESOLVE_CHECK: the pass's facts against the scanner's for each source, each difference reported to the check's drivers (mise run resolve-check).</module>
     <module path="spec/array-visitors.xsl" layer="tool" needs="spec/tinyscript.xml" uses="sxml">Generate ordinary TypeScript traversal bodies from each array method's iteration policy.</module>
     <module path="build/array-visitors.inc" layer="compiler" needs="spec/array-visitors.xsl spec/tinyscript.xml">Embedded private standard-library sources and their result representations.</module>
     <module path="src/compiler.c" layer="compiler" needs="src/compiler-internal.h src/binding.c src/common.c src/emit.c src/lower-control.c src/lower-expression.c src/lower-function.c src/lower-literal.c src/lower-operator.c src/lower-protocol.c src/lower-statement.c src/reader.c src/source.c src/string.c">Compilation driver: programs and initializers, layout checks and the public compile entry points.</module>
     <module path="src/compiler-internal.h" layer="compiler" needs="src/internal.h src/bigint.h src/number.h build/instructions.inc build/array-visitors.inc">Private compiler interface: the reader, programs, function bodies, expressions and the functions compiler modules share.</module>
     <module path="spec/ir.xsl" layer="tool" uses="sxml">SXML transform for the intermediate representation: the node kinds’ enum, their emission steps and child rules as tables, the instructions’ operand and result representations, a builder per node kind and per fragment.</module>
     <module path="build/ir.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/ir.xsl" uses="sxml">SXML-generated IR node kinds, emission and child-rule tables, and builders.</module>
+    <module path="spec/estree.xq" layer="tool" needs="spec/tinyscript.xml build/grammar-symbols.h" uses="sxml">SXML query for the ESTree projection: each map's variants and properties as tables, a rule per grammar symbol and per named map, every symbol and field checked against the grammars.</module>
+    <module path="build/estree.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/estree.xq build/grammar-symbols.h" uses="sxml">SXML-generated tables of the ESTree projection.</module>
+    <module path="src/estree.h" layer="compiler" needs="src/internal.h build/grammar-symbols.h" uses="tinyparse">The ESTree projection's entry, and the parse it starts from.</module>
+    <module path="src/estree.c" layer="compiler" needs="src/estree.h build/estree.inc src/source.c src/common.c" uses="tinyparse">The ESTree projection: a walk of a tree with a stack of tasks, read from the generated tables, that writes ESTree JSON.</module>
     <module path="src/ir.h" layer="compiler" needs="src/compiler-internal.h build/ir.inc">The intermediate representation: nodes in a flat array of the compilation’s arena, the calls that add and link them, the representation pass, the emitter and the printer.</module>
     <module path="src/ir.c" layer="compiler" needs="src/ir.h src/compiler.c src/common.c src/lower-operator.c">The IR’s array, the representation pass, the emitter that writes a tree’s bytes from the generated steps, and the printer for tests.</module>
     <module path="src/reader.c" layer="compiler" needs="src/compiler-internal.h src/common.c">Token reader over the generated parser's terminals: peeking, matching, identifiers and statement ends.</module>
@@ -4022,6 +4026,251 @@ return -1;</body></method>
       </call_intrinsic>
     </driver>
   </ir>
+  <estree>
+      <about>The ESTree projection (d-estree, d-ir-generated): how each node of the JavaScript grammar's tree is written as ESTree JSON, acorn's shape (tools/estree-check.mjs compares the two over test262; mise run estree). A map names a grammar symbol (as the constant's spelling after TA_GRAMMAR_, so TOKEN_ASTERISK for *), or a rule another map refers to; its variants are tried in order, the first whose when- attributes hold applies. A variant writes an object of its type with its properties (node), one of its children (pass), a left-associative chain of binary operations (fold), a chain of member accesses, calls, new and tagged templates (chain), a template literal (template), the node by its own symbol's map (self), in a list its children in its place (splice), or, in a list, an object of its type alone after the node (follow: the semicolon after an export default's class or function). In a group of properties of one name, the first whose when- attributes hold is written. A leaf no map names is left out; a symbol under skip is never written, and a field the tree gave to one stands for the significant node after it. when-scope-lacks looks at the nearest function under scopes around the node, a method's key belonging to the function around the method: yield outside a generator is an identifier. A child is written in the expression mode unless the property's mode says pattern or inherit: in the pattern mode, an array, an object, an assignment and a spread are ESTree's patterns. An identifier's name (name) has its \u escapes decoded; a template's raw text reads CR LF and CR as LF. spec/estree.xq generates build/estree.inc, which src/estree.c reads, and checks every symbol and field against the grammars; validate.xq checks the types and their properties.</about>
+      <type name="Program" properties="body sourceType"/>
+      <type name="ExpressionStatement" properties="expression directive"/>
+      <type name="BlockStatement" properties="body"/>
+      <type name="EmptyStatement" properties=""/>
+      <type name="DebuggerStatement" properties=""/>
+      <type name="WithStatement" properties="object body"/>
+      <type name="ReturnStatement" properties="argument"/>
+      <type name="LabeledStatement" properties="body label"/>
+      <type name="BreakStatement" properties="label"/>
+      <type name="ContinueStatement" properties="label"/>
+      <type name="IfStatement" properties="test consequent alternate"/>
+      <type name="SwitchStatement" properties="discriminant cases"/>
+      <type name="SwitchCase" properties="consequent test"/>
+      <type name="ThrowStatement" properties="argument"/>
+      <type name="TryStatement" properties="block handler finalizer"/>
+      <type name="CatchClause" properties="param body"/>
+      <type name="WhileStatement" properties="test body"/>
+      <type name="DoWhileStatement" properties="body test"/>
+      <type name="ForStatement" properties="init test update body"/>
+      <type name="ForInStatement" properties="left right body"/>
+      <type name="ForOfStatement" properties="await left right body"/>
+      <type name="FunctionDeclaration" properties="id expression generator async params body"/>
+      <type name="VariableDeclaration" properties="declarations kind"/>
+      <type name="VariableDeclarator" properties="id init"/>
+      <type name="ThisExpression" properties=""/>
+      <type name="ArrayExpression" properties="elements"/>
+      <type name="ObjectExpression" properties="properties"/>
+      <type name="Property" properties="method shorthand computed key kind value"/>
+      <type name="FunctionExpression" properties="id expression generator async params body"/>
+      <type name="ArrowFunctionExpression" properties="id expression generator async params body"/>
+      <type name="UnaryExpression" properties="operator prefix argument"/>
+      <type name="UpdateExpression" properties="operator prefix argument"/>
+      <type name="BinaryExpression" properties="left operator right"/>
+      <type name="LogicalExpression" properties="left operator right"/>
+      <type name="AssignmentExpression" properties="operator left right"/>
+      <type name="ConditionalExpression" properties="test consequent alternate"/>
+      <type name="NewExpression" properties="callee arguments"/>
+      <type name="SequenceExpression" properties="expressions"/>
+      <type name="YieldExpression" properties="delegate argument"/>
+      <type name="AwaitExpression" properties="argument"/>
+      <type name="TemplateLiteral" properties="expressions quasis"/>
+      <type name="SpreadElement" properties="argument"/>
+      <type name="ObjectPattern" properties="properties"/>
+      <type name="ArrayPattern" properties="elements"/>
+      <type name="RestElement" properties="argument"/>
+      <type name="AssignmentPattern" properties="left right"/>
+      <type name="ClassDeclaration" properties="id superClass body"/>
+      <type name="ClassExpression" properties="id superClass body"/>
+      <type name="ClassBody" properties="body"/>
+      <type name="MethodDefinition" properties="static computed key kind value"/>
+      <type name="PropertyDefinition" properties="static computed key value"/>
+      <type name="StaticBlock" properties="body"/>
+      <type name="PrivateIdentifier" properties="name"/>
+      <type name="Identifier" properties="name"/>
+      <type name="Literal" properties="value raw regex"/>
+      <type name="Super" properties=""/>
+      <type name="MetaProperty" properties="meta property"/>
+      <type name="ImportExpression" properties="source options"/>
+      <type name="ImportDeclaration" properties="specifiers source attributes"/>
+      <type name="ImportSpecifier" properties="imported local"/>
+      <type name="ImportDefaultSpecifier" properties="local"/>
+      <type name="ImportNamespaceSpecifier" properties="local"/>
+      <type name="ImportAttribute" properties="key value"/>
+      <type name="ExportNamedDeclaration" properties="declaration specifiers source attributes"/>
+      <type name="ExportSpecifier" properties="local exported"/>
+      <type name="ExportDefaultDeclaration" properties="declaration"/>
+      <type name="ExportAllDeclaration" properties="exported source attributes"/>
+      <type name="MemberExpression" properties="object property computed optional"/>
+      <type name="CallExpression" properties="callee arguments optional"/>
+      <type name="TaggedTemplateExpression" properties="tag quasi"/>
+      <type name="TemplateElement" properties="value tail"/>
+      <type name="ChainExpression" properties="expression"/>
+      <skip symbols="Space line_comment block_comment hash_bang html_comment html_comment_close html_comment_statement semi"/>
+    <scopes symbols="function_declaration function_expression method_definition arrow_function" key="name" head="method_head"/>
+
+      <map symbol="program"><node type="Program"><children property="body"/><goal property="sourceType"/></node></map>
+      <map symbol="statement_block"><node type="BlockStatement"><children property="body"/></node></map>
+      <map symbol="empty_statement"><node type="EmptyStatement"/></map>
+      <map symbol="debugger_statement"><node type="DebuggerStatement"/></map>
+      <map symbol="expression_statement"><node type="ExpressionStatement"><child property="expression"/><directive property="directive"/></node></map>
+      <map symbol="lexical_declaration"><node type="VariableDeclaration"><children property="declarations" symbol="variable_declarator"/><text property="kind" field="kind"/></node></map>
+      <map symbol="variable_declaration"><node type="VariableDeclaration"><children property="declarations" symbol="variable_declarator"/><text property="kind" field="kind"/></node></map>
+      <map symbol="lexical_declaration_noterm"><node type="VariableDeclaration"><children property="declarations" symbol="variable_declarator"/><text property="kind" field="kind"/></node></map>
+      <map symbol="variable_declaration_noterm"><node type="VariableDeclaration"><children property="declarations" symbol="variable_declarator"/><text property="kind" field="kind"/></node></map>
+      <map symbol="variable_declarator"><node type="VariableDeclarator"><child property="id" field="name" mode="pattern"/><child property="init" field="value"/></node></map>
+      <map symbol="if_statement"><node type="IfStatement"><child property="test" field="condition"/><child property="consequent" field="consequence"/><child property="alternate" in="else_clause" field="alternative"/></node></map>
+      <map symbol="switch_statement"><node type="SwitchStatement"><child property="discriminant" field="value"/><children property="cases" in="switch_body"/></node></map>
+      <map symbol="switch_case"><node type="SwitchCase"><children property="consequent"/><child property="test" field="value"/></node></map>
+      <map symbol="switch_default"><node type="SwitchCase"><children property="consequent"/><word property="test" value="null"/></node></map>
+      <map symbol="for_statement">
+          <node type="ForInStatement" when-in="for_in_of" when-field="operator" when-is="kw_in"><same property="left" rule="for-declaration" array="false" when-in="for_in_of" when-field="kind"/><child property="left" in="for_in_of" field="left" mode="pattern"/><child property="right" in="for_in_of" field="right"/><child property="body" field="body"/></node>
+          <node type="ForOfStatement" when-has="for_in_of"><has property="await" symbol="kw_await"/><same property="left" rule="for-declaration" array="false" when-in="for_in_of" when-field="kind"/><child property="left" in="for_in_of" field="left" mode="pattern"/><child property="right" in="for_in_of" field="right"/><child property="body" field="body"/></node>
+          <node type="ForStatement"><slot property="init" in="for_classic" index="0" separator="TOKEN_SEMICOLON"/><slot property="test" in="for_classic" index="1" separator="TOKEN_SEMICOLON"/><slot property="update" in="for_classic" index="2" separator="TOKEN_SEMICOLON"/><child property="body" field="body"/></node>
+      </map>
+      <map rule="for-declaration"><node type="VariableDeclaration" when-in="for_in_of"><same property="declarations" rule="for-declarator" array="true" in="for_in_of"/><text property="kind" in="for_in_of" field="kind"/></node></map>
+      <map rule="for-declarator"><node type="VariableDeclarator"><child property="id" field="left" mode="pattern"/><child property="init" field="init"/></node></map>
+      <map symbol="expression_no_in"><pass field="value"/></map>
+      <map symbol="while_statement"><node type="WhileStatement"><child property="test" field="condition"/><child property="body" field="body"/></node></map>
+      <map symbol="do_statement"><node type="DoWhileStatement"><child property="body" field="body"/><child property="test" field="condition"/></node></map>
+      <map symbol="try_statement"><node type="TryStatement"><child property="block" field="body"/><child property="handler" symbol="catch_clause"/><child property="finalizer" in="finally_clause" field="body"/></node></map>
+      <map symbol="catch_clause"><node type="CatchClause"><child property="param" field="parameter" mode="pattern"/><child property="body" field="body"/></node></map>
+      <map symbol="with_statement"><node type="WithStatement"><child property="object" field="object"/><child property="body" field="body"/></node></map>
+      <map symbol="break_statement"><node type="BreakStatement"><child property="label" field="label"/></node></map>
+      <map symbol="continue_statement"><node type="ContinueStatement"><child property="label" field="label"/></node></map>
+      <map symbol="return_statement"><node type="ReturnStatement"><child property="argument"/></node></map>
+      <map symbol="throw_statement"><node type="ThrowStatement"><child property="argument"/></node></map>
+      <map symbol="labeled_statement"><node type="LabeledStatement"><child property="body" field="body"/><child property="label" field="label"/></node></map>
+
+      <map symbol="import_statement"><node type="ImportDeclaration"><children property="specifiers" in="import_clause" rule="import-clause-item"/><child property="source" field="source"/><children property="attributes" in="import_attributes" rule="import-attribute"/></node></map>
+      <map rule="import-clause-item">
+          <node type="ImportDefaultSpecifier" when-symbol="identifier"><same property="local"/></node>
+          <splice when-symbol="named_imports"/>
+          <self/>
+      </map>
+      <map rule="import-attribute"><node type="ImportAttribute"><child property="key" field="key"/><child property="value" field="value"/></node></map>
+      <map symbol="namespace_import"><node type="ImportNamespaceSpecifier"><child property="local"/></node></map>
+      <map symbol="import_specifier"><node type="ImportSpecifier"><child property="imported" field="name"/><child property="local" field="alias" when-field="alias"/><child property="local" field="name"/></node></map>
+      <map symbol="import_name"><pass/></map>
+      <map symbol="export_statement">
+          <follow type="EmptyStatement" when-last="class_expression" when-in="semi" when-text=";"/>
+        <follow type="EmptyStatement" when-last="function_expression" when-in="semi" when-text=";"/>
+        <node type="ExportDefaultDeclaration" when-has="kw_default"><child property="declaration" rule="default-export"/></node>
+          <node type="ExportAllDeclaration" when-has="TOKEN_ASTERISK"><child property="exported" symbol="import_name"/><child property="source" field="source"/><children property="attributes" in="import_attributes" rule="import-attribute"/></node>
+          <node type="ExportNamedDeclaration"><word property="declaration" value="null" when-has="export_clause"/><child property="declaration"/><children property="specifiers" in="export_clause"/><child property="source" field="source"/><children property="attributes" in="import_attributes" rule="import-attribute"/></node>
+      </map>
+      <map rule="default-export">
+          <node type="FunctionDeclaration" when-symbol="function_expression"><child property="id" field="name"/><word property="expression" value="false"/><has property="generator" symbol="TOKEN_ASTERISK"/><has property="async" symbol="kw_async"/><children property="params" in="formal_parameters" mode="pattern"/><child property="body" field="body"/></node>
+          <node type="ClassDeclaration" when-symbol="class_expression"><child property="id" field="name"/><child property="superClass" in="class_heritage" field="value"/><child property="body" field="body"/></node>
+          <self/>
+      </map>
+      <map symbol="export_specifier"><node type="ExportSpecifier"><child property="local" field="name"/><child property="exported" field="alias" when-field="alias"/><child property="exported" field="name"/></node></map>
+
+      <map symbol="function_declaration"><node type="FunctionDeclaration"><child property="id" field="name"/><word property="expression" value="false"/><has property="generator" symbol="TOKEN_ASTERISK"/><has property="async" symbol="kw_async"/><children property="params" in="formal_parameters" mode="pattern"/><child property="body" field="body"/></node></map>
+      <map symbol="function_expression"><node type="FunctionExpression"><child property="id" field="name"/><word property="expression" value="false"/><has property="generator" symbol="TOKEN_ASTERISK"/><has property="async" symbol="kw_async"/><children property="params" in="formal_parameters" mode="pattern"/><child property="body" field="body"/></node></map>
+      <map symbol="formal_parameter">
+          <node type="AssignmentPattern" when-field="value"><child property="left" mode="pattern"/><child property="right" field="value"/></node>
+          <pass/>
+      </map>
+      <map symbol="arrow_function"><node type="ArrowFunctionExpression"><word property="id" value="null"/><word property="expression" value="false" when-in="arrow_body" when-field="body" when-is="statement_block"/><word property="expression" value="true"/><word property="generator" value="false"/><has property="async" symbol="kw_async"/><children property="params" field="parameters" mode="pattern" when-field="parameters" when-is="identifier"/><children property="params" in="formal_parameters" mode="pattern"/><child property="body" in="arrow_body" field="body"/></node></map>
+      <map symbol="class_declaration"><node type="ClassDeclaration"><child property="id" field="name"/><child property="superClass" in="class_heritage" field="value"/><child property="body" field="body"/></node></map>
+      <map symbol="class_expression"><node type="ClassExpression"><child property="id" field="name"/><child property="superClass" in="class_heritage" field="value"/><child property="body" field="body"/></node></map>
+      <map symbol="class_body"><node type="ClassBody"><children property="body"/></node></map>
+      <map symbol="class_static_block"><node type="StaticBlock"><children property="body" in="statement_block"/></node></map>
+      <map symbol="method_definition">
+          <node type="Property" when-parent="object_member"><word property="method" value="false" when-in="method_head" when-has="kw_get"/><word property="method" value="false" when-in="method_head" when-has="kw_set"/><word property="method" value="true"/><word property="shorthand" value="false"/><word property="computed" value="true" when-in="method_head" when-field="name" when-has="computed_property_name"/><word property="computed" value="false"/><child property="key" in="method_head" field="name"/><string property="kind" value="get" when-in="method_head" when-has="kw_get"/><string property="kind" value="set" when-in="method_head" when-has="kw_set"/><string property="kind" value="init"/><same property="value" rule="method-function"/></node>
+          <node type="MethodDefinition"><has property="static" symbol="kw_static"/><word property="computed" value="true" when-in="method_head" when-field="name" when-has="computed_property_name"/><word property="computed" value="false"/><child property="key" in="method_head" field="name"/><string property="kind" value="get" when-in="method_head" when-has="kw_get"/><string property="kind" value="set" when-in="method_head" when-has="kw_set"/><string property="kind" value="constructor" when-lacks="kw_static" when-in="method_head" when-field="name" when-text="constructor"/><string property="kind" value="constructor" when-lacks="kw_static" when-in="method_head" when-field="name" when-text="'constructor'"/><string property="kind" value="constructor" when-lacks="kw_static" when-in="method_head" when-field="name" when-text="&quot;constructor&quot;"/><string property="kind" value="method"/><same property="value" rule="method-function"/></node>
+      </map>
+      <map rule="method-function"><node type="FunctionExpression"><word property="id" value="null"/><word property="expression" value="false"/><has property="generator" in="method_head" symbol="TOKEN_ASTERISK"/><has property="async" in="method_head" symbol="kw_async"/><children property="params" in="formal_parameters" mode="pattern"/><child property="body" field="body"/></node></map>
+      <map symbol="field_definition"><node type="PropertyDefinition"><has property="static" symbol="kw_static"/><word property="computed" value="true" when-field="property" when-has="computed_property_name"/><word property="computed" value="false"/><child property="key" field="property"/><child property="value" field="value"/></node></map>
+
+      <map symbol="binding_target"><pass/></map>
+      <map symbol="array_pattern"><node type="ArrayPattern"><elements property="elements" mode="pattern"/></node></map>
+      <map symbol="object_pattern"><node type="ObjectPattern"><children property="properties" mode="pattern"/></node></map>
+      <map symbol="pattern_element">
+          <node type="AssignmentPattern" when-field="value"><child property="left" mode="pattern"/><child property="right" field="value"/></node>
+          <pass/>
+      </map>
+      <map symbol="pattern_property">
+          <pass when-has="rest_pattern"/>
+          <node type="Property" when-field="shorthand"><word property="method" value="false"/><word property="shorthand" value="true"/><word property="computed" value="false"/><child property="key" field="shorthand"/><string property="kind" value="init"/><same property="value" rule="shorthand-default" when-field="value"/><child property="value" field="shorthand"/></node>
+          <node type="Property"><word property="method" value="false"/><word property="shorthand" value="false"/><word property="computed" value="true" when-field="key" when-has="computed_property_name"/><word property="computed" value="false"/><child property="key" field="key"/><string property="kind" value="init"/><child property="value" field="value" mode="pattern"/></node>
+      </map>
+      <map rule="shorthand-default"><node type="AssignmentPattern"><child property="left" field="shorthand"/><child property="right" field="value"/></node></map>
+      <map symbol="rest_pattern"><node type="RestElement"><child property="argument" mode="pattern"/></node></map>
+
+      <map symbol="expression_sequence"><node type="SequenceExpression"><children property="expressions" field="expression"/></node></map>
+      <map symbol="expression"><pass/></map>
+      <map symbol="lhs_expression"><pass/></map>
+      <map symbol="unary_expression"><pass/></map>
+      <map symbol="postfix_expression"><pass field="expr"/></map>
+      <map symbol="call_head"><pass/></map>
+      <map symbol="argument"><pass/></map>
+      <map symbol="array_element"><pass/></map>
+      <map symbol="primary_expression"><pass/></map>
+      <map symbol="parenthesized_expression"><pass/></map>
+      <map symbol="property_key"><pass/></map>
+      <map symbol="computed_property_name"><pass field="expression"/></map>
+      <map symbol="member_property"><pass/></map>
+      <map symbol="template_substitution"><pass/></map>
+      <map symbol="assignment_expression">
+        <pass when-without="operator"/>
+          <node type="AssignmentPattern" when-mode="pattern"><child property="left" field="left" mode="pattern"/><child property="right" field="right"/></node>
+          <node type="AssignmentExpression"><text property="operator" field="operator"/><child property="left" field="left" mode="pattern"/><child property="right" field="right"/></node>
+      </map>
+      <map symbol="yield_expression">
+        <node type="Identifier" when-scope-lacks="TOKEN_ASTERISK"><string property="name" value="yield"/></node>
+        <node type="YieldExpression"><has property="delegate" symbol="TOKEN_ASTERISK"/><child property="argument"/></node>
+    </map>
+      <map symbol="ternary_expression"><node type="ConditionalExpression"><child property="test" field="condition"/><child property="consequent" field="consequence"/><child property="alternate" field="alternative"/></node></map>
+      <map symbol="nullish_expression"><fold type="LogicalExpression"/></map>
+      <map symbol="logical_or_expression"><fold type="LogicalExpression"/></map>
+      <map symbol="logical_and_expression"><fold type="LogicalExpression"/></map>
+      <map symbol="bitwise_or_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="bitwise_xor_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="bitwise_and_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="equality_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="relational_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="shift_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="additive_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="multiplicative_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="exponent_expression"><fold type="BinaryExpression"/></map>
+      <map symbol="prefixed_unary_expression">
+          <node type="AwaitExpression" when-field="operator" when-is="kw_await"><child property="argument" field="argument"/></node>
+          <node type="UnaryExpression"><text property="operator" field="operator"/><word property="prefix" value="true"/><child property="argument" field="argument"/></node>
+      </map>
+      <map symbol="update_expression"><node type="UpdateExpression"><text property="operator" field="operator"/><word property="prefix" value="true" when-first="operator"/><word property="prefix" value="false"/><child property="argument" field="argument"/></node></map>
+      <map symbol="member_or_call"><chain/></map>
+      <map symbol="new_expression"><node type="NewExpression"><child property="callee" field="constructor"/><children property="arguments" in="arguments"/></node></map>
+      <map symbol="spread_element">
+          <node type="RestElement" when-mode="pattern"><child property="argument" field="value" mode="pattern"/></node>
+          <node type="SpreadElement"><child property="argument" field="value"/></node>
+      </map>
+      <map symbol="array">
+          <node type="ArrayPattern" when-mode="pattern"><elements property="elements" mode="inherit"/></node>
+          <node type="ArrayExpression"><elements property="elements"/></node>
+      </map>
+      <map symbol="object">
+          <node type="ObjectPattern" when-mode="pattern"><children property="properties" mode="inherit"/></node>
+          <node type="ObjectExpression"><children property="properties"/></node>
+      </map>
+      <map symbol="object_member">
+          <node type="Property" when-field="shorthand"><word property="method" value="false"/><word property="shorthand" value="true"/><word property="computed" value="false"/><child property="key" field="shorthand"/><string property="kind" value="init"/><child property="value" field="shorthand"/></node>
+          <pass/>
+      </map>
+      <map symbol="pair"><node type="Property"><word property="method" value="false"/><word property="shorthand" value="false"/><word property="computed" value="true" when-field="key" when-has="computed_property_name"/><word property="computed" value="false"/><child property="key" field="key"/><string property="kind" value="init"/><child property="value" field="value" mode="inherit"/></node></map>
+      <map symbol="meta_property"><node type="MetaProperty"><child property="meta" symbol="kw_import" rule="keyword" when-has="kw_import"/><child property="meta" symbol="kw_new" rule="keyword"/><child property="property" symbol="kw_meta" rule="keyword" when-has="kw_meta"/><child property="property" symbol="kw_target" rule="keyword"/></node></map>
+      <map rule="keyword"><node type="Identifier"><name property="name"/></node></map>
+      <map symbol="import_expression"><node type="ImportExpression"><slot property="source" in="arguments" index="0" separator="TOKEN_COMMA"/><slot property="options" in="arguments" index="1" separator="TOKEN_COMMA"/></node></map>
+      <map symbol="template_string"><template type="TemplateLiteral"/></map>
+
+      <map symbol="identifier"><node type="Identifier"><name property="name"/></node></map>
+      <map symbol="identifier_name"><node type="Identifier"><name property="name"/></node></map>
+      <map symbol="kw_undefined"><node type="Identifier"><name property="name"/></node></map>
+      <map symbol="private_property_identifier"><node type="PrivateIdentifier"><name property="name" from="1"/></node></map>
+      <map symbol="kw_this"><node type="ThisExpression"/></map>
+      <map symbol="kw_super"><node type="Super"/></map>
+      <map symbol="number"><node type="Literal"><text property="raw"/></node></map>
+      <map symbol="string"><node type="Literal"><text property="raw"/></node></map>
+      <map symbol="regex"><node type="Literal"><text property="raw"/><regex property="regex"/></node></map>
+      <map symbol="kw_true"><node type="Literal"><word property="value" value="true"/><text property="raw"/></node></map>
+      <map symbol="kw_false"><node type="Literal"><word property="value" value="false"/><text property="raw"/></node></map>
+      <map symbol="kw_null"><node type="Literal"><word property="value" value="null"/><text property="raw"/></node></map>
+  </estree>
   <plan>
     <goal>Run the everyday JavaScript and erasable TypeScript that people and language models write today, in strict mode, with fewer retired instructions than the vendored QuickJS-ng on every workload of the corpus.</goal>
     <goal>Cost no more memory per live session than QuickJS does in the same SCXML host, so a host can keep millions of actors, and store a session as its values, never as a heap image.</goal>

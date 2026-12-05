@@ -4,6 +4,7 @@
 #include "tinyparse.h"
 #include "grammar-symbols.h"
 #include "grammar-tables.inc"
+#include "estree.h"
 tinyparse_result javascript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
@@ -840,4 +841,12 @@ ta_tinyscript_status ta_tinyscript_compiler_init(ta_tinyscript_buffer workspace,
     ta_arena arena = {workspace.data, workspace.capacity, 0, NULL};
     *compiler = ta_scanner_open(&arena, workspace.capacity);
     return *compiler == NULL ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_parse_tree(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
+                                   ta_parsed_tree *tree)
+{
+    tree->grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
+    tree->parser = NULL;
+    return ta_parse_source(scanner, source, false, &tree->parser, &tree->diagnostic);
 }
