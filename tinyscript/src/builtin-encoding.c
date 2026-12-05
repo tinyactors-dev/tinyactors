@@ -430,7 +430,7 @@ static bool ta_encode_into(ta_tinyscript_executor *state, ta_native_arguments ar
     ta_bytes units;
     if (!ta_text_units(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &units)) return false;
     ta_byte_box *destination = ta_byte_array_at(state, args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0));
-    if (!destination) return ta_language_error(state, TA_ERROR_TYPEERROR, "The destination is not a Uint8Array");
+    if (!destination || destination->type != TA_ELEMENT_UINT8) return ta_language_error(state, TA_ERROR_TYPEERROR, "The destination is not a Uint8Array");
     uint8_t *out = (uint8_t *)(uintptr_t)destination->bytes.data;
     size_t count = units.length / 2, read = 0, written = 0;
     while (read < count) {

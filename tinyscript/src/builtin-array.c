@@ -162,8 +162,9 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         *length = ta_native_methods[id].arity;
     } else {
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : ta_object_prototype(state);
-        if (record && record->indices == TA_INDICES_BYTES) { /* A Uint8Array: its length, as TypedArrayLength reads it. */
-            *length = ((const ta_byte_box *)record)->bytes.length;
+        if (record && record->indices == TA_INDICES_BYTES) { /* A typed array: its length, as TypedArrayLength reads it. */
+            const ta_byte_box *box = (const ta_byte_box *)record;
+            *length = box->bytes.length / ta_element_size(box->type);
             return true;
         }
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);

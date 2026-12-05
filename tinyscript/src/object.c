@@ -153,14 +153,15 @@ ta_binary64 ta_unit_value(ta_bytes units, size_t index)
     return ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + unit[0] + (uint32_t)unit[1] * 256);
 }
 
-/* A Uint8Array's element: writable and enumerable; reported as not configurable, since [[Delete]]
+/* A typed array's element: writable and enumerable; reported as not configurable, since [[Delete]]
  * refuses it (10.4.5.6), though its descriptor says configurable (10.4.5.1). */
-static bool ta_byte_index(ta_bytes bytes, const ta_key *key)
+static bool ta_byte_index(const ta_byte_box *box, const ta_key *key)
 {
-    return key->type == TA_NUMBER && key->value >= 0 && key->value < (double)bytes.length && (double)(size_t)key->value == key->value;
+    double count = (double)(box->bytes.length / ta_element_size(box->type));
+    return key->type == TA_NUMBER && key->value >= 0 && key->value < count && (double)(size_t)key->value == key->value;
 }
 
-/* A String or Uint8Array object's own integer index: its unit or its byte. */
+/* A String or typed array object's own integer index: its unit or its element. */
 static __attribute__((noinline)) bool ta_exotic_index(const ta_record *r, const ta_key *key, uint64_t *value)
 {
     if (r->indices == TA_INDICES_STRING) {
@@ -169,9 +170,9 @@ static __attribute__((noinline)) bool ta_exotic_index(const ta_record *r, const 
         *value = ta_unit_value(units, (size_t)key->value).bits;
         return true;
     }
-    ta_bytes bytes = ((const ta_byte_box *)r)->bytes;
-    if (!ta_byte_index(bytes, key)) return false;
-    *value = ta_pack_value(TA_NUMBER, bytes.data[(size_t)key->value]).bits;
+    const ta_byte_box *box = (const ta_byte_box *)r;
+    if (!ta_byte_index(box, key)) return false;
+    *value = ta_pack_value(TA_NUMBER, ta_element_number(box->bytes.data + (size_t)key->value * ta_element_size(box->type), box->type)).bits;
     return true;
 }
 
@@ -180,7 +181,7 @@ const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
     if (__builtin_expect(record->indices != TA_INDICES_NONE, 0)) {
         static const ta_key text = {.type = TA_NUMBER, .read_only = true, .permanent = true}, byte = {.type = TA_NUMBER, .permanent = true};
         if (record->indices == TA_INDICES_STRING ? ta_text_index(((const ta_string_box *)record)->units, key) :
-            ta_byte_index(((const ta_byte_box *)record)->bytes, key)) return record->indices == TA_INDICES_STRING ? &text : &byte;
+            ta_byte_index((const ta_byte_box *)record, key)) return record->indices == TA_INDICES_STRING ? &text : &byte;
     }
     if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;

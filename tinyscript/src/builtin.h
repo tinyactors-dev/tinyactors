@@ -191,7 +191,49 @@ typedef struct {
     uint8_t immediate[4];
 } ta_string_box;
 
-/* A Uint8Array: an ordinary record whose integer indices are views of bytes. The bytes are a
+/* A typed array's element type (ECMA-262 23.2, Table 71), kept in its ta_byte_box; Uint8 is 0, so a
+ * box made before the others existed reads as a Uint8Array. Elements are stored little-endian. */
+enum {
+    TA_ELEMENT_UINT8, TA_ELEMENT_INT8, TA_ELEMENT_UINT8CLAMPED, TA_ELEMENT_INT16, TA_ELEMENT_UINT16,
+    TA_ELEMENT_INT32, TA_ELEMENT_UINT32, TA_ELEMENT_FLOAT32, TA_ELEMENT_FLOAT64, TA_ELEMENT_COUNT
+};
+
+/* The bytes of one element of the type. */
+static inline size_t ta_element_size(uint8_t type)
+{
+    static const uint8_t sizes[TA_ELEMENT_COUNT] = {1, 1, 1, 2, 2, 4, 4, 4, 8};
+    return sizes[type];
+}
+
+/* The unsigned little-endian integer of the element's bytes. */
+static inline uint64_t ta_element_bits(const uint8_t *at, size_t size)
+{
+    uint64_t bits = 0;
+    for (size_t index = size; index > 0; --index) bits = bits << 8 | at[index - 1];
+    return bits;
+}
+
+/* The Number an element holds (GetValueFromBuffer, 25.1.3.15, little-endian). */
+static inline double ta_element_number(const uint8_t *at, uint8_t type)
+{
+    uint64_t bits = ta_element_bits(at, ta_element_size(type));
+    switch (type) {
+        case TA_ELEMENT_INT8: return (double)(int8_t)(uint8_t)bits;
+        case TA_ELEMENT_INT16: return (double)(int16_t)(uint16_t)bits;
+        case TA_ELEMENT_INT32: return (double)(int32_t)(uint32_t)bits;
+        case TA_ELEMENT_FLOAT32: {
+            union { uint32_t bits; float value; } pun = {(uint32_t)bits};
+            return (double)pun.value;
+        }
+        case TA_ELEMENT_FLOAT64: {
+            union { uint64_t bits; double value; } pun = {bits};
+            return pun.value;
+        }
+        default: return (double)bits;
+    }
+}
+
+/* A typed array: an ordinary record whose integer indices are views of elements. The bytes are a
  * stretch of a store, a TA_OBJECT_STRING heap object whose buffer holds bytes, not text, which
  * subarray views share; data points into it (NULL when the view is empty), and the collector moves
  * it with the store. */
@@ -200,6 +242,7 @@ typedef struct {
     ta_bytes bytes;
     uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
     uint32_t buffer; /* The ArrayBuffer's handle, 0 until it is first read: views that share a store share it. */
+    uint8_t type; /* The element type (TA_ELEMENT_UINT8 to TA_ELEMENT_FLOAT64); bytes.length is a multiple of its size. */
 } ta_byte_box;
 
 /* An ArrayBuffer (ECMA-262 25.1): an ordinary record and the store of its bytes (0 for none), the
@@ -409,7 +452,8 @@ typedef struct {
     const ta_record *compact;
     ta_string_view string;
     uint32_t slots, named, indices;
-    bool byte_indices; /* The indices read string.units as bytes, a Uint8Array's. */
+    bool byte_indices; /* The indices read string.units as elements of element_type, a typed array's. */
+    uint8_t element_type;
     ta_map_pair fixed[TA_INLINE_FIELDS];
 } ta_own_source;
 
@@ -832,11 +876,17 @@ bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_web_call *cal
 bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-typedarray.c */
-/* %TypedArray%.prototype and Uint8Array.prototype over it; Uint8Array.prototype's handle pushed. */
-bool ta_typedarray_prototype(ta_tinyscript_executor *state);
-bool ta_typedarray_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
+/* A typed array constructor's prototype over %TypedArray%.prototype (native is the constructor), its
+ * handle pushed; the first, Uint8Array's, makes %TypedArray%.prototype. */
+bool ta_typedarray_prototype(ta_tinyscript_executor *state, uint32_t native);
 /* The methods and getters of %TypedArray%.prototype, and %TypedArray%.from and of. */
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_typedarray_call;
+/* new Int8Array(...) and the others: the call's id is the constructor, its receiver the new target. */
+bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+/* The element type of a typed array constructor, or -1 for another native. */
+int ta_typedarray_type(uint32_t native);
+/* A typed array's [[TypedArrayName]]. */
+const char *ta_typedarray_name(const ta_record *record);
 bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* [[Set]] of an integer index on a Uint8Array (10.4.5.5): the value converted to a byte and stored
  * when the index is in range, ignored when it is not. */
@@ -848,8 +898,8 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
 ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype);
 /* A Uint8Array's elements joined by commas, pushed: Array.prototype.toString's answer for it. */
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
-/* Uint8Array's and its prototype's BYTES_PER_ELEMENT. */
-bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record);
+/* A typed array constructor's and its prototype's BYTES_PER_ELEMENT (native is the constructor). */
+bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint32_t native);
 /* ArrayBuffer.prototype, its handle pushed. */
 bool ta_arraybuffer_prototype(ta_tinyscript_executor *state);
 /* new ArrayBuffer(length, options); the call's receiver is the new target. */

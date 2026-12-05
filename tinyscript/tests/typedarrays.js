@@ -1,0 +1,74 @@
+// The typed arrays past Uint8Array: each element type's conversions, views of one buffer through
+// several types (little-endian), the shared %TypedArray%.prototype, and the methods over elements.
+// Returns 0, or the number of the first check that failed.
+export function main() {
+  const values = [0, 1, -1, 127, 128, 255, 256, 300.7, -129.5, 65536, 2147483648, NaN, Infinity, 0.5, 1.5, 2.5];
+  if (new Int8Array(values).join() !== "0,1,-1,127,-128,-1,0,44,127,0,0,0,0,0,1,2") return 1;
+  if (new Uint8ClampedArray(values).join() !== "0,1,0,127,128,255,255,255,0,255,255,0,255,0,2,2") return 2;
+  if (new Int16Array(values).join() !== "0,1,-1,127,128,255,256,300,-129,0,0,0,0,0,1,2") return 3;
+  if (new Uint16Array(values).join() !== "0,1,65535,127,128,255,256,300,65407,0,0,0,0,0,1,2") return 4;
+  if (new Int32Array(values).join() !== "0,1,-1,127,128,255,256,300,-129,65536,-2147483648,0,0,0,1,2") return 5;
+  if (new Uint32Array(values).join() !== "0,1,4294967295,127,128,255,256,300,4294967167,65536,2147483648,0,0,0,1,2") return 6;
+  if (new Float32Array([0.1, -0, 1e40, NaN]).join() !== "0.10000000149011612,0,Infinity,NaN" || !Object.is(new Float32Array([-0])[0], -0)) return 7;
+  if (new Float64Array([0.1, -2.5, 1e300]).join() !== "0.1,-2.5,1e+300") return 8;
+  // Element sizes, lengths and the shared prototype.
+  const kinds = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array];
+  const sizes = [1, 1, 1, 2, 2, 4, 4, 4, 8];
+  const base = Object.getPrototypeOf(Uint8Array.prototype);
+  for (let i = 0; i < kinds.length; ++i) {
+    const kind = kinds[i];
+    const made = new kind(3);
+    if (kind.BYTES_PER_ELEMENT !== sizes[i] || made.BYTES_PER_ELEMENT !== sizes[i] || made.length !== 3 ||
+        made.byteLength !== 3 * sizes[i] || made.buffer.byteLength !== 3 * sizes[i] ||
+        Object.getPrototypeOf(kind.prototype) !== base || kind.prototype.constructor !== kind || kind.length !== 3 ||
+        Object.prototype.toString.call(made) !== "[object " + kind.name + "]" || !ArrayBuffer.isView(made) ||
+        !(made instanceof kind) || kind.from !== Uint8Array.from) return 9;
+  }
+  // One buffer through several types, little-endian.
+  const buffer = new ArrayBuffer(8);
+  const bytes = new Uint8Array(buffer);
+  const words = new Uint16Array(buffer);
+  const longs = new Int32Array(buffer, 4, 1);
+  words[0] = 0x1234;
+  longs[0] = -2;
+  if (bytes.join() !== "52,18,0,0,254,255,255,255" || words[2] !== 65534 || longs.byteOffset !== 4 || longs.buffer !== buffer) return 10;
+  new Float64Array(buffer)[0] = 1;
+  if (bytes.join() !== "0,0,0,0,0,0,240,63") return 11;
+  let thrown = "";
+  try { new Uint16Array(buffer, 1); } catch (error) { thrown += error.name; }
+  try { new Uint32Array(new ArrayBuffer(6)); } catch (error) { thrown += error.name; }
+  try { new Float64Array(buffer, 0, 2); } catch (error) { thrown += error.name; }
+  try { Int16Array(1); } catch (error) { thrown += error.name; }
+  if (thrown !== "RangeErrorRangeErrorRangeErrorTypeError") return 12;
+  // Methods over elements.
+  const a = Int16Array.of(5, -3, 300, -3, 7);
+  if (a.indexOf(-3) !== 1 || a.lastIndexOf(-3) !== 3 || !a.includes(300) || a.at(-1) !== 7 || a.join("|") !== "5|-3|300|-3|7") return 13;
+  if (a.toSorted().join() !== "-3,-3,5,7,300" || a.toReversed().join() !== "7,-3,300,-3,5" || a.with(1, 70000).join() !== "5,4464,300,-3,7") return 14;
+  if (a.slice(1, 3).join() !== "-3,300" || !(a.slice(1) instanceof Int16Array) || a.subarray(2).byteOffset !== 4 || a.subarray(2)[0] !== 300) return 15;
+  a.subarray(3)[1] = 9;
+  if (a[4] !== 9 || a.fill(1, 3).join() !== "5,-3,300,1,1" || a.copyWithin(0, 2).join() !== "300,1,1,1,1") return 16;
+  const f = new Float64Array([3, NaN, -0, 0, -Infinity, 1]);
+  if (f.sort().join() !== "-Infinity,0,0,1,3,NaN" || !Object.is(f[1], -0) || !f.includes(NaN) || f.indexOf(NaN) !== -1) return 17;
+  const u = new Uint32Array([10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 4294967295]);
+  if (u.sort().join() !== "1,2,3,4,5,6,7,8,9,10,4294967295" || u.reverse()[0] !== 4294967295) return 18;
+  // Conversions between types: set, the constructor and from.
+  const wide = new Int32Array([70000, -1, 3]);
+  const narrow = new Int8Array(4);
+  narrow.set(wide, 1);
+  if (narrow.join() !== "0,112,-1,3" || new Uint16Array(wide).join() !== "4464,65535,3" || Float32Array.from(narrow).join() !== "0,112,-1,3") return 19;
+  // set within one buffer between types reads the old values first.
+  const shared = new ArrayBuffer(8);
+  const small = new Uint8Array(shared, 0, 4);
+  small.set([1, 2, 3, 4]);
+  const big = new Uint16Array(shared);
+  big.set(small);
+  if (big.join() !== "1,2,3,4") return 20;
+  // Index writes convert; out of range and negative indices do nothing; keys and entries count elements.
+  const c = new Uint8ClampedArray(2);
+  c[0] = 1000;
+  c[1] = -5;
+  c[2] = 1;
+  if (c.join() !== "255,0" || c[2] !== undefined || Object.keys(new Float32Array(3)).length !== 3 || [...new Int32Array([4, 5]).entries()].join(";") !== "0,4;1,5") return 21;
+  if (JSON.stringify(Object.entries(new Int16Array([-1, 2]))) !== '[["0",-1],["1",2]]' || [...new Float64Array([0.5, 1])].join() !== "0.5,1") return 22;
+  return 0;
+}

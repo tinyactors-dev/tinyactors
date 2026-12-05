@@ -167,7 +167,10 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_WEAKSET: case TA_NATIVE_GLOBAL_WEAKREF: case TA_NATIVE_GLOBAL_ITERATOR:
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor requires 'new'");
         case TA_NATIVE_GLOBAL_DATE: return ta_clock_effect(state, TA_DATE_TEXT); /* Date(): now's string. */
-        case TA_NATIVE_GLOBAL_UINT8ARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Uint8Array requires 'new'");
+        case TA_NATIVE_GLOBAL_UINT8ARRAY: case TA_NATIVE_GLOBAL_INT8ARRAY: case TA_NATIVE_GLOBAL_UINT8CLAMPEDARRAY:
+        case TA_NATIVE_GLOBAL_INT16ARRAY: case TA_NATIVE_GLOBAL_UINT16ARRAY: case TA_NATIVE_GLOBAL_INT32ARRAY:
+        case TA_NATIVE_GLOBAL_UINT32ARRAY: case TA_NATIVE_GLOBAL_FLOAT32ARRAY: case TA_NATIVE_GLOBAL_FLOAT64ARRAY:
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor of a typed array requires 'new'");
         case TA_NATIVE_GET_TYPEDARRAY_BUFFER: case TA_NATIVE_GET_TYPEDARRAY_BYTELENGTH: case TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET:
         case TA_NATIVE_GET_TYPEDARRAY_LENGTH: case TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG:
         case TA_NATIVE_STATIC_TYPEDARRAY_FROM: case TA_NATIVE_STATIC_TYPEDARRAY_OF:
