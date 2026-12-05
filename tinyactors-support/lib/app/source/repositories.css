@@ -68,11 +68,22 @@ html:not([data-touch="true"]) .tile:hover { border-color: var(--border-2); backg
 .filter:focus-within { border-color: var(--focus-ring); box-shadow: var(--ring); }
 .filter input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; padding: 0; font-size: var(--control-fs-sm); }
 
-/* a branch's commits, newest first; one that arrives while you watch is marked, then settles */
+/* a branch's commits, newest first: each row one button (the subject whole, the start of the body, how long ago);
+   one that arrives while you watch is marked, then settles */
 .commits { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--surface-1); }
-.commit { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: var(--space-1) var(--space-3);
-          padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-1); }
-.commit:first-child { border-top: 0; }
+.commits > li + li { border-top: 1px solid var(--border-1); }
+.commit { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px var(--space-3); width: 100%; min-height: 44px;
+          padding: var(--space-2) var(--space-3); text-align: left; background: none; border: 0; border-radius: 0; cursor: pointer;
+          transition: background var(--dur-fast) var(--ease-step); }
+html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
+.commit:active { background: var(--surface-2); }
+.commit:focus-visible { outline-offset: -2px; }
+.commit .subject { color: var(--fg-1); font: var(--fw-medium) var(--fs-13)/1.35 var(--font-sans); overflow-wrap: anywhere; }
+.commit .when { color: var(--fg-3); font: var(--fs-12)/1.35 var(--font-sans); white-space: nowrap; }
+.commit .preview { grid-column: 1 / -1; color: var(--fg-2); font: var(--fs-12)/1.4 var(--font-sans);
+                   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.commit .meta { grid-column: 1 / -1; color: var(--fg-3); font: var(--fs-11)/1.3 var(--font-sans); }
+.mono { font-family: var(--font-mono); }
 .commit.arrived { animation: arrive 2400ms var(--ease-out); }
 @keyframes arrive {
   0% { background: var(--accent-subtle); opacity: 0; transform: translateY(-6px); }
@@ -80,10 +91,35 @@ html:not([data-touch="true"]) .tile:hover { border-color: var(--border-2); backg
   60% { background: var(--accent-subtle); }
   100% { background: transparent; }
 }
-.sha { border: 0; background: none; padding: 0; font: var(--fs-12)/1.4 var(--font-mono); color: var(--text-link, var(--accent)); cursor: pointer; }
-html:not([data-touch="true"]) .sha:hover { text-decoration: underline; }
-.message { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-1); }
-.who { color: var(--fg-3); font: var(--fs-12)/1.4 var(--font-sans); white-space: nowrap; }
+
+/* one commit whole */
+.detail { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4);
+          background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2); }
+.detail-nav { display: flex; align-items: center; gap: var(--space-1); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0; }
+.spacer { flex: 1; }
+.btn:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.detail-subject { margin: 0; font: var(--fw-semibold) var(--fs-16)/1.35 var(--font-sans); color: var(--fg-1); overflow-wrap: anywhere; }
+.detail-meta { margin: 0; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; color: var(--fg-3); font: var(--fs-12)/1.4 var(--font-sans); }
+.detail-sha { overflow-wrap: anywhere; user-select: all; }
+.markdown { color: var(--fg-1); font: var(--fs-13)/1.55 var(--font-sans); overflow-wrap: anywhere; border-top: 1px solid var(--border-1); padding-top: var(--space-2); }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { margin: 0 0 var(--space-2); }
+.markdown ul, .markdown ol { padding-left: 1.4em; }
+.markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: var(--space-3) 0 var(--space-1); font: var(--fw-semibold) var(--fs-13)/1.35 var(--font-sans); }
+.markdown h3 { font-size: var(--fs-14); }
+.markdown code { font: 0.92em/1 var(--font-mono); background: var(--surface-2); padding: 1px 4px; border-radius: var(--radius-1); }
+.markdown pre { background: var(--surface-code, var(--surface-2)); color: var(--code-fg, var(--fg-1)); border: 1px solid var(--code-border, var(--border-1));
+                border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); overflow-x: auto; }
+.markdown pre code { background: none; padding: 0; font: var(--fs-12)/1.5 var(--font-mono); }
+.markdown blockquote { padding-left: var(--space-3); border-left: 2px solid var(--border-2); color: var(--fg-2); }
+.markdown hr { border: 0; border-top: 1px solid var(--border-1); margin: var(--space-3) 0; }
+.markdown a, .trailers a { color: var(--text-link, var(--accent)); }
+.trailers { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-3); margin: 0; padding-top: var(--space-2);
+            border-top: 1px solid var(--border-1); font: var(--fs-12)/1.4 var(--font-sans); }
+.trailers dt { color: var(--fg-3); }
+.trailers dd { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+
 .empty, .note { color: var(--fg-3); padding: var(--space-3) 0; }
 .note { padding: 0; font: var(--fs-12)/1.4 var(--font-sans); }
 .error { padding: var(--space-2) var(--space-3); background: var(--state-error-bg); color: var(--state-error); border: 1px solid var(--state-error);
@@ -92,11 +128,10 @@ html:not([data-touch="true"]) .sha:hover { text-decoration: underline; }
 
 @media (max-width: 600px) {
   .app { padding: var(--space-2) var(--space-3) var(--space-3); }
-  .commit { grid-template-columns: auto 1fr; }
-  .commit .who { grid-column: 2; }
-  .message { white-space: normal; }
+  .detail { padding: var(--space-3); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .commit.arrived { animation-duration: 1ms; }
+  .commit.arrived { animation-name: arrive-still; }
+  @keyframes arrive-still { from { background: var(--accent-subtle); } to { background: transparent; } }
   .live.tick .dot { animation: none; }
 }

@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { convert } from '../news/markdown.mjs';
 import { author } from '../news/post.mjs';
+import { splitMessage } from './github.mjs';
 
 export class FakeGitHub {
   constructor() {
@@ -31,7 +32,13 @@ export class FakeGitHub {
     // the branches beside main, each oldest first, a commit's time given (main's is FakeGitHub.at of its place)
     this.branches = {
       1002: { 'feat/ask-timeout': [{ sha: 'b1', message: 'feat(napi): an ask times out', at: '2026-11-03T09:00:00.000Z' }],
-              'fix/restore-clock': [{ sha: 'b2', message: 'fix(napi): a restored clock keeps its offset', at: '2026-11-02T12:00:00.000Z' }],
+              'fix/restore-clock': [{ sha: 'b2', message: 'fix(napi): a restored clock keeps its offset\n\n' +
+                'Host.restore read the clock **before** the offset was set, so the first\n' +
+                'deadline after a restore came early by the snapshot\'s age.\n\n' +
+                '- set `ticks_offset` first\n- then advance the clocks\n\n' +
+                'See [the snapshot guide](https://tinyactors.dev/guides/snapshots/).\n\n' +
+                'Fixes-issue: tinyactors:tinyactors-napi:7\nCo-Authored-By: Ann <ann@example.com>',
+                at: '2026-11-02T12:00:00.000Z' }],
               'docs/capacity': [{ sha: 'b3', message: 'docs(napi): the capacity guide\'s numbers', at: '2026-10-30T08:00:00.000Z' }],
               'chore/pins': [{ sha: 'b4', message: 'chore(napi): move the pins', at: '2026-10-20T08:00:00.000Z' }],
               'spike/workers': [{ sha: 'b5', message: 'spike: a host per worker', at: '2026-10-10T08:00:00.000Z' }] },
@@ -105,7 +112,7 @@ export class FakeGitHub {
         if (!history) return { event: 'branch.unknown', data: {} };
         const etag = createHash('sha256').update(JSON.stringify(history)).digest('hex').slice(0, 12);
         if (data.etag === etag) return { event: 'commits.unchanged', data: {} };
-        const commits = history.slice(-data.count).reverse().map((c) => ({ sha: c.sha, message: c.message.split('\n')[0], author: 'ann',
+        const commits = history.slice(-data.count).reverse().map((c) => ({ ...splitMessage(c.message), sha: c.sha, author: 'ann',
           at: c.at, url: `https://github.com/${this.name(data.repoID)}/commit/${c.sha}` }));
         return { event: 'commits.listed', data: { commits, etag } };
       }

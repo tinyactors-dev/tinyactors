@@ -223,11 +223,22 @@ The maintainer's rules (2026-11-27), and what they rest on:
   callers, asks for commits with the last ETag (GitHub's 304 costs no rate
   limit), and after a failure waits the `Retry-After` GitHub gave. A
   commit that arrives is put above the shown ones and marked once; Escape
-  goes up a level. Tests: `test/browse.test.mjs` (the cache, the ETag, the
-  wait), `test/tools.test.mjs` (every answer, visibility),
-  `test/repositories-app.test.mjs` (the app in Chromium: the levels, See
-  more, a commit pushed while it watches, the host's tool result used, a
-  GitHub that did not answer).
+  goes up a level. "Tail X" (the user, 2026-12-05) is `list_commits`
+  with `repo` as a person names it (owner/name, the name, a part only one
+  repository has, a GitHub URL; else refused with the names it may see)
+  and `branch` optional (the default branch); the server resolves both
+  and the app opens at the result's `repo` and `branch`. A commit is
+  `subject` and `body` (the message split at its first line); a row, one
+  button at least 44 px high, shows the subject whole, the body's first
+  paragraph in two lines and a relative age; a tap shows the commit
+  whole, its body as Markdown rendered in the app (every character
+  escaped first, links http and https only, opened through the host's
+  `ui/open-link`) and its trailers apart. Tests: `test/browse.test.mjs` (the cache, the ETag, the
+  wait), `test/tools.test.mjs` (every answer, visibility, names
+  resolved), `test/repositories-app.test.mjs` (the app in Chromium: the
+  levels, See more, a commit pushed while it watches, "tail napi" opened
+  from the host's tool result, the rows and a commit's Markdown on a
+  phone, a GitHub that did not answer).
 - **Hosts:** Claude (claude.ai and the desktop app) renders MCP Apps for a
   custom connector backed by a remote server
   ([Get started with MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/getting-started)),

@@ -98,7 +98,8 @@ const listed = object({ slug: postFields.slug, title: postFields.title, descript
 const newsRefusal = { reason: text('why it was refused'), problems: array(line, 'the draft\'s problems, for a refused publish') };
 
 // The repository browser (lib/browse.mjs): GitHub's, read through the App.
-const commit = object({ sha: text('the full sha'), message: text('its message\'s first line'), author: nullable(text('its author\'s login, or name')),
+const commit = object({ sha: text('the full sha'), subject: text('its message\'s first line'),
+                        body: text('the rest of its message, Markdown as written (trailers included); empty when none'), author: nullable(text('its author\'s login, or name')),
                         at: nullable(text('when it was committed (ISO 8601)')), url: text('the commit on GitHub') });
 const unanswered = { reason: text('why it was refused, or what failed'), valid: refusal.valid,
                      retryAfter: number('seconds to wait before asking again, when GitHub did not answer') };
@@ -246,12 +247,14 @@ export const TOOLS = {
       'their branches, a branch\'s commits arriving live) where the host renders apps.',
     input: object({}) },
   list_branches: { access: 'anyone', meta: browser, description: 'A repository\'s branches, the most recently committed first',
-    input: object({ repo: text('owner/name, or the name alone') }, ['repo']) },
+    input: object({ repo: text('the repository as the person named it: owner/name, the name, or a part of the name only one repository has') }, ['repo']) },
   list_commits: { access: 'anyone', meta: browser,
-    description: 'A branch\'s newest commits, newest first. Ask again with since (the newest sha you have) for only what came after it; ' +
-      'pollAfter says when that can find more',
-    input: object({ repo: text('owner/name, or the name alone'), branch: text('the branch'),
-      since: text('a commit sha you have: only newer commits are answered') }, ['repo', 'branch']) },
+    description: 'Tail (follow, watch) a repository\'s branch: its newest commits, newest first, with their messages. Where the host renders apps ' +
+      'it opens the live view of that branch, new commits arriving as they are pushed: call it for "tail <repo>", "watch <repo>\'s <branch>". ' +
+      'Ask again with since (the newest sha you have) for only what came after it; pollAfter says when that can find more',
+    input: object({ repo: text('the repository as the person named it: owner/name, the name, or a part of the name only one repository has'),
+      branch: text('the branch; the default branch when left out'),
+      since: text('a commit sha you have: only newer commits are answered') }, ['repo']) },
   // signed in
   whoami: { access: 'user', description: 'Who you are, and what changed for you since your last call', input: object({}) },
   report_issue: { access: 'user',
@@ -372,7 +375,7 @@ export function summarize(name, r) {
         : `${r.repo} has no branches.`;
       case 'list_commits': return r.commits.length
         ? `${r.repo} ${r.branch}: ${plural(r.commits.length, r.truncated ? 'newest commit' : 'commit')}${r.truncated ? ' (more may be missing)' : ''}.\n` +
-          r.commits.slice(0, LIST).map((c) => `${c.sha.slice(0, 7)} ${c.message}`).join('\n') +
+          r.commits.slice(0, LIST).map((c) => `${c.sha.slice(0, 7)} ${c.subject}`).join('\n') +
           (r.commits.length > LIST ? `\n${r.commits.length - LIST} more.` : '')
         : `No new commits on ${r.repo} ${r.branch}; ask again in ${r.pollAfter} s.`;
       case 'known_issues': return r.issues.length

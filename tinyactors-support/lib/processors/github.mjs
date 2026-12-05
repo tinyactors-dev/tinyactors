@@ -12,6 +12,13 @@ import { createSign } from 'node:crypto';
 
 const API = 'https://api.github.com';
 
+// A commit message as its subject (the first line) and its body (the rest,
+// past the blank line).
+export function splitMessage(message) {
+  const [subject, ...rest] = String(message ?? '').replace(/\r\n/g, '\n').split('\n');
+  return { subject, body: rest.join('\n').trim() };
+}
+
 export class GitHubApp {
   // log: where a failed permission request is told (server.mjs's log)
   constructor({ appID, clientID, clientSecret, privateKey, org, base, fetch: fetcher = globalThis.fetch, log = () => {} }) {
@@ -227,8 +234,8 @@ export class GitHubApp {
           if (response.status === 304) return { event: 'commits.unchanged', data: {} };
           if (response.status === 404 || response.status === 409 || response.status === 422) return { event: 'branch.unknown', data: {} };
           if (!response.ok) return GitHubApp.#unavailable(response);
-          const commits = (await response.json()).map((c) => ({ sha: c.sha, message: c.commit.message.split('\n')[0],
-            author: c.author?.login ?? c.commit.author?.name ?? null, at: c.commit.committer?.date ?? c.commit.author?.date ?? null,
+          const commits = (await response.json()).map((c) => ({ ...splitMessage(c.commit.message),
+            sha: c.sha, author: c.author?.login ?? c.commit.author?.name ?? null, at: c.commit.committer?.date ?? c.commit.author?.date ?? null,
             url: c.html_url }));
           return { event: 'commits.listed', data: { commits, etag: response.headers.get('etag') } };
         }

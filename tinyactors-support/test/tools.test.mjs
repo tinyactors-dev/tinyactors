@@ -335,7 +335,17 @@ describe('the tools: typed results, short text', () => {
     const rewritten = await s.tool(null, 'list_commits', { repo: napi, branch: 'feat/live', since: 'gone' });
     assert.equal(rewritten.truncated, true, 'a since that is not there: the newest, marked');
     assert.equal(rewritten.commits.length, 3);
-    assert.equal((await s.tool(null, 'list_commits', { repo: napi, branch: 'nope' })).answer, 'refused');
+    const nope = await s.tool(null, 'list_commits', { repo: napi, branch: 'nope' });
+    assert.equal(nope.answer, 'refused');
+    assert.ok(nope.valid.includes('feat/live'), 'a branch that is not there: the ones that are');
+    // "tail napi": the repository as a person names it, its default branch
+    const tail = await s.tool(null, 'list_commits', { repo: 'napi' });
+    assert.deepEqual([tail.repo, tail.branch], [napi, 'main']);
+    const restore = await s.tool(null, 'list_commits', { repo: 'https://github.com/tinyactors-dev/tinyactors-napi', branch: 'fix/restore-clock' });
+    assert.equal(restore.commits[0].subject, 'fix(napi): a restored clock keeps its offset');
+    assert.match(restore.commits[0].body, /^Host\.restore read the clock \*\*before\*\*[^]*Co-Authored-By: Ann <ann@example\.com>$/, 'the body, whole');
+    assert.equal((await s.tool(null, 'list_commits', { repo: 'tinyactors' })).repo, 'tinyactors-dev/tinyactors', 'a whole name before a part');
+    assert.equal((await s.tool(null, 'list_commits', { repo: 'dev' })).answer, 'refused', 'a part every repository has');
     s.github.faults['commits.list'] = 1;
     const failed = await s.tool(null, 'list_commits', { repo: napi, branch: 'main' });
     assert.equal(failed.answer, 'failed');

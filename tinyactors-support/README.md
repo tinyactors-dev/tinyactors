@@ -40,7 +40,11 @@ close and delete. `list_repositories`, `list_branches` and
 `list_commits` open the repository browser: the repositories as tiles,
 a repository's branches (the four most recently active first, the rest
 behind See more), and a branch's commits, new ones arriving while you
-watch.
+watch. Ask the agent to "tail napi" (or "tail tinyactors-cpython
+fix/clock") and it opens at that branch's commits, the default branch
+when you name none. Each row shows the subject, the start of the body
+and how long ago; tap one for the whole message, its body rendered as
+Markdown.
 
 Reports of the same problem are one issue: an exact match by component
 and title, otherwise Jev (a decision model) picks among the open issues

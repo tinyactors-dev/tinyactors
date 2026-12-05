@@ -122,10 +122,56 @@ describe('the repository browser app', { skip: chromium ? false : 'Playwright is
     }
   });
 
+  it('"tail napi" opens the default branch\'s live commits, from the host\'s result, with no call of its own for them', async () => {
+    const { page, app } = await open({ tool: 'list_commits', args: { repo: 'napi' }, wait: '.commit' });
+    assert.deepEqual(await app.locator('.crumb').allTextContents(), ['Repositories', 'tinyactors-napi', 'main']);
+    assert.equal(await app.locator('.live').getAttribute('data-state'), 'live');
+    assert.equal(await page.evaluate(() => window.calls.filter((c) => c.name === 'list_commits').length), 0, 'the host\'s result was used');
+    s.github.commit(1002, 'tail1', 'feat(napi): tailed');
+    await page.clock.runFor(5000);
+    await app.locator('.commit[data-sha="tail1"]').waitFor();
+    const asked = await page.evaluate(() => window.calls.filter((c) => c.name === 'list_commits').map((c) => c.arguments));
+    assert.equal(asked[0].repo, napi, 'asked again by the repository\'s full name');
+    assert.equal(asked[0].branch, 'main');
+    await page.close();
+  });
+
+  it('a row is the subject whole, the start of the body and how long ago; a tap shows the body as Markdown', async () => {
+    for (const theme of ['light', 'dark']) {
+      const { page, app } = await open({ theme, tool: 'list_commits', args: { repo: napi, branch: 'fix/restore-clock' }, wait: '.commit',
+                                        width: 390, height: 760, scale: 2 });
+      const row = app.locator('.commit').first();
+      assert.equal(await row.locator('.subject').textContent(), 'fix(napi): a restored clock keeps its offset');
+      assert.equal(await row.locator('.preview').textContent(),
+        'Host.restore read the clock before the offset was set, so the first deadline after a restore came early by the snapshot\'s age.',
+        'the first paragraph, as plain text');
+      assert.match(await row.locator('.when').textContent(), /^\d+ (min|h|d|mo|y) ago$|^just now$/);
+      assert.ok((await row.boundingBox()).height >= 44, 'a finger\'s height at least');
+      await shoot(page, `commits-phone-${theme}`);
+      await row.click();
+      const detail = app.locator('.detail');
+      await detail.waitFor();
+      assert.equal(await detail.locator('.detail-subject').textContent(), 'fix(napi): a restored clock keeps its offset');
+      assert.equal(await detail.locator('.markdown strong').textContent(), 'before');
+      assert.deepEqual(await detail.locator('.markdown ul li').allTextContents(), ['set ticks_offset first', 'then advance the clocks']);
+      assert.equal(await detail.locator('.markdown li code').textContent(), 'ticks_offset');
+      assert.equal(await detail.locator('.markdown a').getAttribute('data-url'), 'https://tinyactors.dev/guides/snapshots/');
+      assert.deepEqual(await detail.locator('.trailers dt').allTextContents(), ['Fixes-issue', 'Co-Authored-By'], 'the trailers apart');
+      assert.equal(await detail.locator('.markdown').evaluate((m) => m.querySelectorAll('script, img, iframe').length), 0);
+      assert.ok(await app.locator('ul.commits').evaluate((l) => l.hidden), 'over the list');
+      await shoot(page, `commit-detail-${theme}`);
+      await detail.locator('.markdown a').click();
+      await page.waitForFunction(() => window.requests.includes('ui/open-link'), null, { timeout: 2000 }); // a link opens through the host
+      await page.keyboard.press('Escape');
+      await app.locator('ul.commits:not([hidden])').waitFor();
+      assert.equal(await app.locator('.detail').count(), 0);
+      await page.close();
+    }
+  });
+
   it('opens where the tool the host called points: a branch\'s commits, with no call of its own for them', async () => {
     const { page, app } = await open({ tool: 'list_commits', args: { repo: napi, branch: 'fix/restore-clock' }, wait: '.commit' });
     assert.deepEqual(await app.locator('.crumb').allTextContents(), ['Repositories', 'tinyactors-napi', 'fix/restore-clock']);
-    assert.equal(await app.locator('.commit .message').first().textContent(), 'fix(napi): a restored clock keeps its offset');
     assert.equal(await page.evaluate(() => window.calls.filter((c) => c.name === 'list_commits').length), 0, 'the host\'s result was used');
     await app.locator('.crumb', { hasText: 'tinyactors-napi' }).click();
     await app.locator('#recent .tile').first().waitFor();

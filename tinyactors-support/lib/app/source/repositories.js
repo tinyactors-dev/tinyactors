@@ -9,8 +9,11 @@
 // recently committed first and the rest behind "See more"; a branch's
 // commits, newest first, kept current while you watch: list_commits again
 // with `since` (the newest sha shown) every few seconds, each commit that
-// arrives marked as it slides in. A hidden view stops asking until it is
-// shown again. Escape goes up a level.
+// arrives marked as it slides in. A commit's row is its subject, the start
+// of its body and how long ago; a tap opens it, its body rendered as
+// Markdown. A hidden view stops asking until it is shown again. Escape goes
+// up a level. "Tail <repo>" is list_commits with the repository as the
+// person named it: the view opens where its answer is, live.
 (() => {
   'use strict';
   const PROTOCOL = '2026-01-26';
@@ -66,6 +69,7 @@
     branches: null, defaultBranch: null, total: 0, branchesError: null, showAll: false, branchFilter: '',
     branch: null,
     commits: null, commitsError: null, arrived: new Set(),
+    open: null,              // the sha of the commit shown whole, over the list
     live: { state: 'checking', checkedAt: null, retryAt: null, note: null },
     context: {},
   };
@@ -89,18 +93,27 @@
   }
   const canExpand = () => (S.context.availableDisplayModes ?? []).includes('fullscreen') && S.context.displayMode !== 'fullscreen';
   handlers['ui/notifications/host-context-changed'] = (params) => { applyContext(params); render(); };
-  // the tool the host called says where to start; its result, what to show there
+  // The tool the host called says where to go, and its result what is
+  // there: the result names the repository and the branch as the server
+  // resolved them ("napi", no branch: tinyactors-dev/tinyactors-napi's
+  // default branch), so the view goes where the result is. With no result
+  // in a moment, it goes where the input points and asks itself.
+  let awaited = null;       // the host's tool call whose result is on its way
   handlers['ui/notifications/tool-input'] = ({ arguments: args = {} }) => {
-    if (args.repo && args.branch) openBranch(args.repo, args.branch, { fetch: false });
-    else if (args.repo) openRepo(args.repo, { fetch: false });
+    if (!args.repo) return;
+    const mine = awaited = setTimeout(() => {
+      if (awaited !== mine) return;
+      awaited = null;
+      if (args.branch !== undefined || 'since' in args) openBranch(args.repo, args.branch ?? null);
+      else openRepo(args.repo);
+    }, 1500);
   };
   handlers['ui/notifications/tool-result'] = (result) => {
+    clearTimeout(awaited); awaited = null;
     const data = result?.structuredContent ?? {};
     if (Array.isArray(data.repositories) && !S.repos) { S.repos = data.repositories; render(); }
-    if (Array.isArray(data.branches) && S.view === 'branches' && S.repo === data.repo && !S.branches) { takeBranches(data); render(); }
-    if (Array.isArray(data.commits) && S.view === 'commits' && S.repo === data.repo && S.branch === data.branch && !S.commits) {
-      takeCommits(data, { first: true }); render(); schedule(data.pollAfter);
-    }
+    if (Array.isArray(data.branches) && data.repo) openRepo(data.repo, { result: data });
+    if (Array.isArray(data.commits) && data.repo) openBranch(data.repo, data.branch, { result: data });
   };
 
   // --- reading -------------------------------------------------------------------
@@ -120,7 +133,7 @@
     const { data, text, refused } = await call('list_branches', { repo: S.repo });
     if (mine !== generation) return;
     if (refused) S.branchesError = text || 'The branches could not be read.';
-    else takeBranches(data);
+    else { S.repo = data.repo ?? S.repo; takeBranches(data); }
     render();
   }
 
@@ -142,7 +155,7 @@
     if (document.hidden) { S.live = { ...S.live, state: 'paused' }; renderLive(); return; }
     const mine = generation, first = S.commits === null;
     const since = S.commits?.[0]?.sha;
-    const { data, text, refused } = await call('list_commits', { repo: S.repo, branch: S.branch, ...(since ? { since } : {}) });
+    const { data, text, refused } = await call('list_commits', { repo: S.repo, ...(S.branch ? { branch: S.branch } : {}), ...(since ? { since } : {}) });
     if (mine !== generation) return;
     if (refused) {
       if (data.answer === 'failed' || !data.answer) {
@@ -153,6 +166,7 @@
       } else { S.commitsError = text || 'The commits could not be read.'; S.live = { ...S.live, state: 'unavailable', note: null }; render(); }
       return;
     }
+    if (first) { S.repo = data.repo ?? S.repo; S.branch = data.branch ?? S.branch; }
     takeCommits(data, { first });
     render(); tick();
     schedule(data.pollAfter);
@@ -175,28 +189,43 @@
     render(); focusFirst();
     if (!S.repos) loadRepos();
   }
-  // fetch: false when the host's tool result is on its way with the answer
-  function openRepo(repo, { fetch = true } = {}) {
+  // result: the host's answer for it, when the host called the tool
+  function openRepo(repo, { result = null } = {}) {
     generation++; stop();
     const same = S.repo === repo;
-    S.view = 'branches'; S.repo = repo; S.branch = null; S.branchesError = null;
+    S.view = 'branches'; S.repo = repo; S.branch = null; S.open = null; S.branchesError = null;
     if (!same) { S.branches = null; S.showAll = false; S.branchFilter = ''; }
+    if (result) takeBranches(result);
     render(); focusFirst();
-    if (fetch || S.branches) loadBranches();
-    else setTimeout(() => { if (S.view === 'branches' && S.repo === repo && !S.branches) loadBranches(); }, 1500);
+    if (!result) loadBranches();
   }
-  function openBranch(repo, branch, { fetch = true } = {}) {
+  // branch: null for the repository's default branch, which the answer names
+  function openBranch(repo, branch, { result = null } = {}) {
     generation++; stop();
     if (S.repo !== repo) { S.branches = null; S.showAll = false; S.branchFilter = ''; }
-    S.view = 'commits'; S.repo = repo; S.branch = branch;
+    S.view = 'commits'; S.repo = repo; S.branch = branch; S.open = null;
     S.commits = null; S.commitsError = null; S.arrived = new Set();
     S.live = { state: 'checking', checkedAt: null, retryAt: null, note: null };
+    if (result) takeCommits(result, { first: true });
     render(); focusFirst();
-    if (fetch) poll();
-    else schedule(1.5);   // the host's result normally comes first, and starts the polling
+    if (result) schedule(result.pollAfter);
+    else poll();
+  }
+  function openCommit(sha) {
+    S.open = sha;
+    render();
+    window.scrollTo({ top: 0 });
+    app.querySelector('.detail-back')?.focus({ preventScroll: true });
+  }
+  function closeCommit() {
+    const sha = S.open;
+    S.open = null;
+    render();
+    app.querySelector(`.commit[data-sha="${CSS.escape(sha)}"]`)?.focus();
   }
   function up() {
-    if (S.view === 'commits') openRepo(S.repo);
+    if (S.open) closeCommit();
+    else if (S.view === 'commits') openRepo(S.repo);
     else if (S.view === 'branches') showRepos();
   }
 
@@ -209,21 +238,108 @@
     if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
     if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
     if (seconds < 86400 * 30) return `${Math.round(seconds / 86400)} d ago`;
-    return new Date(iso).toISOString().slice(0, 10);
+    if (seconds < 86400 * 365) return `${Math.round(seconds / (86400 * 30.44))} mo ago`;
+    return `${Math.round(seconds / (86400 * 365.25))} y ago`;
   }
   const when = (iso) => iso ? `<time datetime="${esc(iso)}" title="${esc(iso)}">${esc(ago(iso))}</time>` : '';
+
+  // --- a commit message: Markdown, as people write it in a body ----------------
+  // Its trailers (Key: value lines, the last paragraph) are told apart from
+  // the prose. The renderer escapes every character first and makes only
+  // its own elements: headings, paragraphs, lists, quotes, code, rules,
+  // emphasis, code spans and links (http and https only, opened through the
+  // host).
+  const TRAILER = /^[A-Za-z][\w-]*: \S/;
+  function parts(body) {
+    const paragraphs = String(body ?? '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
+    const last = paragraphs.at(-1)?.split('\n') ?? [];
+    const trailers = last.length && last.every((line) => TRAILER.test(line))
+      ? last.map((line) => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2)]; }) : [];
+    return { prose: (trailers.length ? paragraphs.slice(0, -1) : paragraphs).join('\n\n'), trailers };
+  }
+  // the start of a body, as plain text, for a row
+  function preview(body) {
+    const { prose } = parts(body);
+    const first = prose.split(/\n\s*\n/).find((p) => p.trim() && !p.trim().startsWith('```')) ?? '';
+    return first.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/[*_`]{1,2}([^*_`]+)[*_`]{1,2}/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+  function inline(text) {
+    // code spans first: nothing inside them is Markdown
+    return String(text).split(/(`[^`\n]+`)/).map((piece, i) => {
+      if (i % 2) return `<code>${esc(piece.slice(1, -1))}</code>`;
+      const links = [];
+      let out = piece.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => `\u0000${links.push([label, url]) - 1}\u0000`)
+        .replace(/https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g, (url) => `\u0000${links.push([url, url]) - 1}\u0000`);
+      out = esc(out)
+        .replace(/\*\*(?=\S)(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^\w])__(?=\S)(.+?)__(?!\w)/g, '$1<strong>$2</strong>')
+        .replace(/\*(?=[^\s*])([^*]+?)\*/g, '<em>$1</em>').replace(/(^|[^\w])_(?=\S)([^_]+?)_(?!\w)/g, '$1<em>$2</em>');
+      return out.replace(/\u0000(\d+)\u0000/g, (_, n) => {
+        const [label, url] = links[Number(n)];
+        return `<a href="${esc(url)}" data-url="${esc(url)}">${label === url ? esc(url) : inline(label)}</a>`;
+      });
+    }).join('');
+  }
+  function markdown(source) {
+    const lines = String(source ?? '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let paragraph = [];
+    const flush = () => { if (paragraph.length) out.push(`<p>${inline(paragraph.join(' '))}</p>`); paragraph = []; };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      let m;
+      if ((m = /^\s*(```|~~~)/.exec(line))) {
+        flush();
+        const code = [];
+        for (i++; i < lines.length && !lines[i].trim().startsWith(m[1]); i++) code.push(lines[i]);
+        out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+      } else if (!line.trim()) flush();
+      else if ((m = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line))) { flush(); const level = Math.min(6, m[1].length + 2); out.push(`<h${level}>${inline(m[2])}</h${level}>`); }
+      else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push('<hr>'); }
+      else if (/^\s*>/.test(line)) {
+        flush();
+        const quoted = [];
+        for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ''));
+        i--;
+        out.push(`<blockquote>${markdown(quoted.join('\n'))}</blockquote>`);
+      } else if ((m = /^(\s*)([-*+]|\d+[.)])\s+/.exec(line))) {
+        flush();
+        const ordered = /\d/.test(m[2]), items = [];
+        for (; i < lines.length; i++) {
+          const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+          if (item) items.push([item[3]]);
+          else if (lines[i].trim() && /^\s+/.test(lines[i]) && items.length) items.at(-1).push(lines[i].trim());
+          else break;
+        }
+        i--;
+        out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((item) => `<li>${inline(item.join(' '))}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+      } else if (/^( {4}|\t)/.test(line) && !paragraph.length) {
+        const code = [];
+        for (; i < lines.length && (/^( {4}|\t)/.test(lines[i]) || !lines[i].trim()); i++) code.push(lines[i].replace(/^( {4}|\t)/, ''));
+        i--;
+        out.push(`<pre><code>${esc(code.join('\n').trimEnd())}</code></pre>`);
+      } else paragraph.push(line.trim());
+    }
+    flush();
+    return out.join('');
+  }
   const app = document.getElementById('app');
 
   function crumbs() {
-    const parts = [`<button class="crumb" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
+    const trail = [`<button class="crumb" data-go="repos" ${S.view === 'repos' ? 'aria-current="page"' : ''}>Repositories</button>`];
     if (S.repo) {
       const name = S.repo.split('/')[1] ?? S.repo;
-      parts.push('<span class="sep" aria-hidden="true">/</span>',
+      trail.push('<span class="sep" aria-hidden="true">/</span>',
         `<button class="crumb" data-go="branches" title="${esc(S.repo)}" ${S.view === 'branches' ? 'aria-current="page"' : ''}>${esc(name)}</button>`);
     }
-    if (S.branch) parts.push('<span class="sep" aria-hidden="true">/</span>',
-      `<button class="crumb mono" aria-current="page" title="${esc(S.branch)}">${esc(S.branch)}</button>`);
-    return `<nav class="crumbs" aria-label="Where you are">${parts.join('')}</nav>`;
+    if (S.view === 'commits') {
+      const branch = S.branch ?? '…';
+      trail.push('<span class="sep" aria-hidden="true">/</span>',
+        `<button class="crumb mono" data-go="commits" title="${esc(branch)}" ${S.open ? '' : 'aria-current="page"'}>${esc(branch)}</button>`);
+    }
+    if (S.open) trail.push('<span class="sep" aria-hidden="true">/</span>',
+      `<button class="crumb mono" aria-current="page">${esc(S.open.slice(0, 7))}</button>`);
+    return `<nav class="crumbs" aria-label="Where you are">${trail.join('')}</nav>`;
   }
   function liveText() {
     const { state, checkedAt, retryAt } = S.live;
@@ -285,15 +401,43 @@
       <button class="btn" id="see-less" aria-expanded="true">See less</button></div>
       <ul class="tiles" id="rest">${shown.map(branchTile).join('') || '<li class="empty">No branch matches.</li>'}</ul>${capped}`;
   }
+  // A row: the whole subject, the start of the body, how long ago; all of
+  // it one button, the height of a finger at least.
   function commitRow(c) {
     const row = document.createElement('li');
-    row.className = 'commit';
     row.dataset.sha = c.sha;
-    row.innerHTML = `<button class="sha" data-url="${esc(c.url)}" title="Open ${esc(c.sha)} on GitHub">${esc(c.sha.slice(0, 7))}</button>
-      <span class="message" title="${esc(c.message)}">${esc(c.message)}</span>
-      <span class="who">${c.author ? `${esc(c.author)} · ` : ''}${when(c.at)}</span>`;
-    if (S.arrived.has(c.sha)) { row.classList.add('arrived'); row.addEventListener('animationend', () => row.classList.remove('arrived'), { once: true }); }
+    const start = preview(c.body);
+    row.innerHTML = `<button class="commit" data-sha="${esc(c.sha)}">
+      <span class="subject">${esc(c.subject)}</span>
+      <span class="when">${when(c.at)}</span>
+      ${start ? `<span class="preview">${esc(start)}</span>` : ''}
+      <span class="meta"><span class="mono">${esc(c.sha.slice(0, 7))}</span>${c.author ? ` · ${esc(c.author)}` : ''}</span></button>`;
+    if (S.arrived.has(c.sha)) {
+      const button = row.firstElementChild;
+      button.classList.add('arrived');
+      button.addEventListener('animationend', () => button.classList.remove('arrived'), { once: true });
+    }
     return row;
+  }
+  // One commit whole: its subject, who and when, its body as Markdown, its
+  // trailers; the newer and older ones a tap away.
+  function detailHTML(c) {
+    const { prose, trailers } = parts(c.body);
+    const at = S.commits.findIndex((x) => x.sha === c.sha);
+    const newer = S.commits[at - 1], older = S.commits[at + 1];
+    return `<article class="detail" aria-label="Commit ${esc(c.sha.slice(0, 7))}">
+      <div class="detail-nav">
+        <button class="btn detail-back" data-action="back">← Commits</button><span class="spacer"></span>
+        <button class="btn" data-action="newer" ${newer ? `data-to="${esc(newer.sha)}"` : 'disabled'}>Newer</button>
+        <button class="btn" data-action="older" ${older ? `data-to="${esc(older.sha)}"` : 'disabled'}>Older</button>
+      </div>
+      <h2 class="detail-subject">${inline(c.subject)}</h2>
+      <p class="detail-meta">${c.author ? `${esc(c.author)} · ` : ''}${when(c.at)}${c.at ? ` · ${esc(new Date(c.at).toISOString().replace('T', ' ').slice(0, 16))} UTC` : ''}</p>
+      <p class="detail-meta"><span class="mono detail-sha">${esc(c.sha)}</span>
+        <button class="btn btn--secondary" data-url="${esc(c.url)}">Open on GitHub</button></p>
+      ${prose ? `<div class="markdown">${markdown(prose)}</div>` : '<p class="empty">No body.</p>'}
+      ${trailers.length ? `<dl class="trailers">${trailers.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${inline(v)}</dd>`).join('')}</dl>` : ''}
+    </article>`;
   }
   // The commit list is kept, not drawn again: a commit that arrives is put
   // above the ones shown, so their marks keep running.
@@ -301,14 +445,23 @@
     if (S.commitsError && !S.commits) { body.innerHTML = `<p class="error">${esc(S.commitsError)}</p>`; return; }
     if (!S.commits) { body.innerHTML = '<ul class="commits" aria-busy="true"><li class="commit"><span class="who">Reading the commits…</span></li></ul>'; return; }
     if (!S.commits.length) { body.innerHTML = '<p class="empty">No commits.</p>'; return; }
+    const shownCommit = S.open && S.commits.find((c) => c.sha === S.open);
+    let detail = body.querySelector('.detail-slot');
+    if (shownCommit) {
+      if (!detail) { detail = document.createElement('div'); detail.className = 'detail-slot'; body.prepend(detail); }
+      if (detail.dataset.sha !== S.open || detail.dataset.count !== String(S.commits.length)) {
+        detail.innerHTML = detailHTML(shownCommit); detail.dataset.sha = S.open; detail.dataset.count = String(S.commits.length);
+      }
+    } else detail?.remove();
     let list = body.querySelector('ul.commits:not([aria-busy])');
     const key = `${S.repo}\n${S.branch}`;
     if (!list || list.dataset.key !== key) {
-      body.innerHTML = '';
+      for (const child of [...body.children]) if (!child.classList.contains('detail-slot')) child.remove();
       list = document.createElement('ul');
       list.className = 'commits'; list.dataset.key = key; list.setAttribute('aria-label', `Commits on ${S.branch}`);
       body.append(list);
     }
+    list.hidden = !!shownCommit;
     const shown = [...list.children].map((row) => row.dataset.sha);
     const wanted = S.commits.map((c) => c.sha);
     const at = shown.length ? wanted.indexOf(shown[0]) : -1;
@@ -349,7 +502,7 @@
     if (!live) return;
     live.classList.remove('tick'); void live.offsetWidth; live.classList.add('tick');
   }
-  function focusFirst() { requestAnimationFrame(() => app.querySelector('main .tile, main .sha')?.focus({ preventScroll: true })); }
+  function focusFirst() { requestAnimationFrame(() => app.querySelector('main .tile, main .commit')?.focus({ preventScroll: true })); }
   // the times say how long ago, so they are read again as time passes
   setInterval(() => {
     for (const t of app.querySelectorAll('time[datetime]')) t.textContent = ago(t.getAttribute('datetime'));
@@ -358,10 +511,16 @@
 
   // --- what you do ---------------------------------------------------------------
   app.addEventListener('click', (e) => {
+    const link = e.target.closest('a[data-url]');
+    if (link) { e.preventDefault(); request('ui/open-link', { url: link.dataset.url }).catch(() => {}); return; }
     const target = e.target.closest('button');
     if (!target) return;
     if (target.dataset.go === 'repos' && S.view !== 'repos') showRepos();
     else if (target.dataset.go === 'branches' && S.view !== 'branches') openRepo(S.repo);
+    else if (target.dataset.go === 'commits' && S.open) closeCommit();
+    else if (target.dataset.action === 'back') closeCommit();
+    else if (target.dataset.to) openCommit(target.dataset.to);
+    else if (target.classList.contains('commit')) openCommit(target.dataset.sha);
     else if (target.dataset.repo) openRepo(target.dataset.repo);
     else if (target.dataset.branch) openBranch(S.repo, target.dataset.branch);
     else if (target.id === 'see-more') { S.showAll = true; render(); app.querySelector('#rest .tile, #branch-filter')?.focus(); }
@@ -376,6 +535,8 @@
     if (e.key === 'Escape') {
       if (e.target.id === 'branch-filter' && S.branchFilter) { S.branchFilter = ''; render(); return; }
       if (S.view !== 'repos') { e.preventDefault(); up(); }
+    } else if (S.open && (e.key === 'j' || e.key === 'k')) {
+      app.querySelector(`[data-action="${e.key === 'j' ? 'older' : 'newer'}"]:not([disabled])`)?.click();
     }
   });
   async function expand() {

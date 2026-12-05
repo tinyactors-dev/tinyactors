@@ -69,15 +69,19 @@ export class Browser {
     return { repositories: visible.map(tile).sort(recent((r) => r.pushedAt)) };
   }
 
-  // A repository `caller` may see, by owner/name or by its name alone; or
-  // a refusal naming those it may.
+  // A repository `caller` may see, as a person names it ("tail napi"):
+  // owner/name, the name alone, or a part of the name only one repository
+  // has; or a refusal naming those it may see.
   async #repository(repo, caller) {
     const listed = await this.repositories(caller);
     if (listed.answer) return { refused: listed };
-    const wanted = String(repo ?? '').toLowerCase();
-    const found = listed.repositories.find((r) => r.repo.toLowerCase() === wanted || r.repo.split('/')[1].toLowerCase() === wanted);
+    const wanted = String(repo ?? '').trim().toLowerCase().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '');
+    const name = (r) => r.repo.split('/')[1].toLowerCase();
+    const all = listed.repositories;
+    const found = all.find((r) => r.repo.toLowerCase() === wanted) ?? all.find((r) => name(r) === wanted) ??
+      only(all.filter((r) => name(r).split(/[-_.]/).includes(wanted))) ?? only(all.filter((r) => wanted && name(r).includes(wanted)));
     return found ? { found }
-      : { refused: { answer: 'refused', reason: `no repository ${repo}`, valid: listed.repositories.map((r) => r.repo) } };
+      : { refused: { answer: 'refused', reason: `no repository ${repo}, or more than one is named so`, valid: all.map((r) => r.repo) } };
   }
 
   // A repository's branches, the most recently committed first.
@@ -94,13 +98,14 @@ export class Browser {
              branches: [...listed.branches].sort(recent((b) => b.at)) };
   }
 
-  // A branch's newest commits, newest first; with `since`, only those newer
-  // than it (all of them, `truncated`, when it is not among them: more came
-  // than one answer holds, or the branch was rewritten).
-  async commits(repo, branch, since, caller) {
+  // A branch's newest commits, newest first (the default branch when none
+  // is named); with `since`, only those newer than it (all of them,
+  // `truncated`, when it is not among them: more came than one answer
+  // holds, or the branch was rewritten).
+  async commits(repo, wanted, since, caller) {
     const { found, refused } = await this.#repository(repo, caller);
     if (refused) return refused;
-    if (!branch) return { answer: 'refused', reason: 'name a branch' };
+    const branch = wanted || found.defaultBranch;
     const listed = await this.#cached(`commits:${found.repoID}:${branch}`, async (previous) => {
       const known = previous && !previous.failed && !previous.unknown ? previous : null;
       const answer = await this.#ask('commits.list', { repoID: Number(found.repoID), branch, count: COMMITS, etag: known?.etag ?? null });
@@ -110,7 +115,10 @@ export class Browser {
       return { value: { commits: answer.data.commits, etag: answer.data.etag, checkedAt: this.now() }, ttl: this.ttl.commits };
     });
     if (listed.failed) return unavailable(listed);
-    if (listed.unknown) return { answer: 'refused', reason: `${found.repo} has no branch ${branch}` };
+    if (listed.unknown) {
+      const branches = await this.branches(found.repo, caller);
+      return { answer: 'refused', reason: `${found.repo} has no branch ${branch}`, valid: (branches.branches ?? []).map((b) => b.name) };
+    }
     const at = since ? listed.commits.findIndex((c) => c.sha === since) : -1;
     return { repo: found.repo, branch, head: listed.commits[0]?.sha ?? null,
              commits: at >= 0 ? listed.commits.slice(0, at) : listed.commits, truncated: !!since && at < 0,
@@ -122,4 +130,5 @@ const tile = (r) => ({ repoID: String(r.id), repo: r.name, description: r.descri
                        defaultBranch: r.defaultBranch, pushedAt: r.pushedAt, language: r.language });
 // newest first by an ISO 8601 time, those without one last
 const recent = (time) => (a, b) => (time(b) ?? '').localeCompare(time(a) ?? '');
+const only = (matches) => (matches.length === 1 ? matches[0] : undefined);
 const unavailable = ({ retryAfter }) => ({ answer: 'failed', reason: `GitHub did not answer; ask again in ${retryAfter} s`, retryAfter });
