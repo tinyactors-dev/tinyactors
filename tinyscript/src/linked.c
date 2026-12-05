@@ -10,6 +10,8 @@ static const uint32_t TA_LINKED_FLAG = 0x80000000u; /* A closure's function: a l
 static const uint64_t TA_LINKED_BOX_FUNCTION = 1;
 /* A direct eval's bridge: main's closure is given its caller's cells and called (ta_direct_eval_link). */
 static const uint64_t TA_LINKED_BOX_DIRECT = 2;
+/* A Script's main returns nothing: the program takes undefined (ta_evaluate_script). */
+static const uint64_t TA_LINKED_BOX_SCRIPT = 3;
 static const uint8_t TA_LINKED_HANDLE_RESULT = 0x7f; /* WASM i32. */
 enum {
     /* The compile kind, the runtime's version, the program's frame width, the parameters' length. */
@@ -22,6 +24,7 @@ enum {
     TA_LINKED_KIND_EVAL = 6, /* Indirect eval: strict global code, whose completion value main returns. */
     TA_LINKED_KIND_DIRECT_EVAL = 7, /* Direct eval: eval code main returns as a closure over its caller's names. */
     TA_LINKED_KIND_CREATED = 8, /* Function(...): an ordinary function as compile makes it, but this bound non-strict. */
+    TA_LINKED_KIND_SCRIPT = 9, /* evaluateScript: a Script, its source compiled as a script entry named main. */
     TA_LINKED_KIND_DEBUG = 0x80, /* Beside a program that keeps its functions' source text (a debug image). */
     TA_LINKED_VERSION = 1,
     TA_LINKED_FIRST_LINKS = 8,
@@ -259,7 +262,8 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
         state->hot.value_count = base;
         return ta_throw_value(state, (ta_binary64){.bits = state->thrown.bits});
     }
-    ta_binary64 value = state->hot.values[state->hot.value_count - 1];
+    ta_binary64 value = frame->locals[1].bits == TA_LINKED_BOX_SCRIPT ? ta_pack_value(TA_VOID, 0) :
+        state->hot.values[state->hot.value_count - 1];
     if (frame->locals[1].bits == TA_LINKED_BOX_DIRECT)
         return ta_direct_eval_link(state, &(ta_direct_link){ta_pack_value(TA_FUNCTION, value.number), base, truth_result});
     /* A compilation's main returns its function as a closure handle; the program takes a value. */
@@ -632,6 +636,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     ta_bytes head = other_kind ? ta_text(ta_linked_kind_heads[source->kind - TA_LINKED_KIND_ASYNC]) :
         (ta_bytes){(const uint8_t *)ta_linked_head, sizeof ta_linked_head - 1};
     bool direct = source->kind == TA_LINKED_KIND_DIRECT_EVAL, eval = source->kind == TA_LINKED_KIND_EVAL || direct;
+    bool script = source->kind == TA_LINKED_KIND_SCRIPT;
     size_t text_bytes = head.length + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
         (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
@@ -644,7 +649,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_buffer part;
         ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START};
         bool encoded;
-        if (direct) {
+        if (script) {
+            /* The source alone, compiled as a script entry: no wrapper, so its names and positions are
+             * the Script's own (d-transparent-compiler). */
+            wrapped = (ta_wrapped_function){0};
+            encoded = ta_tinyscript_encode_utf8(source->body, &text) == TA_TINYSCRIPT_OK;
+        } else if (direct) {
             ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3,
@@ -715,7 +725,9 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_tinyscript_status status = !encoded ? TA_TINYSCRIPT_INVALID : ta_compile_linked(&(ta_compile_call){
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
-                .session_variables = variables, .session_variable_count = variable_count},
+                .session_variables = variables, .session_variable_count = variable_count,
+                .scripts = script ? &(ta_tinyscript_script){.source = 0, .export_name = ta_text("main")} : NULL,
+                .script_count = script ? 1 : 0},
             .result = &compiled, .literal_base = cache->next_base, .arity = source->arity, .linked = true,
             .wrapped = (wrapped.sloppy_this = source->kind == TA_LINKED_KIND_CREATED || other_kind, wrapped)});
         if (status == TA_TINYSCRIPT_LIMIT) {
@@ -736,7 +748,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         const ta_tinyscript_module *module = trial.result->module;
         if (status != TA_TINYSCRIPT_OK || !ta_linked_supported(module) ||
             !ta_find_export(module, ta_text("main")) || ta_find_export(module, ta_text("main"))->type->count != 0 ||
-            (!eval && ta_find_export(module, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT) ||
+            (!eval && !script && ta_find_export(module, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT) ||
             cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
             ta_linked_release(state, scratch, bytes);
             if (status == TA_TINYSCRIPT_LIMIT) continue;
@@ -951,7 +963,8 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* Eval code's main returns its completion value, which the program takes as it is. */
     ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = kind == TA_LINKED_KIND_EVAL ? 0 :
-        kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT : TA_LINKED_BOX_FUNCTION});
+        kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT : kind == TA_LINKED_KIND_SCRIPT ? TA_LINKED_BOX_SCRIPT :
+        TA_LINKED_BOX_FUNCTION});
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = truth_result;
     state->module = &instance->module;
@@ -980,6 +993,20 @@ bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *c
     }
     state->hot.value_count = call->base;
     if (!ta_push_slot(state, parameters) || !ta_push(state, call->kind + (call->truth_result ? 256u : 0u)) || !ta_push_slot(state, body))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_compile_source(state, false);
+}
+
+/* tinyscript:compiler's evaluateScript (ScriptEvaluation, 16.1.6): source, a string, compiled as a Script
+ * in the caller's realm, its declarations instantiated as GlobalDeclarationInstantiation does (16.1.7)
+ * and its statements run; the result is undefined, not the Script's completion value. */
+bool ta_evaluate_script(ta_tinyscript_executor *state, const ta_dynamic_call *call)
+{
+    ta_binary64 source = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
+    state->hot.value_count = call->base;
+    if (ta_tag_kind(source.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "evaluateScript takes a string");
+    if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) ||
+        !ta_push(state, TA_LINKED_KIND_SCRIPT + (call->truth_result ? 256u : 0u)) || !ta_push_slot(state, source))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_compile_source(state, false);
 }

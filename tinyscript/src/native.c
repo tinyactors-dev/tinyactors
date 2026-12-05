@@ -841,6 +841,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_direct_eval(state, &(ta_direct_call){args, frame[0], base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_GLOBAL_EVAL)
         return ta_indirect_eval(state, &(ta_dynamic_call){args, base, 0, truth_result});
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_EVALUATE_SCRIPT)
+        return ta_evaluate_script(state, &(ta_dynamic_call){args, base, 0, truth_result});
     if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {
         /* A subclass's new target would give the function its own prototype: not built yet. */
         if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");

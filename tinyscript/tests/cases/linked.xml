@@ -69,4 +69,37 @@ export function main() {
 TypeError
 0</stdout></command>
   </case>
+  <case id="evaluate-script">
+  <description>tinyscript:compiler's evaluateScript runs a second script in the realm: its var and function names on the global object, its let in the script environment, a colliding name a SyntaxError before any of it runs, a source that does not parse a SyntaxError, and undefined as its result.</description>
+  <file name="evaluate.js">import { evaluateScript } from "tinyscript:compiler";
+export function main() {
+  console.log(evaluateScript("var counter = 1; function bump() { return ++counter; } let kept = 'x';"));
+  console.log(globalThis.counter, bump(), typeof globalThis.kept);
+  evaluateScript("console.log(kept, counter);");
+  try { evaluateScript("var kept; counter = 100;"); } catch (e) { console.log(e.name, counter); }
+  try { evaluateScript("let counter;"); } catch (e) { console.log(e.name); }
+  try { evaluateScript("let ("); } catch (e) { console.log(e.name); }
+  try { evaluateScript(4); } catch (e) { console.log(e.name); }
+  return 0;
+}</file>
+  <command args="run evaluate.js"><stdout>undefined
+1 2 undefined
+x 2
+SyntaxError 2
+SyntaxError
+SyntaxError
+TypeError
+0</stdout></command>
+  </case>
+  <case id="run-global">
+  <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script.</description>
+  <file name="host.js">import { evaluateScript } from "tinyscript:compiler";
+export function make() { return { evalScript(source) { return evaluateScript(source); }, global: globalThis }; }</file>
+  <file name="test.js">$262.evalScript("var fromScript = 4; let lexical = 5;");
+console.log(fromScript, lexical, $262.global === globalThis, typeof $262);
+try { $262.evalScript("var lexical;"); } catch (e) { console.log(e.name); }</file>
+  <command args="run --script --global $262=host.js#make test.js"><stdout>4 5 true object
+SyntaxError</stdout></command>
+  <command args="run --global $262=host.js#make test.js"><exit>failure</exit></command>
+  </case>
 </cases>

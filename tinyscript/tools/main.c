@@ -41,7 +41,22 @@ typedef struct {
     int raw; /* --raw: a string result, and in --flat every string, printed as its text. */
     size_t max_memory; /* --max-memory: what a compile's workspace and image together may take; 0: the machine's memory. */
     int flat; /* --flat: one path = value line per leaf of the result. */
+    /* --global NAME=FILE#EXPORT, with --script: the realm's global NAME is what FILE's EXPORT returns,
+     * called before the Script runs; FILE is a module, read as an import of the Script is. */
+    const char *global;
 } command;
+
+/* A --global's three parts: the global's name, the module's file and its export. */
+typedef struct { ta_tinyscript_bytes name, file, export_name; } host_global;
+
+static int host_global_parts(const char *spec, host_global *parts)
+{
+    const char *equals = spec ? strchr(spec, '=') : NULL, *hash = equals ? strchr(equals, '#') : NULL;
+    if (!equals || !hash || equals == spec || hash == equals + 1 || hash[1] == '\0') return 0;
+    *parts = (host_global){{(const uint8_t *)spec, (size_t)(equals - spec)},
+        {(const uint8_t *)equals + 1, (size_t)(hash - equals - 1)}, {(const uint8_t *)hash + 1, strlen(hash + 1)}};
+    return 1;
+}
 
 static ta_tinyscript_bytes text(const char *string)
 {
@@ -267,8 +282,24 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         message("could not read source files");
         return (ta_tinyscript_bytes){0};
     }
+    /* With --global, its module is source 0, whose exports the image exports, and the Script follows. */
+    host_global global;
+    uint32_t script_source = 0;
+    if (options->global) {
+        ta_tinyscript_bytes loaded;
+        if (!host_global_parts(options->global, &global) || set.count != 1 ||
+            load_source(&set, global.file, &loaded) != TA_TINYSCRIPT_OK || set.count != 2) {
+            free_sources(&set);
+            message("could not read the --global module");
+            return (ta_tinyscript_bytes){0};
+        }
+        ta_tinyscript_source first = set.sources[0];
+        set.sources[0] = set.sources[1];
+        set.sources[1] = first;
+        script_source = 1;
+    }
     /* A Script is the program's main entry: the CLI starts it as it starts a module's main. */
-    const ta_tinyscript_script script = {.source = 0, .export_name = text("main")};
+    const ta_tinyscript_script script = {.source = script_source, .export_name = text("main")};
     ta_tinyscript_compile_request request = {
         .sources = set.sources, .source_count = set.count, .debug = options->debug,
         .resolve = load_source, .resolve_context = &set,
@@ -985,6 +1016,38 @@ typedef struct {
     ta_tinyscript_executor *executor;
 } program_run;
 
+/* Runs the realm's current call to its end, answering its effects; DONE, or the status it stopped at. */
+static ta_tinyscript_status run_call(ta_tinyscript_invocation *invocation, uint64_t *remaining, ta_tinyscript_outcome *outcome)
+{
+    for (;;) {
+        ta_tinyscript_status status = ta_tinyscript_run(invocation, *remaining, outcome);
+        *remaining -= outcome->instructions;
+        if (status == TA_TINYSCRIPT_DONE || (status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_NOTIFY) ||
+            !service_frame(invocation, outcome->message)) return status;
+    }
+}
+
+/* --global: the module's export called and run, its result bound as the realm's global by name
+ * (slot 0 the name, slot 1 the value), then the Script's main called. */
+static int bind_host_global(const command *options, ta_tinyscript_invocation *invocation, uint64_t *remaining)
+{
+    host_global global;
+    if (!host_global_parts(options->global, &global)) return 0;
+    uint8_t *units = malloc(2 * global.name.length);
+    if (!units) return 0;
+    for (size_t i = 0; i < global.name.length; ++i) units[2 * i] = global.name.data[i], units[2 * i + 1] = 0;
+    ta_tinyscript_outcome outcome = {0};
+    const ta_tinyscript_value name = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, 2 * global.name.length}};
+    int bound = ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){global.export_name, NULL, 0}) == TA_TINYSCRIPT_OK &&
+        run_call(invocation, remaining, &outcome) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(invocation, 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(invocation, 0, &name) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_bind_global(invocation, 0, 1) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){text("main"), NULL, 0}) == TA_TINYSCRIPT_OK;
+    free(units);
+    return bound;
+}
+
 static int run_program(const command *options, const program_run *run)
 {
     const ta_tinyscript_module *module = run->module;
@@ -1004,7 +1067,11 @@ static int run_program(const command *options, const program_run *run)
         .host_protocol = 2,
     };
     ta_tinyscript_invocation *invocation = NULL;
-    ta_tinyscript_status status = ta_tinyscript_start_program(module, &request, &invocation);
+    /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself. */
+    ta_tinyscript_status status = options->global ? (count ? TA_TINYSCRIPT_INVALID :
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = module, .workspace = {NULL, cap, 0}, .slot_count = 2,
+            .executor = run->executor, .host_protocol = 2}, &invocation)) :
+        ta_tinyscript_start_program(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
         free(arguments);
@@ -1021,6 +1088,12 @@ static int run_program(const command *options, const program_run *run)
         return message("could not initialize host transport");
     }
     uint64_t remaining = UINT64_C(1000000000);
+    if (options->global && !bind_host_global(options, invocation, &remaining)) {
+        ta_tinyscript_close_realm(invocation);
+        free(workspace);
+        free(arguments);
+        return message("could not bind the --global");
+    }
     ta_tinyscript_outcome outcome = {0};
     for (;;) {
         status = ta_tinyscript_run(invocation, remaining, &outcome);
@@ -1126,7 +1199,7 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
 
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
+    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
          "       tinyscript compile [-g] [--script] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
@@ -1134,7 +1207,8 @@ static void help(void)
          "run prints main's result as JSON; --raw prints a string result as its text, --flat one\n"
          "path = value line per leaf (with --raw, strings as their text). A compile that runs out of its workspace\n"
          "or image buffer compiles again with it doubled, up to --max-memory (bytes, or with K, M or G; the default\n"
-         "is the machine's memory).");
+         "is the machine's memory). --global binds the realm's global NAME to what the module FILE's EXPORT returns,\n"
+         "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.");
 }
 
 static int parse_command(command *options, int compiling)
@@ -1150,6 +1224,8 @@ static int parse_command(command *options, int compiling)
         else if (strcmp(argument, "--script") == 0) options->script = 1;
         else if (!compiling && strcmp(argument, "--raw") == 0) options->raw = 1;
         else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
+        else if (!compiling && strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
+            options->global = options->arguments[++index];
         else if (strcmp(argument, "--max-memory") == 0 && index + 1 < options->argument_count) {
             char *end = NULL;
             unsigned long long amount = strtoull(options->arguments[++index], &end, 10);
@@ -1164,6 +1240,9 @@ static int parse_command(command *options, int compiling)
         else if (argument[0] == '-' || options->path != NULL) return 0;
         else options->path = argument;
     }
+    /* A --global's module and the Script beside it: only a Script entry takes one. */
+    host_global parts;
+    if (options->global && (!options->script || !host_global_parts(options->global, &parts))) return 0;
     return options->path != NULL;
 }
 

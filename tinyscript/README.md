@@ -462,6 +462,16 @@ compiles it, ending spent when it costs more than that run's fuel. Text above
 256 KiB ends the run with `TA_TINYSCRIPT_UNSUPPORTED`. Compiled code binds the session
 variables of the program that compiles it, as the program's own code does.
 
+The same module's `evaluateScript(source)` runs a second script in the
+realm, as a page runs another `<script>`: its `var` and function names
+land on the global object, its `let`, `const` and class names in the
+realm's script environment, and a name that collides with one already
+declared throws a `SyntaxError` before any of it runs. It is compiled and
+cached as `compile`'s text is, and returns `undefined`. The command line's
+`tinyscript run --script --global NAME=FILE#EXPORT` gives a Script a global
+of the host's: what the module `FILE`'s `EXPORT` returns, bound before the
+Script runs.
+
 ## Plan
 
 The work toward a complete engine is part of the specification: the
