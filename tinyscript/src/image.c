@@ -12,6 +12,14 @@ static ta_object *ta_image_slot(const ta_tinyscript_executor *state, double id)
     return (ta_object *)(uintptr_t)(image->top - ((uint32_t)id - TA_IMAGE_BASE));
 }
 
+/* The image's own record of an image handle, as prepare built it, whatever copy the session made;
+ * NULL for any other id. */
+const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, uint32_t id)
+{
+    const ta_object *slot = ta_image_slot(state, id);
+    return slot && slot->kind == TA_OBJECT_RECORD ? slot->value.ordinary.record : NULL;
+}
+
 /* The session handle of the copy of an image handle, or 0. */
 static uint32_t ta_override_of(const ta_tinyscript_executor *state, uint32_t id)
 {

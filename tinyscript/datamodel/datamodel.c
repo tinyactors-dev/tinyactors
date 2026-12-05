@@ -1459,14 +1459,16 @@ static ta_status ta_adapter_capture(const ta_datamodel_call *call, const ta_data
 
 /* ---- a session stored as its values (d-session-values) ----------------------------------------
  * A blob is [1, the image's content hash, the chart index, {"v": {name: value} the chart's
- * variable slots, "e": _event once bound, "i": the init parameters while they can be read, "g" and
- * "l": the realm's globals and lexicals as ta_tinyscript_read_globals writes them}], each value the
+ * variable slots, "e": _event once bound, "i": the init parameters while they can be read, "g", "l"
+ * and, when not empty, "a" and "d": the realm's globals as ta_tinyscript_read_globals writes them}],
+ * each value the
  * value table's CBOR as ta_tinyscript_read_cbor_slot writes it. A value outside the table (a
  * function, a promise, an XML document) refuses the session, naming the variable. A function a
  * chart-level script declares is not stored: its declare entry makes it again on the wake. */
 
 enum { BLOB_FORMAT = 1, CBOR_UNSIGNED = 0, CBOR_TEXT_MAJOR = 3, CBOR_ARRAY_MAJOR = 4, CBOR_MAP_MAJOR = 5,
-       CBOR_BYTES_MAJOR = 2, CBOR_NULL_BYTE = 0xf6, MAX_VALUE_BYTES = 64 * 1024 * 1024 };
+       CBOR_BYTES_MAJOR = 2, CBOR_NULL_BYTE = 0xf6, MAX_VALUE_BYTES = 64 * 1024 * 1024,
+       GLOBAL_PARTS = 4 /* "g", "l", "a", "d" */ };
 
 /* A CBOR head of `major` and `value` in its shortest form. */
 typedef struct {
@@ -1533,9 +1535,10 @@ static ta_status ta_adapter_output_variable(ta_tinyscript_datamodel *datamodel, 
     return TA_ERROR_UNSUPPORTED;
 }
 
-/* The realm's globals and lexicals appended as the blob's "g" and "l" pairs: the map
+/* The realm's globals appended as the blob's "g", "l", "a" and "d" pairs, the map head at `head`
+ * counting the parts "a" and "d" too: the map
  * ta_tinyscript_read_globals writes, without its head. */
-static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, ta_adapter_session *instance) {
+static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, ta_adapter_session *instance, size_t head) {
     ta_adapter_output *out = &datamodel->output;
     uint8_t name[128];
     ta_tinyscript_buffer refused = {name, sizeof name, 0};
@@ -1545,7 +1548,9 @@ static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, t
         ta_tinyscript_status status = ta_tinyscript_read_globals(instance->realm,
             &(ta_tinyscript_globals_read){.scratch = ta_adapter_scratch(instance), .refused = &refused}, &bytes);
         if (status == TA_TINYSCRIPT_OK) {
-            if (!bytes.length || bytes.data[0] != (CBOR_MAP_MAJOR << 5 | 2)) return TA_ERROR_INVALID;
+            if (!bytes.length || bytes.data[0] < (CBOR_MAP_MAJOR << 5 | 2) || bytes.data[0] > (CBOR_MAP_MAJOR << 5 | GLOBAL_PARTS))
+                return TA_ERROR_INVALID;
+            out->data[head] = (uint8_t)(out->data[head] + (bytes.data[0] - (CBOR_MAP_MAJOR << 5 | 2)));
             for (size_t i = 1; i < bytes.length; ++i) bytes.data[i - 1] = bytes.data[i];
             out->length += bytes.length - 1;
             return TA_OK;
@@ -1572,6 +1577,7 @@ static ta_status ta_adapter_output_session(ta_tinyscript_datamodel *datamodel, t
     ta_adapter_output_head(out, (ta_adapter_head){CBOR_UNSIGNED, BLOB_FORMAT});
     ta_adapter_output_head(out, (ta_adapter_head){CBOR_UNSIGNED, code->hash});
     ta_adapter_output_head(out, (ta_adapter_head){CBOR_UNSIGNED, code->chart});
+    size_t head = out->length; /* At most 9 pairs: one byte, which the globals' parts "a" and "d" count up. */
     ta_adapter_output_head(out, (ta_adapter_head){CBOR_MAP_MAJOR, 3u + instance->has_event + instance->has_initial_data});
     ta_adapter_output_text(out, ta_string("v"));
     ta_adapter_output_head(out, (ta_adapter_head){CBOR_MAP_MAJOR, code->variable_count});
@@ -1588,7 +1594,7 @@ static ta_status ta_adapter_output_session(ta_tinyscript_datamodel *datamodel, t
         ta_adapter_output_text(out, ta_string("i"));
         status = ta_adapter_output_variable(datamodel, instance, (ta_adapter_stored){ta_string("the init parameters"), INIT_DATA});
     }
-    if (status == TA_OK) status = ta_adapter_output_globals(datamodel, instance);
+    if (status == TA_OK) status = ta_adapter_output_globals(datamodel, instance, head);
     return status == TA_OK && out->failed ? TA_ERROR_NO_MEMORY : status;
 }
 
@@ -1636,7 +1642,7 @@ static bool ta_adapter_read_item(ta_cbor_reader *reader, uint32_t kind, ta_cbor_
 typedef struct {
     uint64_t hash;
     uint32_t chart;
-    ta_bytes variables, event, init, globals, lexicals; /* Empty: absent. */
+    ta_bytes variables, event, init, globals, lexicals, attributed, deleted; /* Empty: absent. */
 } ta_adapter_blob;
 
 static bool ta_adapter_read_blob(ta_bytes bytes, ta_adapter_blob *blob) {
@@ -1656,7 +1662,8 @@ static bool ta_adapter_read_blob(ta_bytes bytes, ta_adapter_blob *blob) {
         if (!ta_adapter_read_item(&reader, TA_CBOR_TEXT, &item) || item.count != 1 || !ta_adapter_read_whole(&reader, &value)) return false;
         uint8_t key = ((const uint8_t *)item.bytes.pointer)[0];
         ta_bytes *field = key == 'v' ? &blob->variables : key == 'e' ? &blob->event : key == 'i' ? &blob->init :
-                          key == 'g' ? &blob->globals : key == 'l' ? &blob->lexicals : NULL;
+                          key == 'g' ? &blob->globals : key == 'l' ? &blob->lexicals :
+                          key == 'a' ? &blob->attributed : key == 'd' ? &blob->deleted : NULL;
         if (field) *field = value;
     }
     return blob->variables.length && ta_cbor_read(&reader, &item) == 0;
@@ -1677,19 +1684,26 @@ static ta_status ta_adapter_restore_globals(ta_adapter_session *instance, const 
         if (code->declare_names[i][0] && !ta_adapter_run(instance, &(ta_adapter_call){code->declare_names[i], NULL, 0})) return TA_ERROR_INVALID;
     if (blob->hash != code->hash || blob->chart != code->chart || !blob->globals.length || !blob->lexicals.length)
         return TA_OK;
-    size_t size = 5 + blob->globals.length + blob->lexicals.length;
+    const ta_bytes parts[GLOBAL_PARTS] = {blob->globals, blob->lexicals, blob->attributed, blob->deleted};
+    static const char names[GLOBAL_PARTS] = {'g', 'l', 'a', 'd'};
+    size_t size = 1;
+    unsigned count = 0;
+    for (unsigned i = 0; i < GLOBAL_PARTS; ++i) {
+        size += parts[i].length ? 2 + parts[i].length : 0;
+        count += parts[i].length != 0;
+    }
     ta_adapter_output *joined = &ta_adapter_of(instance)->text; /* No string is handed out during a wake. */
     joined->length = 0;
     if (!ta_adapter_reserve(joined, size)) return TA_ERROR_NO_MEMORY;
-    uint8_t *message = joined->data;
-    message[0] = CBOR_MAP_MAJOR << 5 | 2;
-    message[1] = CBOR_TEXT_MAJOR << 5 | 1;
-    message[2] = 'g';
-    ta_adapter_copy(message + 3, blob->globals.pointer, blob->globals.length);
-    uint8_t *lexicals = message + 3 + blob->globals.length;
-    lexicals[0] = CBOR_TEXT_MAJOR << 5 | 1;
-    lexicals[1] = 'l';
-    ta_adapter_copy(lexicals + 2, blob->lexicals.pointer, blob->lexicals.length);
+    uint8_t *message = joined->data, *at = message + 1;
+    message[0] = (uint8_t)(CBOR_MAP_MAJOR << 5 | count);
+    for (unsigned i = 0; i < GLOBAL_PARTS; ++i) {
+        if (!parts[i].length) continue;
+        at[0] = CBOR_TEXT_MAJOR << 5 | 1;
+        at[1] = (uint8_t)names[i];
+        ta_adapter_copy(at + 2, parts[i].pointer, parts[i].length);
+        at += 2 + parts[i].length;
+    }
     ta_tinyscript_status status = ta_tinyscript_write_globals(instance->realm, &(ta_tinyscript_globals_write){
         .message = {message, size}, .scratch = ta_adapter_scratch(instance)});
     return status == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_INVALID;

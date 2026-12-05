@@ -549,6 +549,7 @@ bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* own-property.c */
 bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source);
+void ta_record_own_source(const ta_record *record, ta_own_source *source);
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
 unsigned ta_own_group(const ta_key *key, uint32_t op);
 bool ta_order_properties(ta_tinyscript_executor *state, const ta_own_source *source, uint32_t op,
@@ -1008,6 +1009,8 @@ enum { TA_IMAGE_BASE = 1u << 30 };
 enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The range ends below every other reference. */
 
 /* An image handle (the session's copy, once it made one), or an id that names no object. */
+/* The image's own record of an image handle, ignoring the session's copy; NULL for any other id. */
+const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, uint32_t id);
 __attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
 
 static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
