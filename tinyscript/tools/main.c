@@ -892,7 +892,8 @@ static int effect_value(ta_bytes method, double *number)
 }
 
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
- * request is answered with [2, id, value]. */
+ * request is answered with [2, id, value], and a console.write request (a tinyscript:host request()
+ * of it) with [2, id, null]. */
 static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
     ta_wire_frame frame;
@@ -900,13 +901,18 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     if (!ta_wire_read_frame(message, &frame)) return 0;
     ta_bytes arguments = frame.arguments;
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
-    if (frame.kind == TA_WIRE_NOTIFICATION) {
+    /* console.write: the built-in's notification, or a tinyscript:host request of it, answered null. */
+    if (ta_equal(frame.method, text("console.write"))) {
         ta_wire_value argument;
-        return ta_equal(frame.method, text("console.write")) && count == 1 &&
-            ta_wire_value_read(&arguments, &argument) && output_effect(argument);
+        if (count != 1 || !ta_wire_value_read(&arguments, &argument) || !output_effect(argument)) return 0;
+        if (frame.kind == TA_WIRE_NOTIFICATION) return 1;
     }
-    ta_wire_value value = {.kind = TA_WIRE_NUMBER};
-    if (frame.kind != TA_WIRE_REQUEST || count != 0 || !effect_value(frame.method, &value.number)) return 0;
+    ta_wire_value value = {.kind = TA_WIRE_NULL};
+    if (frame.kind != TA_WIRE_REQUEST) return 0;
+    if (!ta_equal(frame.method, text("console.write"))) {
+        value.kind = TA_WIRE_NUMBER;
+        if (count != 0 || !effect_value(frame.method, &value.number)) return 0;
+    }
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
     ta_writer writer = {&output, false};
