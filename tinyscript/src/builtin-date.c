@@ -380,6 +380,47 @@ static bool ta_date_read_text(ta_date_cursor *cursor, ta_date_reading *reading)
     return cursor->at == cursor->length && ta_date_valid_day(reading);
 }
 
+/* Www Mmm DD YYYY, which toDateString writes: local midnight of that day (d-date-parse-own). */
+static bool ta_date_read_day(ta_date_cursor *cursor, ta_date_reading *reading)
+{
+    int64_t day;
+    int month;
+    if (ta_date_name(cursor, ta_weekday_names, 7) < 0 || !ta_date_take(cursor, ' ') ||
+        (month = ta_date_name(cursor, ta_month_names, 12)) < 0 || !ta_date_take(cursor, ' ') ||
+        !ta_date_digits(cursor, (ta_digit_count){2, 2}, &day) || !ta_date_take(cursor, ' ')) return false;
+    reading->parts = (ta_date_parts){{0, (double)month, (double)day, 0, 0, 0, 0}};
+    reading->local = true;
+    return ta_date_read_year(cursor, &reading->parts.field[0]) && cursor->at == cursor->length && ta_date_valid_day(reading);
+}
+
+/* A bare number between spaces, read as QuickJS-ng and V8 both read it (d-date-parse-own): one or
+ * two digits are a month of 2001 (1 to 12), 2000 (0), nothing (13 to 31), or a year of the 2000s
+ * (32 to 49) or the 1900s (50 to 99); three digits without a leading zero, or four or more, are a
+ * year. Local midnight of the first day. A sign, or three digits with a leading zero, which the two
+ * read differently, is no date. */
+static bool ta_date_read_number(ta_date_cursor *cursor, ta_date_reading *reading)
+{
+    while (ta_date_take(cursor, ' ')) {}
+    uint32_t first = cursor->at;
+    int64_t value;
+    if (!ta_date_digits(cursor, (ta_digit_count){1, 9}, &value)) return false;
+    uint32_t digits = cursor->at - first;
+    while (ta_date_take(cursor, ' ')) {}
+    if (cursor->at != cursor->length || (digits == 3 && cursor->characters[first] == '0')) return false;
+    int64_t year = value, month = 0;
+    if (digits <= 2) {
+        if (value >= 13 && value <= 31) return false;
+        if (value == 0) year = 2000;
+        else if (value <= 12) {
+            year = 2001;
+            month = value - 1;
+        } else year = value < 50 ? 2000 + value : 1900 + value;
+    }
+    reading->parts = (ta_date_parts){{(double)year, (double)month, 1, 0, 0, 0, 0}};
+    reading->local = true;
+    return true;
+}
+
 /* Date.parse's time value of the string on top of the stack, which it pops. */
 static bool ta_date_parse(ta_tinyscript_executor *state, double *time)
 {
@@ -399,7 +440,15 @@ static bool ta_date_parse(ta_tinyscript_executor *state, double *time)
     if (!ta_date_read_iso(&cursor, &reading)) {
         cursor.at = 0;
         reading = (ta_date_reading){.offset = 0};
-        if (!ta_date_read_text(&cursor, &reading)) return true;
+        if (!ta_date_read_text(&cursor, &reading)) {
+            cursor.at = 0;
+            reading = (ta_date_reading){.offset = 0};
+            if (!ta_date_read_day(&cursor, &reading)) {
+                cursor.at = 0;
+                reading = (ta_date_reading){.offset = 0};
+                if (!ta_date_read_number(&cursor, &reading)) return true;
+            }
+        }
     }
     double local = ta_make_date(&reading.parts);
     ta_tinyscript_time_zone zone = ta_realm_time_zone(state);

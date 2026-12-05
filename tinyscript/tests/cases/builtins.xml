@@ -525,4 +525,9 @@ warnerrorlog
   <description>A legacy compiler emitted tag 9 and specialized value/done imports.</description>
   <command args="run tests/images/iterator-result-tags.wasm"><stdout>0</stdout></command>
   </case>
+  <case id="date-parse-own">
+    <description>Date parses what toDateString writes, as local midnight, and a bare number as QuickJS-ng and V8 both read it (a month of 2001, 2000, or a year); other numbers are no date (d-date-parse-own). Output recorded from Node.</description>
+    <file name="dates.js">console.log(["5", "0", "12", "13", "49", "50", "100", "2022", " 05 ", "012", "-5", "Sun Dec 04 2022", new Date(1670139203496).toDateString()].map(v =&gt; { const d = new Date(v); return isNaN(d) ? "NaN" : d.toISOString(); }).join(" "));</file>
+    <command args="run --script dates.js"><stdout>2001-05-01T00:00:00.000Z 2000-01-01T00:00:00.000Z 2001-12-01T00:00:00.000Z NaN 2049-01-01T00:00:00.000Z 1950-01-01T00:00:00.000Z 0100-01-01T00:00:00.000Z 2022-01-01T00:00:00.000Z 2001-05-01T00:00:00.000Z NaN NaN 2022-12-04T00:00:00.000Z 2022-12-04T00:00:00.000Z</stdout></command>
+  </case>
 </cases>
