@@ -1625,7 +1625,8 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
 }
 
 /* A session variable of the request (d-session-variables): its realm slot, between the module's
- * scope and the global environment. */
+ * scope and the global environment; or a module binding of a direct eval's caller
+ * (d-eval-module-bindings): its operand. */
 ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding *location)
 {
     const ta_compilation *compilation = place->compilation;
@@ -1635,6 +1636,14 @@ ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding 
     if (place->source_index >= compilation->source_count) return NULL;
     ta_bytes source = compilation->sources[place->source_index].name;
     if (source.length >= 11 && ta_equal((ta_bytes){source.data, 11}, ta_text("tinyscript:"))) return NULL;
+    const ta_wrapped_function *wrapped = &compilation->wrapped;
+    for (uint32_t i = 0; i < wrapped->module_binding_count; ++i) {
+        const ta_eval_module_binding *module = &wrapped->module_bindings[i];
+        if (!ta_equal(module->name, name)) continue;
+        *location = (ta_binding){.name = name, .slot = module->operand, .type = TA_DYNAMIC,
+            .writable = !module->read_only, .declaration = UINT32_MAX, .session = true};
+        return location;
+    }
     for (uint32_t i = 0; i < request->session_variable_count; ++i) {
         const ta_tinyscript_session_variable *variable = &request->session_variables[i];
         if (!ta_equal(variable->name, name)) continue;

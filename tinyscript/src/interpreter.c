@@ -1154,10 +1154,32 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
            ((mask & 2u) && ta_tag_kind(args[1].bits) == TA_RECORD);
 }
 
-/* A session variable of the compile request (d-session-variables): its realm slot. */
+typedef struct { uint32_t slot; unsigned intrinsic; } ta_session_operand;
+
+/* A module binding a direct eval's code names (d-eval-module-bindings): the program's global
+ * (TA_SESSION_GLOBAL), checked first against its dead zone's flag (TA_SESSION_FLAG, 0 for none). */
+static bool ta_session_module_binding(ta_tinyscript_executor *state, const ta_session_operand *operand)
+{
+    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    uint32_t index = operand->slot & TA_SESSION_GLOBAL, flag = (operand->slot & TA_SESSION_FLAG) >> TA_SESSION_FLAG_SHIFT;
+    if (index >= program->global_count || flag > program->global_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    /* A global no code writes keeps its initial value and has no slot (a const's). */
+    const ta_global *global = &program->globals[index], *mark = flag ? &program->globals[flag - 1] : NULL;
+    if (mark && (mark->slot ? state->globals[mark->slot - 1] : mark->initial).number == 0)
+        return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+    if (operand->intrinsic == TA_INTRINSIC_SESSION_READ)
+        return ta_push_slot(state, global->slot ? state->globals[global->slot - 1] : global->initial);
+    if (!global->slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    state->globals[global->slot - 1] = ta_pop_slot(state);
+    return true;
+}
+
+/* A session variable of the compile request (d-session-variables): its realm slot; or, with
+ * TA_SESSION_MODULE set, a module binding (ta_session_module_binding). */
 static bool ta_session_variable(ta_tinyscript_executor *state, unsigned intrinsic)
 {
-    uint32_t slot = (uint32_t)ta_pop(state);
+    uint32_t slot = (uint32_t)(int32_t)ta_pop(state);
+    if (slot & TA_SESSION_MODULE) return ta_session_module_binding(state, &(ta_session_operand){slot, intrinsic});
     if (slot >= state->slot_count) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Session variable has no realm slot");
     if (intrinsic == TA_INTRINSIC_SESSION_READ) return ta_push_slot(state, state->slots[slot]);
     state->slots[slot] = ta_pop_slot(state);

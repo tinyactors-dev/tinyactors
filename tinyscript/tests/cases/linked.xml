@@ -48,4 +48,25 @@ try { (0, eval)("import.meta"); names.push("none"); } catch (e) { names.push(e.n
 console.log(names.join());</file>
   <command args="run --script import-meta.js"><stdout>SyntaxError,SyntaxError,SyntaxError,SyntaxError</stdout></command>
   </case>
+  <case id="direct-eval-module-bindings">
+  <description>A direct eval's code reads and writes its module's bindings as the module's code does: a let, a const's number, a const's TypeError on a write, and a ReferenceError in a binding's dead zone.</description>
+  <file name="module-eval.js">function bump(code) { return eval(code); }
+try { bump("total"); } catch (e) { console.log(e.name); }
+let total = 1;
+let label = "order";
+const limit = 10;
+let found = null;
+export function main() {
+  console.log(bump("total + 1"), bump("label + '-' + limit"));
+  bump("total = total + 5; found = { id: 7 }");
+  console.log(total, found.id);
+  try { bump("limit = 3"); } catch (e) { console.log(e.name); }
+  return 0;
+}</file>
+  <command args="run module-eval.js"><stdout>ReferenceError
+2 order-10
+6 7
+TypeError
+0</stdout></command>
+  </case>
 </cases>

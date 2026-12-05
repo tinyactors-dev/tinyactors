@@ -101,6 +101,21 @@ static const ta_module_binding *ta_tree_module_own(const ta_tree_lowering *lower
     return ta_own_binding(lowering->program, lowering->place->source_index, entry->name);
 }
 
+/* A module binding a direct eval's code reaches (d-eval-module-bindings): SESSION_READ's and
+ * SESSION_WRITE's operand naming it, and whether it is writable. Its global holds a value as the
+ * code reads it: a dynamic one, or a const's number (a literal's bits are its value). False for any
+ * other binding: an import, a module's function, a typed one (a const's other literals, an annotated
+ * one), or one whose globals the operand cannot name. */
+bool ta_tree_eval_module(const ta_tree_lowering *lowering, uint32_t binding, ta_tree_eval_binding *found)
+{
+    const ta_module_binding *module = ta_tree_module_own(lowering, binding);
+    if (module == NULL || module->index > TA_SESSION_GLOBAL || module->flag > TA_SESSION_FLAG >> TA_SESSION_FLAG_SHIFT ||
+        !(module->type == TA_DYNAMIC || (module->type == TA_NUMBER && !module->writable)))
+        return false;
+    *found = (ta_tree_eval_binding){TA_SESSION_MODULE | module->index | module->flag << TA_SESSION_FLAG_SHIFT, module->writable};
+    return true;
+}
+
 bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding)
 {
     return ta_tree_module_own(lowering, binding) != NULL || ta_tree_script_binding(lowering, binding);

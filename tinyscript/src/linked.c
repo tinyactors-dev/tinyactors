@@ -183,7 +183,7 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
             bool first = at == 1 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
             if (!first) continue;
             if (line == wanted) { kind = unit; break; }
-            if (unit != 'u') ++cell_index;
+            if (unit == 'l' || unit == 'c') ++cell_index;
             ++line;
         }
         if (kind == 'u')
@@ -535,8 +535,8 @@ static size_t ta_linked_decoding_room(ta_bytes image)
 
 /* Compiles a source into a new entry, in a workspace from the allocator for the call only. */
 /* The declarations of a direct eval's names (ta_direct_head): one line of the records (UTF-16 code
- * units: a kind, 'l', 'c' or 'u', then the name) each, "let name = index;" or "const name = index;". A
- * name beyond ASCII is not written yet: false. */
+ * units: a kind, 'l', 'c', 'm', 'n' or 'u', then the name) each, "let name = index;" or "const name =
+ * index;"; a module binding's ('m', 'n') has none. A name beyond ASCII is not written yet: false. */
 static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
 {
     uint32_t index = 0;
@@ -545,6 +545,11 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         uint16_t kind = (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
         size_t end = at + 1;
         while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
+        if (kind == 'm' || kind == 'n') { /* A module binding: no declaration (ta_direct_modules). */
+            ++index;
+            at = end + 1;
+            continue;
+        }
         ta_bytes keyword = kind == 'c' ? ta_text("const ") : ta_text("let ");
         if (text->length + keyword.length + (end - at) + 16 > text->capacity) return false;
         ta_copy(text->data + text->length, keyword.data, keyword.length);
@@ -564,6 +569,58 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         while (digit_count) text->data[text->length++] = digits[--digit_count];
         text->data[text->length++] = ';';
         at = end + 1;
+    }
+    return true;
+}
+
+/* A direct eval's module bindings (d-eval-module-bindings), from each 'm' or 'n' line of the records:
+ * its kind, its operand in decimal and a comma, then its name. They and
+ * their names are carved from the scratch at *at, before end; false for a name beyond ASCII, a line that
+ * does not parse, or too little scratch. */
+typedef struct {
+    uint8_t **at, *end;
+    ta_eval_module_binding *bindings;
+    uint32_t count;
+} ta_direct_modules;
+
+static uint16_t ta_record_unit(ta_bytes records, size_t at)
+{
+    return (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
+}
+
+static bool ta_direct_module_bindings(ta_bytes records, ta_direct_modules *modules)
+{
+    size_t count = records.length / 2, lines = 0, name_bytes = 0;
+    for (size_t at = 1, end; at < count; at = end + 1) { /* After the method flag. */
+        for (end = at + 1; end < count && ta_record_unit(records, end) != '\n'; ++end) {}
+        uint16_t kind = ta_record_unit(records, at);
+        if (kind == 'm' || kind == 'n') ++lines, name_bytes += end - at + 8;
+    }
+    size_t needed = lines * sizeof *modules->bindings + 8 + name_bytes;
+    if (needed > (size_t)(modules->end - *modules->at)) return false;
+    modules->bindings = (ta_eval_module_binding *)(void *)ta_carve(modules->at, lines * sizeof *modules->bindings).data;
+    modules->count = 0;
+    for (size_t at = 1, end; at < count; at = end + 1) {
+        for (end = at + 1; end < count && ta_record_unit(records, end) != '\n'; ++end) {}
+        uint16_t kind = ta_record_unit(records, at);
+        if (kind != 'm' && kind != 'n') continue;
+        uint32_t operand = 0;
+        size_t unit = at + 1;
+        if (unit >= end || ta_record_unit(records, unit) == ',') return false;
+        for (; unit < end && ta_record_unit(records, unit) != ','; ++unit) {
+            uint16_t digit = ta_record_unit(records, unit);
+            if (digit < '0' || digit > '9' || operand > (UINT32_MAX - 9) / 10) return false;
+            operand = operand * 10 + (uint32_t)(digit - '0');
+        }
+        if (++unit >= end || !(operand & TA_SESSION_MODULE)) return false;
+        ta_bytes name = ta_carve(modules->at, end - unit);
+        uint8_t *bytes = (uint8_t *)(uintptr_t)name.data;
+        for (size_t i = 0; unit + i < end; ++i) {
+            uint16_t code = ta_record_unit(records, unit + i);
+            if (code >= 0x80) return false;
+            bytes[i] = (uint8_t)code;
+        }
+        modules->bindings[modules->count++] = (ta_eval_module_binding){name, operand, kind == 'n'};
     }
     return true;
 }
@@ -592,7 +649,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3,
                 (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false,
-                source->parameters.length >= 2 && source->parameters.data[0] == '1'};
+                source->parameters.length >= 2 && source->parameters.data[0] == '1', NULL, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -607,7 +664,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true, false, false, false};
+                (uint32_t)text.length - 1, 0, true, false, false, false, NULL, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -645,6 +702,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_bytes name = ta_slice(&records, ta_unsigned(&records));
             uint32_t slot = ta_unsigned(&records);
             variables[i] = (ta_tinyscript_session_variable){{name.data, name.length}, slot, ta_byte(&records)};
+        }
+        if (direct) {
+            ta_direct_modules modules = {&at, scratch + bytes, NULL, 0};
+            encoded = encoded && ta_direct_module_bindings(source->parameters, &modules);
+            wrapped.module_bindings = modules.bindings;
+            wrapped.module_binding_count = modules.count;
         }
         ta_bytes workspace = {at, bytes - (size_t)(at - scratch)};
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};

@@ -652,6 +652,8 @@ uint32_t ta_tree_this_value(ta_tree_lowering *lowering, uint32_t site);
 /* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read
  * and ta_tree_name_write take (TA_TREE_NAME_MODULE); kind TA_TREE_NAME_NONE when it is none. */
 ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+typedef struct { uint32_t operand; bool writable; } ta_tree_eval_binding;
+bool ta_tree_eval_module(const ta_tree_lowering *lowering, uint32_t binding, ta_tree_eval_binding *found);
 /* Whether the resolve pass's binding is one of the module's, held in a global, or a script's
  * top-level binding, held in the realm. */
 bool ta_tree_module_binding(const ta_tree_lowering *lowering, uint32_t binding);

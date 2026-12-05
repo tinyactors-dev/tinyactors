@@ -67,6 +67,15 @@ enum {
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
 
+/* SESSION_READ's and SESSION_WRITE's operand (d-eval-module-bindings): a realm slot, or with
+ * TA_SESSION_MODULE set a module binding of the program a direct eval's code names: its global's
+ * index in TA_SESSION_GLOBAL, and one past its dead zone flag's global (0 for none) in TA_SESSION_FLAG.
+ * docs/compiler.md describes it. */
+static const uint32_t TA_SESSION_MODULE = UINT32_C(1) << 31;
+static const uint32_t TA_SESSION_GLOBAL = (UINT32_C(1) << 15) - 1;
+static const uint32_t TA_SESSION_FLAG_SHIFT = 15;
+static const uint32_t TA_SESSION_FLAG = ((UINT32_C(1) << 16) - 1) << 15;
+
 /* Small strings and single code points use references just above INT32_MIN.
  * The following range names immutable UTF-16 strings shared by all images. */
 enum {
@@ -154,12 +163,22 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPL
  * keeps its caller's variables in environment records (p2-dynamic-code); the others name ta_planned_globals. */
 enum { TA_PLANNED_DIRECT_EVAL = 65535 };
 
+/* A module binding a direct eval's code names (d-eval-module-bindings): a dynamic value read and
+ * written through SESSION_READ and SESSION_WRITE with operand (TA_SESSION_MODULE), read-only or not. */
+typedef struct {
+    ta_bytes name;
+    uint32_t operand;
+    bool read_only;
+} ta_eval_module_binding;
+
 typedef struct {
     uint32_t function_start, parameters_open, parameters_close, body_open, body_close;
     bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
     bool direct; /* A direct eval's code: the caller's bindings are its closure's (linked.c, ta_direct_eval). */
     bool sloppy_this; /* Made by Function or its kin (CreateDynamicFunction): this binds as non-strict (d-function-this). */
     bool method; /* A direct eval's call in a method: its code's super is the method's, which it is not given yet. */
+    const ta_eval_module_binding *module_bindings; /* A direct eval's: the caller's module bindings it may name. */
+    uint32_t module_binding_count;
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its

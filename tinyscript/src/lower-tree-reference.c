@@ -166,9 +166,13 @@ uint32_t ta_tree_session_read(ta_tree_lowering *lowering, const ta_tree_name *na
         .type = TA_DYNAMIC, .arguments = {&slot, 1}});
 }
 
-/* Whether the session variable in slot is read-only (the request's read_only: a system variable). */
+/* Whether the session variable in slot is read-only (the request's read_only: a system variable; a
+ * direct eval caller's module binding's). */
 static bool ta_tree_session_read_only(const ta_tree_lowering *lowering, uint32_t slot)
 {
+    const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
+    for (uint32_t i = 0; i < wrapped->module_binding_count; ++i)
+        if (wrapped->module_bindings[i].operand == slot) return wrapped->module_bindings[i].read_only;
     const ta_tinyscript_compile_request *request = lowering->compilation->request;
     for (uint32_t i = 0; i < request->session_variable_count; ++i)
         if (request->session_variables[i].slot == slot) return request->session_variables[i].read_only != 0;

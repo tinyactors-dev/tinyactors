@@ -109,10 +109,10 @@ export function main() { return 1; }
     <command args="run entry-async-generator-list.js"><exit>failure</exit><contains stream="stderr">an exported async generator has no host form</contains></command>
   </case>
   <case id="direct-eval-module-binding">
-    <description>A module's bindings are out of a direct eval's reach: refused where the eval code reads one, never read wrong.</description>
+    <description>A module binding a direct eval's code cannot read as its value is refused where the code reads it, never read wrong: a const of a literal other than a number.</description>
     <file name="direct-eval.js">
-let x = 1;
-export function main() { return (function () { return eval("x"); })(); }
+const ready = true;
+export function main() { return (function () { return eval("ready"); })(); }
     </file>
     <command args="run direct-eval.js"><exit>failure</exit><contains stream="stderr">a direct eval reading a binding of</contains></command>
   </case>

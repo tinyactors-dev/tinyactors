@@ -258,6 +258,26 @@ A name is looked up in this order:
 3. **a session variable**, which the host keeps per session;
 4. **a global**: a built-in such as `Math`, or a property of `globalThis`.
 
+Code reads and writes a session variable with the `session_read` and
+`session_write` intrinsics, whose operand is an `i32`. A direct eval's code
+reaches its caller's module bindings through the same two intrinsics, with
+the operand's top bit set:
+
+| Bits | Meaning |
+|---|---|
+| 31 clear, 0-30 | the session variable's realm slot |
+| 31 set | a module binding of the program |
+| 0-14 (bit 31 set) | the index of the binding's global |
+| 15-30 (bit 31 set) | one past the index of its dead zone's flag global; 0 when it has none |
+
+A read or a write of a binding whose flag is still 0 throws a
+`ReferenceError`. The eval code reads a binding whose global holds a
+dynamic value, or a `const`'s number. Any other module binding is refused
+where the eval code reads it: an import, a module's function, a `const` of
+another literal, or a binding a type annotation fixes. A program with more
+than 32767 globals cannot name the rest this way, and refuses them the same
+way.
+
 A local that a nested function also uses is *captured*. A captured local
 lives in a *cell*, a small heap object that the outer function and every
 closure share, so that a write in one is seen in the other. A local that
