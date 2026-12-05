@@ -1329,10 +1329,25 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
     /* using and await using: the tree may give await using no kind field, so the keyword is
      * looked for among the head's children. Their disposal per turn is not built. */
     tinyparse_tree_cursor_storage child = *head;
+    bool using = false, waits = false;
     if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child))
-        do if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) == TA_GRAMMAR_kw_using)
-            return ta_tree_unsupported(lowering, head, "using and await using in a for-of head");
-        while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+        do {
+            ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child);
+            using = using || symbol == TA_GRAMMAR_kw_using;
+            waits = waits || (symbol == TA_GRAMMAR_kw_await && !using);
+        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+    /* for (using x of e) with a block for its body: x a constant, the body's first resource
+     * (ta_tree_scope_enter). for (using x in e) is a syntax error (14.7.5.1). */
+    if (using && ta_tree_for_in(lowering, head)) return ta_tree_early_error(lowering, head, "using in a for-in head");
+    if (using) {
+        const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+        tinyparse_tree_cursor_storage body = loop->node, left = *head;
+        if (waits || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
+            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) != TA_GRAMMAR_statement_block)
+            return ta_tree_unsupported(lowering, head, "await using, or using with a body that is not a block, in a for-of head");
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
+        return ta_tree_bind(lowering, &(ta_tree_bind_request){.target = left, .value = value, .kind = TA_TREE_BIND_CONST});
+    }
     tinyparse_tree_cursor_storage kind = *head, left = *head, init = *head;
     /* An initializer is Annex B.3.5's, for a var of a for-in in sloppy code only (14.7.5.1). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_init, &init))
@@ -1502,12 +1517,53 @@ static uint32_t ta_tree_using_count(const ta_tree_lowering *lowering, const tiny
     return count;
 }
 
+/* Whether the block is the body of a for-of whose head declares with using (not await using): the
+ * head's value is then the block's first resource, disposed of at the end of each turn. */
+static bool ta_tree_using_head(const ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    if (lowering->frame_count < 2) return false;
+    const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+    tinyparse_tree_cursor_storage head, body = loop->node, kind;
+    if (loop->symbol != TA_GRAMMAR_for_statement || loop->state[2] == 0 ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
+        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body) != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) ||
+        !ta_tree_for_head_of(lowering, &loop->node, &head)) return false;
+    kind = head;
+    return ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind) == TA_GRAMMAR_kw_using;
+}
+
+/* The next resource of the block at frame: value (a tagged local) kept, and its dispose method
+ * read when it is neither null nor undefined (a TypeError unless it is an object whose
+ * Symbol.dispose is callable). One statement, or 0. */
+static uint32_t ta_tree_using_add(ta_tree_lowering *lowering, ta_tree_frame *frame, uint32_t value, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t kept = frame->state[0] + 1 + 2 * frame->state[1]++, method = kept + 1, scratch = frame->state[0];
+    uint32_t read = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = kept, .kind = TA_SYMBOL,
+        .key = TA_WELL_KNOWN_DISPOSE, .site = site});
+    uint32_t checks[] = {
+        ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT,
+            (ta_ir_children){(uint32_t[]){ta_tree_get(ir, kept, TA_DYNAMIC)}, 1})}),
+        ta_tree_set(ir, scratch, read),
+        ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_DISPATCH_SLOT, .type = TA_BOOLEAN, .site = site,
+            .arguments = {(uint32_t[]){ta_tree_get(ir, scratch, TA_DYNAMIC)}, 1}})}),
+        ta_tree_set(ir, method, ta_tree_get(ir, scratch, TA_DYNAMIC))};
+    uint32_t present = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+        .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = kept, .site = site})});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+        ta_tree_set(ir, kept, value), ta_tree_when(ir, present, (ta_ir_children){checks, 4})}, 2}});
+}
+
 /* A block: a cleanup and its resources' locals when it has using declarations, the methods
- * undefined at its start (a turn of a loop enters it again). One more local: a disposal's error. */
+ * undefined at its start (a turn of a loop enters it again). One more local: a disposal's error.
+ * A for-of's body whose head declares with using adds the head's value first. */
 static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     if (!ta_tree_block_enter(lowering, frame)) return false;
-    uint32_t count = ta_tree_using_count(lowering, &frame->node);
+    bool head = ta_tree_using_head(lowering, frame);
+    uint32_t count = ta_tree_using_count(lowering, &frame->node) + (head ? 1u : 0u);
     if (count == 0) return true;
     ta_ir *ir = &lowering->ir;
     uint32_t entry = ta_tree_open_cleanup(lowering);
@@ -1521,12 +1577,13 @@ static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     frame->state[2] = entry;
     for (uint32_t i = 0; i < count; ++i)
         if (!ta_tree_push(lowering, ta_tree_set(ir, base + 2 * i + 2, ta_tree_undefined(ir)))) return false;
-    return true;
+    if (!head) return true;
+    const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+    uint32_t value = ir->nodes[loop->state[2]].index + TA_TREE_OF_VALUE;
+    return ta_tree_push(lowering, ta_tree_using_add(lowering, frame, ta_tree_get(ir, value, TA_DYNAMIC), ta_tree_site(lowering, &loop->node)));
 }
 
-/* using x = v: v's dispose method, read when v is neither null nor undefined (a TypeError unless v
- * is an object whose Symbol.dispose is callable), kept with v as the next resource; then x, a
- * constant, bound to v. */
+/* using x = v: v the block's next resource, then x, a constant, bound to v. */
 static bool ta_tree_using_declarator(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
@@ -1536,28 +1593,14 @@ static bool ta_tree_using_declarator(ta_tree_lowering *lowering, ta_tree_frame *
         return ta_tree_unsupported(lowering, &frame->node, "a using declaration outside a block");
     if (values.count != 1) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t value = owner->state[0] + 1 + 2 * owner->state[1]++, method = value + 1, error = owner->state[0];
-    uint32_t read = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_SYMBOL,
-        .key = TA_WELL_KNOWN_DISPOSE, .site = site});
-    uint32_t checks[] = {
-        ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT,
-            (ta_ir_children){(uint32_t[]){ta_tree_get(ir, value, TA_DYNAMIC)}, 1})}),
-        ta_tree_set(ir, error, read),
-        ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_DISPATCH_SLOT, .type = TA_BOOLEAN, .site = site,
-            .arguments = {(uint32_t[]){ta_tree_get(ir, error, TA_DYNAMIC)}, 1}})}),
-        ta_tree_set(ir, method, ta_tree_get(ir, error, TA_DYNAMIC))};
-    uint32_t present = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
-        .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = value, .site = site})});
-    uint32_t statements[] = {ta_tree_set(ir, value, ta_ir_box(ir, values.nodes[0], site)),
-        ta_tree_when(ir, present, (ta_ir_children){checks, 4})};
+    uint32_t kept = owner->state[0] + 1 + 2 * owner->state[1];
+    uint32_t added = ta_tree_using_add(lowering, owner, ta_ir_box(ir, values.nodes[0], site), site);
     tinyparse_tree_cursor_storage name = frame->node;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name) ||
-        !ta_tree_bind(lowering, &(ta_tree_bind_request){.target = name, .value = ta_tree_get(ir, value, TA_DYNAMIC),
+    if (added == 0 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name) ||
+        !ta_tree_bind(lowering, &(ta_tree_bind_request){.target = name, .value = ta_tree_get(ir, kept, TA_DYNAMIC),
             .kind = TA_TREE_BIND_CONST})) return false;
     uint32_t bound = lowering->values[--lowering->value_count];
-    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-        statements[0], statements[1], bound}, 3}}));
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){added, bound}, 2}}));
 }
 
 /* new SuppressedError(error, suppressed), through the constructor the realm starts with. */
