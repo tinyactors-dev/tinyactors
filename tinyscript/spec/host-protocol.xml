@@ -1,0 +1,697 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Normative host protocol specification for tinyscript (version 1, CBOR).
+
+  Defines the wire framing, CBOR data profile, built-in and custom methods,
+  session globals exchange, caller-owned buffer contracts, invocation state
+  machine and executable conformance vectors for both engine and host
+  implementations.
+
+  Validated against spec/host-protocol.xsd; consumed by:
+    - tinyscript/protocol/harness.mjs (conformance runner for both sides)
+    - website/sites/tinyscript/render/site.xsl (generates /docs/protocol/)
+-->
+<host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="1" encoding="CBOR">
+  <overview>
+    <summary>tinyscript has no ambient clock, randomness, console, filesystem or network. Every interaction with the outside world crosses a single definite-length CBOR request-and-reply boundary owned by the host, using buffers the caller supplies and owns.</summary>
+    <p>An independent party can implement either side from this specification alone: a host in any language driving libtinyscript (or its WebAssembly, Node-API, Swift or Kotlin builds), or an independent engine speaking the same request, reply and buffer contract.</p>
+    <p>The engine never invokes host callbacks mid-execution. Instead, a run stops at an explicit EFFECT status, exposes a borrowed byte view of the encoded CBOR request, and resumes only after the host delivers a validated CBOR reply with the matching request identifier.</p>
+  </overview>
+
+  <wire>
+    <summary>Every protocol message is one definite-length CBOR item (RFC 8949) using minimal integer and length encodings, with no trailing bytes. Structured host requests, slot transfers and globals snapshots share one JavaScript-to-CBOR data model.</summary>
+    <rule id="definite-length" name="Definite lengths only">Every array, map, text string and byte string must carry a definite length. Indefinite-length items (additional info 31) and break stop codes (0xff) are invalid.</rule>
+    <rule id="minimal-heads" name="Minimal CBOR heads">Every major-type argument (integers, lengths, tags) must use the shortest width that represents it: 0..23 inline, 24..255 in 1 byte, 256..65535 in 2 bytes, 65536..4294967295 in 4 bytes, and larger in 8 bytes. Non-minimal encodings such as 0x18 0x05 are rejected.</rule>
+    <rule id="single-item" name="Exact framing with no trailing bytes">Each buffer contains exactly one top-level CBOR item. Any unread trailing byte after the root item makes the frame invalid.</rule>
+    <rule id="negative-zero" name="Negative zero preserved">IEEE 754 negative zero (-0) never collapses to integer 0; it is encoded as CBOR binary64 (0xfb 80 00 00 00 00 00 00 00). NaN is canonicalized to quiet NaN (0xfb 7f f8 00 00 00 00 00 00) on encode.</rule>
+    <rule id="canonical-bignum" name="Canonical BigInt magnitudes">BigInt values always encode with CBOR tag 2 (non-negative) or tag 3 (negative, representing -1 - magnitude) wrapping a minimal unsigned big-endian byte string with no leading 0x00 byte (empty byte string for 0n and -1n).</rule>
+    <rule id="unique-text-keys" name="Unique UTF-8 text map keys">CBOR maps represent plain JavaScript objects. Every key must be a valid UTF-8 text string, and duplicate keys within the same map are invalid.</rule>
+
+    <types>
+      <type id="safe-integer" scope="both">
+        <name>Safe integer Number</name>
+        <cbor>Major 0 (unsigned) or Major 1 (negative)</cbor>
+        <encode>Structured encoding writes integral Numbers in [-9007199254740991, 9007199254740991] (excluding -0) as minimal major 0 or major 1 integers. Scalar built-in adapters may also write integral Numbers as binary64.</encode>
+        <decode>Major 0 values up to 2^53 - 1 and major 1 values down to -(2^53 - 1) decode to Number. In structured trees, integers outside the safe range (up to 64 bits) decode to BigInt; scalar service replies reject integers outside the safe range.</decode>
+      </type>
+      <type id="float" scope="both">
+        <name>Floating-point Number</name>
+        <cbor>0xfb (binary64); 0xf9 (binary16) and 0xfa (binary32) accepted on structured decode</cbor>
+        <encode>Non-integers, -0, values outside the safe integer range, ±Infinity and canonical quiet NaN encode as 0xfb followed by 8 big-endian IEEE 754 bytes.</encode>
+        <decode>Structured replies and slots accept binary16 (0xf9), binary32 (0xfa) and binary64 (0xfb) and promote them to binary64 Number. Scalar built-in replies (clock.now, random.next) accept only major 0/1 safe integers and binary64 (0xfb).</decode>
+      </type>
+      <type id="bigint" scope="both">
+        <name>BigInt</name>
+        <cbor>Tag 2 (positive) or Tag 3 (negative) + Major 2 bytes</cbor>
+        <encode>Always encoded with tag 2 (non-negative) or tag 3 (-1 - magnitude) even when the magnitude fits in a CBOR integer. Byte string is minimal unsigned big-endian with no leading 0x00 byte.</encode>
+        <decode>Validates tag 2 or 3 wrapping a major 2 byte string with no leading 0x00 byte. Empty bytes decode to 0n (tag 2) or -1n (tag 3).</decode>
+      </type>
+      <type id="string" scope="both">
+        <name>String</name>
+        <cbor>Major 3 (UTF-8 text string)</cbor>
+        <encode>JavaScript UTF-16 code units are encoded to UTF-8; unpaired surrogates are replaced with U+FFFD.</encode>
+        <decode>Must be valid UTF-8; malformed UTF-8 sequences are rejected as INVALID.</decode>
+      </type>
+      <type id="boolean" scope="structured">
+        <name>Boolean</name>
+        <cbor>0xf4 (false), 0xf5 (true)</cbor>
+        <encode>false encodes as 0xf4; true encodes as 0xf5.</encode>
+        <decode>0xf4 decodes to false; 0xf5 decodes to true.</decode>
+      </type>
+      <type id="null" scope="both">
+        <name>Null</name>
+        <cbor>0xf6</cbor>
+        <encode>null encodes as single byte 0xf6.</encode>
+        <decode>0xf6 decodes to null.</decode>
+      </type>
+      <type id="undefined" scope="structured">
+        <name>Undefined</name>
+        <cbor>0xf7</cbor>
+        <encode>undefined (including sparse Array holes) encodes as single byte 0xf7.</encode>
+        <decode>0xf7 decodes to undefined.</decode>
+      </type>
+      <type id="array" scope="structured">
+        <name>Array</name>
+        <cbor>Major 4 (definite array)</cbor>
+        <encode>Encodes elements 0 .. length - 1 in index order; holes encode as undefined (0xf7).</encode>
+        <decode>Creates an Array with elements in order. Declared element counts larger than remaining input bytes are rejected immediately.</decode>
+      </type>
+      <type id="object" scope="structured">
+        <name>Plain object (record)</name>
+        <cbor>Major 5 (definite map, text keys)</cbor>
+        <encode>Encodes own enumerable non-hidden string and numeric keys as UTF-8 text keys. Rejects cycles, symbols, private fields, functions and Promises.</encode>
+        <decode>Creates a plain Object with own data properties. Rejects non-text keys and duplicate keys in the same map.</decode>
+      </type>
+      <type id="bytes" scope="scalar">
+        <name>Byte string</name>
+        <cbor>Major 2 (definite byte string)</cbor>
+        <encode>Used only by built-in console.write for UTF-8 text and joined CLI arguments. Not emitted in structured CBOR data trees.</encode>
+        <decode>Accepted by hosts handling console.write. Rejected with UNSUPPORTED in structured CBOR trees (tinyscript:host replies, slots, globals).</decode>
+      </type>
+    </types>
+
+    <rejected>
+      <item case="Indefinite-length item or non-minimal CBOR head" status="INVALID">Rejected before allocation by ta_cbor_read_head.</item>
+      <item case="Trailing bytes after root CBOR item" status="INVALID">Rejected; frames must consume the entire input slice.</item>
+      <item case="Duplicate key or non-text key in CBOR map" status="INVALID">Rejected during import; heap allocations unwind atomically.</item>
+      <item case="Leading 0x00 byte in tag 2/3 bignum magnitude or unsupported CBOR tag" status="INVALID">Rejected as non-canonical or invalid tag.</item>
+      <item case="Malformed UTF-8 in text string" status="INVALID">Rejected by ta_tinyscript_decode_utf8.</item>
+      <item case="Cyclic object, function, Symbol, Promise or private field on export" status="UNSUPPORTED (guest TypeError on request)">Refused before emitting a request frame; slots and globals return UNSUPPORTED.</item>
+      <item case="Byte string (major 2) inside structured CBOR reply or slot" status="UNSUPPORTED">Only scalar console.write requests carry raw major 2 bytes.</item>
+    </rejected>
+  </wire>
+
+  <frames>
+    <summary>Every protocol exchange consists of a 4-element request frame from the engine and a 3-element reply frame (normal value or thrown error) from the host.</summary>
+
+    <frame id="request" direction="engine-to-host" tag="1" arity="4">
+      <name>Request frame</name>
+      <syntax>[1, requestId, method, arguments]</syntax>
+      <description>Emitted by the engine when a call stops with TA_TINYSCRIPT_EFFECT. The host inspects outcome.message (a borrowed byte view) and sends a matching reply with the same requestId.</description>
+      <field index="0" name="version" type="unsigned 1">Protocol version. Must equal 1.</field>
+      <field index="1" name="requestId" type="unsigned &gt;= 1">Positive 64-bit unsigned integer starting at 1 and incrementing monotonically per invocation.</field>
+      <field index="2" name="method" type="UTF-8 text">Non-empty operation name (built-in method name or embedder-defined service method).</field>
+      <field index="3" name="arguments" type="array">Definite CBOR array of positional arguments.</field>
+    </frame>
+
+    <frame id="reply" direction="host-to-engine" tag="1" arity="3">
+      <name>Value reply frame</name>
+      <syntax>[1, requestId, result]</syntax>
+      <description>Delivered by the host via ta_tinyscript_reply to resume a parked EFFECT with a return value. Invalid, stale or malformed replies return INVALID and leave the request pending.</description>
+      <field index="0" name="version" type="unsigned 1">Protocol version for a normal return value. Must equal 1.</field>
+      <field index="1" name="requestId" type="unsigned &gt;= 1">Must exactly match the pending request's requestId.</field>
+      <field index="2" name="result" type="CBOR value">Return value matching the method's contract (any structured CBOR value for tinyscript:host; method-specific scalar for built-in methods).</field>
+    </frame>
+
+    <frame id="thrown-reply" direction="host-to-engine" tag="2" arity="3">
+      <name>Thrown reply frame</name>
+      <syntax>[2, requestId, error]</syntax>
+      <description>Valid only in response to tinyscript:host request(method, args). Causes the parked request() call to throw the decoded error inside guest code, where try/catch may handle it. Refused with INVALID on built-in scalar methods.</description>
+      <field index="0" name="kind" type="unsigned 2">Thrown reply discriminator. Must equal 2.</field>
+      <field index="1" name="requestId" type="unsigned &gt;= 1">Must exactly match the pending request's requestId.</field>
+      <field index="2" name="error" type="CBOR value">Error map or arbitrary CBOR value to throw in the guest.</field>
+    </frame>
+
+    <error-mapping>
+      <summary>When a thrown reply carries a CBOR map, the engine turns that map into an Error object (passing Error.isError) before throwing it. Any non-map value (string, number, array, null) is thrown verbatim.</summary>
+      <class>Error</class>
+      <class>EvalError</class>
+      <class>RangeError</class>
+      <class>ReferenceError</class>
+      <class>SyntaxError</class>
+      <class>TypeError</class>
+      <class>URIError</class>
+      <class>SuppressedError</class>
+      <class>AggregateError</class>
+      <rule>If the map has an own string key "name" matching one of the 9 built-in Error classes above, the prototype is set to that class's prototype and the own "name" property is removed so it inherits the class name.</rule>
+      <rule>If "name" is missing, not a string, or does not match a built-in Error class, the prototype is Error.prototype and any custom own "name" property is preserved.</rule>
+      <rule>If the map has an own "message" property whose value is a string, it is converted into a non-enumerable own data property, matching new Error(message). Non-string "message" properties are removed.</rule>
+      <rule>All other own fields on the map (such as "code" or "status") remain own enumerable properties on the thrown Error object.</rule>
+    </error-mapping>
+  </frames>
+
+  <methods>
+    <summary>Three built-in service methods cover ambient JavaScript capabilities (output, clock and randomness). All other host interactions pass through embedder-defined methods imported from tinyscript:host.</summary>
+
+    <method name="console.write" kind="built-in" thrown-reply="false">
+      <arguments>[number | bigint | bytes]</arguments>
+      <result>null</result>
+      <constraints>Reply must be [1, requestId, null]. Any other result kind or a thrown reply [2, ...] is rejected with INVALID and leaves the request pending.</constraints>
+      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <description>Emitted by console.log and console formatting helpers. Numeric values encode as binary64, BigInts as tag 2/3 bignums, and strings or joined arguments as UTF-8 major 2 byte strings.</description>
+    </method>
+
+    <method name="clock.now" kind="built-in" thrown-reply="false">
+      <arguments>[]</arguments>
+      <result>integer number (ms since Unix epoch)</result>
+      <constraints>Reply must be [1, requestId, number] where number is an exact integer in the ECMAScript Date range [-8640000000000000, 8640000000000000], encoded as a safe CBOR integer or binary64. Fractional, out-of-range, NaN, non-numeric or thrown replies are rejected with INVALID.</constraints>
+      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <description>Emitted by Date.now(), new Date() and Date() with no arguments. Host-supplied time zone transition rules (ta_tinyscript_time_zone) convert the returned UTC instant to local time without extra effects.</description>
+    </method>
+
+    <method name="random.next" kind="built-in" thrown-reply="false">
+      <arguments>[]</arguments>
+      <result>number in [0, 1)</result>
+      <constraints>Reply must be [1, requestId, number] where 0 &lt;= number &lt; 1, encoded as safe CBOR integer 0 or binary64. Negative zero is normalized to +0. Values &lt; 0, &gt;= 1, NaN, non-numeric or thrown replies are rejected with INVALID.</constraints>
+      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <description>Emitted by Math.random(). Allows deterministic replay by feeding a seeded PRNG from the host.</description>
+    </method>
+
+    <method name="tinyscript:host request(method, args)" kind="custom" thrown-reply="true">
+      <arguments>Array of structured CBOR values</arguments>
+      <result>any structured CBOR value, or thrown reply [2, requestId, error]</result>
+      <constraints>method must be a non-empty string and args must be a JavaScript Array containing only CBOR-encodable values; invalid guest calls throw a guest TypeError before emitting any frame. The host authorizes methods by name and returns [1, requestId, value] or [2, requestId, error].</constraints>
+      <buffers>Requires ta_tinyscript_set_host_buffers(realm, packet, scratch). Request is written into packet using scratch for iterative tree walking; without host buffers or if packet/scratch is too small, the run ends with TA_TINYSCRIPT_LIMIT.</buffers>
+      <description>General-purpose embedder capability channel imported as import { request } from "tinyscript:host". One generic image import serves every custom method name.</description>
+    </method>
+  </methods>
+
+  <globals-exchange>
+    <summary>Between calls, a host exchanges individual values through realm slots (ta_tinyscript_write_cbor_slot and ta_tinyscript_read_cbor_slot). It can also hibernate and restore all global and script lexical state as one CBOR map via ta_tinyscript_read_globals and ta_tinyscript_write_globals.</summary>
+    <entry key="g" shape="{name: value}">Global object own data properties created by the session that are enumerable, writable and configurable (or declared by script var), excluding built-ins unchanged from the image, host-owned globals and script-declared functions.</entry>
+    <entry key="l" shape="{name: [kind] | [kind, value]}">Script environment lexical bindings where kind is "let" or "const"; value is omitted while the binding is in the temporal dead zone (uninitialized).</entry>
+    <entry key="a" shape="{name: [attributes, value]}" optional="true">Any other own data property on the global object that differs from the image's global (overwritten built-ins or non-default attributes), where attributes is the bitmask 1 enumerable | 2 writable | 4 configurable. Omitted when empty.</entry>
+    <entry key="d" shape="[name, ...]" optional="true">Names of image global properties deleted by the session. Omitted when empty.</entry>
+    <rule>All values use the same structured CBOR value model as slots and tinyscript:host requests.</rule>
+    <rule>Any binding holding an unserializable value (function other than a script-declared function, Promise, accessor, Symbol, cycle) returns TA_TINYSCRIPT_UNSUPPORTED and writes the offending binding's UTF-8 name into request.refused if provided.</rule>
+    <rule>On wake, the host runs each script's declare entry point to recreate declared functions and uninitialized lexical slots, then calls ta_tinyscript_write_globals with the saved CBOR map.</rule>
+  </globals-exchange>
+
+  <buffers>
+    <summary>tinyscript performs zero implicit heap allocations. Every subsystem — compilation, image preparation, execution stacks, session heaps, CBOR host packets and per-call scratch — runs inside caller-supplied buffers with explicit ownership, disjointness and sizing rules.</summary>
+
+    <buffer id="compiler-workspace" sharing="per-compiler">
+      <name>Compiler workspace</name>
+      <api>ta_tinyscript_compiler_init(workspace, &amp;compiler)</api>
+      <owner>Caller owns backing memory; retained by compiler until discarded.</owner>
+      <lifetime>Must remain live and exclusive for every ta_tinyscript_check_syntax and ta_tinyscript_compile_with call on that compiler. Serialize calls on one compiler handle.</lifetime>
+      <disjoint-from>Separate from per-compile scratch and output image buffers.</disjoint-from>
+      <sizing>Holds grammar tables and parser engine state (~1–2 MiB reusable across compilations).</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT; retry with a larger buffer.</on-limit>
+    </buffer>
+
+    <buffer id="compile-scratch" sharing="per-compile">
+      <name>Compile scratch and output image</name>
+      <api>ta_tinyscript_compile_request.workspace and result.image</api>
+      <owner>Caller owns both buffers.</owner>
+      <lifetime>workspace is transient scratch discarded on return. result.image holds the emitted WebAssembly bytes and is independent after compile returns.</lifetime>
+      <disjoint-from>workspace, image and compiler workspace must be disjoint.</disjoint-from>
+      <sizing>Syntax trees require roughly 94 bytes per source byte during compilation (CLI defaults to 16 MiB workspace; large files need proportionally more).</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT with a diagnostic; retry with a larger buffer.</on-limit>
+    </buffer>
+
+    <buffer id="prepare-workspace" sharing="shared-across-realms">
+      <name>Prepared module workspace</name>
+      <api>ta_tinyscript_prepare_request.workspace (and borrowed request.image)</api>
+      <owner>Caller owns both image and workspace; retained by ta_tinyscript_module.</owner>
+      <lifetime>Both image bytes and workspace must outlive every realm opened on the prepared module. Read-only after prepare returns.</lifetime>
+      <disjoint-from>Disjoint from executor and realm workspaces.</disjoint-from>
+      <sizing>Holds decoded instructions, register blocks and the shared read-only intrinsic heap (~37 KiB kept, ~80 KiB peak during intrinsic build, plus decoded code).</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT with a diagnostic; retry with a larger workspace.</on-limit>
+    </buffer>
+
+    <buffer id="executor-workspace" sharing="per-host-thread">
+      <name>Executor workspace (and optional allocator)</name>
+      <api>ta_tinyscript_executor_request.workspace, allocator, compile_cache_bytes</api>
+      <owner>Caller owns workspace; retained by ta_tinyscript_executor until ta_tinyscript_close_executor.</owner>
+      <lifetime>One per host thread, shared by every realm that thread runs. Must outlive every realm opened on it; close_executor returns INVALID while any realm remains open.</lifetime>
+      <disjoint-from>Disjoint from prepared modules, realm workspaces and host packet/scratch buffers.</disjoint-from>
+      <sizing>Holds 128 call frames (256 locals each), the value stack and run-loop caches (~333 KiB today; CLI and SCXML adapters pass 384 KiB). Optional ta_tinyscript_allocator (8-byte max alignment) backs growing realm heaps and the LRU runtime compile cache.</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT on open if workspace is too small; compile_cache_bytes = 0 or no allocator disables runtime compilation (UNSUPPORTED).</on-limit>
+    </buffer>
+
+    <buffer id="realm-workspace" sharing="per-realm">
+      <name>Realm (session) workspace</name>
+      <api>ta_tinyscript_realm_request.workspace</api>
+      <owner>Fixed mode: exclusive caller buffer. Growing mode (data == NULL): executor's allocator.</owner>
+      <lifetime>Exclusive to one realm from ta_tinyscript_open_realm until ta_tinyscript_close_realm. Fixed buffers are reclaimed by caller after close; growing realms release all blocks to allocator on close.</lifetime>
+      <disjoint-from>Disjoint from executor, prepared module, other realms, host packet/scratch and per-call scratch buffers.</disjoint-from>
+      <sizing>Fixed mode lays out session record, slots and mutable globals at the start, managed heap arena growing upward and object handle table growing downward from the aligned end (capped at TA_HEAP_CEILING = 4 GiB - 4 KiB). Growing mode starts at TA_HEAP_INITIAL (1,024 B) plus session record, grows and packs at safe points up to workspace.capacity (811 to 1,740 B resident at 10,000 sessions).</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT when the heap or ceiling is exhausted; collection via ta_tinyscript_collect may free room.</on-limit>
+    </buffer>
+
+    <buffer id="host-packet" sharing="per-realm">
+      <name>Host effect packet buffer</name>
+      <api>ta_tinyscript_set_host_buffers(realm, packet, scratch)</api>
+      <owner>Caller owns memory exclusively until replacement or realm close.</owner>
+      <lifetime>Holds outgoing CBOR frames for tinyscript:host request(). While status is TA_TINYSCRIPT_EFFECT, outcome.message borrows bytes inside this buffer until ta_tinyscript_reply or the next call into the executor (including collect). Cannot be replaced while EFFECT is pending.</lifetime>
+      <disjoint-from>Must be non-empty and disjoint from host scratch, the realm workspace and reply message buffers passed to ta_tinyscript_reply.</disjoint-from>
+      <sizing>Must fit the largest outgoing structured request frame (CBOR header + method name + argument array).</sizing>
+      <on-limit>If unset or too small when request() executes, the run stops with TA_TINYSCRIPT_LIMIT.</on-limit>
+    </buffer>
+
+    <buffer id="host-scratch" sharing="per-realm">
+      <name>Host effect scratch buffer</name>
+      <api>ta_tinyscript_set_host_buffers(realm, packet, scratch)</api>
+      <owner>Caller owns memory exclusively until replacement or realm close.</owner>
+      <lifetime>Used iteratively during request() CBOR export (cycle bitset + tree-walk frames) and ta_tinyscript_reply CBOR import. Cannot be replaced while EFFECT is pending.</lifetime>
+      <disjoint-from>Must be non-empty and disjoint from host packet, the realm workspace and reply message buffers.</disjoint-from>
+      <sizing>Proportional to nesting depth and active handle count (a few kilobytes covers deep JSON/CBOR trees; 4–64 KiB is typical).</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT on export or reply without corrupting the realm; a failed reply leaves the request pending.</on-limit>
+    </buffer>
+
+    <buffer id="call-scratch" sharing="per-call">
+      <name>Per-call transient scratch and output buffers</name>
+      <api>write_cbor_slot, read_cbor_slot, read_globals, write_globals, collect, read_result, read_exception</api>
+      <owner>Caller owns memory for the duration of the single call.</owner>
+      <lifetime>Borrowed only during the C call; immediately reusable on return.</lifetime>
+      <disjoint-from>Disjoint from the realm workspace and from each other (input message, scratch and output must not overlap).</disjoint-from>
+      <sizing>Depends on tree depth or live heap size (collect requires scratch to copy live heap). read_result and read_exception write required byte length into storage.length on LIMIT.</sizing>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT leaving the realm and prior results intact; caller retries with a larger buffer without rerunning guest code.</on-limit>
+    </buffer>
+
+    <invariant id="disjoint-checks" name="Disjointness enforced at boundaries">ta_tinyscript_set_host_buffers and ta_tinyscript_collect check address ranges and return TA_TINYSCRIPT_INVALID on null, zero-capacity or overlapping buffers.</invariant>
+    <invariant id="message-borrow" name="Borrowed outcome.message lifetime">outcome.message (whether a CBOR effect frame or an UNSUPPORTED reason string) is borrowed only until ta_tinyscript_reply or the next call into the session's executor, ta_tinyscript_collect included. Copy it before switching sessions on the same executor.</invariant>
+    <invariant id="atomic-import" name="Atomic CBOR import rollback">Failed ta_tinyscript_write_cbor_slot or ta_tinyscript_reply calls unwind every newly allocated object and handle free-list link, preserving both the existing slot value and the pending request.</invariant>
+    <invariant id="no-ambient-alloc" name="Zero hidden allocations">Every byte the library holds comes from a caller buffer or the optional ta_tinyscript_allocator passed to ta_tinyscript_open_executor.</invariant>
+  </buffers>
+
+  <states>
+    <summary>The host drives execution in a poll-free loop by calling ta_tinyscript_run with an exact instruction fuel budget and reacting to the returned status.</summary>
+
+    <status name="OK" c-name="TA_TINYSCRIPT_OK" kind="running">
+      <meaning>Operation succeeded; realm is ready between calls or ready to run.</meaning>
+      <host-action>Invoke an export with ta_tinyscript_call, exchange slots/globals, or start running.</host-action>
+    </status>
+    <status name="YIELD" c-name="TA_TINYSCRIPT_YIELD" kind="parked">
+      <meaning>Exact fuel budget expired mid-call; execution state is preserved.</meaning>
+      <host-action>Call ta_tinyscript_run again to continue, or start a new between-calls operation to abandon and unwind the stopped call without running guest code.</host-action>
+    </status>
+    <status name="EFFECT" c-name="TA_TINYSCRIPT_EFFECT" kind="parked">
+      <meaning>Call parked on an outgoing CBOR request in outcome.message with identifier outcome.request.</meaning>
+      <host-action>Read outcome.message, authorize and execute the operation, and deliver the matching CBOR reply via ta_tinyscript_reply, then call ta_tinyscript_run.</host-action>
+    </status>
+    <status name="SUSPENDED" c-name="TA_TINYSCRIPT_SUSPENDED" kind="parked">
+      <meaning>Host-driven numeric generator yielded a value (outcome.number, outcome.request).</meaning>
+      <host-action>Call ta_tinyscript_resume with NEXT, RETURN or THROW and matching request identifier, then call ta_tinyscript_run.</host-action>
+    </status>
+    <status name="DONE" c-name="TA_TINYSCRIPT_DONE" kind="terminal">
+      <meaning>Call returned normally (or run_jobs found no queued promise jobs).</meaning>
+      <host-action>Read scalar outcome.number or call ta_tinyscript_read_result / ta_tinyscript_save_result, drain jobs with ta_tinyscript_run_jobs if needed, and call ta_tinyscript_end_job.</host-action>
+    </status>
+    <status name="THROWN" c-name="TA_TINYSCRIPT_THROWN" kind="terminal">
+      <meaning>Uncaught JavaScript exception unwound the call.</meaning>
+      <host-action>Inspect via ta_tinyscript_read_exception or ta_tinyscript_read_result, then call ta_tinyscript_end_job.</host-action>
+    </status>
+    <status name="TRAP" c-name="TA_TINYSCRIPT_TRAP" kind="error">
+      <meaning>Unrecoverable VM trap or failed module initialization.</meaning>
+      <host-action>Do not continue the failed invocation; discard or recreate the realm.</host-action>
+    </status>
+    <status name="LIMIT" c-name="TA_TINYSCRIPT_LIMIT" kind="error">
+      <meaning>A caller-supplied buffer, heap ceiling, stack depth or fuel/workspace limit was reached.</meaning>
+      <host-action>Retry with a larger buffer where supported (prepare, read_result, read_exception, read_cbor_slot, read_globals, collect) or handle the bounded failure.</host-action>
+    </status>
+    <status name="INVALID" c-name="TA_TINYSCRIPT_INVALID" kind="error">
+      <meaning>Invalid arguments, wrong state, overlapping buffers or malformed/stale CBOR frame.</meaning>
+      <host-action>Fix the request or discard the bad reply; when returned by ta_tinyscript_reply, the EFFECT remains pending and unchanged.</host-action>
+    </status>
+    <status name="UNSUPPORTED" c-name="TA_TINYSCRIPT_UNSUPPORTED" kind="error">
+      <meaning>Feature or value outside the supported profile (for runtime planned globals, outcome.message carries the UTF-8 feature name).</meaning>
+      <host-action>Inspect outcome.message or refused buffer and report the unsupported feature.</host-action>
+    </status>
+
+    <transitions>
+      <transition from="OK" call="ta_tinyscript_call + ta_tinyscript_run" to="DONE">Call completes within fuel budget with no pending effects.</transition>
+      <transition from="OK" call="ta_tinyscript_run" to="YIELD">Fuel reaches zero before the call finishes.</transition>
+      <transition from="OK" call="ta_tinyscript_run" to="EFFECT">Guest invokes console.write, clock.now, random.next or tinyscript:host request().</transition>
+      <transition from="YIELD" call="ta_tinyscript_run" to="DONE">Resumes from the exact paused instruction and finishes.</transition>
+      <transition from="YIELD" call="ta_tinyscript_call (or slot/globals write)" to="OK">Abandons the fuel-paused call (unwinding frames without running finally/return) and starts the new operation.</transition>
+      <transition from="EFFECT" call="ta_tinyscript_reply (malformed or stale)" to="EFFECT">Returns INVALID; the pending request is not consumed and remains replayable.</transition>
+      <transition from="EFFECT" call="ta_tinyscript_reply (valid value or thrown)" to="YIELD">Consumes the request and moves the invocation back to runnable state; the next ta_tinyscript_run resumes execution (or delivers an uncaught thrown reply as THROWN).</transition>
+      <transition from="EFFECT" call="ta_tinyscript_run (before reply)" to="EFFECT">Returns EFFECT with 0 instructions consumed and re-exposes the pending request.</transition>
+      <transition from="EFFECT" call="ta_tinyscript_collect" to="EFFECT">Collects the parked heap while preserving the pending request and effect buffers.</transition>
+      <transition from="SUSPENDED" call="ta_tinyscript_resume" to="YIELD">Accepts NEXT/RETURN/THROW for matching requestId so the next ta_tinyscript_run continues.</transition>
+      <transition from="DONE" call="ta_tinyscript_call" to="OK">Starts a subsequent export call in the same realm, preserving heap state and slots.</transition>
+    </transitions>
+  </states>
+
+  <vectors>
+    <summary>Normative byte-level conformance vectors for both protocol sides. Every hex string is exact definite-length minimal CBOR. Run with tinyscript/protocol/harness.mjs against any engine or host implementation.</summary>
+
+    <engine>
+      <vector id="engine-clock-now" category="builtin-clock">
+        <description>Date.now() emits clock.now with empty arguments; engine rejects fractional, out-of-range, stale, trailing-byte and thrown replies without consuming the request, then accepts a valid epoch integer.</description>
+        <script>export function main(): number { return Date.now(); }</script>
+        <step>
+          <expect-request hex="84010169636c6f636b2e6e6f7780" request-id="1"/>
+          <reject-reply hex="" reason="empty reply"/>
+          <reject-reply hex="830101fb3ff8000000000000" reason="fractional timestamp 1.5"/>
+          <reject-reply hex="830101fb433eb208c2dc0001" reason="exceeds Date range 8640000000000001"/>
+          <reject-reply hex="83011863f6" reason="stale requestId 99"/>
+          <reject-reply hex="83020164626f6f6d" reason="thrown reply forbidden on built-in clock.now"/>
+          <reject-reply hex="8301011b0000018bcfe5680000" reason="trailing byte after valid reply"/>
+          <send-reply hex="8301011b0000018bcfe56800"/>
+        </step>
+        <expect-outcome status="DONE" result="1700000000000"/>
+      </vector>
+
+      <vector id="engine-random-next" category="builtin-random">
+        <description>Math.random() emits random.next; engine rejects 1.0, negative values, NaN and non-numeric replies, accepts 0.5, and normalizes -0 to +0.</description>
+        <script>export function main(): string { const a = Math.random(); const b = Math.random(); return String(a) + "," + String(Object.is(b, 0)); }</script>
+        <step>
+          <expect-request hex="8401016b72616e646f6d2e6e65787480" request-id="1"/>
+          <reject-reply hex="830101fb3ff0000000000000" reason="1.0 is outside [0, 1)"/>
+          <reject-reply hex="830101fbbfe0000000000000" reason="-0.5 is negative"/>
+          <reject-reply hex="830101fb7ff8000000000000" reason="NaN is invalid"/>
+          <reject-reply hex="830101f6" reason="null is not a number"/>
+          <send-reply hex="830101fb3fe0000000000000"/>
+        </step>
+        <step>
+          <expect-request hex="8401026b72616e646f6d2e6e65787480" request-id="2"/>
+          <send-reply hex="830102fb8000000000000000"/>
+        </step>
+        <expect-outcome status="DONE" result="0.5,true"/>
+      </vector>
+
+      <vector id="engine-console-write" category="builtin-console">
+        <description>console.log emits console.write with binary64 numbers, UTF-8 byte strings and tagged BigInts; engine rejects non-null and thrown replies and accepts [1, id, null].</description>
+        <script>export function main(): number { console.log(42); console.log("hi"); console.log(1000n); return 3; }</script>
+        <step>
+          <expect-request hex="8401016d636f6e736f6c652e777269746581fb4045000000000000" request-id="1"/>
+          <reject-reply hex="830101182a" reason="non-null reply on console.write"/>
+          <reject-reply hex="83020164626f6f6d" reason="thrown reply forbidden on console.write"/>
+          <send-reply hex="830101f6"/>
+        </step>
+        <step>
+          <expect-request hex="8401026d636f6e736f6c652e777269746581426869" request-id="2"/>
+          <send-reply hex="830102f6"/>
+        </step>
+        <step>
+          <expect-request hex="8401036d636f6e736f6c652e777269746581c24203e8" request-id="3"/>
+          <send-reply hex="830103f6"/>
+        </step>
+        <expect-outcome status="DONE" result="3"/>
+      </vector>
+
+      <vector id="engine-host-scalars" category="structured-values">
+        <description>tinyscript:host request() round-trips safe positive/negative integers, -0, binary64 float, booleans, null, undefined and strings with exact minimal CBOR bytes.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  const r = request("echo", [[0, -7, -0, 3.5, true, false, null, undefined, "ok"]]);
+  return [r[0], r[1], Object.is(r[2], -0), r[3], r[4], r[5], r[6] === null, r[7] === undefined, r[8]].join("|");
+}</script>
+        <step>
+          <expect-request hex="840101646563686f81890026fb8000000000000000fb400c000000000000f5f4f6f7626f6b" request-id="1"/>
+          <send-reply hex="830101890026fb8000000000000000fb400c000000000000f5f4f6f7626f6b"/>
+        </step>
+        <expect-outcome status="DONE" result="0|-7|true|3.5|true|false|true|true|ok"/>
+      </vector>
+
+      <vector id="engine-host-bigints" category="structured-values">
+        <description>tinyscript:host request() encodes and decodes BigInts using CBOR tags 2 and 3 with minimal big-endian bytes, including 0n (tag 2 empty), -1n (tag 3 empty), 2^64 and -257n.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  const r = request("echo", [[0n, -1n, 18446744073709551616n, -257n]]);
+  return r.map((x: bigint) => x.toString()).join(",");
+}</script>
+        <step>
+          <expect-request hex="840101646563686f8184c240c340c249010000000000000000c3420100" request-id="1"/>
+          <reject-reply hex="830101c2420001" reason="non-minimal bignum leading 0x00 byte"/>
+          <send-reply hex="83010184c240c340c249010000000000000000c3420100"/>
+        </step>
+        <expect-outcome status="DONE" result="0,-1,18446744073709551616,-257"/>
+      </vector>
+
+      <vector id="engine-host-map-utf8" category="structured-values">
+        <description>tinyscript:host request() round-trips plain objects with UTF-8 multi-byte strings (emoji) and rejects malformed replies with duplicate keys, non-minimal heads, invalid UTF-8 or bad frame versions.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  const r = request("echo", [{ queue: "orders", after: 4120, emoji: "\u{1F680}" }]);
+  return r.queue + ":" + r.after + ":" + r.emoji;
+}</script>
+        <step>
+          <expect-request hex="840101646563686f81a3657175657565666f726465727365616674657219101865656d6f6a6964f09f9a80" request-id="1"/>
+          <reject-reply hex="830101a2616101616102" reason="duplicate map key"/>
+          <reject-reply hex="8301011805" reason="non-minimal integer encoding"/>
+          <reject-reply hex="83010162fffe" reason="invalid UTF-8 text"/>
+          <reject-reply hex="830301f6" reason="unknown frame version/kind 3"/>
+          <reject-reply hex="83011863f6" reason="mismatched requestId 99"/>
+          <send-reply hex="830101a3657175657565666f726465727365616674657219101865656d6f6a6964f09f9a80"/>
+        </step>
+        <expect-outcome status="DONE" result="orders:4120:🚀"/>
+      </vector>
+
+      <vector id="engine-host-decode-widths" category="structured-values">
+        <description>Structured replies decode CBOR float16 (0xf9), float32 (0xfa) and unsigned integers above 2^53 - 1 (as BigInt).</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  const r = request("decode", []);
+  return [r[0], r[1], typeof r[2], r[2].toString()].join("|");
+}</script>
+        <step>
+          <expect-request hex="840101666465636f646580" request-id="1"/>
+          <send-reply hex="83010183f93e00fa401000001b0020000000000001"/>
+        </step>
+        <expect-outcome status="DONE" result="1.5|2.25|bigint|9007199254740993"/>
+      </vector>
+
+      <vector id="engine-thrown-builtin-error" category="error-replies">
+        <description>A thrown reply [2, id, {"name": "TypeError", "message": "no such queue"}] throws a catchable TypeError instance with non-enumerable message.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  try {
+    request("fail", ["denied"]);
+    return "no-throw";
+  } catch (e: any) {
+    return [e instanceof TypeError, Error.isError(e), e.name, e.message, Object.keys(e).length].join("|");
+  }
+}</script>
+        <step>
+          <expect-request hex="840101646661696c816664656e696564" request-id="1"/>
+          <send-reply hex="830201a2646e616d6569547970654572726f72676d6573736167656d6e6f2073756368207175657565"/>
+        </step>
+        <expect-outcome status="DONE" result="true|true|TypeError|no such queue|0"/>
+      </vector>
+
+      <vector id="engine-thrown-custom-error" category="error-replies">
+        <description>A thrown reply with an unknown error name creates an Error instance keeping its custom name, non-enumerable message and extra own properties.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  try {
+    request("fail", ["denied"]);
+    return "no-throw";
+  } catch (e: any) {
+    return [e instanceof Error, Error.isError(e), e.name, e.message, e.code].join("|");
+  }
+}</script>
+        <step>
+          <expect-request hex="840101646661696c816664656e696564" request-id="1"/>
+          <send-reply hex="830201a3646e616d656a51756f74614572726f72676d6573736167656c72617465206c696d6974656464636f64651901ad"/>
+        </step>
+        <expect-outcome status="DONE" result="true|true|QuotaError|rate limited|429"/>
+      </vector>
+
+      <vector id="engine-thrown-raw-uncaught" category="error-replies">
+        <description>A thrown reply carrying a non-map value ("boom") throws that value verbatim; if uncaught, the invocation finishes with THROWN.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  request("fail", ["denied"]);
+  return "unreachable";
+}</script>
+        <step>
+          <expect-request hex="840101646661696c816664656e696564" request-id="1"/>
+          <send-reply hex="83020164626f6f6d"/>
+        </step>
+        <expect-outcome status="THROWN" result="boom"/>
+      </vector>
+
+      <vector id="engine-monotonic-ids" category="lifecycle">
+        <description>Sequential host requests in one invocation increment requestId monotonically (1, 2, 3).</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): number {
+  const a = request("step.a", [1]);
+  const b = request("step.b", [2]);
+  const c = request("step.c", [3]);
+  return a + b + c;
+}</script>
+        <step>
+          <expect-request hex="84010166737465702e618101" request-id="1"/>
+          <send-reply hex="8301010a"/>
+        </step>
+        <step>
+          <expect-request hex="84010266737465702e628102" request-id="2"/>
+          <send-reply hex="83010214"/>
+        </step>
+        <step>
+          <expect-request hex="84010366737465702e638103" request-id="3"/>
+          <send-reply hex="830103181e"/>
+        </step>
+        <expect-outcome status="DONE" result="60"/>
+      </vector>
+
+      <vector id="engine-guest-invalid-request" category="validation">
+        <description>Invalid guest arguments to request() (empty method name, non-array args, function or cycle inside args) throw a guest TypeError without emitting any host effect.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): string {
+  const results: string[] = [];
+  for (const fn of [
+    () => (request as any)("", []),
+    () => (request as any)("echo", "not-array"),
+    () => request("echo", [() => 1]),
+    () => { const a: any = {}; a.self = a; return request("echo", [a]); }
+  ]) {
+    try { fn(); results.push("ok"); } catch (e: any) { results.push(e.name); }
+  }
+  return results.join(",");
+}</script>
+        <expect-outcome status="DONE" result="TypeError,TypeError,TypeError,TypeError"/>
+      </vector>
+
+      <vector id="engine-missing-host-buffers" category="buffers" host-buffers="false">
+        <description>Calling tinyscript:host request() on a realm without ta_tinyscript_set_host_buffers stops with TA_TINYSCRIPT_LIMIT.</description>
+        <script>import { request } from "tinyscript:host";
+export function main(): number { return request("echo", [42]); }</script>
+        <expect-outcome status="LIMIT"/>
+      </vector>
+    </engine>
+
+    <buffer-checks>
+      <check id="overlap-packet-scratch" expect="INVALID">ta_tinyscript_set_host_buffers rejects identical or overlapping packet and scratch buffers.</check>
+      <check id="overlap-workspace" expect="INVALID">ta_tinyscript_set_host_buffers rejects packet or scratch overlapping the realm workspace.</check>
+      <check id="replace-while-effect" expect="INVALID">ta_tinyscript_set_host_buffers rejects replacing buffers while an EFFECT is pending.</check>
+      <check id="run-while-effect-zero-fuel" expect="EFFECT">Calling ta_tinyscript_run while an EFFECT is pending consumes 0 instructions and re-exposes the pending request.</check>
+    </buffer-checks>
+
+    <host>
+      <vector id="host-clock-now" category="builtin-clock">
+        <description>Host handles clock.now request and replies with [1, 1, integral epoch ms in Date range].</description>
+        <request hex="84010169636c6f636b2e6e6f7780"/>
+        <expect accept="true" request-id="1" result-rule="clock-ms"/>
+      </vector>
+
+      <vector id="host-random-next" category="builtin-random">
+        <description>Host handles random.next request and replies with [1, 1, number in [0, 1)].</description>
+        <request hex="8401016b72616e646f6d2e6e65787480"/>
+        <expect accept="true" request-id="1" result-rule="random-unit"/>
+      </vector>
+
+      <vector id="host-console-number" category="builtin-console">
+        <description>Host handles console.write with binary64 number and replies [1, 1, null].</description>
+        <request hex="8401016d636f6e736f6c652e777269746581fb4045000000000000"/>
+        <expect accept="true" request-id="1" reply-hex="830101f6"/>
+      </vector>
+
+      <vector id="host-console-bytes" category="builtin-console">
+        <description>Host handles console.write with UTF-8 major 2 byte string and replies [1, 1, null].</description>
+        <request hex="8401016d636f6e736f6c652e777269746581426869"/>
+        <expect accept="true" request-id="1" reply-hex="830101f6"/>
+      </vector>
+
+      <vector id="host-console-bigint" category="builtin-console">
+        <description>Host handles console.write with tag 2 BigInt and replies [1, 1, null].</description>
+        <request hex="8401016d636f6e736f6c652e777269746581c24203e8"/>
+        <expect accept="true" request-id="1" reply-hex="830101f6"/>
+      </vector>
+
+      <vector id="host-echo-scalars" category="structured-values">
+        <description>Host echoes scalar mix preserving -0 as binary64, safe ints as minimal integers, booleans, null, undefined and UTF-8 strings.</description>
+        <request hex="840101646563686f81890026fb8000000000000000fb400c000000000000f5f4f6f7626f6b"/>
+        <expect accept="true" request-id="1" reply-hex="830101890026fb8000000000000000fb400c000000000000f5f4f6f7626f6b"/>
+      </vector>
+
+      <vector id="host-echo-bigints" category="structured-values">
+        <description>Host echoes tag 2 and tag 3 BigInts using minimal big-endian bytes without collapsing them to CBOR integers.</description>
+        <request hex="840101646563686f8184c240c340c249010000000000000000c3420100"/>
+        <expect accept="true" request-id="1" reply-hex="83010184c240c340c249010000000000000000c3420100"/>
+      </vector>
+
+      <vector id="host-echo-map-utf8" category="structured-values">
+        <description>Host echoes a plain object with UTF-8 keys and multi-byte emoji string.</description>
+        <request hex="840101646563686f81a3657175657565666f726465727365616674657219101865656d6f6a6964f09f9a80"/>
+        <expect accept="true" request-id="1" reply-hex="830101a3657175657565666f726465727365616674657219101865656d6f6a6964f09f9a80"/>
+      </vector>
+
+      <vector id="host-unknown-method-throws" category="error-replies">
+        <description>Host refuses an unauthorized or unknown method with a valid thrown reply [2, 7, {"name": ..., "message": ...}].</description>
+        <request hex="8401076c666f7262696464656e2e6f7080"/>
+        <expect accept="true" request-id="7" result-rule="thrown-error"/>
+      </vector>
+
+      <vector id="host-reject-empty" category="malformed-requests">
+        <description>Host rejects an empty byte buffer.</description>
+        <request hex=""/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-zero-id" category="malformed-requests">
+        <description>Host rejects a request with requestId = 0.</description>
+        <request hex="84010069636c6f636b2e6e6f7780"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-bad-version" category="malformed-requests">
+        <description>Host rejects a request with version != 1.</description>
+        <request hex="84020169636c6f636b2e6e6f7780"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-wrong-arity" category="malformed-requests">
+        <description>Host rejects a 3-element request array.</description>
+        <request hex="83010169636c6f636b2e6e6f77"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-non-text-method" category="malformed-requests">
+        <description>Host rejects a request whose method field is not a UTF-8 text string.</description>
+        <request hex="8401010580"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-non-array-args" category="malformed-requests">
+        <description>Host rejects a request whose arguments field is not an array.</description>
+        <request hex="840101646563686f01"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-trailing-byte" category="malformed-requests">
+        <description>Host rejects a request with a trailing byte after the root array.</description>
+        <request hex="84010169636c6f636b2e6e6f778000"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-non-minimal-id" category="malformed-requests">
+        <description>Host rejects non-minimal CBOR integer encoding (0x18 0x01 for 1).</description>
+        <request hex="8401180169636c6f636b2e6e6f7780"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-indefinite-array" category="malformed-requests">
+        <description>Host rejects indefinite-length CBOR array (0x9f ... 0xff).</description>
+        <request hex="9f010169636c6f636b2e6e6f7780ff"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-duplicate-map-key" category="malformed-requests">
+        <description>Host rejects a request argument map containing duplicate keys.</description>
+        <request hex="840101646563686f81a2616b01616b02"/>
+        <expect accept="false"/>
+      </vector>
+
+      <vector id="host-reject-invalid-utf8" category="malformed-requests">
+        <description>Host rejects a request containing invalid UTF-8 bytes in a text string.</description>
+        <request hex="84010162fffe80"/>
+        <expect accept="false"/>
+      </vector>
+    </host>
+  </vectors>
+</host-protocol>

@@ -15,7 +15,8 @@
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
                 xmlns:r="https://www.tinyactors.dev/ns/research"
                 xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support"
-                exclude-result-prefixes="xs s f r ps"
+                xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
+                exclude-result-prefixes="xs s f r ps p"
                 expand-text="yes">
 
   <xsl:import href="../../../kit/render/site.xsl"/>
@@ -38,6 +39,12 @@
     <xsl:param name="path" as="xs:string"/>
     <xsl:sequence select="$ps/@repository || '/blob/' || $ps/@commit || '/' || $path"/>
   </xsl:function>
+  <!-- The standalone host protocol specifications (tinyscript/spec/host-protocol*.xml,
+       valid against tinyscript/spec/host-protocol.xsd): /docs/protocol/ is made from them. -->
+  <xsl:param name="protocol" as="xs:string" required="yes"/>
+  <xsl:param name="protocol-v2" as="xs:string" required="yes"/>
+  <xsl:variable name="proto" select="doc($protocol)/p:host-protocol"/>
+  <xsl:variable name="proto-v2" select="doc($protocol-v2)/p:host-protocol"/>
   <!-- A file of tinyscript at the pinned commit. -->
   <xsl:function name="f:spec-href" as="xs:string">
     <xsl:param name="path" as="xs:string"/>
@@ -249,6 +256,251 @@
         <s:actions>
           <s:action to="compare-psychoscript">Back to the comparison</s:action>
           <s:action href="{f:ps-href('interpreter-support.md')}">Read interpreter-support.md</s:action>
+        </s:actions>
+      </s:section>
+    </s:page>
+
+    <!-- /docs/protocol/: generated directly from tinyscript/spec/host-protocol.xml
+         so independent engine and host implementers can implement either side and
+         run the conformance harness against the exact same normative data. -->
+    <s:page id="docs-protocol" path="/docs/protocol/">
+      <s:title>Host protocol · tinyscript</s:title>
+      <s:description>Normative specification of tinyscript's CBOR host protocol (version {$proto/@version}): wire framing, data model, built-in methods, caller-owned buffers, state machine and conformance harnesses for both sides.</s:description>
+      <s:purpose kind="reference" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds embedder.snapshot agent-builder.sandbox"/>
+      <s:hero>
+        <s:headline>Host protocol v{$proto/@version}</s:headline>
+        <s:lede>{normalize-space($proto/p:overview/p:summary)}</s:lede>
+        <s:actions>
+          <s:action to="docs-protocol" section="buffers">Read buffer rules</s:action>
+          <s:action to="docs-protocol" section="conformance">Run conformance tests</s:action>
+        </s:actions>
+      </s:hero>
+
+      <s:section id="frames">
+        <s:heading>Request and reply frames</s:heading>
+        <s:p>{normalize-space($proto/p:frames/p:summary)}</s:p>
+        <s:table>
+          <s:caption>Protocol version {$proto/@version} frames ({$proto/@encoding}).</s:caption>
+          <s:head><s:cell>Frame</s:cell><s:cell>Direction</s:cell><s:cell>Syntax</s:cell><s:cell>Meaning</s:cell></s:head>
+          <xsl:for-each select="$proto/p:frames/p:frame">
+            <s:row>
+              <s:cell>{p:name}</s:cell>
+              <s:cell>{@direction}</s:cell>
+              <s:cell><s:code>{p:syntax}</s:code></s:cell>
+              <s:cell>{normalize-space(p:description)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:p>{normalize-space($proto/p:frames/p:error-mapping/p:summary)} Built-in classes: {string-join($proto/p:frames/p:error-mapping/p:class, ', ')}.</s:p>
+        <s:list>
+          <xsl:for-each select="$proto/p:frames/p:error-mapping/p:rule">
+            <s:item><s:text>{normalize-space(.)}</s:text></s:item>
+          </xsl:for-each>
+        </s:list>
+      </s:section>
+
+      <s:section id="wire">
+        <s:heading>CBOR wire profile and values</s:heading>
+        <s:p>{normalize-space($proto/p:wire/p:summary)}</s:p>
+        <s:list>
+          <xsl:for-each select="$proto/p:wire/p:rule">
+            <s:item><s:term>{@name}</s:term><s:text>{normalize-space(.)}</s:text></s:item>
+          </xsl:for-each>
+        </s:list>
+        <s:table>
+          <s:caption>JavaScript-to-CBOR value encoding and decoding rules.</s:caption>
+          <s:head><s:cell>Value</s:cell><s:cell>CBOR</s:cell><s:cell>Encode</s:cell><s:cell>Decode</s:cell></s:head>
+          <xsl:for-each select="$proto/p:wire/p:types/p:type">
+            <s:row>
+              <s:cell>{p:name}</s:cell>
+              <s:cell>{p:cbor}</s:cell>
+              <s:cell>{normalize-space(p:encode)}</s:cell>
+              <s:cell>{normalize-space(p:decode)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:table>
+          <s:caption>Inputs rejected by both sides.</s:caption>
+          <s:head><s:cell>Rejected input</s:cell><s:cell>Status</s:cell><s:cell>Behaviour</s:cell></s:head>
+          <xsl:for-each select="$proto/p:wire/p:rejected/p:item">
+            <s:row>
+              <s:cell>{@case}</s:cell>
+              <s:cell><s:code>{@status}</s:code></s:cell>
+              <s:cell>{normalize-space(.)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+      </s:section>
+
+      <s:section id="methods">
+        <s:heading>Built-in and custom service methods</s:heading>
+        <s:p>{normalize-space($proto/p:methods/p:summary)}</s:p>
+        <s:table>
+          <s:caption>Service methods, reply constraints and buffer placement.</s:caption>
+          <s:head><s:cell>Method</s:cell><s:cell>Arguments</s:cell><s:cell>Result</s:cell><s:cell>Constraints and buffers</s:cell></s:head>
+          <xsl:for-each select="$proto/p:methods/p:method">
+            <s:row>
+              <s:cell><s:code>{@name}</s:code></s:cell>
+              <s:cell><s:code>{p:arguments}</s:code></s:cell>
+              <s:cell>{p:result}</s:cell>
+              <s:cell>{normalize-space(p:constraints)} {normalize-space(p:buffers)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+      </s:section>
+
+      <s:section id="globals">
+        <s:heading>Session slots and globals exchange</s:heading>
+        <s:p>{normalize-space($proto/p:globals-exchange/p:summary)}</s:p>
+        <s:table>
+          <s:caption>CBOR map keys for ta_tinyscript_read_globals and ta_tinyscript_write_globals.</s:caption>
+          <s:head><s:cell>Key</s:cell><s:cell>Shape</s:cell><s:cell>Meaning</s:cell></s:head>
+          <xsl:for-each select="$proto/p:globals-exchange/p:entry">
+            <s:row>
+              <s:cell><s:code>"{@key}"</s:code></s:cell>
+              <s:cell><s:code>{@shape}</s:code></s:cell>
+              <s:cell>{normalize-space(.)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:list>
+          <xsl:for-each select="$proto/p:globals-exchange/p:rule">
+            <s:item><s:text>{normalize-space(.)}</s:text></s:item>
+          </xsl:for-each>
+        </s:list>
+      </s:section>
+
+      <s:section id="buffers">
+        <s:heading>Buffer ownership, lifetimes and sizing</s:heading>
+        <s:p>{normalize-space($proto/p:buffers/p:summary)}</s:p>
+        <s:table>
+          <s:caption>Every buffer across compile, prepare, execution, realms and host messages.</s:caption>
+          <s:head><s:cell>Buffer</s:cell><s:cell>Sharing</s:cell><s:cell>Owner and lifetime</s:cell><s:cell>Sizing and on LIMIT</s:cell></s:head>
+          <xsl:for-each select="$proto/p:buffers/p:buffer">
+            <s:row>
+              <s:cell>{p:name}</s:cell>
+              <s:cell><s:code>{@sharing}</s:code></s:cell>
+              <s:cell>{normalize-space(p:owner)} {normalize-space(p:lifetime)} {normalize-space(p:disjoint-from)}</s:cell>
+              <s:cell>{normalize-space(p:sizing)} {normalize-space(p:on-limit)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:list>
+          <xsl:for-each select="$proto/p:buffers/p:invariant">
+            <s:item><s:term>{@name}</s:term><s:text>{normalize-space(.)}</s:text></s:item>
+          </xsl:for-each>
+        </s:list>
+      </s:section>
+
+      <s:section id="states">
+        <s:heading>Invocation states and transitions</s:heading>
+        <s:p>{normalize-space($proto/p:states/p:summary)}</s:p>
+        <s:table>
+          <s:caption>All status codes returned by the engine API.</s:caption>
+          <s:head><s:cell>Status</s:cell><s:cell>Kind</s:cell><s:cell>Meaning</s:cell><s:cell>Host action</s:cell></s:head>
+          <xsl:for-each select="$proto/p:states/p:status">
+            <s:row>
+              <s:cell><s:code>{@name}</s:code></s:cell>
+              <s:cell>{@kind}</s:cell>
+              <s:cell>{normalize-space(p:meaning)}</s:cell>
+              <s:cell>{normalize-space(p:host-action)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:table>
+          <s:caption>State transitions and non-mutation guarantees.</s:caption>
+          <s:head><s:cell>From</s:cell><s:cell>Call</s:cell><s:cell>To</s:cell><s:cell>Rule</s:cell></s:head>
+          <xsl:for-each select="$proto/p:states/p:transitions/p:transition">
+            <s:row>
+              <s:cell><s:code>{@from}</s:code></s:cell>
+              <s:cell>{@call}</s:cell>
+              <s:cell><s:code>{@to}</s:code></s:cell>
+              <s:cell>{normalize-space(.)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+      </s:section>
+
+      <s:section id="conformance">
+        <s:heading>Independent conformance harnesses</s:heading>
+        <s:p>{normalize-space($proto/p:vectors/p:summary)}</s:p>
+        <s:p>The specification currently ships {count($proto/p:vectors/p:engine/p:vector)} engine vectors, {count($proto/p:vectors/p:buffer-checks/p:check)} buffer-contract checks and {count($proto/p:vectors/p:host/p:vector)} host vectors.</s:p>
+        <s:code language="shell">cd tinyscript
+mise run protocol
+
+# Test your own host adapter against the normative host vectors
+node protocol/harness.mjs --side=host \
+  --vectors=build/host-protocol-vectors.json -- &lt;your-host-adapter&gt;
+
+# Test your own engine adapter against the normative engine vectors
+node protocol/harness.mjs --side=engine \
+  --vectors=build/host-protocol-vectors.json -- &lt;your-engine-adapter&gt;</s:code>
+        <s:table>
+          <s:caption>Engine-side conformance vectors in tinyscript/spec/host-protocol.xml.</s:caption>
+          <s:head><s:cell>Vector</s:cell><s:cell>Category</s:cell><s:cell>Checks</s:cell><s:cell>Outcome</s:cell></s:head>
+          <xsl:for-each select="$proto/p:vectors/p:engine/p:vector">
+            <s:row>
+              <s:cell><s:code>{@id}</s:code></s:cell>
+              <s:cell>{@category}</s:cell>
+              <s:cell>{normalize-space(p:description)}</s:cell>
+              <s:cell><s:code>{p:expect-outcome/@status}</s:code></s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:table>
+          <s:caption>Host-side conformance vectors in tinyscript/spec/host-protocol.xml.</s:caption>
+          <s:head><s:cell>Vector</s:cell><s:cell>Category</s:cell><s:cell>Accept</s:cell><s:cell>Checks</s:cell></s:head>
+          <xsl:for-each select="$proto/p:vectors/p:host/p:vector">
+            <s:row>
+              <s:cell><s:code>{@id}</s:code></s:cell>
+              <s:cell>{@category}</s:cell>
+              <s:cell>{if (p:expect/@accept = 'true') then 'accept' else 'reject'}</s:cell>
+              <s:cell>{normalize-space(p:description)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:actions>
+          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol.xml">Read v1 XML spec</s:action>
+          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/protocol/README.md">Read harness guide</s:action>
+          <s:action to="docs-embedding">Read embedding guide</s:action>
+        </s:actions>
+      </s:section>
+
+      <s:section id="evolution">
+        <s:heading>Planned redesign before fetch (reversioned to v1)</s:heading>
+        <s:p>{normalize-space($proto-v2/p:overview/p:summary)}</s:p>
+        <xsl:for-each select="$proto-v2/p:overview/p:p">
+          <s:p>{normalize-space(.)}</s:p>
+        </xsl:for-each>
+        <xsl:if test="$proto-v2/p:frames/p:versioning">
+          <s:p><s:strong>API-level versioning (<s:code>{$proto-v2/p:frames/p:versioning/@api}</s:code>):</s:strong> {normalize-space($proto-v2/p:frames/p:versioning)}</s:p>
+        </xsl:if>
+        <s:table>
+          <s:caption>Target positional CBOR frames in tinyscript/spec/host-protocol-v2.xml (slot 0 is a pure frame-kind tag 0..4; reversioned to v1 on landing packet p2-host-protocol).</s:caption>
+          <s:head><s:cell>Frame</s:cell><s:cell>Direction</s:cell><s:cell>Syntax</s:cell><s:cell>Meaning</s:cell></s:head>
+          <xsl:for-each select="$proto-v2/p:frames/p:frame">
+            <s:row>
+              <s:cell>{p:name}</s:cell>
+              <s:cell>{@direction}</s:cell>
+              <s:cell><s:code>{p:syntax}</s:code></s:cell>
+              <s:cell>{normalize-space(p:description)}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:table>
+          <s:caption>Target method modes in tinyscript/spec/host-protocol-v2.xml ({count($proto-v2/p:vectors/p:engine/p:vector)} engine vectors, {count($proto-v2/p:vectors/p:host/p:vector)} host vectors, {count($proto-v2/p:vectors/p:buffer-checks/p:check)} buffer checks).</s:caption>
+          <s:head><s:cell>Method</s:cell><s:cell>Mode</s:cell><s:cell>Arguments</s:cell><s:cell>Result</s:cell></s:head>
+          <xsl:for-each select="$proto-v2/p:methods/p:method">
+            <s:row>
+              <s:cell><s:code>{@name}</s:code></s:cell>
+              <s:cell><s:code>{@mode}</s:code></s:cell>
+              <s:cell><s:code>{p:arguments}</s:code></s:cell>
+              <s:cell>{p:result}</s:cell>
+            </s:row>
+          </xsl:for-each>
+        </s:table>
+        <s:actions>
+          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol-v2.xml">Read v2 target XML spec</s:action>
         </s:actions>
       </s:section>
     </s:page>

@@ -392,7 +392,8 @@ module Tinyscript
         spec_schema => [spec_file],
         research_schema => [research_file],
         psychoscript_support_schema => [psychoscript_support_file],
-        sections_schema => [sections_file]
+        sections_schema => [sections_file],
+        protocol_schema => [protocol_file, protocol_v2_file]
       )
     end
 
@@ -406,17 +407,27 @@ module Tinyscript
     def psychoscript_support_file = root.join('research/psychoscript-support.xml')
     def psychoscript_support_schema = root.join('schema/psychoscript-support.xsd')
 
+    # The standalone host protocol specifications (tinyscript/spec/host-protocol*.xml):
+    # /docs/protocol/ is generated directly from them.
+    def protocol_file = Kit::REPO.join('tinyscript/spec/host-protocol.xml')
+    def protocol_v2_file = Kit::REPO.join('tinyscript/spec/host-protocol-v2.xml')
+    def protocol_schema = Kit::REPO.join('tinyscript/spec/host-protocol.xsd')
+
     # The stylesheet reads the specification (render/site.xsl).
     def transform_params
       spec!
       [
         "--param=spec=file://#{spec_file.expand_path}",
         "--param=research=file://#{research_file.expand_path}",
-        "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}"
+        "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}",
+        "--param=protocol=file://#{protocol_file.expand_path}",
+        "--param=protocol-v2=file://#{protocol_v2_file.expand_path}"
       ]
     end
 
-    def version_inputs = [root.join('render/site.xsl'), research_file, psychoscript_support_file]
+    def version_inputs
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, protocol_file, protocol_v2_file]
+    end
 
     private
 

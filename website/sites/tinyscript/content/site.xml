@@ -151,6 +151,7 @@
     <link to="architecture">Architecture</link>
     <group label="Docs">
       <link to="docs-embedding">Embedding</link>
+      <link to="docs-protocol">Host protocol</link>
       <link to="docs-anatomy">Anatomy of an image</link>
       <link to="reference">Reference</link>
     </group>

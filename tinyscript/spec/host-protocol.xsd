@@ -1,0 +1,492 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Schema for tinyscript's standalone host protocol specification
+  (spec/host-protocol.xml): wire framing, CBOR value profile, built-in and
+  custom methods, session globals exchange, buffer ownership and lifetimes,
+  invocation state machine, and machine-executable conformance vectors for
+  both engine and host implementations.
+
+  Validated by sxml validate and rendered onto /docs/protocol/ by
+  website/sites/tinyscript/render/site.xsl.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
+           targetNamespace="https://www.tinyactors.dev/ns/tinyscript/host-protocol"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="host-protocol">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="overview">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="summary" type="prose"/>
+              <xs:element name="p" type="prose" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element ref="wire"/>
+        <xs:element ref="frames"/>
+        <xs:element ref="methods"/>
+        <xs:element ref="globals-exchange"/>
+        <xs:element ref="buffers"/>
+        <xs:element ref="states"/>
+        <xs:element ref="vectors"/>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger" use="required"/>
+      <xs:attribute name="encoding" type="xs:token" fixed="CBOR" use="required"/>
+      <xs:attribute name="status" default="current">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="current"/>
+            <xs:enumeration value="target"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: every state transition references declared statuses :) every $s in (states/transitions/transition/@from, states/transitions/transition/@to) satisfies $s = states/status/@name"/>
+      <xs:assert test="(: every engine vector has a unique id :) count(vectors/engine/vector/@id) = count(distinct-values(vectors/engine/vector/@id))"/>
+      <xs:assert test="(: every host vector has a unique id :) count(vectors/host/vector/@id) = count(distinct-values(vectors/host/vector/@id))"/>
+      <xs:assert test="(: every buffer check has a unique id :) count(vectors/buffer-checks/check/@id) = count(distinct-values(vectors/buffer-checks/check/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="wire">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="rule" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="prose">
+                <xs:attribute name="id" type="xs:NCName" use="required"/>
+                <xs:attribute name="name" type="text" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="types">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="type" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="name" type="text"/>
+                    <xs:element name="cbor" type="text"/>
+                    <xs:element name="encode" type="prose"/>
+                    <xs:element name="decode" type="prose"/>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:NCName" use="required"/>
+                  <xs:attribute name="scope" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token">
+                        <xs:enumeration value="both"/>
+                        <xs:enumeration value="structured"/>
+                        <xs:enumeration value="scalar"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:assert test="count(type/@id) = count(distinct-values(type/@id))"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="rejected">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="prose">
+                      <xs:attribute name="case" type="text" use="required"/>
+                      <xs:attribute name="status" type="text" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="frames">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="frame" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="text"/>
+              <xs:element name="syntax" type="text"/>
+              <xs:element name="description" type="prose"/>
+              <xs:element name="field" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="prose">
+                      <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
+                      <xs:attribute name="name" type="text" use="required"/>
+                      <xs:attribute name="type" type="text" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+            <xs:attribute name="direction" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="engine-to-host"/>
+                  <xs:enumeration value="host-to-engine"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="tag" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="arity" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="reserved" type="xs:boolean" default="false"/>
+            <xs:assert test="count(field) = xs:integer(@arity)"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="versioning" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="prose">
+                <xs:attribute name="api" type="text" use="required"/>
+                <xs:attribute name="reversion-to" type="xs:positiveInteger"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="error-mapping">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="summary" type="prose"/>
+              <xs:element name="class" type="text" maxOccurs="unbounded"/>
+              <xs:element name="rule" type="prose" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="count(frame/@id) = count(distinct-values(frame/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="methods">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="method" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="arguments" type="text"/>
+              <xs:element name="result" type="text"/>
+              <xs:element name="constraints" type="prose"/>
+              <xs:element name="buffers" type="prose"/>
+              <xs:element name="description" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="name" type="text" use="required"/>
+            <xs:attribute name="kind" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="built-in"/>
+                  <xs:enumeration value="custom"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="mode" default="request">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="request"/>
+                  <xs:enumeration value="async-request"/>
+                  <xs:enumeration value="notification"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="thrown-reply" type="xs:boolean" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="count(method/@name) = count(distinct-values(method/@name))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="globals-exchange">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="entry" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="prose">
+                <xs:attribute name="key" type="text" use="required"/>
+                <xs:attribute name="shape" type="text" use="required"/>
+                <xs:attribute name="optional" type="xs:boolean" default="false"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="rule" type="prose" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="buffers">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="buffer" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="text"/>
+              <xs:element name="api" type="text"/>
+              <xs:element name="owner" type="text"/>
+              <xs:element name="lifetime" type="prose"/>
+              <xs:element name="disjoint-from" type="prose"/>
+              <xs:element name="sizing" type="prose"/>
+              <xs:element name="on-limit" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+            <xs:attribute name="sharing" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="per-compiler"/>
+                  <xs:enumeration value="per-compile"/>
+                  <xs:enumeration value="shared-across-realms"/>
+                  <xs:enumeration value="per-host-thread"/>
+                  <xs:enumeration value="per-realm"/>
+                  <xs:enumeration value="per-call"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="invariant" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="prose">
+                <xs:attribute name="id" type="xs:NCName" use="required"/>
+                <xs:attribute name="name" type="text" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="count(buffer/@id) = count(distinct-values(buffer/@id))"/>
+      <xs:assert test="count(invariant/@id) = count(distinct-values(invariant/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="states">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="status" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="meaning" type="prose"/>
+              <xs:element name="host-action" type="prose"/>
+            </xs:sequence>
+            <xs:attribute name="name" type="xs:NCName" use="required"/>
+            <xs:attribute name="c-name" type="xs:NCName" use="required"/>
+            <xs:attribute name="kind" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="running"/>
+                  <xs:enumeration value="parked"/>
+                  <xs:enumeration value="terminal"/>
+                  <xs:enumeration value="error"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="transitions">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="transition" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="prose">
+                      <xs:attribute name="from" type="xs:NCName" use="required"/>
+                      <xs:attribute name="call" type="text" use="required"/>
+                      <xs:attribute name="to" type="xs:NCName" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="count(status/@name) = count(distinct-values(status/@name))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="vectors">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="engine">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="vector" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="description" type="prose"/>
+                    <xs:element name="script" type="prose"/>
+                    <xs:element name="step" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:choice>
+                          <xs:sequence>
+                            <xs:element name="expect-request">
+                              <xs:complexType>
+                                <xs:attribute name="hex" type="hex-nonempty" use="required"/>
+                                <xs:attribute name="request-id" type="xs:positiveInteger" use="required"/>
+                              </xs:complexType>
+                            </xs:element>
+                            <xs:element ref="reject-reply" minOccurs="0" maxOccurs="unbounded"/>
+                            <xs:element name="send-reply">
+                              <xs:complexType>
+                                <xs:attribute name="hex" type="hex-nonempty" use="required"/>
+                              </xs:complexType>
+                            </xs:element>
+                          </xs:sequence>
+                          <xs:sequence>
+                            <xs:element name="expect-notification">
+                              <xs:complexType>
+                                <xs:attribute name="hex" type="hex-nonempty" use="required"/>
+                              </xs:complexType>
+                            </xs:element>
+                            <xs:element ref="reject-reply" minOccurs="0" maxOccurs="unbounded"/>
+                          </xs:sequence>
+                          <xs:sequence>
+                            <xs:element name="expect-async-request">
+                              <xs:complexType>
+                                <xs:attribute name="hex" type="hex-nonempty" use="required"/>
+                                <xs:attribute name="request-id" type="xs:positiveInteger" use="required"/>
+                              </xs:complexType>
+                            </xs:element>
+                          </xs:sequence>
+                          <xs:sequence>
+                            <xs:element name="deliver-reply">
+                              <xs:complexType>
+                                <xs:attribute name="hex" type="hex-nonempty" use="required"/>
+                              </xs:complexType>
+                            </xs:element>
+                            <xs:element name="run-jobs" minOccurs="0">
+                              <xs:complexType/>
+                            </xs:element>
+                          </xs:sequence>
+                        </xs:choice>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="expect-outcome">
+                      <xs:complexType>
+                        <xs:attribute name="status" use="required">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:token">
+                              <xs:enumeration value="DONE"/>
+                              <xs:enumeration value="THROWN"/>
+                              <xs:enumeration value="TRAP"/>
+                              <xs:enumeration value="LIMIT"/>
+                              <xs:enumeration value="UNSUPPORTED"/>
+                            </xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                        <xs:attribute name="result" type="xs:string"/>
+                        <xs:attribute name="error-name" type="text"/>
+                        <xs:attribute name="error-message" type="xs:string"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:NCName" use="required"/>
+                  <xs:attribute name="category" type="xs:NCName" use="required"/>
+                  <xs:attribute name="host-buffers" type="xs:boolean" default="true"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="buffer-checks">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="check" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="prose">
+                      <xs:attribute name="id" type="xs:NCName" use="required"/>
+                      <xs:attribute name="expect" type="xs:NCName" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="host">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="vector" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="description" type="prose"/>
+                    <xs:element name="request">
+                      <xs:complexType>
+                        <xs:attribute name="hex" type="hex" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="expect">
+                      <xs:complexType>
+                        <xs:attribute name="accept" type="xs:boolean" use="required"/>
+                        <xs:attribute name="no-reply" type="xs:boolean" default="false"/>
+                        <xs:attribute name="request-id" type="xs:positiveInteger"/>
+                        <xs:attribute name="reply-hex" type="hex-nonempty"/>
+                        <xs:attribute name="result-rule">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:token">
+                              <xs:enumeration value="clock-ms"/>
+                              <xs:enumeration value="random-unit"/>
+                              <xs:enumeration value="thrown-error"/>
+                              <xs:enumeration value="dom-exception"/>
+                            </xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                        <xs:assert test="(: accepted host vectors specify no-reply, exact reply-hex, or a result-rule :) not(@accept = true()) or @no-reply = true() or exists(@reply-hex) or exists(@result-rule)"/>
+                        <xs:assert test="(: rejected or no-reply host vectors have neither reply-hex nor result-rule :) not(@accept = false() or @no-reply = true()) or (empty(@reply-hex) and empty(@result-rule))"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:NCName" use="required"/>
+                  <xs:attribute name="category" type="xs:NCName" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="reject-reply">
+    <xs:complexType>
+      <xs:attribute name="hex" type="hex" use="required"/>
+      <xs:attribute name="reason" type="text" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="prose">
+    <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="hex">
+    <xs:restriction base="xs:string"><xs:pattern value="([0-9a-f]{2})*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="hex-nonempty">
+    <xs:restriction base="xs:string"><xs:pattern value="([0-9a-f]{2})+"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

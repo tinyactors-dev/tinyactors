@@ -544,6 +544,7 @@ the plan, so update both in one commit):
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | done (638506cb) | Map, Set, Date, Math and Number complete |
 | p2-regexp | done (7a729a08) | Regular expressions complete |
+| p2-host-protocol | todo | Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads |
 | p2-web-platform | todo | The pure web-platform APIs as built-ins |
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
 | p2-linked-parity | done (39330ed4) | Code compiled at run time is indistinguishable from code compiled ahead of time |

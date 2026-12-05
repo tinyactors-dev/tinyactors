@@ -24,9 +24,25 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unic
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint test-gates count-w3c count-transcripts
+.PHONY: all clean test spec lint protocol-test test-gates count-w3c count-transcripts
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json
+
+$(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
+	$(SXML) validate --schema=spec/host-protocol.xsd $<
+	touch $@
+
+$(BUILD)/host-protocol-vectors.json: spec/host-protocol.xml spec/host-protocol-vectors.xq | $(BUILD)/host-protocol.valid
+	$(SXML) xquery --method=json --context-item=$< spec/host-protocol-vectors.xq > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/host-protocol-v2.valid: spec/host-protocol-v2.xml spec/host-protocol.xsd | $(BUILD)
+	$(SXML) validate --schema=spec/host-protocol.xsd $<
+	touch $@
+
+$(BUILD)/host-protocol-v2-vectors.json: spec/host-protocol-v2.xml spec/host-protocol-vectors.xq | $(BUILD)/host-protocol-v2.valid
+	$(SXML) xquery --method=json --context-item=$< spec/host-protocol-vectors.xq > $@.tmp
+	mv $@.tmp $@
 
 $(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
@@ -122,13 +138,21 @@ $(BUILD)/ir-test: tests/ir.c $(BUILD)/libtinyscript.a
 $(BUILD)/estree-test: tests/estree.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
+$(BUILD)/protocol-engine-adapter: protocol/engine-adapter.c $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
 # The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/: the rules'
 # tests, then a scan that fails on any function or callback with four or more parameters.
 lint:
 	$(AST_GREP) test --skip-snapshot-tests
 	$(AST_GREP) scan
 
-test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test
+protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/protocol-engine-adapter
+	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-vectors.json -- node protocol/host-adapter.mjs
+	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-vectors.json -- ./$(BUILD)/protocol-engine-adapter
+	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
+
+test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt

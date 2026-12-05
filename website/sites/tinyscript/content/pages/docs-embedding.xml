@@ -96,6 +96,7 @@
       </claim>
     </claims>
     <actions>
+      <action to="docs-protocol">Read the host protocol</action>
       <action to="docs-anatomy">Look inside an image</action>
       <action to="architecture">Read the architecture</action>
     </actions>

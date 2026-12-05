@@ -17,6 +17,23 @@
 #builtins .items__text code,
 #exclusions .items__text code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
+/* The host protocol specification tables carry prose rules, value descriptions and buffer
+   lifetimes alongside compact identifiers: wrap prose columns while keeping the first column tidy. */
+#frames .table td,
+#wire .table td,
+#methods .table td,
+#globals .table td,
+#buffers .table td,
+#states .table td,
+#conformance .table td,
+#evolution .table td { white-space: normal; overflow-wrap: break-word; font-family: var(--font-sans); font-size: var(--fs-14); line-height: 1.5; }
+#frames .table td:first-child,
+#methods .table td:first-child,
+#globals .table td:first-child,
+#states .table td:first-child,
+#conformance .table td:first-child,
+#evolution .table td:first-child { white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-13); }
+
 /* The playground (examples/playground/page.mjs): controls in a row, the
    program in an editor, each engine's result in the kit's table, and the
    Callgrind counts as three figures. */

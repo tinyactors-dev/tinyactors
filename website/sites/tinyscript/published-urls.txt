@@ -26,5 +26,6 @@
 /compare/duktape/
 /compare/assemblyscript/
 /docs/embedding/
+/docs/protocol/
 /docs/anatomy/
 /wip/
