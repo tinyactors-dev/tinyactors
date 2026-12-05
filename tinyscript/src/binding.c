@@ -384,6 +384,12 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
         if (ta_text_is(text, typed[i])) facts->families |= TA_FAMILY_TYPED;
     if (ta_text_is(text, "Proxy")) facts->families |= TA_FAMILY_PROXY;
     if (ta_text_is(text, "Date")) facts->families |= TA_FAMILY_DATE;
+    /* A DOMException is thrown by atob and btoa, and made from a host's error reply (tinyscript:host). */
+    static const char *const web[] = {"DOMException", "atob", "btoa", "structuredClone", "AbortController", "AbortSignal",
+        "AbortError", "TimeoutError",
+        "tinyscript:host"};
+    for (size_t i = 0; i < sizeof web / sizeof web[0]; ++i)
+        if (ta_text_is(text, web[i])) facts->families |= TA_FAMILY_WEB;
     static const char *const collections[] = {"Map", "Set", "WeakMap", "WeakSet", "WeakRef"};
     for (size_t i = 0; i < sizeof collections / sizeof collections[0]; ++i)
         if (ta_text_is(text, collections[i])) facts->families |= TA_FAMILY_COLLECTIONS;

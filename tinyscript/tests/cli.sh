@@ -417,6 +417,8 @@ echo 'var cache = new this["Weak" + "Map"](); var key = {}; cache.set(key, new M
 test "$("$binary" run --script "$scratch/families-collections.js")" = 1
 echo 'var made = new this["Da" + "te"](86400000); console.log(made.toISOString(), JSON.stringify([made]));' > "$scratch/families-date.js"
 test "$("$binary" run --script "$scratch/families-date.js")" = '1970-01-02T00:00:00.000Z ["1970-01-02T00:00:00.000Z"]'
+echo 'try { atob("*"); } catch (error) { console.log(error.name, error.code, error instanceof Error); }' > "$scratch/families-web.js"
+test "$("$binary" run --script "$scratch/families-web.js")" = "InvalidCharacterError 5 true"
 # A replacer function in a program whose own calls are narrower than the replace bodies' calls.
 echo 'console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));' > "$scratch/replacer.js"
 test "$("$binary" run "$scratch/replacer.js")" = "a1b ab2 xbxb"
