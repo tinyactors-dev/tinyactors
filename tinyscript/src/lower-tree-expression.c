@@ -3953,8 +3953,14 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
 /* A member that is a method is defined on entering, its subtree the nested function's. */
 static bool ta_tree_object_member_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    tinyparse_tree_cursor_storage member = frame->node;
+    tinyparse_tree_cursor_storage member = frame->node, initializer = frame->node;
     frame->state[0] = 0;
+    /* { a = 1 } is CoverInitializedName: the grammar reads it for a destructuring pattern, and in an
+     * object literal it is always an early error (13.2.5.1). */
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_shorthand, &member) &&
+        ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &initializer))
+        return ta_tree_early_error(lowering, &frame->node, "an initializer in an object literal ({ a = 1 }) is only for a destructuring pattern");
+    member = frame->node;
     if (!ta_tree_member_node(lowering, &member) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member) != TA_GRAMMAR_method_definition) return true;
     ta_tree_frame *object = &lowering->frames[lowering->frame_count - 2];

@@ -10526,8 +10526,6 @@ built-ins/parseFloat/S15.1.2.3_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
-# built-ins/undefined: 1 failing (runtime-error 1); most often unsupported runtime operation: eval
-
 # harness: 17 failing (wrong-output 1, unsupported 8, runtime-error 8); most often deepEqual.js: outside the supported profile: member update is unsupported
 harness/assert-throws-same-realm.js
 harness/asyncHelpers-throwsAsync-same-realm.js
@@ -14080,7 +14078,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 1162 failing (3 run now: runtime-error 3; 1159 not run); most often unsupported runtime operation: eval
+# language/expressions: 848 failing (7 run now: runtime-error 7; 841 not run); most often unsupported runtime operation: an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-identifier-strict-futurereservedword.js
@@ -14876,19 +14874,13 @@ language/expressions/logical-assignment/lgcl-or-non-simple.js
 language/expressions/logical-not/S9.2_A6_T2.js
 language/expressions/logical-or/tco-right.js
 language/expressions/new/non-ctor-err-realm.js
-language/expressions/object/11.1.5-1gs.js
 language/expressions/object/__proto__-fn-name.js
 language/expressions/object/dstr/object-rest-proxy-get-not-called-on-dontenum-keys.js
 language/expressions/object/dstr/object-rest-proxy-gopd-not-called-on-excluded-keys.js
 language/expressions/object/dstr/object-rest-proxy-ownkeys-returned-keys-order.js
-language/expressions/object/fn-name-class.js
-language/expressions/object/getter-body-strict-outside.js
 language/expressions/object/object-spread-proxy-get-not-called-on-dontenum-keys.js
 language/expressions/object/object-spread-proxy-no-excluded-keys.js
 language/expressions/object/object-spread-proxy-ownkeys-returned-keys-order.js
-language/expressions/object/setter-body-strict-outside.js
-language/expressions/object/setter-param-arguments-strict-outside.js
-language/expressions/object/setter-param-eval-strict-outside.js
 language/expressions/optional-chaining/eval-optional-call.js
 language/expressions/prefix-decrement/11.4.5-2-2gs.js
 language/expressions/prefix-decrement/arguments.js
@@ -15664,6 +15656,4 @@ language/types/reference/put-value-prop-base-primitive-realm.js
 language/types/reference/put-value-prop-base-primitive.js
 language/types/string/S8.4_A13_T3.js
 language/types/string/S8.4_A14_T3.js
-
-# language/white-space: 16 failing (runtime-error 16); most often unsupported runtime operation: eval
 
