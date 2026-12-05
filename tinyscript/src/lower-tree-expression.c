@@ -1155,6 +1155,39 @@ static bool ta_tree_member_logical(ta_tree_lowering *lowering, const ta_tree_log
     return choice != 0 && ta_tree_push(lowering, choice);
 }
 
+/* Whether a member target is on super: super.name or super[key] (ta_tree_super_place_setup). */
+static bool ta_tree_super_target(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *target)
+{
+    tinyparse_tree_cursor_storage head = *target;
+    return ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)target) == TA_GRAMMAR_member_or_call &&
+        ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_kw_super;
+}
+
+/* super.p = v and super.p op= v (13.15.2 with 13.3.7): the place set up (this, the key, the base),
+ * the value made, written with this as the receiver; the expression's value is the value written. */
+static bool ta_tree_super_assignment(ta_tree_lowering *lowering, const ta_tree_operation_input *input,
+                                     const tinyparse_tree_cursor_storage *left)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_super_place place = {.read = input->opcode != 0};
+    uint32_t setup = ta_tree_super_place_setup(lowering, left, &place), value = input->right;
+    if (setup == 0 || !ta_tree_operand(ir->nodes[value].type)) return false;
+    if (input->opcode != 0) {
+        value = ta_tree_operation(lowering, &(ta_tree_operation_input){input->opcode, ta_tree_super_get(lowering, &place), value,
+            input->site});
+        if (value == 0 || !ta_tree_operand(ir->nodes[value].type)) return false;
+    }
+    uint32_t kept = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (kept == UINT32_MAX || (value = ta_ir_box(ir, value, input->site)) == 0) return false;
+    uint32_t written = ta_tree_super_set(lowering, &place, ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept,
+        .variable = TA_DYNAMIC, .value = value}));
+    if (written == 0) return false;
+    if (ta_tree_discarded(lowering))
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){setup, written}, 2}}));
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){setup, written,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC})}, 3}}));
+}
+
 /* o.p = v and o.p op= v (13.15.2): the object and the key are evaluated before the value, and
  * PROPERTY_WRITE gives the value written. A compound one keeps both in temporaries for its read.
  * A property the receiver's shape lists is read with shape_read and written with shape_write at its
@@ -1166,6 +1199,8 @@ static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
     if (values.count != 1 || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node), value = values.nodes[0];
+    if (ta_tree_super_target(lowering, left))
+        return !ta_logical_opcode(opcode) && ta_tree_super_assignment(lowering, &(ta_tree_operation_input){opcode, 0, value, site}, left);
     ta_tree_reference member;
     if (!ta_tree_member_reference(lowering, left, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
         !ta_tree_operand(ir->nodes[member.key].type)) return false;
@@ -1247,9 +1282,35 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
 /* An update's place and direction, and its throw site. */
 typedef struct { bool prefix, increment; uint32_t site; } ta_tree_update_form;
 
+/* ++ and -- of super.p and super[k]: the place set up once, the old value read and made numeric. */
+static bool ta_tree_super_update(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *argument, ta_tree_update_form form)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_super_place place = {.read = true};
+    uint32_t setup = ta_tree_super_place_setup(lowering, argument, &place);
+    uint32_t saved = ta_tree_temporary(lowering, TA_DYNAMIC), result = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (setup == 0 || saved == UINT32_MAX || result == UINT32_MAX) return false;
+    uint32_t read = ta_tree_super_get(lowering, &place);
+    if (read == 0) return false;
+    uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = saved, .variable = TA_DYNAMIC,
+        .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
+            .site = form.site, .arguments = {(uint32_t[]){read, ta_tree_word(ir, 0)}, 2}})});
+    uint32_t value = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = result, .variable = TA_DYNAMIC,
+        .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
+            .site = form.site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = TA_DYNAMIC}),
+                ta_tree_word(ir, form.increment ? 1 : -1)}, 2}})});
+    uint32_t written = ta_tree_super_set(lowering, &place, value);
+    if (written == 0) return false;
+    if (ta_tree_discarded(lowering))
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){setup, kept, written}, 3}}));
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){setup, kept, written,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = form.prefix ? result : saved, .type = TA_DYNAMIC})}, 4}}));
+}
+
 static bool ta_tree_member_update(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *argument, ta_tree_update_form form)
 {
     ta_ir *ir = &lowering->ir;
+    if (ta_tree_super_target(lowering, argument)) return ta_tree_super_update(lowering, argument, form);
     ta_tree_reference member;
     if (!ta_tree_member_reference(lowering, argument, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
         !ta_tree_operand(ir->nodes[member.key].type)) return false;

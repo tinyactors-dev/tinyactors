@@ -276,6 +276,18 @@ uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
 /* super.name or super[key] as a method, (super.m)(): its value read with this, which is kept in
  * *receiver for the call (lower-tree-class.c). 0 for any other chain on super. */
 uint32_t ta_tree_super_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *receiver);
+
+/* super.name and super[key] as a target written, or read and written (lower-tree-class.c): setup
+ * keeps this, the key (converted once) and the super base in locals, in the order 13.3.7 gives;
+ * get reads the property with this as the receiver; set writes a tagged value and throws a TypeError
+ * when the write is refused. */
+typedef struct {
+    uint32_t this_local, base_local, key_local, site;
+    bool read; /* Given: the place is read before it is written, so its key is converted in setup. */
+} ta_tree_super_place;
+uint32_t ta_tree_super_place_setup(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, ta_tree_super_place *place);
+uint32_t ta_tree_super_get(ta_tree_lowering *lowering, const ta_tree_super_place *place);
+uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place *place, uint32_t value);
 /* The cell holding super's home object (13.3.7.1): a method's last closure cell, or the one an
  * arrow captured from it; 0 where there is none. */
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);

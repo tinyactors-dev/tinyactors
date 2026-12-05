@@ -1182,6 +1182,18 @@ const invoice = new Invoice();
 console.log(invoice.total(), invoice.void({ toString() { throw new Error("converted"); } }), evaluated);
 SOURCE
 test "$("$binary" run --script "$scratch/delete-super.js")" = 'ReferenceError ReferenceError 1'
+# super.p = v, super[k] op= v and super.p++ write through the super base with this as the receiver;
+# a refused write throws (p1-lower-expressions).
+cat > "$scratch/super-writes.js" <<'SOURCE'
+class Ledger { get balance() { return 10; } set balance(value) { this.recorded = value; } }
+class Account extends Ledger {
+    settle() { super.balance = 3; super["balance"] += 5; const before = super.balance++; return [this.recorded, before]; }
+    freeze() { Object.freeze(this); try { super.closed = true; } catch (error) { return error.constructor.name; } }
+}
+const account = new Account();
+console.log(account.settle().join(), account.freeze());
+SOURCE
+test "$("$binary" run --script "$scratch/super-writes.js")" = '11,10 TypeError'
 # `accessor x` is an auto-accessor field, refused until it is lowered; `accessor` alone is a field's
 # name, and a block comment ends at a `*/` after other stars (p1-grammar-census).
 printf 'class Order { accessor total = 1; }\n' > "$scratch/auto-accessor.js"
