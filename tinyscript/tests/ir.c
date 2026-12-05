@@ -2,7 +2,8 @@
  * writes one construct with the current lowering's functions into one body and builds the same
  * construct as an IR tree into another, emits it, and compares the bytes, the intrinsics' import
  * order, the direct call sites and the throw-site marks. Then the representation pass, the
- * printer, a branch to a label it is not inside, and the arena given back. */
+ * printer, a branch to a label it is not inside, the arena given back, and the bridge to the token
+ * compiler (a stack node, a pause). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -402,6 +403,56 @@ static bool ta_test_representation(ta_test_pair *pair)
     return passed;
 }
 
+/* The bridge to the token compiler (d-ir-token-bridge): a stack node takes a value written before the
+ * tree, and at a pause the emitter returns, the token compiler writes the right-hand side, and the
+ * pass, run again with the pause typed, boxes it inside an if arm the emitter goes on in. */
+static bool ta_test_bridge(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_body *hand = &pair->hand.body, *tree = &pair->tree.body;
+    ta_index_instruction(&hand->writer, TA_OP_LOCAL_GET, 1);
+    ta_index_instruction(&hand->writer, TA_OP_LOCAL_SET, 2);
+    ta_index_instruction(&hand->writer, TA_OP_LOCAL_GET, 2);
+    ta_call_intrinsic(hand, TA_INTRINSIC_VALUE_TRUTH);
+    ta_write_byte(&hand->writer, TA_OP_IF);
+    ta_write_byte(&hand->writer, TA_I64);
+    pair->hand.reader.position = TA_TEST_SITE + 2;
+    ta_write_byte(&hand->writer, TA_OP_F64_CONST);
+    ta_write_double(&hand->writer, 1.5);
+    ta_box_value(hand, TA_NUMBER);
+    ta_write_byte(&hand->writer, TA_OP_ELSE);
+    ta_index_instruction(&hand->writer, TA_OP_LOCAL_GET, 2);
+    ta_write_byte(&hand->writer, TA_OP_END);
+
+    ta_ir *ir = &pair->ir;
+    uint32_t keep = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_DYNAMIC,
+        .value = ta_ir_stack(ir, (ta_ir_stack_fields){.type = TA_DYNAMIC})});
+    uint32_t truth = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TRUTH,
+        .type = TA_BOOLEAN, .site = TA_TEST_SITE, .arguments = {(uint32_t[]){ta_test_local(ir, 2, TA_DYNAMIC)}, 1}});
+    uint32_t pause = ta_ir_pause(ir, (ta_ir_pause_fields){.type = TA_DYNAMIC});
+    uint32_t choice = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = truth,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){pause}, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){ta_test_local(ir, 2, TA_DYNAMIC)}, 1}})});
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){keep, choice}, 2}});
+    ta_index_instruction(&tree->writer, TA_OP_LOCAL_GET, 1);
+    if (!ta_ir_represent(ir) || !ta_ir_emit(ir, tree, root) || ir->paused != pause) {
+        ta_ir_end(ir);
+        fprintf(stderr, "ir-test: bridge: the emitter did not stop at the pause\n");
+        return false;
+    }
+    pair->tree.reader.position = TA_TEST_SITE + 2;
+    ta_write_byte(&tree->writer, TA_OP_F64_CONST);
+    ta_write_double(&tree->writer, 1.5);
+    ir->nodes[pause].type = TA_NUMBER;
+    if (!ta_ir_represent(ir)) {
+        ta_ir_end(ir);
+        fprintf(stderr, "ir-test: bridge: the pause was not boxed\n");
+        return false;
+    }
+    ir->nodes[ir->nodes[pause].parent].site = TA_TEST_SITE + 2;
+    return ta_test_same("bridge", pair, root);
+}
+
 /* A tree deeper than any C stack would allow a recursive walk: the walks are loops. */
 static bool ta_test_depth(ta_test_pair *pair)
 {
@@ -432,6 +483,7 @@ int main(void)
     passed &= ta_test_printer(pair);
     passed &= ta_test_representation(pair);
     passed &= ta_test_depth(pair);
+    passed &= ta_test_bridge(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the token compiler writes\n");

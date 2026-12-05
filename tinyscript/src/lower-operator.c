@@ -724,12 +724,13 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
             ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_SET_LENGTH);
             return true;
         }
-        ta_box_value(body, expression->types[operator.base]);
-        expression->types[operator.base] = TA_DYNAMIC;
         if (ta_logical_opcode(operator.opcode)) {
-            ta_logical_write_end(body, &operator);
+            ta_logical_write_end(body, &operator, expression->types[operator.base]);
+            expression->types[operator.base] = TA_DYNAMIC;
             return true;
         }
+        ta_box_value(body, expression->types[operator.base]);
+        expression->types[operator.base] = TA_DYNAMIC;
         if (operator.opcode) ta_compound_value(body, operator.opcode);
         if (operator.has_object) {
             if (!ta_super_reflect(reader, body, true, false)) return false;

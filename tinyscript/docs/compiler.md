@@ -469,9 +469,16 @@ compiler does not yet work this way:
   tokens with `ta_reader`, matching their text. It has an operator
   precedence table of its own (`ta_binary`), though the grammar already
   decided precedence. It has done this since the first version.
-- **It does not use the IR yet.** The IR exists (`src/ir.c`,
+- **It hardly uses the IR yet.** The IR exists (`src/ir.c`,
   `build/ir.inc`, checked by `tests/ir.c` against the bytes the lowering
-  writes), but lowering writes WebAssembly bytes directly:
+  writes). One lowering file builds IR: `src/lower-assignment.c`
+  (`??=`, `||=`, `&&=`) builds a tree while it reads tokens, and the
+  emitter writes it. A value the token compiler left on the operand
+  stack is a `stack` node, and the right-hand side, which the token
+  compiler still writes, is a `pause` node: the emitter returns there and
+  goes on after it when called again, once the pass has boxed the value
+  the token compiler wrote. Both kinds are a bridge and go with the token
+  compiler. The rest of lowering writes WebAssembly bytes directly:
   - Branch depths are written by hand.
   - Boxing is inserted by moving bytes already written
     (`ta_insert_conversion`, `ta_box_prior_arm`).

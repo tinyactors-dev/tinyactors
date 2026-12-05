@@ -256,11 +256,43 @@ static void ta_ir_enter(ta_ir *ir, uint32_t node)
     ir->nodes[node].cursor = ir->nodes[node].first;
 }
 
+/* The emitter's place in each node from a pause up to root, worked out from the child it holds: its
+ * cursor after that child, its step after the child step that took it, or the children step still
+ * taking. A conversion the pass placed around the pause since it was reached is entered so. */
+static bool ta_ir_resume(ta_ir *ir, uint32_t pause, uint32_t root)
+{
+    ta_ir_node *nodes = ir->nodes;
+    for (uint32_t child = pause, at = nodes[pause].parent; child != root; child = at, at = nodes[at].parent) {
+        if (at == 0) return false;
+        const ta_ir_kind *kind = &ta_ir_kinds[nodes[at].kind];
+        uint32_t ordinal = ta_ir_ordinal(ir, at, child), taken = 0, step = 0;
+        for (; step < kind->step_count; ++step) {
+            uint8_t action = ta_ir_steps[kind->first_step + step].action;
+            if (action == TA_IR_STEP_CHILDREN) break;
+            if (action == TA_IR_STEP_CHILD && taken++ == ordinal) {
+                ++step;
+                break;
+            }
+        }
+        nodes[at].step = (uint8_t)step;
+        nodes[at].cursor = nodes[child].next;
+    }
+    return true;
+}
+
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
-    ta_ir_enter(ir, root);
     uint32_t at = root;
+    if (ir->paused == 0) ta_ir_enter(ir, root);
+    else {
+        at = ir->paused;
+        ir->paused = 0;
+        if (!ta_ir_resume(ir, at, root)) {
+            ir->failed = true;
+            return false;
+        }
+    }
     while (!body->writer.failed) {
         ta_ir_node *node = &ir->nodes[at];
         const ta_ir_kind *kind = &ta_ir_kinds[node->kind];
@@ -280,6 +312,11 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
             ta_ir_enter(ir, child);
             at = child;
             continue;
+        }
+        if (action == TA_IR_STEP_PAUSE) {
+            ++node->step;
+            ir->paused = at;
+            return true;
         }
         if (!ta_ir_write_step(ir, body, at)) {
             ir->failed = true;
