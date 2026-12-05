@@ -7,10 +7,11 @@ rules and how its plan is executed.
 
 ## Where the work is
 
-- **Branch.** Tinyscript lives on the `tinyscript` branch. Land on it
-  with `mise run land`, small and often: the maintainer follows progress
-  in this README's Plan table. Merging onto `main` is the maintainer's
-  decision, later.
+- **Branch.** Tinyscript develops on `main`, as every project of this
+  repository does (d-merge-main; the `tinyscript` branch keeps its
+  history up to 2026-12-05 and takes no more commits). Land on `main`
+  with `mise run land`, small and often: the maintainer follows
+  progress in this README's Plan table.
 - **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
   goals, decisions, gates, corpus, and packets. `mise run plan` prints
   where it stands, `mise run plan next` the packets that can start,
@@ -39,7 +40,7 @@ The design section "Executing the plan" of the specification is the summary;
 these are the rules an agent follows (d-private-workspaces).
 
 - **Each agent works in a private workspace,** never in the shared
-  checkout: `mise run workspace <name>` exports origin/tinyscript beside
+  checkout: `mise run workspace <name>` exports origin/main beside
   the shared checkout into `<name>/` and records the commit it came from
   (its base) in `.workspace.json`. Edit, build and test there
   (`mise run test --build build/<name>`); nobody else writes in it, so

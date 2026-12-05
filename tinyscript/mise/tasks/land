@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
-#MISE description="Land the workspace's change on origin/tinyscript: merge on the current origin, check a clean export, commit, push"
+#MISE description="Land the workspace's change on origin/main: merge on the current origin, check a clean export, commit, push"
 #USAGE long_about """
-#USAGE Lands the change of a private workspace (mise run workspace) on origin/tinyscript.
+#USAGE Lands the change of a private workspace (mise run workspace) on origin/main.
 #USAGE
 #USAGE The change is the files the paths name (a directory: every file under it that git
 #USAGE does not ignore), or with no path every changed file under tinyscript/, or a patch
@@ -11,7 +11,7 @@
 #USAGE table is generated from the result. Merge leftovers, editor backups and build outputs
 #USAGE are refused.
 #USAGE
-#USAGE The change and the updates are applied to the current origin/tinyscript (a three-way
+#USAGE The change and the updates are applied to the current origin/main (a three-way
 #USAGE merge where origin moved since the base); on a clean export the tree passes the gates
 #USAGE (acronyms, make test-gates, spec.valid; --san: the sanitizers too), and the counted
 #USAGE suites (CLI, embedding, datamodel, SCXML fixtures, W3C, transcripts) may not count

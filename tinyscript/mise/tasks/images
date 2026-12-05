@@ -26,7 +26,7 @@
 #USAGE   mise run images 40f885fd
 #USAGE   mise run images --only tests/ --only w3c/
 #USAGE """
-#USAGE arg "[ref]" default="base" help="the commit to compare with: base, origin/tinyscript or any revision"
+#USAGE arg "[ref]" default="base" help="the commit to compare with: base, origin/main or any revision"
 #USAGE flag "--build <dir>" help="the workspace's build directory (default build/images)"
 #USAGE flag "--only <prefix>" var=#true help="only the inputs whose name (tests/x.js, w3c/144, corpus/transcripts/y) starts with it"
 #USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"

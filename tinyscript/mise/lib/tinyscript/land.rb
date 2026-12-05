@@ -7,12 +7,12 @@ require_relative 'spec'
 require_relative 'workspace'
 
 module Tinyscript
-  # Lands a workspace's change on origin/tinyscript: the change (named
+  # Lands a workspace's change on origin/main: the change (named
   # paths, every file under tinyscript/, or a patch) and the workspace's
-  # specification updates are applied to the current origin/tinyscript in a
+  # specification updates are applied to the current origin/main in a
   # private index, README.md's Plan table is generated from the result, the
   # tree passes the checks on a clean export (Checks), and the commit is
-  # made on origin/tinyscript and pushed. When origin moves meanwhile, the
+  # made on origin/main and pushed. When origin moves meanwhile, the
   # change is applied again on the new commit and checked again (only the
   # quick checks when origin's new commits touch none of its files). Then the
   # shared checkout and the workspace move to the pushed commit.
@@ -65,14 +65,14 @@ module Tinyscript
       commit = nil
       ATTEMPTS.times do
         target = Workspace.fetch(@git)
-        @out.puts "land: origin/tinyscript moved to #{target[0, 12]} since the base; applying the change again" if target != base
+        @out.puts "land: origin/main moved to #{target[0, 12]} since the base; applying the change again" if target != base
         own = @git.changed_paths(base, target, 'tinyscript/mise/lib', 'tinyscript/mise/tasks')
         unless own.empty?
-          raise Failed, "origin/tinyscript #{target[0, 12]} changed land's own code (#{own.first(3).join(', ')}), " \
+          raise Failed, "origin/main #{target[0, 12]} changed land's own code (#{own.first(3).join(', ')}), " \
                         'and this run uses the old one: run mise run workspace --refresh, then land again'
         end
         tree = merge(change, readme, updates, base, target)
-        raise Failed, "nothing to land: origin/tinyscript #{target[0, 12]} already holds this change" if tree == @git.tree(target)
+        raise Failed, "nothing to land: origin/main #{target[0, 12]} already holds this change" if tree == @git.tree(target)
 
         unless verified[tree]
           # A retry whose new origin commits touch none of the change's files
@@ -94,7 +94,7 @@ module Tinyscript
         commit = @git.run('commit-tree', ratchet(tree, target, measured), '-p', target, '-F', '-', input: @message).strip
         break if push(commit)
 
-        @out.puts 'land: origin/tinyscript moved during the checks; again'
+        @out.puts 'land: origin/main moved during the checks; again'
         commit = nil
       end
       raise Failed, "not landed: origin moved under #{ATTEMPTS} attempts" unless commit
@@ -178,7 +178,7 @@ end
       readme_text = merged_readme(readme, base, target)
       conflicts << Spec::README if readme_text == :conflict
       unless conflicts.empty?
-        raise Failed, "origin/tinyscript changed these files since the workspace's base, and the change does not merge:\n" \
+        raise Failed, "origin/main changed these files since the workspace's base, and the change does not merge:\n" \
                       "#{conflicts.map { |path| "  #{path}" }.join("\n")}\n" \
                       'run mise run workspace --refresh, resolve the conflicts in the workspace, and land again'
       end
@@ -217,7 +217,7 @@ end
 
     def sxml = Tinyscript.sxml(@workspace)
 
-    # Pushes `commit` to origin/tinyscript; false when origin moved (not a
+    # Pushes `commit` to origin/main; false when origin moved (not a
     # fast-forward), retried with backoff on any other failure. Never forced.
     def push(commit)
       Tinyscript.retrying('push') do

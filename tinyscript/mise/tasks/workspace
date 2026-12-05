@@ -1,12 +1,12 @@
 #!/usr/bin/env ruby
-#MISE description="Make a private workspace (an export of origin/tinyscript), refresh one onto the current origin, or show one"
+#MISE description="Make a private workspace (an export of origin/main), refresh one onto the current origin, or show one"
 #USAGE long_about """
-#USAGE A workspace is an export of origin/tinyscript, private to one agent, with the commit it
+#USAGE A workspace is an export of origin/main, private to one agent, with the commit it
 #USAGE was exported from (its base) in .workspace.json. Build and test in it (mise run test
 #USAGE --build build/NAME); land its change with mise run land. Nobody edits or builds in the
 #USAGE shared checkout, which only mise run land moves.
 #USAGE
-#USAGE   mise run workspace NAME          export origin/tinyscript into NAME beside the shared checkout
+#USAGE   mise run workspace NAME          export origin/main into NAME beside the shared checkout
 #USAGE   mise run workspace --dir DIR     export it into DIR
 #USAGE   mise run workspace --refresh     move this workspace's change onto the current origin
 #USAGE                                    (three-way merges; conflicts are left marked and listed)
@@ -19,7 +19,7 @@
 #USAGE """
 #USAGE arg "[name]" help="the workspace's directory name, beside the shared checkout"
 #USAGE flag "--dir <dir>" help="the workspace's directory"
-#USAGE flag "--refresh" help="move the workspace's change onto the current origin/tinyscript"
+#USAGE flag "--refresh" help="move the workspace's change onto the current origin/main"
 #USAGE flag "--base <commit>" help="adopt DIR, exported from COMMIT"
 #USAGE flag "--workspace <dir>" help="the workspace to refresh or show (default: the one mise was run from)"
 # vim:ft=ruby
@@ -50,7 +50,7 @@ begin
     old = workspace.base
     target = Workspace.fetch(git)
     if target == old
-      puts "workspace: #{workspace.directory} is on origin/tinyscript #{target[0, 12]} already"
+      puts "workspace: #{workspace.directory} is on origin/main #{target[0, 12]} already"
       exit
     end
     conflicts = workspace.rebase!(target)
@@ -67,13 +67,13 @@ begin
   elsif directory
     target = Workspace.fetch(git)
     workspace = Workspace.create(directory, repository: repository, commit: target, sxml: ENV.fetch('SXML', current&.sxml))
-    puts "workspace: #{workspace.directory} exported from origin/tinyscript #{target[0, 12]}"
+    puts "workspace: #{workspace.directory} exported from origin/main #{target[0, 12]}"
     puts "workspace: build in it with cd #{workspace.directory.join('tinyscript')} && mise run test --build build/NAME"
   elsif current
     origin = git.commit(Workspace::REMOTE_REF)
     puts "workspace: #{current.directory}"
     puts "  repository #{current.repository}"
-    puts "  base       #{current.base}#{current.base == origin ? ' (origin/tinyscript)' : ", origin/tinyscript is #{origin[0, 12]} (as last fetched)"}"
+    puts "  base       #{current.base}#{current.base == origin ? ' (origin/main)' : ", origin/main is #{origin[0, 12]} (as last fetched)"}"
     puts "  sxml       #{Tinyscript.sxml(current)}"
     puts "  updates    #{current.updates.empty? ? 'none' : current.updates.map { |update| update.basename.to_s }.join(', ')}"
   else

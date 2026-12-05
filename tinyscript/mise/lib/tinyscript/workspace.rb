@@ -10,7 +10,7 @@ require_relative 'git'
 require_relative 'spec'
 
 module Tinyscript
-  # An agent's private workspace: an export of origin/tinyscript (not a
+  # An agent's private workspace: an export of origin/main (not a
   # checkout and not a worktree) with the commit it was exported from, its
   # base, recorded in .workspace.json, and the XQuery Update files of its
   # specification edits in .spec-updates/. Nobody builds in the shared
@@ -20,7 +20,7 @@ module Tinyscript
     UPDATES = '.spec-updates'
     SCRATCH = '.land'
     REMOTE = 'origin'
-    BRANCH = 'tinyscript'
+    BRANCH = 'main'
     REMOTE_REF = "refs/remotes/#{REMOTE}/#{BRANCH}".freeze
 
     # Files a landing refuses: merge leftovers and editor backups.
@@ -57,7 +57,7 @@ module Tinyscript
       status.success? ? Pathname.new(output.strip) : nil
     end
 
-    # Fetches origin/tinyscript into `repository`, retried with backoff.
+    # Fetches origin/main into `repository`, retried with backoff.
     def self.fetch(git)
       Tinyscript.retrying("fetch #{REMOTE} #{BRANCH}") { git.run('fetch', '--quiet', REMOTE, "+refs/heads/#{BRANCH}:#{REMOTE_REF}") }
       git.commit(REMOTE_REF)
@@ -104,15 +104,15 @@ module Tinyscript
 
     def git = Git.new(@repository)
 
-    # A commit to compare the workspace with ('base', 'origin/tinyscript' or
+    # A commit to compare the workspace with ('base', 'origin/main' or
     # any revision), exported once beside the shared checkout into
     # cg-<commit> (what callgrind:compare and images build in): [commit, directory].
     def reference_export(reference)
       require_relative 'checks'
-      Workspace.fetch(git) if reference == 'origin/tinyscript'
+      Workspace.fetch(git) if reference == 'origin/main'
       commit = case reference
                when 'base' then @base
-               when 'origin/tinyscript' then git.commit(REMOTE_REF)
+               when 'origin/main' then git.commit(REMOTE_REF)
                else git.commit(reference)
                end
       directory = @repository.parent.join("cg-#{commit}")
