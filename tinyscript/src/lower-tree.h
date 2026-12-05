@@ -457,8 +457,9 @@ typedef struct {
     uint32_t merged; /* The first declaration of the same enum in its scope: its index, its own when it is the first. */
     bool constant, ambient; /* const enum; declare enum: they bind nothing. */
     /* A regular enum's (on its first declaration): its binding, whether a declaration of it is
-     * exported, and whether its object never escapes or changes: every reference to it is a member
-     * read, not called and not written (lower-tree-enum.c), so a constant member's read folds. */
+     * exported, and whether its object never escapes or changes in its source: every reference to it
+     * there is a member read, not called and not written (lower-tree-enum.c). An exported one's
+     * importers must read only its members too (escaping) for a constant member's read to fold. */
     uint32_t binding;
     bool exported, stable;
     const char *refused; /* Why its object is not built yet, at refused_at; NULL when it is. */
@@ -468,6 +469,10 @@ typedef struct {
     ta_tree_enum *enums;
     ta_tree_enum_member *members;
     uint32_t count, member_count;
+    /* By binding of the resolve pass: 1 for an import that is used other than by member reads
+     * (passed, called, written), whose enum, if it is one, may escape; NULL when the source imports
+     * nothing. */
+    uint8_t *escaping;
 } ta_tree_enums;
 
 struct ta_tree_facts {

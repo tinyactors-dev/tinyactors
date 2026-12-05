@@ -474,13 +474,14 @@ static void ta_enum_stability(ta_enum_scan *scan)
                 if (table->enums[index].start == start && tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) &&
                     ta_enum_symbol(scan, &parent) == TA_GRAMMAR_export_statement) {
                     table->enums[table->enums[index].merged].exported = true;
-                    table->enums[table->enums[index].merged].stable = false;
                 }
         } else if (symbol == TA_GRAMMAR_identifier) {
             uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
                                                                     sizeof *resolved->references}, start);
             uint32_t binding = reference == TA_RESOLVE_NONE || resolved->references[reference].start != start ?
                 TA_RESOLVE_NONE : resolved->references[reference].binding;
+            if (binding != TA_RESOLVE_NONE && table->escaping != NULL && resolved->bindings[binding].kind == TA_BIND_IMPORT &&
+                !ta_enum_member_use(scan, &storage)) table->escaping[binding] = 1;
             if (binding != TA_RESOLVE_NONE && resolved->bindings[binding].enumeration) {
                 bool declaring = false;
                 for (uint32_t index = 0; index < table->count; ++index) declaring = declaring || table->enums[index].name_start == start;
@@ -503,7 +504,21 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         .table = &facts->enums};
     ta_enum_counts counts = {0};
     if (!ta_enum_walk(&scan, &counts)) return false;
-    if (counts.declarations == 0) return true;
+    bool imports = false;
+    for (uint32_t binding = 0; binding < facts->resolved.binding_count; ++binding)
+        imports = imports || facts->resolved.bindings[binding].kind == TA_BIND_IMPORT;
+    if (imports) {
+        facts->enums.escaping = ta_allocate(&compilation->arena, (size_t)facts->resolved.binding_count + 1, 1);
+        if (facts->enums.escaping == NULL) {
+            ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0});
+            return false;
+        }
+        for (uint32_t binding = 0; binding < facts->resolved.binding_count; ++binding) facts->enums.escaping[binding] = 0;
+    }
+    if (counts.declarations == 0) {
+        if (imports) ta_enum_stability(&scan);
+        return true;
+    }
     facts->enums.enums = ta_allocate(&compilation->arena, (size_t)counts.declarations * sizeof *facts->enums.enums, 8);
     facts->enums.members = ta_allocate(&compilation->arena, (size_t)counts.members * sizeof *facts->enums.members + 1, 8);
     if (facts->enums.enums == NULL || facts->enums.members == NULL) {
@@ -731,6 +746,32 @@ static uint32_t ta_tree_enum_constant(ta_tree_lowering *lowering, const ta_tree_
     return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 
+/* Whether an exported enum's object stays its module's: no namespace object or import() can reach
+ * it, and every import of it in the program is used only for member reads (escaping). */
+static bool ta_tree_enum_shared(const ta_tree_lowering *lowering, const ta_module_binding *binding)
+{
+    const ta_program *program = lowering->program;
+    if (program->namespace_count != 0 || program->dynamic_imports != NULL) return false;
+    for (uint32_t index = 0; index < program->import_count; ++index) {
+        const ta_import *item = &program->imports[index];
+        if (item->resolved.binding != binding) continue;
+        if (item->source >= program->source_capacity || program->sources[item->source] == NULL ||
+            program->sources[item->source]->tree_facts == NULL) return false;
+        const ta_tree_enums *importer = &program->sources[item->source]->tree_facts->enums;
+        const ta_resolved_source *resolved = &program->sources[item->source]->tree_facts->resolved;
+        bool found = false;
+        for (uint32_t at = 0; at < resolved->binding_count; ++at) {
+            const ta_resolved_binding *entry = &resolved->bindings[at];
+            if (entry->kind != TA_BIND_IMPORT || !ta_equal(entry->name, item->name) ||
+                resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) continue;
+            if (importer->escaping == NULL || importer->escaping[at]) return false;
+            found = true;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
 /* A constant member's read of a stable enum (ta_enum_stability): its constant. Where the read may
  * run before the declaration that sets the member (another function, before it, a switch's case),
  * the enum's binding is read first and undefined throws the TypeError tsc's emit throws. False when
@@ -744,9 +785,33 @@ static bool ta_tree_enum_fold_regular(ta_tree_lowering *lowering, const tinypars
                                                             sizeof *resolved->references}, start);
     if (reference == TA_RESOLVE_NONE || resolved->references[reference].start != start) return false;
     uint32_t binding = resolved->references[reference].binding, group = UINT32_MAX;
-    for (uint32_t index = 0; binding != TA_RESOLVE_NONE && index < table->count; ++index)
-        if (table->enums[index].merged == index && table->enums[index].binding == binding && table->enums[index].stable) group = index;
-    if (group == UINT32_MAX) return false;
+    if (binding == TA_RESOLVE_NONE) return false;
+    bool imported = resolved->bindings[binding].kind == TA_BIND_IMPORT;
+    const ta_module_binding *shared = NULL;
+    if (imported) {
+        /* An enum another module exports: its table, through the import's resolution. */
+        const ta_program *program = lowering->program;
+        for (uint32_t index = 0; index < program->import_count && shared == NULL; ++index) {
+            const ta_import *item = &program->imports[index];
+            if (item->source == lowering->place->source_index && ta_equal(item->name, resolved->bindings[binding].name) &&
+                item->resolved.kind == TA_RESOLVED_VALUE) shared = item->resolved.binding;
+        }
+        if (shared == NULL || shared->source >= program->source_capacity || program->sources[shared->source] == NULL ||
+            program->sources[shared->source]->tree_facts == NULL) return false;
+        table = &program->sources[shared->source]->tree_facts->enums;
+        const ta_resolved_source *exporter = &program->sources[shared->source]->tree_facts->resolved;
+        for (uint32_t index = 0; index < table->count; ++index)
+            if (table->enums[index].merged == index && table->enums[index].exported && table->enums[index].stable &&
+                ta_equal(table->enums[index].name, shared->name) && exporter->scopes[table->enums[index].scope].kind == TA_SCOPE_MODULE)
+                group = index;
+    } else {
+        for (uint32_t index = 0; index < table->count; ++index)
+            if (table->enums[index].merged == index && table->enums[index].binding == binding && table->enums[index].stable) group = index;
+        if (group != UINT32_MAX && table->enums[group].exported)
+            shared = ta_own_binding(lowering->program, lowering->place->source_index, table->enums[group].name);
+        if (group != UINT32_MAX && table->enums[group].exported && shared == NULL) return false;
+    }
+    if (group == UINT32_MAX || (shared != NULL && !ta_tree_enum_shared(lowering, shared))) return false;
     ta_bytes key = ta_tree_enum_key(lowering, head);
     const ta_tree_enum_member *member = key.length ? ta_tree_enum_member_of(table, group, key) : NULL;
     if (member == NULL || member->kind == TA_ENUM_RUNTIME) return false;
@@ -755,9 +820,12 @@ static bool ta_tree_enum_fold_regular(ta_tree_lowering *lowering, const tinypars
         if (table->enums[index].merged == group && member >= table->members + table->enums[index].first &&
             member < table->members + table->enums[index].first + table->enums[index].count) declaration = &table->enums[index];
     if (declaration == NULL) return false;
-    const ta_resolved_scope *scope = &resolved->scopes[declaration->scope];
-    bool settled = resolved->references[reference].function == scope->function && start > declaration->end &&
-        scope->symbol != TA_GRAMMAR_switch_body;
+    bool settled = false;
+    if (!imported) {
+        const ta_resolved_scope *scope = &resolved->scopes[declaration->scope];
+        settled = resolved->references[reference].function == scope->function && start > declaration->end &&
+            scope->symbol != TA_GRAMMAR_switch_body;
+    }
     uint32_t constant = ta_tree_enum_constant(lowering, member);
     if (constant == 0) return true;
     if (settled) {

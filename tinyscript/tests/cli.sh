@@ -470,6 +470,8 @@ test "$("$binary" run tests/pattern-generator-return.js)" = 0
 "$binary" run tests/enums.ts > "$scratch/enums.out"
 cmp "$scratch/enums.out" tests/enums.expected
 test "$("$binary" run tests/enum-module/main.ts)" = 'Paid 9 8 3'
+test "$("$binary" run tests/enum-shared/main.ts)" = 'true true Idle'
+test "$("$binary" run tests/enum-shared/main2.ts)" = 'true 5 5'
 printf '%s\n' 'enum Tier { Gold = 1, Silver }' 'console.log(Tier.Silver, Tier[1], (globalThis as any).Tier === Tier);' > "$scratch/script-enum.ts"
 test "$("$binary" run --script "$scratch/script-enum.ts")" = '2 Gold true'
 printf '%s\n' 'const enum Priority { Low = 1 }' 'console.log(Priority);' > "$scratch/const-enum.ts"
