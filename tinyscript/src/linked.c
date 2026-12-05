@@ -120,8 +120,7 @@ static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta
     frame->generator = 0;
     frame->value_base = base;
     frame->truth_result = false;
-    frame->return_saved = false;
-    frame->trap_check = TA_TRAP_NONE;
+    frame->return_mode = TA_RETURN_PLAIN;
     frame->locals[0].bits = (uint64_t)(uintptr_t)state->module;
     frame->locals[1] = callee;
     return frame;

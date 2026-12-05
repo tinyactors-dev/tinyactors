@@ -234,8 +234,11 @@ typedef struct {
     uint32_t generator; /* The handle of the generator object whose body runs here, or 0. */
     uint32_t value_base;
     bool truth_result; /* Return conversion for bound target @@hasInstance. */
-    bool return_saved; /* A setter returns the assignment value saved below its frame. */
-    uint8_t trap_check; /* A Proxy trap's result conversion (TA_TRAP_HAS to TA_TRAP_DELETE), else TA_TRAP_NONE. */
+    /* What a return does beyond pushing the result, one byte the common return tests once:
+     * TA_RETURN_SAVED, a setter's, returns the assignment value saved below its frame; a Proxy
+     * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
+     * set's then returns the saved value too. */
+    uint8_t return_mode;
     ta_binary64 locals[TA_MAX_LOCALS];
 } ta_frame;
 
@@ -559,10 +562,11 @@ typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; }
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
-/* The frame of a planned trap (ta_complete_access). */
+/* The frame of a planned trap (ta_complete_access), whose arguments are on the value stack. */
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);
-/* A trap frame's result converted by its mode, on return: false when it threw. */
-bool ta_trap_result(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 *value);
+/* The return of a trap's frame (ta_leave_frame): its result converted by its mode and pushed, or a
+ * set's saved value; false when the conversion threw. */
+bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value);
 bool ta_call_unary(ta_tinyscript_executor *state);
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
 bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read);

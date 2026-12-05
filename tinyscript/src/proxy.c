@@ -122,10 +122,12 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
     }
     if (!call) return ta_unsupported(state, "a Proxy trap reached from a built-in (a native calls no guest code)");
     if (!ta_trap_allowed(state, target, &property) || !ta_trap_key(state, request->name, &key)) return false;
-    *call = (ta_accessor_call){.receiver = parts[1], .target = trap, .trap = mode,
-        .count = mode == TA_TRAP_SET ? 4 : mode == TA_TRAP_GET ? 3 : 2,
-        .arguments = {target, key, mode == TA_TRAP_SET ? request->value : request->receiver, request->receiver}};
-    return ta_push_slot(state, ta_pack_value(TA_VOID, 0)); /* The placeholder ta_complete_access drops. */
+    *call = (ta_accessor_call){.receiver = parts[1], .target = trap, .trap = mode};
+    /* The trap's arguments, then the placeholder ta_complete_access drops. */
+    if (!ta_push_slot(state, target) || !ta_push_slot(state, key) ||
+        (mode != TA_TRAP_HAS && !ta_push_slot(state, mode == TA_TRAP_SET ? request->value : request->receiver)) ||
+        (mode == TA_TRAP_SET && !ta_push_slot(state, request->receiver))) return false;
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name)
@@ -136,37 +138,39 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
         !ta_trap_of(state, (ta_trap_name){parts[1], "deleteProperty"}, &trap)) return false;
     if (ta_tag_kind(trap.bits) == TA_VOID) return ta_delete_property(state, (ta_property_query){parts[0], name}, true);
     if (!ta_trap_allowed(state, parts[0], &property) || !ta_trap_key(state, name, &key)) return false;
-    return ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_TRAP_DELETE, .count = 2,
-        .arguments = {parts[0], key}});
+    return ta_push_slot(state, parts[0]) && ta_push_slot(state, key) &&
+        ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_TRAP_DELETE});
 }
 
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
-    unsigned width = fn->type->count - 3u;
-    if (call->count > width) return ta_unsupported(state, "a Proxy trap with more arguments than the program's widest call");
-    if (call->trap == TA_TRAP_SET && !ta_push_slot(state, call->arguments[2])) return false; /* The assignment's value, returned. */
+    unsigned width = fn->type->count - 3u, count = call->trap == TA_TRAP_SET ? 4 : call->trap == TA_TRAP_GET ? 3 : 2;
+    ta_binary64 arguments[4];
+    state->hot.value_count -= count;
+    for (unsigned i = 0; i < count; ++i) arguments[i] = state->hot.values[state->hot.value_count + i];
+    if (count > width) return ta_unsupported(state, "a Proxy trap with more arguments than the program's widest call");
+    if (call->trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
     if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
     for (unsigned i = 0; i < width; ++i)
-        if (!ta_push_slot(state, i < call->count ? call->arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
-    if (!ta_push(state, call->count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+    if (!ta_push(state, count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_frame *frame = ta_frame_top(state);
-    frame->trap_check = call->trap == TA_TRAP_GET ? TA_TRAP_NONE : call->trap;
-    frame->return_saved = call->trap == TA_TRAP_SET;
+    frame->return_mode = call->trap == TA_TRAP_GET ? TA_RETURN_PLAIN : call->trap; /* A set's mode returns the saved value. */
     return true;
 }
 
-bool ta_trap_result(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 *value)
+__attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
-    if (!ta_push_slot(state, *value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+    if (mode == TA_TRAP_CONSTRUCT)
+        return ta_object_type(ta_tag_kind(value.bits)) ? ta_push_slot(state, value) :
+            ta_language_error(state, TA_ERROR_TYPEERROR, "'construct' on proxy: trap returned a value that is not an object");
+    if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
     bool truth = ta_pop(state) != 0;
-    if (mode == TA_TRAP_HAS) {
-        *value = ta_pack_value(TA_NUMBER, truth);
-        return true;
-    }
+    if (mode == TA_TRAP_HAS) return ta_push(state, truth);
     if (!truth) return ta_language_error(state, TA_ERROR_TYPEERROR, mode == TA_TRAP_SET ?
         "'set' on proxy: trap returned falsish" : "'deleteProperty' on proxy: trap returned falsish");
-    *value = ta_pack_value(TA_NUMBER, 1); /* delete's raw true; a set's result is its saved value. */
-    return true;
+    if (mode == TA_TRAP_SET) return true; /* The saved assignment value, below the frame, is the result. */
+    return ta_push(state, 1); /* delete's raw true. */
 }

@@ -432,9 +432,11 @@ static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedar
     ta_binary64 receiver = call->receiver;
     ta_native_arguments args = call->args;
     int type = ta_tag_kind(receiver.bits) == TA_NATIVE ? ta_typedarray_type((uint32_t)ta_unpack_scalar(receiver)) : -1;
-    if (type < 0)
-        return ta_callable(receiver) ? ta_unsupported(state, "a typed array method's static from a constructor other than a typed array's")
-                                     : ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a constructor");
+    if (receiver.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
+    if (type < 0) /* A TypeError for a value that is no constructor; another constructor would run guest code. */
+        return ta_require_constructor(state, receiver) &&
+            ta_unsupported(state, "a typed array method's static from a constructor other than a typed array's");
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     if (call->id == TA_NATIVE_STATIC_TYPEDARRAY_OF) {
         ta_byte_box *made = ta_new_typed(state, (ta_array_shape){args.count, (uint8_t)type, undefined});
@@ -761,12 +763,14 @@ bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint
         .value = ta_pack_value(TA_NUMBER, (double)ta_element_size((uint8_t)ta_typedarray_type(native)))});
 }
 
-/* %TypedArray%.prototype: the shared methods, getters, @@iterator, toString and @@toStringTag; its handle pushed. */
+/* %TypedArray%.prototype: the constructor, the shared methods, getters, @@iterator, toString and @@toStringTag; its handle pushed. */
 static bool ta_typedarray_base(ta_tinyscript_executor *state)
 {
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double base = ta_pop(state);
     ta_record *typed = ta_new_record_at(state, base);
+    if (!ta_hidden_field(state, typed, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY)}))
+        return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
         if (ta_native_methods[id].owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
@@ -796,20 +800,13 @@ static bool ta_typedarray_base(ta_tinyscript_executor *state)
     return ta_push(state, base);
 }
 
-/* A typed array constructor's prototype over %TypedArray%.prototype, its handle pushed. Uint8Array's
- * makes %TypedArray%.prototype; every other type's takes it from Uint8Array.prototype's [[Prototype]],
- * so all of them share one. */
+/* %TypedArray%.prototype (native is %TypedArray%), or a typed array constructor's prototype over it,
+ * its handle pushed: every typed array shares %TypedArray%'s. */
 bool ta_typedarray_prototype(ta_tinyscript_executor *state, uint32_t native)
 {
+    if (native == TA_NATIVE_GLOBAL_TYPEDARRAY) return ta_typedarray_base(state);
     ta_binary64 base;
-    if (native == TA_NATIVE_GLOBAL_UINT8ARRAY) {
-        if (!ta_typedarray_base(state)) return false;
-        base = ta_pack_value(TA_RECORD, ta_pop(state));
-    } else {
-        ta_binary64 bytes;
-        if (!ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY), &bytes)) return false;
-        base = ta_record_at(state, ta_unpack_scalar(bytes))->prototype;
-    }
+    if (!ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY), &base)) return false;
     if (!ta_new_record(state, ta_record_at(state, ta_unpack_scalar(base)), NULL)) return false;
     double handle = ta_pop(state);
     ta_record *prototype = ta_new_record_at(state, handle);

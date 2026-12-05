@@ -77,5 +77,15 @@ export function main() {
   const inert = new Proxy(() => {}, { get: (_target, property) => property === "then" ? undefined : "named", apply: () => "applied" });
   const holder = { method: new Proxy(function () { return 1; }, { apply: (_target, thisArg) => thisArg }) };
   if (inert() !== "applied" || inert.anything !== "named" || inert.then !== undefined || holder.method() !== holder) return 12;
+  // new of a callable proxy: the construct trap, whose result must be an object, or the target.
+  class Point { constructor(x) { this.x = x; } }
+  const Plain = new Proxy(Point, {});
+  const point = new Plain(3);
+  const Scaled = new Proxy(Point, { construct: (target, args, newTarget) => ({ x: args[0] * 10, same: newTarget === Scaled }) });
+  if (point.x !== 3 || !(point instanceof Point) || new Scaled(2).x !== 20 || !new Scaled(1).same || new (new Proxy(Map, {}))([[1, 2]]).get(1) !== 2) return 13;
+  thrown = "";
+  try { new (new Proxy(Point, { construct: () => 1 }))(); } catch (error) { thrown += error.name; }
+  try { new (new Proxy(() => {}, {}))(); } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeErrorTypeError") return 14;
   return 0;
 }

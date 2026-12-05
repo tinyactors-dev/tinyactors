@@ -213,11 +213,12 @@ static const struct { uint16_t owner, first, count; } ta_native_owners[] = {
 </xsl:text>
     <xsl:text>static const bool ta_initial_binding[TA_NATIVE_COUNT] = {
 </xsl:text>
-    <xsl:for-each select="$global-functions"><xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = true,&#xA;'"/></xsl:for-each>
+    <!-- A constructor is a global binding only when its feature names a global-type: %TypedArray% is a constructor and no global. -->
+    <xsl:for-each select="$global-functions[@global-type]"><xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = true,&#xA;'"/></xsl:for-each>
     <xsl:text>};
 </xsl:text>
     <xsl:text>static const uint16_t ta_initial_globals[] = { 0</xsl:text>
-    <xsl:for-each select="$global-functions"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
+    <xsl:for-each select="$global-functions[@global-type]"><xsl:value-of select="', TA_NATIVE_GLOBAL_' || upper-case(@name)"/></xsl:for-each>
     <xsl:text> };
 _Static_assert(TA_NATIVE_COUNT &lt;= 65536, "native function name references");
 </xsl:text>

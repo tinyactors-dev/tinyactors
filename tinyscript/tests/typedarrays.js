@@ -74,5 +74,16 @@ export function main() {
   const h = new Float16Array([1.5, 65504, 65520, 1e-8, 5.960464477539063e-8, 0.1, -0, NaN, 1 + 2 ** -11, 1 + 3 * 2 ** -11]);
   if (h.join() !== "1.5,65504,Infinity,0,5.960464477539063e-8,0.0999755859375,0,NaN,1,1.001953125" || !Object.is(h[6], -0) ||
       Float16Array.BYTES_PER_ELEMENT !== 2 || new Uint16Array(h.buffer)[0] !== 0x3e00 || new Uint16Array(h.buffer)[1] !== 0x7bff) return 23;
+  // %TypedArray%: the abstract constructor every typed array inherits from, which is no global.
+  const TypedArray = Object.getPrototypeOf(Int8Array);
+  let abstract = "";
+  try { TypedArray(); } catch (error) { abstract += error.name; }
+  try { new TypedArray(); } catch (error) { abstract += error.name; }
+  try { TypedArray.from([]); } catch (error) { abstract += error.name; }
+  if (typeof TypedArray !== "function" || TypedArray.name !== "TypedArray" || TypedArray.length !== 0 ||
+      TypedArray.prototype !== Object.getPrototypeOf(Float64Array.prototype) || TypedArray.prototype.constructor !== TypedArray ||
+      Object.getPrototypeOf(Uint8Array) !== TypedArray || Int8Array.from !== TypedArray.from || Object.hasOwn(Int8Array, "of") ||
+      TypedArray[Symbol.species] !== TypedArray || Int16Array[Symbol.species] !== Int16Array || abstract !== "TypeErrorTypeErrorTypeError" ||
+      typeof globalThis.TypedArray !== "undefined" || Int8Array.of(1, 2).join() !== "1,2") return 24;
   return 0;
 }

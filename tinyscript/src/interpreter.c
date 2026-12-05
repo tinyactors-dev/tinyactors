@@ -65,8 +65,7 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
     frame->position = 0;
     frame->generator = 0; /* Beside position: one store clears both. */
     frame->truth_result = false;
-    frame->return_saved = false;
-    frame->trap_check = TA_TRAP_NONE;
+    frame->return_mode = TA_RETURN_PLAIN;
     invocation->hot.value_count -= function->type->count;
     frame->value_base = invocation->hot.value_count;
     ta_copy(frame->locals, invocation->hot.values + frame->value_base, function->type->count * sizeof(double));
@@ -326,8 +325,7 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     frame->position = saved->position;
     frame->value_base = state->hot.value_count;
     frame->truth_result = call->truth_result;
-    frame->return_saved = false;
-    frame->trap_check = TA_TRAP_NONE;
+    frame->return_mode = TA_RETURN_PLAIN;
     frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
     if (fn->constant_count != 0)
@@ -502,8 +500,11 @@ static bool ta_leave_frame(ta_tinyscript_executor *invocation)
     bool has_result = frame->function->type->result != TA_VOID;
     ta_binary64 value = has_result ? invocation->hot.values[--invocation->hot.value_count] : (ta_binary64){0};
     invocation->hot.value_count = frame->value_base;
-    if (__builtin_expect(frame->trap_check != TA_TRAP_NONE, 0) && !ta_trap_result(invocation, frame->trap_check, &value)) return false;
-    if (frame->return_saved) value = invocation->hot.values[--invocation->hot.value_count];
+    if (frame->return_mode) {
+        /* A Proxy trap's frame finishes out of line: it never returns to the host or to a truth test. */
+        if (__builtin_expect(frame->return_mode > TA_RETURN_SAVED, 0)) return ta_trap_return(invocation, frame->return_mode, value);
+        value = invocation->hot.values[--invocation->hot.value_count];
+    }
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
         if (__builtin_expect(invocation->promise_jobs || invocation->promise_draining, 0)) {

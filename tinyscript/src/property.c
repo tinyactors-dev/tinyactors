@@ -157,7 +157,7 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
     for (unsigned i = 0; i < width; ++i)
         if (!ta_push_slot(state, i == 0 && call->setter ? call->argument : ta_pack_value(TA_VOID, 0))) return false;
     if (!ta_push(state, call->setter) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_frame_top(state)->return_saved = call->setter;
+    ta_frame_top(state)->return_mode = call->setter ? TA_RETURN_SAVED : TA_RETURN_PLAIN;
     return true;
 }
 
@@ -661,8 +661,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     ta_binary64 right = state->hot.values[--state->hot.value_count], left = state->hot.values[--state->hot.value_count];
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_binary64 original = receiver;
-    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_PROXY, 0) ||
-        (ta_tag_kind(receiver.bits) == TA_FUNCTION && (int32_t)receiver.bits < 0 && ta_proxy_object(state, receiver)))
+    /* A callable Proxy, before its function properties would be read (an object proxy is found below). */
+    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_FUNCTION && (int32_t)receiver.bits < 0, 0) && ta_proxy_object(state, receiver))
         return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver}, call);
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t owner = ta_tag_kind(receiver.bits);
@@ -673,6 +673,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     /* A private name is looked up last, on records and arrays, off the common paths; another
      * receiver holds no private element. */
     bool other = owner != TA_RECORD && owner != TA_ARRAY;
+    if (__builtin_expect(other && owner == TA_PROXY, 0))
+        return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver}, call);
     if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
     if (!has && ta_tag_kind(receiver.bits) == TA_STRING)

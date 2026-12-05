@@ -463,17 +463,20 @@ enum { TA_REGEX_FLAGS_IRREGULAR = 1 << TA_REGEX_FLAG_GETTERS, TA_REGEX_FLAGS_NUL
  * the assignment result survive suspension and collection in live VM lanes. */
 /* A guest call a property access plans: an accessor (receiver, the getter or setter, the setter's
  * argument and the assignment's result), or a Proxy's trap (trap is its mode, TA_TRAP_GET to
- * TA_TRAP_DELETE: receiver is the handler, target the trap, and arguments its count arguments). */
+ * TA_TRAP_DELETE: receiver is the handler and target the trap, whose arguments wait on the value
+ * stack below the plan's placeholder). The mode fills the padding after setter: every property
+ * access zeroes one of these, so it must not grow. */
 typedef struct {
     ta_binary64 receiver, target, argument, result;
     bool setter;
-    uint8_t trap, count;
-    ta_binary64 arguments[4];
+    uint8_t trap;
 } ta_accessor_call;
 /* How a trap's frame converts its result on return: a get's as it is; a has's to a raw truth; a
  * set's to a TypeError when falsy, else the assignment's value; a deleteProperty's to a TypeError
- * when falsy, else a raw true (strict code). */
-enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE };
+ * when falsy, else a raw true (strict code); a construct's to a TypeError when not an object. */
+enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_TRAP_CONSTRUCT };
+/* A frame's return_mode for a setter: the value of TA_TRAP_GET, whose trap needs no conversion. */
+enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET };
 
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the
