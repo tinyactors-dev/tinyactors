@@ -535,6 +535,7 @@ the plan, so update both in one commit):
 | p2-enums | done (ed3ed8ec) | TypeScript enums: their values as tsc emits them, their members as constants |
 | p2-parameter-properties | done (40142b58) | TypeScript parameter properties, with defaults and beside destructured parameters |
 | p2-cli-results | doing | The command-line tool prints any result as JSON, raw text or flat lines |
+| p2-cli-cases | doing | The command-line tests are XML cases, run by one data-driven runner |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
