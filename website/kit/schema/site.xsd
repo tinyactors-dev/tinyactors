@@ -181,6 +181,12 @@
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="src" type="path" use="required"/>
+                  <xs:attribute name="from" default="design">
+                    <xs:annotation><xs:documentation>Where `src` is: in the design system (`design`), or in the site's own directory (`site`), for a site with a mark of its own.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token"><xs:enumeration value="design"/><xs:enumeration value="site"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>

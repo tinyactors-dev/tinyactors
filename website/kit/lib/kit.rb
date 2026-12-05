@@ -46,7 +46,7 @@ module Kit
       'name': string($site/s:name),
       'origin': string($site/@origin),
       'alias': string($site/@alias),
-      'brand': array { $site/s:build/s:brand/s:file ! map { 'name': string(@name), 'src': string(@src) } },
+      'brand': array { $site/s:build/s:brand/s:file ! map { 'name': string(@name), 'src': string(@src), 'from': string((@from, 'design')[1]) } },
       'vendor': array { $site/s:build/s:vendor/s:package ! map {
         'id': string(@id), 'name': string(@name), 'from': string(@from), 'files': array { tokenize(@files) } } },
       'moved': array { $site/s:build/s:redirects/s:moved ! array { string(@from), string(@to) } },
@@ -411,7 +411,7 @@ module Kit
       FileUtils.cp_r(content.join('videos'), assets.join('videos')) if content.join('videos').directory?
       FileUtils.mkdir_p(assets.join('platforms'))
       ROOT.glob('icons/platforms/*.svg').each { |file| FileUtils.cp(file, assets.join('platforms')) }
-      config['brand'].each { |file| FileUtils.cp(DESIGN.join(file['src']), assets.join('brand', file['name'])) }
+      config['brand'].each { |file| FileUtils.cp((file['from'] == 'site' ? root : DESIGN).join(file['src']), assets.join('brand', file['name'])) }
       hidden = config['copywriter'] ? "Disallow: /copywriter/\n" : ''
       out.join('robots.txt').write("User-agent: *\nAllow: /\n#{hidden}\nSitemap: #{origin}/sitemap.xml\n")
       # Only the fonts are cached long: their names never change content.
