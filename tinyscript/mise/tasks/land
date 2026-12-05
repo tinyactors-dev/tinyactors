@@ -1,0 +1,58 @@
+#!/usr/bin/env ruby
+#MISE description="Land the workspace's change on origin/tinyscript: merge on the current origin, check a clean export, commit, push"
+#USAGE long_about """
+#USAGE Lands the change of a private workspace (mise run workspace) on origin/tinyscript.
+#USAGE
+#USAGE The change is the files the paths name (a directory: every file under it that git
+#USAGE does not ignore), or with no path every changed file under tinyscript/, or a patch
+#USAGE (--patch, git diff format, paths from the repository's root), against the commit the
+#USAGE workspace was exported from (.workspace.json). spec/tinyscript.xml changes only through
+#USAGE the XQuery Update files mise run spec:update kept in .spec-updates/; README.md's Plan
+#USAGE table is generated from the result. Merge leftovers, editor backups and build outputs
+#USAGE are refused.
+#USAGE
+#USAGE The change and the updates are applied to the current origin/tinyscript (a three-way
+#USAGE merge where origin moved since the base); the tree passes make test, the transcripts,
+#USAGE spec.valid and the W3C suite on a clean export (--san: the sanitizers too); the commit
+#USAGE is pushed, never forced. When origin moves meanwhile, it is all done again on the new
+#USAGE origin. Then the shared checkout and the workspace move to the pushed commit.
+#USAGE
+#USAGE The message is -m SUBJECT [-m PARAGRAPH]... or -F FILE; the attribution lines are
+#USAGE appended unless present. Examples:
+#USAGE
+#USAGE   mise run land -m 'feat(tinyscript): Array.prototype.at (p2-collections)'
+#USAGE   mise run land src/heap.c tests/heap.js -m 'fix(tinyscript): ...' -m 'Body.'
+#USAGE   mise run land --patch change.diff -F message.txt --san
+#USAGE """
+#USAGE arg "[path]..." var=#true help="files or directories to land (default: every change under tinyscript/)"
+#USAGE flag "-m --message <text>" var=#true help="the subject, then paragraphs of the body"
+#USAGE flag "-F --file <file>" help="the message from a file"
+#USAGE flag "--patch <file>" help="land this patch instead of the workspace's files"
+#USAGE flag "--san" help="run the sanitizer checks too"
+#USAGE flag "--no-push" help="merge and check only"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
+# vim:ft=ruby
+
+require 'optparse'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/land'
+
+begin
+  workspace = Tinyscript::Workspace.current
+  abort 'land: not in a workspace: make one with mise run workspace NAME, or pass --workspace DIR' unless workspace
+
+  messages = []
+  options = { push: true, sanitizers: false }
+  paths = OptionParser.new do |parser|
+    parser.on('-m', '--message TEXT') { |text| messages << text }
+    parser.on('-F', '--file FILE') { |file| messages << File.read(File.expand_path(file, ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd))) }
+    parser.on('--patch FILE') { |file| options[:patch] = file }
+    parser.on('--san') { options[:sanitizers] = true }
+    parser.on('--no-push') { options[:push] = false }
+  end.parse(ARGV)
+  abort 'land: give paths or --patch, not both' if options[:patch] && !paths.empty?
+
+  Tinyscript::Land.new(workspace, message: messages.map(&:strip).join("\n\n"), paths: paths.empty? ? nil : paths, **options).run
+rescue Tinyscript::Land::Failed, Tinyscript::Workspace::Failed, Tinyscript::Spec::Failed, Tinyscript::Git::Failed, OptionParser::ParseError => e
+  abort "land: #{e.message}"
+end
