@@ -65,6 +65,20 @@ bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first)
     return ta_push_slot(state, ta_pack_value(TA_STRING, reference));
 }
 
+bool ta_join_levels_settle(ta_tinyscript_executor *state, ta_join_levels *levels, uint32_t added)
+{
+    levels->count[0] += added;
+    /* A full level, always the stack's top, collapses into one string of the next. */
+    for (uint32_t level = 0; level + 1 < TA_JOIN_LEVELS && levels->count[level] >= TA_JOIN_BATCH; ++level) {
+        if (!ta_join_text_parts(state, ta_stack_depth(state) - levels->count[level])) return false;
+        ta_binary64 joined = ta_pop_slot(state);
+        if (!ta_push(state, ta_unpack_scalar(joined))) return false;
+        levels->count[level] = 0;
+        ++levels->count[level + 1];
+    }
+    return true;
+}
+
 bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points)
 {
     uint32_t first = ta_stack_depth(state);

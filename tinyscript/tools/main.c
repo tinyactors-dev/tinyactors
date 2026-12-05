@@ -18,7 +18,6 @@ enum {
     /* As the replay driver's: the parser takes half, about a hundred bytes per byte of the largest source. */
     COMPILE_BYTES = 80 * 1024 * 1024,
     ARTIFACT_BYTES = 2 * 1024 * 1024,
-    INVOCATION_BYTES = 512 * 1024,
     EXECUTOR_BYTES = 384 * 1024,
 };
 static const size_t COMPILE_CACHE_BYTES = (size_t)32 << 20;
@@ -983,29 +982,23 @@ static int uncaught(ta_tinyscript_invocation *invocation)
 
 typedef struct {
     const ta_tinyscript_module *module;
-    size_t image_length;
     ta_tinyscript_executor *executor;
 } program_run;
 
 static int run_program(const command *options, const program_run *run)
 {
     const ta_tinyscript_module *module = run->module;
-    size_t image_length = run->image_length;
     uint32_t count = (uint32_t)(options->argument_count - options->first_argument);
     ta_bytes *arguments = count == 0 ? NULL : calloc(count, sizeof *arguments);
     if (count != 0 && arguments == NULL) return message("could not allocate invocation arguments");
-    size_t bytes = INVOCATION_BYTES + image_length;
-    for (uint32_t index = 0; index < count; ++index) {
+    for (uint32_t index = 0; index < count; ++index)
         arguments[index] = text(options->arguments[(size_t)options->first_argument + index]);
-        if (arguments[index].length > SIZE_MAX - bytes) {
-            free(arguments);
-            return message("invocation arguments exceed addressable memory");
-        }
-        bytes += arguments[index].length;
-    }
-    void *workspace = malloc(bytes);
+    /* The program's heap grows from the executor's allocator up to the cap: the machine's memory, or
+     * --max-memory (d-no-arbitrary-limits). */
+    void *workspace = NULL;
+    size_t cap = options->max_memory ? options->max_memory : machine_memory();
     ta_tinyscript_invoke_request request = {
-        .name = text("main"), .workspace = {workspace, bytes, 0},
+        .name = text("main"), .workspace = {NULL, cap, 0},
         .cli_arguments = arguments, .cli_argument_count = count,
         .input = count == 0 ? (ta_bytes){0} : arguments[0], .executor = run->executor,
         .host_protocol = 2,
@@ -1088,7 +1081,7 @@ static void cli_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
-static int execute(const command *options, const ta_tinyscript_module *module, size_t image_length)
+static int execute(const command *options, const ta_tinyscript_module *module)
 {
     void *storage = malloc(EXECUTOR_BYTES);
     ta_tinyscript_executor *executor = NULL;
@@ -1098,7 +1091,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         free(storage);
         return message("could not open the executor");
     }
-    int code = run_program(options, &(program_run){module, image_length, executor});
+    int code = run_program(options, &(program_run){module, executor});
     ta_tinyscript_close_executor(executor);
     free(storage);
     return code;
@@ -1125,7 +1118,7 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
             0 : message("could not disassemble image");
         free(output.data);
     } else {
-        code = execute(options, result.module, image.length);
+        code = execute(options, result.module);
     }
     free(workspace);
     return code;

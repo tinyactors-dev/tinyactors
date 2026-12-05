@@ -595,9 +595,8 @@ static bool ta_list_finish(ta_tinyscript_executor *state, ta_binary64 list, doub
     return ta_list_set_length(state, list, length) && ta_push_slot(state, list);
 }
 
-/* join (23.1.3.18): a string per element, null and undefined empty. The parts gather on the
- * value stack and collapse every TA_JOIN_BATCH parts, so the stack stays bounded. */
-enum { TA_JOIN_BATCH = 64 };
+/* join (23.1.3.18): a string per element, null and undefined empty, gathered on the value stack in
+ * levels (ta_join_levels). */
 
 static bool ta_list_join(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 separator)
 {
@@ -610,18 +609,16 @@ static bool ta_list_join(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         comma = ta_pop(state);
     }
     uint32_t first = ta_stack_depth(state);
+    ta_join_levels levels = {0};
     for (double k = 0; k < length; ++k) {
+        uint32_t before = ta_stack_depth(state);
         if (k > 0 && !ta_push(state, comma)) return false;
         ta_list_item item = {.receiver = receiver, .index = k};
         if (!ta_list_read(state, &item)) return false;
         uint8_t kind = ta_tag_kind(item.value.bits);
         if (kind == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
         if (kind != TA_VOID && kind != TA_NULL && !ta_value_string(state, item.value)) return false;
-        if (ta_stack_depth(state) - first >= TA_JOIN_BATCH) {
-            if (!ta_join_text_parts(state, first)) return false;
-            ta_binary64 joined = ta_pop_slot(state);
-            if (!ta_push(state, ta_unpack_scalar(joined))) return false;
-        }
+        if (!ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
     }
     return ta_join_text_parts(state, first);
 }

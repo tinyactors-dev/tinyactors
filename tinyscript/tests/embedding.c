@@ -1059,6 +1059,41 @@ static int unzeroed_executor(regions memory)
         "an executor on a workspace of 0xff bytes closes with no block of its allocator");
 }
 
+/* An invocation with no workspace data takes a heap from its executor's allocator that grows up to
+ * the workspace's capacity, as a realm's does: a program that needs far more than the opening block
+ * finishes, and closing it gives every block back. Without an allocator it is INVALID; a ceiling
+ * too low for the program is a LIMIT. */
+static int growing_invocation(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-invocation.js");
+    if (!module) return 0;
+    ta_tinyscript_invocation *invocation = NULL;
+    if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){.host_protocol = host_protocol,
+            .name = ta_text("main"), .workspace = {NULL, 64u << 20, 0}}, &invocation) == TA_TINYSCRIPT_INVALID,
+            "an invocation with no workspace data and no executor is INVALID")) return 0;
+    for (int round = 0; round < 2; ++round) {
+        heap_count count = {0};
+        ta_tinyscript_executor *executor;
+        if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor for a growing invocation"))
+            return 0;
+        size_t ceiling = round == 0 ? (size_t)64 << 20 : (size_t)64 << 10;
+        if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){.host_protocol = host_protocol,
+                .name = ta_text("main"), .workspace = {NULL, ceiling, 0}, .executor = executor}, &invocation) == TA_TINYSCRIPT_OK,
+                "an invocation whose heap grows from the executor's allocator")) return 0;
+        ta_tinyscript_outcome out;
+        ta_tinyscript_status status;
+        do status = ta_tinyscript_run(invocation, 100000000, &out);
+        while (status == TA_TINYSCRIPT_YIELD);
+        bool ran = round == 0 ? status == TA_TINYSCRIPT_DONE && out.number == 228889 && count.most > (1u << 20) :
+            status == TA_TINYSCRIPT_LIMIT;
+        if (!check(ran, round == 0 ? "a growing invocation finishes past a megabyte" : "a growing invocation stops at its ceiling with LIMIT") ||
+            !check(ta_tinyscript_close_realm(invocation) == TA_TINYSCRIPT_OK && ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK &&
+                   count.blocks == 0 && count.bytes == 0, "closing a growing invocation gives every block back")) return 0;
+    }
+    return 1;
+}
+
 /* A realm opened without a workspace takes its heap from the executor's allocator: it opens at 1
  * KiB, a built-in that needs far more than its gap still succeeds (overflow blocks, compacted into
  * one main block at the next safe point), it stops at its ceiling with LIMIT, and closing it gives
@@ -3370,7 +3405,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

@@ -542,7 +542,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
 
 /* A realm whose heap is the allocator's: a record block that never moves (the session, its slots
  * and globals) and a main heap block the safe points resize. The ceiling counts every block. */
-static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *request, ta_tinyscript_invocation **realm)
+static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *request, ta_bytes input,
+                                             ta_tinyscript_invocation **realm)
 {
     ta_tinyscript_executor *executor = request->executor;
     ta_tinyscript_allocator allocator = executor->allocator;
@@ -556,7 +557,7 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     uint8_t *record_block = allocator.allocate(allocator.context, record, 8);
     uint8_t *heap_block = record_block ? allocator.allocate(allocator.context, heap, 8) : NULL;
     ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
-    if (heap_block) status = ta_open_state(request, (ta_session_setup){.executor = executor,
+    if (heap_block) status = ta_open_state(request, (ta_session_setup){.executor = executor, .input = input,
         .record = {record_block, record, 0, NULL}, .heap = heap_block, .heap_bytes = heap}, realm);
     if (status != TA_TINYSCRIPT_OK) {
         if (heap_block) allocator.release(allocator.context, heap_block, heap);
@@ -582,7 +583,7 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request 
         return TA_TINYSCRIPT_INVALID;
     if (!request->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
     ta_buffer workspace = request->workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, realm) :
+    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
         ta_open_state(request, (ta_session_setup){.executor = request->executor,
             .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
     if (status == TA_TINYSCRIPT_OK) ++request->executor->realms;
@@ -654,7 +655,8 @@ static ta_tinyscript_status ta_invoke(ta_invocation_call arguments, ta_tinyscrip
     const ta_tinyscript_module *module = arguments.module;
     const ta_tinyscript_invoke_request *request = arguments.request;
     if (module == NULL || request == NULL ||
-        request->workspace.data == NULL || (!request->name.length && !arguments.program) ||
+        (request->workspace.data == NULL && (request->executor == NULL || !request->executor->allocator.allocate)) ||
+        (!request->name.length && !arguments.program) ||
         (request->name.length && !request->name.data) ||
         (arguments.typed && request->arguments != NULL) ||
         (!arguments.typed && request->values != NULL) ||
@@ -683,12 +685,14 @@ static ta_tinyscript_status ta_invoke(ta_invocation_call arguments, ta_tinyscrip
     }
     if (request->host_protocol > TA_HOST_PROTOCOL_NEWEST) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_invocation *session;
-    ta_tinyscript_status init = ta_open_state(
-        &(ta_tinyscript_realm_request){.module = module, .workspace = request->workspace,
-            .host_protocol = request->host_protocol},
-        (ta_session_setup){.executor = request->executor, .input = request->input,
+    ta_tinyscript_realm_request realm = {.module = module, .workspace = request->workspace, .executor = request->executor,
+        .host_protocol = request->host_protocol};
+    /* No data: a heap from the executor's allocator, growing up to the workspace's capacity, as a realm's. */
+    ta_tinyscript_status init = !request->workspace.data ? ta_open_growing(&realm, request->input, &session) :
+        ta_open_state(&realm, (ta_session_setup){.executor = request->executor, .input = request->input,
             .record = {request->workspace.data, request->workspace.capacity, 0, NULL}}, &session);
     if (init != TA_TINYSCRIPT_OK) return init;
+    if (!request->workspace.data) ++request->executor->realms; /* ta_tinyscript_close_realm closes it. */
     ta_tinyscript_executor *state = session->executor;
     state->hot.status = TA_TINYSCRIPT_YIELD;
     if (function) state->result_type = function->source_signature ? function->source_signature[0] : function->type->result;

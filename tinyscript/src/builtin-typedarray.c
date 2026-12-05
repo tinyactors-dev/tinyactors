@@ -8,7 +8,6 @@
 
 /* The most bytes a store holds: past it, the allocation AllocateArrayBuffer makes fails (25.1.3.1). */
 static const double ta_most_bytes = 1073741824.0;
-enum { TA_JOIN_BATCH = 64 }; /* Parts a join gathers on the stack before it collapses them. */
 
 /* Each element type's constructor and name ([[TypedArrayName]]). */
 static const uint16_t ta_element_constructors[TA_ELEMENT_COUNT] = {
@@ -460,18 +459,16 @@ static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedar
 static bool ta_join_elements(ta_tinyscript_executor *state, const ta_byte_box *box, double separator)
 {
     uint32_t first = ta_stack_depth(state);
+    ta_join_levels levels = {0};
     size_t count = ta_count(box), size = ta_element_size(box->type);
     const uint8_t *data = box->bytes.data;
     uint8_t type = box->type;
     for (size_t index = 0; index < count; ++index) {
+        uint32_t before = ta_stack_depth(state);
         if (index && !ta_push(state, separator)) return false;
         /* A Number's text allocates, but nothing moves between safe points: data stays good. */
         if (!ta_value_string(state, ta_pack_value(TA_NUMBER, ta_element_number(data + index * size, type)))) return false;
-        if (ta_stack_depth(state) - first >= TA_JOIN_BATCH) {
-            if (!ta_join_text_parts(state, first)) return false;
-            ta_binary64 joined = ta_pop_slot(state);
-            if (!ta_push(state, ta_unpack_scalar(joined))) return false;
-        }
+        if (!ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
     }
     return ta_join_text_parts(state, first);
 }

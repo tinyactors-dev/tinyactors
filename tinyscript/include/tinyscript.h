@@ -183,7 +183,9 @@ typedef struct {
     ta_tinyscript_bytes name;
     const double *arguments;
     uint32_t argument_count;
-    ta_tinyscript_buffer workspace; /* Exclusive to this invocation. */
+    /* Exclusive to this invocation; or no data and a ceiling, with an executor that has an allocator:
+     * its heap grows from the allocator up to the ceiling, as a realm's does. */
+    ta_tinyscript_buffer workspace;
     ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
     const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
     uint32_t cli_argument_count;

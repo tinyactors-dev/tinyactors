@@ -772,6 +772,14 @@ bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call);
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
+/* A join's parts gather on the value stack in levels: TA_JOIN_BATCH parts collapse into one string of
+ * level 1, TA_JOIN_BATCH of those into one of level 2, and so on, so the stack stays bounded and each
+ * unit is copied once per level rather than once per batch (one running string made a long join
+ * quadratic). ta_join_levels_settle counts the parts just pushed and collapses the full levels;
+ * ta_join_text_parts from the join's first part ends it. */
+enum { TA_JOIN_BATCH = 64, TA_JOIN_LEVELS = 10 /* TA_JOIN_BATCH ** 10 = 2 ** 60 parts. */ };
+typedef struct { uint32_t count[TA_JOIN_LEVELS]; } ta_join_levels;
+bool ta_join_levels_settle(ta_tinyscript_executor *state, ta_join_levels *levels, uint32_t added);
 /* builtin-global.c: console's message for other than one argument (WHATWG Console, Logger). */
 bool ta_console_message(ta_tinyscript_executor *state, ta_native_arguments args);
 /* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
