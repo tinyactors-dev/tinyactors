@@ -460,8 +460,16 @@ int main(int argc, char **argv) {
     uint32_t *actors = calloc(options.count, sizeof *actors);
     void *memory = malloc(need);
     if (!measured.instances || !actors || !memory) return 1;
-    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0, NULL};
-    if (ta_system_init(&setup, &host.system) != TA_OK) return 1;
+    char refused[512];
+    ta_buffer why = {refused, sizeof refused, 0};
+    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0, &why};
+    if (ta_system_init(&setup, &host.system) != TA_OK) {
+        /* Why the chart was refused: core's text, then the adapter's (a compile error). */
+        ta_string_view adapter = measured_adapter ? ta_tinyscript_datamodel_error(measured_adapter) : (ta_string_view){0};
+        fprintf(stderr, "the chart was refused: %.*s %.*s\n", (int)(why.length < sizeof refused ? why.length : sizeof refused),
+                refused, (int)adapter.length, adapter.pointer ? adapter.pointer : "");
+        return 1;
+    }
 
     uint32_t warm;
     if (!memory_spawn(&host, &warm) || !memory_settle(&host) || !memory_send(&options, &host, warm) ||
