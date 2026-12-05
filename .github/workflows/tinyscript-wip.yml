@@ -1,0 +1,51 @@
+# Writes tinyscript's /wip/ board (website/sites/tinyscript/data/wip.xml)
+# from the plan in tinyscript/spec/tinyscript.xml, and commits it to main
+# when it changed, so a deploy that runs no task of the site still shows
+# where the work stands. A cloud session's own pushes cannot do this: the
+# file names the commit it was read at, which a commit cannot know of
+# itself. The workflow's token pushes; its push starts no workflow.
+name: tinyscript-wip
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tinyscript/spec/tinyscript.xml
+      - website/sites/tinyscript/render/wip.xq
+      - .github/workflows/tinyscript-wip.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tinyscript-wip
+  cancel-in-progress: true
+
+jobs:
+  wip:
+    runs-on: ubuntu-latest
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: ruby github:tinyactors-dev/sxml
+      - name: Write the board and commit it when it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            ruby website/sites/tinyscript/mise/tasks/wip
+            git add website/sites/tinyscript/data/wip.xml
+            if git diff --cached --quiet; then echo "the board is current"; exit 0; fi
+            git commit --quiet -m "chore(website): tinyscript's /wip/ board at $(git rev-parse --short=8 origin/main)"
+            if git push --quiet origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1

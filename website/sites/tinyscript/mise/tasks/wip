@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Write the /wip/ board (data/wip.xml) from the plan in tinyscript's specification at the newest commit of main. The tinyscript-wip workflow runs it after every push that changes the specification and commits the file, so a deploy that runs no task shows the board as it stands"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.wip!

@@ -244,11 +244,13 @@ module Tinyscript
       puts "tinyscript: #{IMAGES.size} images and what reads their sections in #{anatomy_dir.relative_path_from(root)}"
     end
 
-    # The board on /wip/ (data/wip.xml, which git ignores): the work
-    # packets of the plan in the specification at the newest commit of the
-    # branch tinyscript is developed on, written by every validate, so
-    # every build and every deploy shows where the work stands. It fetches
-    # the branch first, and uses what this clone has when it cannot.
+    # The board on /wip/ (data/wip.xml, committed): the work packets of
+    # the plan in the specification at the newest commit of the branch
+    # tinyscript is developed on, written by every validate and by mise run
+    # wip, which the tinyscript-wip workflow runs and commits after every
+    # push that changes the specification, so a deploy that runs no task
+    # shows where the work stands too. It fetches the branch first, and uses
+    # what this clone has when it cannot.
     def wip_file = root.join('data/wip.xml')
 
     def wip!
@@ -268,7 +270,7 @@ module Tinyscript
                         "--param=date=#{date.strip}", "--param=repository=#{spec['repository']}", 'render/wip.xq')
       fail!("render/wip.xq failed:\n#{out}") unless ok
       wip_file.dirname.mkpath
-      wip_file.write(%(<?xml version="1.0" encoding="UTF-8"?>\n<!-- Written by mise run validate from tinyscript's plan at the branch's newest commit: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*\?>\s*/, '')}))
+      wip_file.write(%(<?xml version="1.0" encoding="UTF-8"?>\n<!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*\?>\s*/, '')}))
       puts "tinyscript: the work packets at #{commit[0, 8]} in #{wip_file.relative_path_from(root)}"
     end
 
