@@ -622,6 +622,9 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
             if (ta_is(field, "apply") || ta_is(field, "bind")) program->arity = TA_SOURCE_PARAMETERS;
             if (j && ta_is(source->tokens[j - 1], "Math") && (ta_is(field, "max") || ta_is(field, "min") || ta_is(field, "hypot")))
                 program->dynamic_visitors = true;
+            /* Array.prototype.indexOf and lastIndexOf on an array-like convert its length on the wider visitor's guest frame. */
+            if (j && ta_is(source->tokens[j - 1], "prototype") && (ta_is(field, "indexOf") || ta_is(field, "lastIndexOf")))
+                program->dynamic_visitors = true;
             if (!ta_is(source->tokens[j + 2], "(")) continue;
             if (j && ta_is(source->tokens[j - 1], "Reflect") && (ta_is(field, "apply") || ta_is(field, "construct"))) {
                 program->arity = TA_SOURCE_PARAMETERS;
