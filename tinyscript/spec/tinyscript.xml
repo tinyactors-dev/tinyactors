@@ -3544,6 +3544,18 @@ return -1;</body></method>
         </then>
       </if>
     </fragment>
+    <fragment name="dispatch_none" result="dynamic" replaces="ta_dispatch_no_arguments">
+      <about>A protocol method already read, called with its original receiver and no arguments: every argument slot of the program's arity undefined.</about>
+      <parameter name="receiver" kind="local"/>
+      <parameter name="method" kind="local"/>
+      <parameter name="padding" kind="count"/>
+      <call_definition definition="TA_CALL_DISPATCH" type="dynamic">
+        <local_get local="$receiver" type="dynamic"/>
+        <local_get local="$method" type="dynamic"/>
+        <repeat count="$padding"><i64_const tag="void" type="dynamic"/></repeat>
+        <i32_const i32="0" type="boolean"/>
+      </call_definition>
+    </fragment>
     <driver name="descriptor" parameters="dynamic dynamic dynamic boolean" result="dynamic" replaces="ta_build_descriptor_driver">
       <about>Object.defineProperty's descriptor read (ToPropertyDescriptor, ECMA-262 6.2.6.5) for the target (local 0), the canonical key (1), the descriptor object (2) and the Reflect flag (3): each field read in the specification's order as an ordinary call, so a getter can suspend, change a later field or throw before it is read; then the descriptor applied.</about>
       <local name="mask" type="boolean"/>
@@ -3649,6 +3661,46 @@ return -1;</body></method>
         <unary opcode="i32.eqz"><local_get local="3"/></unary>
         <then><call_intrinsic intrinsic="apply_staged_properties"><local_get local="1"/></call_intrinsic></then>
       </if>
+    </driver>
+    <driver name="iterable" parameters="dynamic dynamic dynamic boolean" result="dynamic" replaces="ta_build_iterable_driver">
+      <about>IteratorToList (ECMA-262, 7.4.13) of the source (local 0) into the fresh array the caller made (local 1), whose raw handle is local 3; an Error's cause source (local 2), when not undefined, is read first and written to the array as its cause. GetMethod, IteratorNext and the two reads of each result run as ordinary calls; the loop's back edge is metered even for a native iterator. A raw handle of zero only writes the cause.</about>
+      <parameter name="padding" kind="count"/>
+      <local name="iterator" type="dynamic"/>
+      <local name="method" type="dynamic"/>
+      <local name="step" type="dynamic"/>
+      <if type="void">
+        <binary opcode="i64.ne"><local_get local="2"/><i64_const tag="void"/></binary>
+        <then>
+          <drop>
+            <call_intrinsic intrinsic="property_write">
+              <local_get local="1"/>
+              <i64_const tag="string" payload="TA_FIELD_CAUSE"/>
+              <protocol_read receiver="2" kind="string" key="TA_FIELD_CAUSE"/>
+            </call_intrinsic>
+          </drop>
+        </then>
+      </if>
+      <if type="void">
+        <unary opcode="i32.eqz"><local_get local="3"/></unary>
+        <then><return><local_get local="1"/></return></then>
+      </if>
+      <local_set local="method"><protocol_read receiver="0" kind="symbol" key="TA_WELL_KNOWN_ITERATOR"/></local_set>
+      <local_set local="iterator"><call_intrinsic intrinsic="require_object"><dispatch_none receiver="0" method="method" padding="$padding"/></call_intrinsic></local_set>
+      <local_set local="method"><protocol_read receiver="iterator" kind="string" key="TA_FIELD_NEXT"/></local_set>
+      <block label="done" type="void">
+        <loop label="next" type="void">
+          <local_set local="step"><call_intrinsic intrinsic="require_object"><dispatch_none receiver="iterator" method="method" padding="$padding"/></call_intrinsic></local_set>
+          <br_if label="done"><call_intrinsic intrinsic="value_truth"><protocol_read receiver="step" kind="string" key="TA_FIELD_DONE"/></call_intrinsic></br_if>
+          <drop>
+            <call_intrinsic intrinsic="array_append">
+              <local_get local="3"/>
+              <protocol_read receiver="step" kind="string" key="TA_FIELD_VALUE"/>
+            </call_intrinsic>
+          </drop>
+          <br label="next"/>
+        </loop>
+      </block>
+      <local_get local="1"/>
     </driver>
   </ir>
   <plan>
