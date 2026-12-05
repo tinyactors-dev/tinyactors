@@ -1058,6 +1058,10 @@ SOURCE
 "$binary" compile --out "$scratch/build/host.wasm" "$scratch/host.js"
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
+# An object result (a promise included) is said, not printed, and the run succeeds.
+printf 'export async function main() { console.log("charged"); return 0; }\n' > "$scratch/async-main.js"
+test "$("$binary" run "$scratch/async-main.js" 2> "$scratch/error")" = charged
+grep -qx 'tinyscript: main returned an object; the CLI prints only primitive results' "$scratch/error"
 # A function compiled at run time from tinyscript:compiler is called.
 printf 'import {compile} from "tinyscript:compiler";\nconst rate = compile("price, quantity", "return price * quantity;");\nconsole.log(rate(21, 2));\n' > "$scratch/compiled.js"
 test "$("$binary" run "$scratch/compiled.js")" = 42

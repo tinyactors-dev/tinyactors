@@ -293,6 +293,11 @@ static int print_result(ta_tinyscript_invocation *invocation)
         if (storage.data == NULL) return 0;
         status = ta_tinyscript_read_result(invocation, &storage, &value);
     }
+    /* An object (a promise included) has no form the CLI prints: say so, and succeed. */
+    if (status == TA_TINYSCRIPT_UNSUPPORTED) {
+        free(storage.data);
+        return fputs("tinyscript: main returned an object; the CLI prints only primitive results\n", stderr) != EOF;
+    }
     int good = status == TA_TINYSCRIPT_OK;
     if (good) {
         switch (value.kind) {
