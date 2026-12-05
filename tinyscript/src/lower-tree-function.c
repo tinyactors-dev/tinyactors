@@ -110,9 +110,12 @@ uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name
 
 uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t value)
 {
-    if (value == 0) return 0;
-    uint32_t binding = ta_tree_declared(lowering, node);
-    if (binding == TA_RESOLVE_NONE) return 0;
+    return ta_tree_initialize_binding(lowering, ta_tree_declared(lowering, node), value);
+}
+
+uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding, uint32_t value)
+{
+    if (value == 0 || binding == TA_RESOLVE_NONE) return 0;
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     ta_tree_local *local = ta_tree_local_of(lowering, binding);
     if (local != NULL && local->cell)
@@ -128,7 +131,7 @@ uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cur
             .value = ta_tree_cell_new(lowering, value)});
     }
     uint8_t type = lowering->ir.nodes[value].type;
-    uint32_t slot = ta_tree_declare(lowering, node, type);
+    uint32_t slot = ta_tree_declare_binding(lowering, binding, type);
     if (slot == UINT32_MAX) return 0;
     return ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = value});
 }

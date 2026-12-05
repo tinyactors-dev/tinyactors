@@ -94,6 +94,7 @@ test "$("$binary" run tests/tree-classes.js)" = 0
 test "$("$binary" run tests/tree-derived-classes.js)" = 0
 test "$("$binary" run tests/tree-class-fields.js)" = 0
 test "$("$binary" run tests/tree-module-class.js)" = 0
+test "$("$binary" run tests/tree-class-names.js)" = 0
 test "$("$binary" run tests/generators.js)" = 0
 test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.

@@ -759,7 +759,7 @@ static uint32_t ta_class_constructor(ta_tree_lowering *lowering, const tinyparse
  * constructor, tagged) left in a local, and what runs once its name is bound: the static fields
  * and blocks. The name of a named class expression is its own binding, a cell its methods
  * capture, initialized once every method is installed. false refuses. */
-enum { TA_CLASS_STATEMENTS = 8 };
+enum { TA_CLASS_STATEMENTS = 12 };
 
 typedef struct {
     const tinyparse_tree_cursor_storage *node;
@@ -1013,8 +1013,29 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
         if (!ta_tree_cell_declare(lowering, binding, &statement)) return false;
         if (statement != 0) ta_class_add(&site, statement);
     }
+    /* The name inside the class (resolve binds it a byte into the name): what the methods,
+     * fields and static blocks see, whatever the outer binding is later assigned. A cell when
+     * they capture it, in its dead zone while the heritage and the keys are evaluated, and
+     * initialized before the static elements run (15.7.14 steps 5 and 27). */
+    uint32_t inner = binding + 1;
+    const ta_resolved_source *resolved = lowering->resolved;
+    bool captured = inner < resolved->binding_count && resolved->bindings[inner].kind == TA_BIND_SELF &&
+        resolved->bindings[inner].start == resolved->bindings[binding].start + 1;
+    if (captured && !resolved->bindings[inner].captured) { /* Read by the heritage or a key only: in its dead zone. */
+        bool read = false;
+        for (uint32_t reference = 0; reference < resolved->reference_count && !read; ++reference)
+            read = resolved->references[reference].binding == inner;
+        captured = read;
+    }
+    if (captured) {
+        uint32_t statement = 0;
+        if (!ta_tree_cell_declare(lowering, inner, &statement)) return false;
+        if (statement != 0) ta_class_add(&site, statement);
+    }
     if (!ta_class_value(lowering, &site)) return false;
     uint32_t kept = ta_class_kept(lowering, &site);
+    if (captured && !ta_class_add(&site, ta_tree_initialize_binding(lowering, inner, kept))) return false;
+    kept = ta_class_kept(lowering, &site);
     uint32_t initialize = module ? ta_tree_module_write(lowering, &(ta_tree_module_store){binding, kept, ta_tree_site(lowering, &name), true}) :
         ta_tree_initialize(lowering, &name, kept);
     if (!ta_class_add(&site, initialize)) return false;

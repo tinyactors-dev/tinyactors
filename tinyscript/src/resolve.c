@@ -928,6 +928,13 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     else if (ta_import_name(walk, view)) { declared = 1 + TA_BIND_IMPORT; scope = walk->scope; }
     if (walk->phase == TA_WALK_DECLARE) {
         if (declared != TA_CONTEXT_NONE) ta_add_binding(walk, view, (ta_declared){(uint8_t)(declared - 1), scope});
+        /* A class declaration's name is bound twice (15.7.14 steps 3 and 5): in the scope around it,
+         * and inside the class, immutable, as a class expression's own name. The inner binding
+         * starts a byte into the name, so a declaration's start finds the outer one. */
+        if (declared == 1 + TA_BIND_CLASS) {
+            ta_add_binding(walk, view, (ta_declared){TA_BIND_SELF, walk->scope});
+            ++walk->out->bindings[walk->out->binding_count - 1].start;
+        }
         return;
     }
     if (declared != TA_CONTEXT_NONE || view->symbol != TA_GRAMMAR_identifier || ta_label(view)) return;
@@ -1020,6 +1027,8 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax)
                  symbol == TA_GRAMMAR_switch_body || symbol == TA_GRAMMAR_catch_clause ||
                  symbol == TA_GRAMMAR_class_static_block || symbol == TA_GRAMMAR_field_definition)
             counts.owners += 2; /* A field definition's value opens a function besides its element. */
+        if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_abstract_class_declaration)
+            ++counts.names; /* Its name's inner binding. */
         if (depth + 1 > counts.depth) counts.depth = depth + 1;
         if (!ta_erased_symbol(symbol) && tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {

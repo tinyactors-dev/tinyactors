@@ -183,6 +183,8 @@ uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name
 /* Declares the binding the identifier at node declares and initializes it with value, a local of
  * the value's type, or a cell when a nested function captures it: a statement, 0 refuses. */
 uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t value);
+/* The same, for a binding of the resolve pass (one no node starts, as a class's inner name). */
+uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding, uint32_t value);
 /* The resolve pass's binding the identifier at node declares (TA_RESOLVE_NONE for none). */
 uint32_t ta_tree_declared(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
