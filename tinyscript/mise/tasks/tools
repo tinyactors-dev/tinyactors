@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+#MISE description="Put sxml and tinyparse on PATH: install the pinned sxml, build tinyparse's CLI"
+#MISE depends=["//tinyparse:cli"]
+# vim:ft=ruby
+
+# mise.toml pins sxml (a GitHub release) and puts ../tinyparse/build/bin on
+# PATH; this task installs the one and builds the other, so both are there
+# in every shell and task under this directory.
+system('mise', 'install', '--quiet', exception: true)
+puts "tools: sxml #{`sxml --version`.split.last}, tinyparse #{`tinyparse --version`.split.last}"

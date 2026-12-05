@@ -94,6 +94,12 @@ picks a parser by file extension and parses each source into a syntax
 tree: every node has a grammar symbol, such as `binary_expression`, and
 named fields, such as `left`, `operator` and `right`.
 
+These grammars are, today, modified copies of the standard grammars that
+come with tinyparse (`tinyparse/grammars/std/javascript` and
+`std/typescript`). The modifications fill gaps in those grammars, so they
+are moving into tinyparse itself, and Tinyscript will then generate its
+parsers from the standard grammars (packet `p1-grammar-upstream`).
+
 The compiler names symbols and fields by generated enums, not by their
 text. At build time `tools/generate-parser.c` writes each grammar's
 names and node types, and `tools/grammar-symbols.xq` turns them into
@@ -446,7 +452,11 @@ What this means for keeping a source's tree while it compiles:
   about 75 KB; xstate's file needs 56 MiB. A smaller tree pays off
   wherever large sources compile, kept or not.
 - **Run-time compiles.** Loading the grammar costs more than parsing a
-  small source; a grammar loaded once per realm would remove it.
+  small source. The generated parser holds its grammar as a packed image
+  that tinyparse decodes into memory on every load; packet
+  `p1-grammar-tables` has the generator write the decoded tables as
+  constant data that the parser reads in place, so nothing is loaded at
+  run time.
 
 ## Status
 
@@ -483,6 +493,8 @@ The rebuild replaces this in steps, each in a packet of the plan (phase
 | `p1-ir` | declares the IR's node kinds in the specification and generates its builders, printer and emitter, with the representation pass and fragments |
 | `p1-emitter-proof` | moves one lowering file onto the IR and checks that every image stays the same, byte for byte |
 | `p1-tree` | generates the grammar's symbol and field enums, and measures what a kept tree costs in memory and time |
+| `p1-grammar-tables` | makes tinyparse generate the grammar as constant tables, so a run-time compile loads nothing |
+| `p1-grammar-upstream` | moves the grammar fixes into tinyparse's standard grammars |
 | `p1-drivers`, `p1-tables` | generate the drivers and the operator tables, with byte-identical images |
 | `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source |
 | `p1-lower-expressions` to `p1-lower-modules` | lower from the tree through the IR, one family of constructs after another |

@@ -505,6 +505,8 @@ the plan, so update both in one commit):
 | p1-ir | done (a9900e132e0335b88401739cf8ce238c0b60e5b7) | The intermediate representation, declared in the spec and generated |
 | p1-emitter-proof | todo | One lowering file through the IR, the images unchanged |
 | p1-tree | done (93eb9fab) | The grammar's symbols and fields as generated enums; the tree measured |
+| p1-grammar-tables | todo | Generated parsers read their grammar in place |
+| p1-grammar-upstream | todo | The grammar overrides upstreamed into tinyparse's standard grammars |
 | p1-drivers | todo | The protocol drivers generated from the spec |
 | p1-tables | todo | Switches that are tables, generated |
 | p1-resolve | todo | A resolve pass over the tree |

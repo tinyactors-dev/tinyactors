@@ -2,6 +2,7 @@
 # Makefile with the root toolchain's pinned clang and llvm-ar for this
 # machine (Toolchain::Target.host), never a compiler from PATH.
 #
+#   mise run tools        sxml and tinyparse on PATH (build runs it first)
 #   mise run build        the library and the CLI
 #   mise run test         spec checks, CLI tests, the embedding test
 #   mise run spec         the specification's checks and build/reference.md
@@ -16,3 +17,15 @@
 #
 # Each task takes --build DIR (default build), so builds of one checkout run
 # side by side, and reads SXML for the sxml binary (default: sxml on PATH).
+
+# sxml and tinyparse are always on PATH in this directory, for the tasks and
+# for anyone working here by hand. sxml is the release from GitHub (mise
+# checks the archive against the release's digest); tinyparse is this
+# repository's own CLI, built by `mise run //tinyparse:cli` into
+# ../tinyparse/build/bin, which the `tools` task runs (and `build` runs
+# first). $SXML still wins over PATH, so a workspace can pin another build.
+[tools]
+"github:tinyactors-dev/sxml" = "0.5.0"
+
+[env]
+_.path = ["{{config_root}}/../tinyparse/build/bin"]
