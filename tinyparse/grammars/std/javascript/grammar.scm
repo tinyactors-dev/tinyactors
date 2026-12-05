@@ -52,10 +52,13 @@
   ; terminator: LF, CR, U+2028 or U+2029.
   (token line_comment
     (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))
+  ; A run of stars is taken whole before the character after it is looked at, so
+  ; the star that closes the comment is never consumed as part of a `*x` pair:
+  ; `/*\n**/` ends at its `**/`.
   (token block_comment
     (seq "/*"
          (repeat (choice (not "*" any)
-                         (seq "*" (not "/" any))))
+                         (seq (repeat "*" min: 1) (not "/" any))))
          (repeat "*")
          "/"))
   (token hash_bang (seq "#!" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))))

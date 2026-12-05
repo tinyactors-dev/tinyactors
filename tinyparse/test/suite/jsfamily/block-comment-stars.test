@@ -1,0 +1,19 @@
+# A block comment whose closing `*/` follows other stars ends there: the stars
+# before the `/` are not consumed as `*x` pairs (test262 language/comments/S7.4_A2_T1.js).
+<<<grammar
+std.javascript
+<<<input
+/*
+**/
+/* a **/
+/***/
+/****
+***
+*
+**/
+x;
+<<<assert
+exit 0
+out-absent ERROR
+out-absent regex
+out-count 4 block_comment
