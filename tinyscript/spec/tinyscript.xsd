@@ -141,6 +141,18 @@
               <xs:enumeration value="measure"/><xs:enumeration value="suite"/><xs:enumeration value="corpus"/>
             </xs:restriction></xs:simpleType></xs:attribute>
           </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+          <!-- The blocks of the numbered tables, from which a packet takes ids (d-id-blocks): a packet of
+               the plan or shared, which validate.xq checks with the blocks and the ids in use. -->
+          <xs:element name="id-blocks"><xs:complexType><xs:sequence>
+            <xs:element name="block" maxOccurs="unbounded"><xs:complexType>
+              <xs:attribute name="table" use="required"><xs:simpleType><xs:restriction base="xs:string">
+                <xs:enumeration value="native-abi"/><xs:enumeration value="intrinsic"/><xs:enumeration value="opcode"/>
+              </xs:restriction></xs:simpleType></xs:attribute>
+              <xs:attribute name="first" type="xs:nonNegativeInteger" use="required"/>
+              <xs:attribute name="last" type="xs:nonNegativeInteger" use="required"/>
+              <xs:attribute name="packet" use="required"/><xs:attribute name="note"/>
+            </xs:complexType></xs:element>
+          </xs:sequence></xs:complexType></xs:element>
           <xs:element name="corpus"><xs:complexType><xs:sequence>
             <xs:element name="project" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
               <xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="href" type="xs:anyURI" use="required"/>
