@@ -851,6 +851,11 @@ uint32_t ta_tree_await(ta_tree_lowering *lowering, uint32_t operand, uint32_t si
 /* yield* delegates (15.5.5): frame->state[0] is 1 when the yield has its star. */
 static bool ta_tree_yield_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    /* yield is a YieldExpression only in a generator's own body; anywhere else in strict code it
+     * is a reserved word (13.1.1): a function that is not a generator, an arrow, the top level. */
+    const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+    if (lowering->function == TA_RESOLVE_NONE || !source->generator || (source->async && !source->async_generator))
+        return ta_tree_early_error(lowering, &frame->node, "yield is a reserved word outside a generator");
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     frame->state[0] = 0;

@@ -807,8 +807,12 @@ static bool ta_pattern_property(ta_pattern_walk *walk, const tinyparse_tree_curs
     if (first == TA_GRAMMAR_rest_pattern || first == TA_GRAMMAR_spread_element) {
         if (!ta_pattern_read_element(walk, &inner, element)) return false;
         /* An object rest binds a name or, in an assignment, a member: never a pattern. */
-        return !ta_pattern_is_pattern(walk, &element->target);
+        if (ta_pattern_is_pattern(walk, &element->target))
+            return ta_tree_early_error(walk->lowering, &element->target, "Invalid destructuring assignment target");
+        return true;
     }
+    /* A method, getter or setter makes the object literal no pattern (13.15.1). */
+    if (first == TA_GRAMMAR_method_definition) return ta_tree_early_error(walk->lowering, member, "Invalid destructuring assignment target");
     tinyparse_tree_cursor_storage holder = *member;
     if (first == TA_GRAMMAR_pair) {
         holder = inner;

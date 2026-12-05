@@ -448,6 +448,17 @@ early_error 'export function main() { const { static: rate, yield } = {}; return
 early_error 'export function main() { ({ let } = {}); return 0; }' '.'
 test "$("$binary" run --script tests/script-pattern-const.js)" = ok
 test "$("$binary" run tests/pattern-generator-return.js)" = 0
+early_error 'export function main() { let total; ({ total = yield } = {}); return total; }' 'yield is a reserved word outside a generator'
+early_error 'export function* lines() { const each = () => yield; return each; }' 'yield is a reserved word outside a generator'
+early_error 'export function main() { for (const [sku] = [1] of []) {} return 0; }' 'a for-in or for-of head may not have an initializer'
+early_error 'export function main() { [{ get total() { return 1; } }] = [{}]; return 0; }' 'Invalid destructuring assignment target'
+early_error 'export function main() { let rest; ({...{ rest }} = {}); return 0; }' 'Invalid destructuring assignment target'
+# In a class static block, an arrow's body may bind await (ConciseBody is ~Await); its parameters may not.
+printf '%s\n' 'class Ledger { static { (() => { var [await] = [1]; }); } }' 'console.log("ok");' > "$scratch/static-await.js"
+test "$("$binary" run --script "$scratch/static-await.js")" = ok
+printf '%s\n' 'class Ledger { static { ((await) => 0); } }' > "$scratch/static-await-parameter.js"
+if "$binary" run --script "$scratch/static-await-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: ' "$scratch/error"
 test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0

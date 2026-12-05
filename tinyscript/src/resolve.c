@@ -1036,15 +1036,20 @@ static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_sto
 }
 
 /* Whether code at the cursor reserves await: an async function's parameters and body, or a class
- * static block's statements (15.7.1), arrows inherit both; any other function ends the search. */
+ * static block's statements (15.7.1), arrows inherit both; any other function ends the search. An
+ * arrow's body inside a static block does not: ConciseBody is ~Await, and the static block's early
+ * error does not cross function boundaries (15.7.1, ContainsAwait); its parameters still do. */
 static bool ta_await_reserved_here(const ta_resolve_walk *walk)
 {
     const ta_syntax *syntax = walk->request->syntax;
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    while (tinyparse_tree_cursor_goto_parent(cursor)) {
+    bool arrow_body = false;
+    for (ta_grammar_symbol from = ta_symbol(syntax, cursor); tinyparse_tree_cursor_goto_parent(cursor);) {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
-        if (symbol == TA_GRAMMAR_class_static_block) return true;
+        arrow_body = arrow_body || (symbol == TA_GRAMMAR_arrow_function && from == TA_GRAMMAR_arrow_body);
+        from = symbol;
+        if (symbol == TA_GRAMMAR_class_static_block) return !arrow_body;
         bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
         if (!function) continue;

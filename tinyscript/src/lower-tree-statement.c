@@ -1411,6 +1411,10 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) && !ta_tree_for_in(lowering, &frame->node) &&
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&right) == TA_GRAMMAR_expression_sequence)
         return ta_tree_early_error(lowering, &right, "a comma expression after of");
+    /* An initializer in the head (for (var x = y in z)) is Annex B's, for sloppy code only (B.3.5). */
+    tinyparse_tree_cursor_storage init = frame->node;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_init, &init))
+        return ta_tree_early_error(lowering, &init, "a for-in or for-of head may not have an initializer");
     right = frame->node;
     if (!ta_tree_head_dead_zone(lowering, &frame->node)) return false;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) || !ta_tree_lower(lowering, &right) ||
