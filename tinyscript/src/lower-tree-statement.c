@@ -1936,10 +1936,12 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_empty_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
     {TA_GRAMMAR_debugger_statement, TA_TREE_WALKED, ta_tree_empty, NULL},
     /* TypeScript's types are erased: type arguments outside a call (a call's are the expressions'), and a type
-     * or an interface declared inside a function. The hints read annotations from the tokens. */
+     * or an interface declared inside a function, and an overload signature there (function f(p: T): U;) of the
+     * function declared after it. The hints read annotations from the tokens. */
     {TA_GRAMMAR_type_arguments, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_type_alias_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
     {TA_GRAMMAR_interface_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
+    {TA_GRAMMAR_function_signature, TA_TREE_OPAQUE, ta_tree_empty, NULL},
     {TA_GRAMMAR_with_statement, TA_TREE_OPAQUE, ta_tree_with, NULL},
     {TA_GRAMMAR_return_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_return},
     {TA_GRAMMAR_throw_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_throw},
