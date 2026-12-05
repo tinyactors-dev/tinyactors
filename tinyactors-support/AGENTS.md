@@ -209,8 +209,8 @@ The maintainer's rules (2026-11-27), and what they rest on:
   repositories; a repository's branches, the four most recently active
   first and the rest behind See more; a branch's commits streaming in
   live) is a second app, `ui://tinyactors-support/repositories`
-  (`lib/app/source/repositories.*`, built into `lib/app/repositories.html`
-  by the same tool), linked from `list_repositories`, `list_branches` and
+  (`lib/app/source/repositories/` and `repositories.{html,css}`, built
+  into `lib/app/repositories.html` by the same tool), linked from `list_repositories`, `list_branches` and
   `list_commits`. Its data is GitHub's, read through the App by the
   gateway (`lib/browse.mjs`, the github processor's `repos.browse`,
   `branches.list` and `commits.list`): no decision, so no chart and no
@@ -237,12 +237,33 @@ The maintainer's rules (2026-11-27), and what they rest on:
   `ui/open-link`) and its trailers apart (the last paragraph of
   `Key: value` lines, after prose or with hyphenated keys). On a phone
   (600 px and less) the header is a back button, the level you are at
-  and a short live state, and the list and a commit run edge to edge. Tests: `test/browse.test.mjs` (the cache, the ETag, the
-  wait), `test/tools.test.mjs` (every answer, visibility, names
-  resolved), `test/repositories-app.test.mjs` (the app in Chromium: the
-  levels, See more, a commit pushed while it watches, "tail napi" opened
-  from the host's tool result, the rows and a commit's Markdown on a
-  phone, the phone's header and list, a GitHub that did not answer).
+  and a short live state, and the list and a commit run edge to edge.
+  **Its source is three layers and a page** (the user, 2026-12-05:
+  "bundle xstate and a proper GH markdown renderer ... so we can simulate
+  it and don't need chromium"): `machine.js`, the behaviour as an xstate
+  5 statechart (the levels, the host's tool input and result, the polls,
+  the pause while hidden, the retry when GitHub said), which reads only
+  through its `call` actor and keeps time only on xstate's clock;
+  `markdown.js`, GitHub's Markdown through micromark and its GFM
+  extension (raw HTML escaped, a `javascript:` link dropped, an image a
+  link to it); `view.js`, what it draws as HTML strings, trailers as git
+  wrote them; and `main.js`, the page: the host's messages as the chart's
+  events, the chart's `call` a `tools/call`, the strings on the page.
+  `bun build --production` (the bun `mise.toml` pins) bundles them with
+  xstate and micromark into the page, about 140 KB. Tests, all in node:
+  `test/repositories-machine.test.mjs` (the chart on a `SimulatedClock`
+  against the server's tools: the levels, See more, a commit pushed while
+  it watches and asked with `since`, "tail napi" from the host's result
+  with no call of its own, the input's fallback, hidden and shown,
+  GitHub's retry time, a branch refused for good, newer and older),
+  `test/repositories-view.test.mjs` (GFM, what is escaped, trailers,
+  previews, rows without an author, the header, relative ages, See more),
+  `test/browse.test.mjs` (the cache, the ETag, the wait),
+  `test/tools.test.mjs` (every answer, visibility, names resolved). How
+  it looks is `mise run screenshots` (`tools/screenshots.mjs`): each level
+  in both themes on a phone and a desktop, taken with agent-browser (a
+  devDependency; its own Chrome, `npx agent-browser install`, or
+  `AGENT_BROWSER_EXECUTABLE_PATH`), outside `mise run test`.
 - **Hosts:** Claude (claude.ai and the desktop app) renders MCP Apps for a
   custom connector backed by a remote server
   ([Get started with MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/getting-started)),

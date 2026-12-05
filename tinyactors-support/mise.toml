@@ -7,3 +7,6 @@
 # VM runs the same major.
 node = "22"
 ruby = "4"
+# bun bundles the repository browser's script (tools/build-app.mjs: xstate and
+# micromark into one file); the pin is tinyactors-napi's.
+bun = "1.4.1"

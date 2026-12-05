@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+#MISE description="Screenshots of the repository browser with agent-browser: each level in both themes, on a phone and a desktop, against the stand-in GitHub (tools/screenshots.mjs); into build/screenshots/ or --out <dir>"
+#USAGE flag "--out <dir>" help="where the screenshots go" default="build/screenshots"
+# vim:ft=ruby
+
+# agent-browser launches its own Chrome (`npx agent-browser install` once),
+# or the one AGENT_BROWSER_EXECUTABLE_PATH names.
+Dir.chdir(File.expand_path('../..', __dir__)) do
+  system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', exception: true) unless File.exist?('node_modules/.bin/agent-browser')
+  system({ 'NODE_NO_WARNINGS' => '1' }, 'node', 'tools/build-app.mjs', exception: true)
+  system({ 'NODE_NO_WARNINGS' => '1' }, 'node', 'tools/screenshots.mjs', '--out', ENV.fetch('usage_out', 'build/screenshots'), exception: true)
+end

@@ -99,7 +99,7 @@ with `domain add ta-mcp mcp.tinyactors.dev`, and the VM's proxy is public.
 | `lib/host.mjs` | the host: the charts, the processors, the store, snapshots and restore, `request` (an ask) |
 | `lib/gateway.mjs` | what each tool does, the OAuth steps, uploads |
 | `lib/tools.mjs` | the tools: input and output schemas, and the line of text for each result |
-| `lib/app/` | the MCP Apps, the issue list and the repository browser: their source, and `issues.html` and `repositories.html`, which `tools/build-app.mjs` builds with the design system's tokens |
+| `lib/app/` | the MCP Apps, the issue list and the repository browser: their source, and `issues.html` and `repositories.html`, which `tools/build-app.mjs` builds with the design system's tokens (the browser's script bundled by `bun build` with xstate and micromark) |
 | `lib/browse.mjs` | the repository browser's reads of GitHub, kept a few seconds and shared |
 | `lib/http.mjs` | MCP over HTTP, the OAuth endpoints, the stand-in login, files |
 | `lib/processors/` | GitHub (the App, and the stand-in), Jev, the catalog, blobs, the scan, the site (the news's checkout, build, push and deploy) |
@@ -112,6 +112,7 @@ with `domain add ta-mcp mcp.tinyactors.dev`, and the VM's proxy is public.
 | `tools/check-skill-samples.mjs` | runs every code sample of the skills (`--python` runs the Python ones too) |
 | `server.mjs` | the entry point and its configuration |
 | `test/` | the scenario, the tools' typed results, the catalog and its recovery, the HTTP test, the app in Chromium |
+| `tools/screenshots.mjs` | the repository browser's screenshots with agent-browser (`mise run screenshots`) |
 | `tools/check-github.mjs` | the read-only checks of the GitHub App, run on the VM |
 | `mise/` | the VM, its secrets, the deploy, the smoke test |
 

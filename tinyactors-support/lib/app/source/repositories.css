@@ -110,8 +110,20 @@ html:not([data-touch="true"]) .commit:hover { background: var(--surface-2); }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote { margin: 0 0 var(--space-2); }
 .markdown ul, .markdown ol { padding-left: 1.4em; }
-.markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: var(--space-3) 0 var(--space-1); font: var(--fw-semibold) var(--fs-13)/1.35 var(--font-sans); }
-.markdown h3 { font-size: var(--fs-14); }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: var(--space-3) 0 var(--space-1); font: var(--fw-semibold) var(--fs-13)/1.35 var(--font-sans); }
+.markdown h1 { font-size: var(--fs-16); }
+.markdown h2 { font-size: var(--fs-14); }
+/* what GitHub's Markdown adds: tables, task lists, strikethrough, footnotes */
+.markdown table { border-collapse: collapse; margin: 0 0 var(--space-2); display: block; max-width: 100%; overflow-x: auto; }
+.markdown th, .markdown td { border: 1px solid var(--border-1); padding: 4px var(--space-2); vertical-align: top; }
+.markdown th:not([align]), .markdown td:not([align]) { text-align: left; }
+.markdown th { font-weight: var(--fw-semibold); background: var(--surface-2); }
+.markdown li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
+.markdown input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; accent-color: var(--accent); }
+.markdown del { color: var(--fg-3); }
+.markdown section[data-footnotes] { border-top: 1px solid var(--border-1); margin-top: var(--space-3); padding-top: var(--space-2); font-size: var(--fs-12); color: var(--fg-2); }
+.markdown section[data-footnotes] h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.markdown sup a { text-decoration: none; }
 .markdown code { font: 0.92em/1 var(--font-mono); background: var(--surface-2); padding: 1px 4px; border-radius: var(--radius-1); }
 .markdown pre { background: var(--surface-code, var(--surface-2)); color: var(--code-fg, var(--fg-1)); border: 1px solid var(--code-border, var(--border-1));
                 border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); overflow-x: auto; }
