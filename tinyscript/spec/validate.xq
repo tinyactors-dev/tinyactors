@@ -46,7 +46,9 @@ declare function local:ir-wasm($type as xs:string, $root) as xs:string {
 
 (: A body's statements: its element children, those of a when, unless or repeat in their place. :)
 declare function local:ir-statements($element as element()) as element()* {
+  (: An unless right after a when on the same flag is its alternative: one statement, not two. :)
   for $child in $element/*[not(self::about or self::parameter or self::local)]
+  where not($child/self::unless and $child/preceding-sibling::*[1][self::when][@parameter = $child/@parameter])
   return if ($child/self::when or $child/self::unless or $child/self::repeat) then local:ir-statements($child) else $child
 };
 
@@ -89,8 +91,7 @@ declare function local:ir-tree-errors($container as element(), $root) as element
     let $allowed := (tokenize(string($kind/@operands), ' '), 'type',
       if ($kind/@name = 'i64_const') then ('tag', 'payload') else (),
       if ($kind/@name = ('block', 'loop', 'if')) then 'label' else ())
-    (: An unless is the alternative of the when before it: its children are not counted again. :)
-    let $count := count(local:ir-statements($element)) - count($element/unless ! local:ir-statements(.))
+    let $count := count(local:ir-statements($element))
     let $named := $kind/child[not(@list = 'true')]
     where exists($element/@*[not(local-name() = $allowed)])
        or exists($element/@*[not(starts-with(., '$')) and not(

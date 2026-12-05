@@ -287,32 +287,6 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     return ta_emit_regexp_methods(&reader, body);
 }
 
-/* The actual receiver is already on the stack. For guest functions the callee
- * selects the closure environment and new.target records the mode of entry. */
-static void ta_forward_call(ta_body *body, bool construct)
-{
-    ta_program *program = body->program;
-    uint32_t callee = 1u;
-    if (program->table_count && !program->linked) {
-        for (uint32_t i = 0; i < program->arity; ++i)
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + 1 + i);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
-        if (construct) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 0);
-        else ta_box_value(body, TA_VOID);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + program->arity + 1);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee);
-        ta_call_intrinsic(body, TA_INTRINSIC_DISPATCH_SLOT);
-        ta_index_instruction(&body->writer, TA_OP_CALL_INDIRECT, 0);
-        ta_write_byte(&body->writer, 0);
-    } else {
-        if (construct) {
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 0);
-        }
-        for (uint32_t i = 0; i < program->arity + 2; ++i)
-            ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, callee + i);
-        ta_call_intrinsic(body, construct ? TA_INTRINSIC_CONSTRUCT_BOUND_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
-    }
-}
 
 /* Read descriptor fields in ECMAScript order (the descriptor driver in the spec). */
 bool ta_build_descriptor_driver(ta_program *program)
@@ -530,7 +504,6 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
             extended = true;
         }
     } while (extended);
-    ta_body body = {.program = program, .writer = {&program->code, false}};
     bool constructs = program->dynamic_visitors; /* The visitor can construct a custom species. */
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function == UINT32_MAX ||
@@ -539,39 +512,29 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     if (program->table_count) {
         /* Both native imports borrow the same operand window. They interpret
          * its first lane as either an ordinary receiver or newTarget. */
-        ta_function *fn = ta_generic_entry(program, program->arity + 4u);
-        if (!fn) return false;
+        uint32_t arity = program->arity;
+        bool built = constructs ?
+            ta_driver_native_construct_entry(program, (ta_driver_native_construct_entry_parameters){
+                .width = arity + 4u, .arity = arity, .callee = arity + 1u, .new_target = arity + 2u, .count = arity + 3u}) :
+            ta_driver_native_entry(program, (ta_driver_native_entry_parameters){
+                .width = arity + 4u, .arity = arity, .callee = arity + 1u, .count = arity + 3u});
+        if (!built) return false;
         program->table_functions[1] = program->function_count;
-        size_t start = program->code.length;
-        if (constructs) {
-            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 2);
-            ta_box_value(&body, TA_VOID);
-            ta_write_byte(&body.writer, TA_OP_I64_EQ);
-            ta_write_byte(&body.writer, TA_OP_IF);
-            ta_write_byte(&body.writer, TA_I64);
-        }
-        for (unsigned mode = 0; mode < (constructs ? 2u : 1u); ++mode) {
-            if (mode) ta_write_byte(&body.writer, TA_OP_ELSE);
-            if (mode) ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0); /* allocated receiver */
-            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, mode ? program->arity + 2 : 0);
-            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 1);
-            for (uint32_t i = 0; i < program->arity; ++i)
-                ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, i + 1);
-            ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, program->arity + 3);
-            ta_call_intrinsic(&body, mode ? TA_INTRINSIC_CONSTRUCT_BOUND_FRAME : TA_INTRINSIC_CALL_NATIVE_FRAME);
-        }
-        if (constructs) ta_write_byte(&body.writer, TA_OP_END);
-        ta_write_byte(&body.writer, TA_OP_END);
-        fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
     }
+    /* The actual receiver is already on the stack. For guest functions the callee
+     * selects the closure environment and new.target records the mode of entry. */
+    bool table = program->table_count && !program->linked;
     program->dispatch = program->function_count;
     ta_function *dispatch = ta_generic_entry(program, program->arity + 3u);
     if (!dispatch) return false;
+    ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false}};
     size_t start = program->code.length;
-    body.function = dispatch;
-    if (program->regex_objects && !ta_emit_search_protocol(compilation, &body)) return false;
-    ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
-    ta_forward_call(&body, false);
+    /* The search protocol stays a C hook before the driver's tree: it depends on the program's
+     * patterns (d-dispatch-hook). */
+    if ((program->regex_objects && !ta_emit_search_protocol(compilation, &body)) ||
+        !ta_driver_dispatch_body(&body, (ta_driver_dispatch_parameters){
+            .width = program->arity + 3u, .arity = program->arity, .window = program->arity + 1u, .count = program->arity + 2u, .table = table}))
+        return false;
     ta_write_byte(&body.writer, TA_OP_END);
     dispatch->code = (ta_bytes){program->code.data + start, program->code.length - start};
     if (constructs) {
@@ -579,19 +542,9 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
          * receiver survives a thrown exception, fuel boundary or host call
          * under the same WASM frame rules as ordinary JavaScript calls. */
         program->construct = program->function_count;
-        ta_function *fn = ta_generic_entry(program, program->arity + 3u);
-        if (!fn) return false;
-        start = program->code.length;
-        fn->local_types[fn->local_count++] = TA_DYNAMIC;
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 1);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, 0);
-        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_WITH_TARGET);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_TEE, fn->parameter_count);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_GET, fn->parameter_count);
-        ta_forward_call(&body, true);
-        ta_call_intrinsic(&body, TA_INTRINSIC_CONSTRUCT_RESULT);
-        ta_write_byte(&body.writer, TA_OP_END);
-        fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
+        if (!ta_driver_construct(program, (ta_driver_construct_parameters){
+                .width = program->arity + 3u, .arity = program->arity, .window = program->arity + 1u, .count = program->arity + 2u, .table = table}))
+            return false;
     }
     return !body.writer.failed;
 }
