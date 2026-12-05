@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  kit/design/tokens.xml: the design tokens of a design system, as data
+  (kit/README.md, "Styles and tokens"). The build writes each theme's
+  tokens as CSS custom properties (kit/lib/kit.rb, tokens_css).
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="1.1">
+  <xs:element name="design">
+    <xs:annotation><xs:documentation>
+      A design system's tokens, in the files its CSS was split into
+      (colors, typography, spacing, effects), each file's tokens by theme.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="file" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="theme" maxOccurs="2">
+                <xs:annotation><xs:documentation>
+                  `light` is the default (:root), `dark` the dark theme
+                  ([data-theme="dark"]), which overrides some of light's.
+                </xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="token" maxOccurs="unbounded">
+                      <xs:annotation><xs:documentation>
+                        A custom property: `name` without the leading "--",
+                        `value` its CSS value, `kind` the design tool's
+                        category when the name does not say it ("other").
+                      </xs:documentation></xs:annotation>
+                      <xs:complexType>
+                        <xs:attribute name="name" use="required">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:token"><xs:pattern value="[a-z][a-z0-9-]*"/></xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                        <xs:attribute name="value" use="required">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:string"><xs:pattern value="[^;{}&lt;&gt;]+"/></xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                        <xs:attribute name="kind" type="xs:NCName"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="name" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token"><xs:enumeration value="light"/><xs:enumeration value="dark"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+                <xs:unique name="token-names">
+                  <xs:selector xpath="token"/>
+                  <xs:field xpath="@name"/>
+                </xs:unique>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="name" type="xs:NCName" use="required"/>
+          </xs:complexType>
+          <xs:unique name="file-themes">
+            <xs:selector xpath="theme"/>
+            <xs:field xpath="@name"/>
+          </xs:unique>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:NCName" use="required"/>
+    </xs:complexType>
+    <xs:unique name="file-names">
+      <xs:selector xpath="file"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

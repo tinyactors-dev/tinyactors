@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The documents the kit's build makes or reads beside the content, all in
+  no namespace, in one schema: a stylesheet imports one schema per
+  namespace (kit/render/site.xsl, xsl:import-schema). Each file it
+  includes also validates its document alone.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="1.1">
+  <xs:include schemaLocation="dates.xsd"/>
+  <xs:include schemaLocation="tokens.xsd"/>
+  <xs:include schemaLocation="cli.xsd"/>
+  <xs:include schemaLocation="api.xsd"/>
+</xs:schema>

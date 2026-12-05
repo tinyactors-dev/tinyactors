@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A page's date that is not a date: sitemap.xml's <lastmod> must be one.
+     expect: cvc-datatype-valid.1.2.1 -->
+<dates site="2026-12-05">
+  <page path="/about/" date="last week"/>
+</dates>

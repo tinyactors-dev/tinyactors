@@ -31,6 +31,17 @@
 
   <xsl:output method="html" html-version="5" indent="no"/>
 
+  <!-- The documents the build gives the stylesheet beside the content (the
+       dates, the captures of a command and of packages) have their schema,
+       kit/schema/build.xsd: each is read through it, so one that breaks it
+       stops the build with the rule it broke, and its values are typed. -->
+  <xsl:import-schema schema-location="../schema/build.xsd"/>
+
+  <xsl:function name="f:validated" as="document-node()">
+    <xsl:param name="uri" as="xs:string"/>
+    <xsl:copy-of select="doc($uri)" validation="strict"/>
+  </xsl:function>
+
   <!-- The vendored packages by the names a reader's code imports them by
        (site.xml, <build>'s <vendor>): the pages' import map. -->
   <xsl:variable name="importmap" as="xs:string"
@@ -63,12 +74,12 @@
                         ($site/s:pages/s:posts ! resolve-uri(@src, base-uri($site)), $posts[. != ''])
                           ! sort(uri-collection(. || '?select=*.xml')) ! doc(.)/s:page"/>
   <xsl:variable name="commands" as="element(s:commands)?" select="($content-pages//s:commands)[1]"/>
-  <xsl:variable name="cli-doc" as="element(cli)?" select="if (exists($commands) and $cli != '') then doc($cli)/cli else ()"/>
-  <xsl:variable name="api-doc" as="element(apis)?" select="if ($api != '') then doc($api)/apis else ()"/>
+  <xsl:variable name="cli-doc" as="element(cli)?" select="if (exists($commands) and $cli != '') then f:validated($cli)/cli else ()"/>
+  <xsl:variable name="api-doc" as="element(apis)?" select="if ($api != '') then f:validated($api)/apis else ()"/>
   <!-- When each page's content last changed (mise/website.rb, dates!):
        <dates site="date"><page path="/x/" date="date"/></dates>. -->
   <xsl:param name="dates" as="xs:string" select="''"/>
-  <xsl:variable name="dates-doc" as="element(dates)?" select="if ($dates != '') then doc($dates)/dates else ()"/>
+  <xsl:variable name="dates-doc" as="element(dates)?" select="if ($dates != '') then f:validated($dates)/dates else ()"/>
   <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, f:command-pages(), f:namespace-pages()"/>
 
   <!-- ===================================================== the site -->
@@ -1991,7 +2002,7 @@
             <xsl:for-each select="runs/example">
               <xsl:variable name="caption" select="string-join((
                   if (normalize-space(@caption)) then f:sentence(replace(normalize-space(@caption), ':$', '')) else (),
-                  if (@status != '0') then f:fill($commands/s:status, 'status', @status) else ()), ' ')"/>
+                  if (@status != 0) then f:fill($commands/s:status, 'status', @status) else ()), ' ')"/>
               <s:example>
                 <s:code language="shell">{@line}</s:code>
                 <xsl:if test="normalize-space(output)"><s:code language="{f:output-language(@line, $name)}" role="output">{output}</s:code></xsl:if>

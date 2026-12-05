@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An example's run whose exit status is no exit status.
+     expect: cvc-datatype-valid.1.2.1 -->
+<cli version="0.6.0" binary="release">
+  <help name="tinyactors" summary="s" usage="tinyactors [options] &lt;command&gt;">
+    <commands><command command="check" summary="Check charts"/></commands>
+  </help>
+  <command name="check">
+    <help name="tinyactors check" summary="Check charts" usage="tinyactors check FILE..."/>
+    <runs><example line="tinyactors check order.scxml" caption="" status="-1"><output/></example></runs>
+  </command>
+</cli>

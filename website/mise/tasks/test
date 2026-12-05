@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
 #MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/{ant,rig}.mjs", "kit/**/*", "schema/**/*", "render/**/*", "style/**/*", "demos/homepage-motion/**/*.{mjs,css,json,scxml,jpg,webp,woff2}", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "test/**/*", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*",  "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -41,9 +42,12 @@ failures = []
 expected = ->(file) { file.read[/expect: (.+?)\s*-->/m, 1] or Website.fail!("#{file}: no `expect:` in its comment") }
 
 # 1. What the schema refuses.
-# The kit's (kit/test/invalid/) against the kit's schema, the site's own
+# The kit's (kit/test/invalid/) against the kit's schema, the build's
+# documents (kit/test/invalid/build/) against kit/schema/build.xsd, the site's own
 # (test/invalid/: what only this site's elements must not say) against its.
 invalid = [*Kit::ROOT.glob('test/invalid/*.xml').sort.map { |file| [file, Kit::ROOT.join('schema/site.xsd')] },
+           # what the build makes or reads beside the content (kit/test/invalid/build/)
+           *Kit::ROOT.glob('test/invalid/build/*.xml').sort.map { |file| [file, Kit::ROOT.join('schema/build.xsd')] },
            *Website::ROOT.glob('test/invalid/*.xml').sort.map { |file| [file, Website::SCHEMA] }]
 invalid.each do |file, schema|
   rule = expected.call(file)

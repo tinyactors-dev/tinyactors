@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  build/cli/cli.xml: a command's description of itself, captured from its
+  help (`help -f xml`) with each example of its help run, which the kit's
+  stylesheet makes a site's command pages from (kit/render/site.xsl,
+  $cli-doc; tinyactors.dev's mise/cli.rb writes it). Not published.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="1.1">
+  <xs:element name="cli">
+    <xs:annotation><xs:documentation>
+      The command's `version`, and whether the binary was the pinned
+      release or one a developer named (`binary`); its help, then each
+      command's help and its examples' runs.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="help">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="commands">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="command" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="command" type="command-name" use="required"/>
+                        <xs:attribute name="summary" type="xs:string" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="programOptions" type="options" minOccurs="0"/>
+            </xs:sequence>
+            <xs:attribute name="name" type="command-name" use="required"/>
+            <xs:attribute name="summary" type="xs:string" use="required"/>
+            <xs:attribute name="usage" type="xs:string" use="required"/>
+            <xs:attribute name="more" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="command" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="help">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="options" type="options" minOccurs="0"/>
+                    <xs:element name="programOptions" type="options" minOccurs="0"/>
+                    <xs:element name="examples" minOccurs="0">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="example" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                              <xs:attribute name="command" type="xs:string" use="required"/>
+                              <xs:attribute name="caption" type="xs:string"/>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="exitStatus" minOccurs="0">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="status" maxOccurs="unbounded">
+                            <xs:complexType>
+                              <xs:attribute name="code" type="xs:nonNegativeInteger" use="required"/>
+                              <xs:attribute name="meaning" type="xs:string" use="required"/>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="name" type="xs:string" use="required"/>
+                  <xs:attribute name="summary" type="xs:string" use="required"/>
+                  <xs:attribute name="usage" type="xs:string" use="required"/>
+                  <xs:attribute name="description" type="xs:string"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="runs">
+                <xs:annotation><xs:documentation>
+                  Each example of the help, run: its `line`, its `status`
+                  (exit status) and its output, and the drawings it wrote.
+                </xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="example" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="output" type="xs:string"/>
+                          <xs:element name="svg" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                              <xs:attribute name="file" type="xs:string" use="required"/>
+                              <xs:attribute name="href" type="xs:string" use="required"/>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="line" type="xs:string" use="required"/>
+                        <xs:attribute name="caption" type="xs:string" use="required"/>
+                        <xs:attribute name="status" type="xs:nonNegativeInteger" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="name" type="command-name" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:token" use="required"/>
+      <xs:attribute name="binary" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token"><xs:enumeration value="release"/><xs:enumeration value="override"/></xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+    <xs:unique name="cli-commands">
+      <xs:selector xpath="command"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:simpleType name="command-name">
+    <xs:restriction base="xs:token"><xs:pattern value="[a-z][a-z0-9-]*"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="options">
+    <xs:sequence>
+      <xs:element name="option" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="option" type="xs:string" use="required"/>
+          <xs:attribute name="description" type="xs:string" use="required"/>
+          <xs:attribute name="values" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

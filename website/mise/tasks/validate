@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+#MISE description="Validate every source document against its schema: the content against schema/site.xsd (over kit/schema/site.xsd), the design tokens against kit/schema/tokens.xsd. build and test depend on it"
+#MISE sources=["content/**/*.xml", "schema/**/*", "kit/schema/**/*", "kit/design/**/*", "kit/lib/**/*", "mise/website.rb", "mise/tasks/validate"]
+#MISE outputs={auto=true}
+# vim:ft=ruby
+
+# The documents the build makes beside the content (build/dates.xml, the
+# CLI's and the packages' captures) are validated by the stylesheet as it
+# reads them, against kit/schema/build.xsd.
+
+require_relative '../website'
+
+Website.validate!

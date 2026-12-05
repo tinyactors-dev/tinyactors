@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A token whose name is no CSS custom property's the stylesheet writes.
+     expect: cvc-pattern-valid -->
+<design name="tinyactors">
+  <file name="colors">
+    <theme name="light">
+      <token name="Accent" value="#1F5E4A"/>
+    </theme>
+  </file>
+</design>

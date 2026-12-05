@@ -57,13 +57,23 @@ module Kit
     }
   XQUERY
 
-  # The tokens of kit/design/tokens.xml: [{name, value, theme}], in order.
+  # A query file of the kit run on `context`, its JSON result parsed, or
+  # the failure's message. It runs in the query's directory: sxml 0.5.0
+  # resolves an `import schema ... at` against the working directory, not
+  # the query's location.
+  def self.xquery(query, context)
+    out, status = Open3.capture2e('sxml', 'xquery', "--context-item=#{Pathname.new(context).expand_path}", '--method=json',
+                                  query.basename.to_s, chdir: query.dirname.to_s)
+    status.success? ? [JSON.parse(out), nil] : [nil, out]
+  end
+
+  # The tokens of kit/design/tokens.xml, validated against their schema
+  # (kit/render/tokens.xq): [{name, value, theme}], in order.
   def self.tokens
     @tokens ||= begin
-      out, status = Open3.capture2e('sxml', 'xquery', "--context-item=#{TOKENS}", '--method=json',
-                                    "--expression=array { //token ! map { 'name': string(@name), 'value': string(@value), 'theme': string(ancestor::theme/@name) } }")
-      abort "kit: reading #{TOKENS} failed:\n#{out}" unless status.success?
-      JSON.parse(out)
+      tokens, error = xquery(ROOT.join('render/tokens.xq'), TOKENS)
+      abort "kit: reading #{TOKENS} failed:\n#{error}" if error
+      tokens
     end
   end
 
@@ -138,9 +148,22 @@ module Kit
     # posts (site.xml's <posts src="news/">).
     def documents = [site_xml, *content.glob('pages/*.xml').sort, *content.glob('guides/*.xml').sort, *content.glob('news/*.xml').sort]
 
+    # Every source document of the site, by the schema it is valid
+    # against: the content against the site's schema, the design tokens
+    # against theirs. A subclass adds its own. The documents the build
+    # makes (the dates, the captures) are validated by the stylesheet as it
+    # reads them (kit/schema/build.xsd).
+    def sources
+      { schema => documents, ROOT.join('schema/tokens.xsd') => [TOKENS] }
+    end
+
+    # Validates every source document against its schema (mise run
+    # validate, which build and test depend on).
     def validate!
-      run('sxml', 'validate', "--schema=#{schema}", *documents)
-      puts "#{label}: #{documents.size} documents valid against #{schema.relative_path_from(root)}"
+      sources.each do |against, files|
+        run('sxml', 'validate', "--schema=#{against}", *files)
+        puts "#{label}: #{files.size} documents valid against #{against.relative_path_from(root)}"
+      end
     end
 
     def page_id(file) = file.read[/<page\b[^>]*\bid="([^"]+)"/, 1]
@@ -220,11 +243,11 @@ module Kit
 
     # ----------------------------------------------------- the build
 
-    # Validates the content, then writes the site into build/site: the
-    # pages, sitemap.xml, each page's Markdown, llms.txt and llms-full.txt
-    # from the XSLT, robots.txt, and assets/.
+    # Writes the site into build/site: the pages, sitemap.xml, each page's
+    # Markdown, llms.txt and llms-full.txt from the XSLT, robots.txt, and
+    # assets/. The sources are valid already: the build task depends on
+    # the validate task.
     def build!
-      validate!
       FileUtils.rm_rf(out)
       FileUtils.mkdir_p(out)
       packages!
@@ -344,10 +367,9 @@ module Kit
     # answer it, and the needs none does, which are the editors' work list.
     # The build prints the counts and never fails on an unanswered need.
     def needs!
-      report_json, ok = capture('sxml', 'xquery', "--context-item=#{site_xml}", '--method=json', ROOT.join('render/needs.xq'))
-      fail!("kit/render/needs.xq failed:\n#{report_json}") unless ok
-      build.join('needs.json').write(report_json)
-      report = JSON.parse(report_json)
+      report, error = Kit.xquery(ROOT.join('render/needs.xq'), site_xml)
+      fail!("kit/render/needs.xq failed:\n#{error}") if error
+      build.join('needs.json').write(JSON.generate(report))
       report['audiences'].each do |audience|
         puts "#{label}: #{audience['id']}: #{audience['answered']} of #{audience['needs'].size} needs answered"
       end

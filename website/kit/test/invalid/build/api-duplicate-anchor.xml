@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Two declarations with one anchor: a link to it could land on either.
+     expect: cvc-identity-constraint.4.1 -->
+<apis>
+  <api package="@tinyactors/node" version="0.5.0" language="typescript" file="index.d.ts">
+    <part id="application" title="The application">
+      <group id="host" title="A host">
+        <item name="Host" kind="class" id="Host"><signature>class Host</signature></item>
+        <item name="Host" kind="interface" id="Host"><signature>interface Host</signature></item>
+      </group>
+    </part>
+  </api>
+</apis>

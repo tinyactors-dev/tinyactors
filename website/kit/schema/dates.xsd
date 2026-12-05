@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  build/dates.xml: when each page's content last changed, which the kit's
+  build writes from git (kit/lib/kit.rb, dates!) and its stylesheet reads
+  for sitemap.xml's <lastmod> (kit/render/site.xsl, $dates-doc). Not
+  published.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="1.1">
+  <xs:element name="dates">
+    <xs:annotation><xs:documentation>
+      `site` is when site.xml last changed (the pages it makes: the
+      namespaces'); each `page` is when the content file of the page at
+      `path` last changed, with its changelogs for the changelog page.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="page" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="path" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token"><xs:pattern value="/\S*"/></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="date" type="xs:date" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="site" type="xs:date" use="required"/>
+    </xs:complexType>
+    <xs:unique name="date-paths">
+      <xs:selector xpath="page"/>
+      <xs:field xpath="@path"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

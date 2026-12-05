@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  build/api/api.xml: each package's declarations and doc comments, which
+  the kit's stylesheet makes API reference pages from (kit/render/site.xsl,
+  $api-doc). tinyactors.dev's tools/api-node.mjs and tools/api-python.py
+  write one <api> each (mise/api.rb). Not published.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" version="1.1">
+  <xs:element name="apis">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="api" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation><xs:documentation>
+            One package at the `version` the examples pin, its `language`
+            (the signatures' highlighting) and the `file` it was read from:
+            an introduction, then parts, each of groups of declarations.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="intro" type="doc" minOccurs="0"/>
+              <xs:element name="part" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="doc" type="doc" minOccurs="0"/>
+                    <xs:element name="group" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="doc" type="doc" minOccurs="0"/>
+                          <xs:element name="item" maxOccurs="unbounded">
+                            <xs:annotation><xs:documentation>
+                              A declaration: its signature, its doc comment,
+                              and its members in groups (a class's
+                              constructor, methods, properties).
+                            </xs:documentation></xs:annotation>
+                            <xs:complexType>
+                              <xs:sequence>
+                                <xs:group ref="overloads"/>
+                                <xs:element name="member-group" minOccurs="0" maxOccurs="unbounded">
+                                  <xs:complexType>
+                                    <xs:sequence>
+                                      <xs:element name="member" maxOccurs="unbounded">
+                                        <xs:complexType>
+                                          <xs:group ref="overloads"/>
+                                          <xs:attribute name="name" type="xs:string" use="required"/>
+                                          <xs:attribute name="id" type="anchor" use="required"/>
+                                        </xs:complexType>
+                                      </xs:element>
+                                    </xs:sequence>
+                                    <xs:attribute name="title" type="xs:string"/>
+                                  </xs:complexType>
+                                </xs:element>
+                              </xs:sequence>
+                              <xs:attribute name="name" type="xs:string" use="required"/>
+                              <xs:attribute name="kind" use="required">
+                                <xs:simpleType>
+                                  <xs:restriction base="xs:token">
+                                    <xs:enumeration value="type"/>
+                                    <xs:enumeration value="class"/>
+                                    <xs:enumeration value="interface"/>
+                                    <xs:enumeration value="function"/>
+                                    <xs:enumeration value="const"/>
+                                  </xs:restriction>
+                                </xs:simpleType>
+                              </xs:attribute>
+                              <xs:attribute name="id" type="anchor" use="required"/>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="id" type="anchor" use="required"/>
+                        <xs:attribute name="title" type="xs:string"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <!-- the declarations no part names (the writers' "others") have none -->
+                  <xs:attribute name="id" type="anchor"/>
+                  <xs:attribute name="title" type="xs:string"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="package" type="xs:token" use="required"/>
+            <xs:attribute name="version" type="xs:token" use="required"/>
+            <xs:attribute name="language" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token"><xs:enumeration value="typescript"/><xs:enumeration value="python"/></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="file" type="xs:string" use="required"/>
+          </xs:complexType>
+          <!-- each declaration's and member's anchor, which links name, is its
+               own (a list's item has none); a part and its one group may
+               share theirs -->
+          <xs:unique name="api-anchors">
+            <xs:selector xpath=".//item | .//member"/>
+            <xs:field xpath="@id"/>
+          </xs:unique>
+          <xs:unique name="api-parts">
+            <xs:selector xpath="part"/>
+            <xs:field xpath="@id"/>
+          </xs:unique>
+          <xs:unique name="api-groups">
+            <xs:selector xpath="part/group"/>
+            <xs:field xpath="@id"/>
+          </xs:unique>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="api-packages">
+      <xs:selector xpath="api"/>
+      <xs:field xpath="@package"/>
+    </xs:unique>
+  </xs:element>
+
+  <!-- A declaration's signature and its doc comment, once per overload. -->
+  <xs:group name="overloads">
+    <xs:sequence>
+      <xs:sequence maxOccurs="unbounded">
+        <xs:element name="signature" type="xs:string"/>
+        <xs:element name="doc" type="doc" minOccurs="0"/>
+      </xs:sequence>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- A doc comment: paragraphs, lists and examples. -->
+  <xs:complexType name="doc">
+    <xs:choice maxOccurs="unbounded">
+      <xs:element name="p" type="inline"/>
+      <xs:element name="list">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="item" type="inline" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="example" type="xs:string"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <!-- Text with code and links to other declarations (`anchor`, an id of this package's). -->
+  <xs:complexType name="inline" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="code" type="xs:string"/>
+      <xs:element name="link">
+        <xs:complexType mixed="true">
+          <xs:sequence>
+            <xs:element name="code" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+          <xs:attribute name="anchor" type="anchor" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:simpleType name="anchor">
+    <xs:restriction base="xs:token"><xs:pattern value="[A-Za-z0-9_.$-]+"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

@@ -254,6 +254,11 @@ The home page follows the old order until it is rewritten.
 
 ## Tasks and tests
 
+- **Every XML document has its schema** (kit/README.md, "Every document
+  has its schema"). `mise run validate` checks the sources, and `build`
+  and `test` depend on it; a new kind of document the build reads gets
+  its XSD in `kit/schema/` and is read through it, and a refusal of it a
+  document in `kit/test/invalid/build/`.
 - `mise run test` before every commit that changes this directory. It
   validates the content, checks that the schema refuses every document in
   `kit/test/invalid/` and `test/invalid/` by the rule its comment names, checks that the build

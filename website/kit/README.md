@@ -13,9 +13,13 @@ tasks build it with `Kit::Site.new(dir).build!` into `build/site`.
 |---|---|
 | `schema/site.xsd` | what content may say, as XSD 1.1: every element is documented there, including `<build>` |
 | `schema/audience.xsd`, `schema/voice.xsd` | the published formats of audience and voice files |
+| `schema/tokens.xsd` | `design/tokens.xml` |
+| `schema/dates.xsd`, `schema/cli.xsd`, `schema/api.xsd` | what the build makes beside the content: each page's date, a command's capture, packages' declarations |
+| `schema/build.xsd` | the last four and the tokens in one schema, which the stylesheet imports |
 | `render/site.xsl` | content to HTML, `sitemap.xml`, feeds, the namespaces' pages, the audience and voice files |
 | `render/markdown.xsl` | each page as Markdown, `llms.txt`, `llms-full.txt` |
 | `render/needs.xq` | the needs report, `build/needs.json` |
+| `render/tokens.xq` | the tokens, validated, as JSON for the build |
 | `design/tokens.xml` | the design tokens, as data: every token of the tinyactors design system, by theme |
 | `style/*.css` | the kit's styles, one file per part of a page (layout, hero, sections, code, ...) |
 | `components/` | the custom elements and scripts the pages load, served at `/assets/components/` |
@@ -23,7 +27,31 @@ tasks build it with `Kit::Site.new(dir).build!` into `build/site`.
 | `lib/kit.rb` | the build: validate, transform, redirects, assets, vendored packages, live examples, the copywriter |
 | `tools/serve.mjs` | serves a build as Cloudflare does; `tools/range.mjs` answers byte ranges |
 | `tools/copy-read.mjs` | a cold read of a page's copy by Gemini |
-| `test/` | documents the schema must refuse (`invalid/`), sites the build must refuse (`broken-*/`), the example post |
+| `test/` | documents the content's schema must refuse (`invalid/`) and the build's (`invalid/build/`), sites the build must refuse (`broken-*/`), the example post |
+
+## Every document has its schema
+
+Every XML document the kit reads or writes is checked against its XSD
+1.1 schema, by sxml (its newest release, pinned in each site's
+`mise.toml`):
+
+- **Sources**, before anything is built: a site's `validate` task checks
+  each against its schema (`Kit::Site#sources`: the content against the
+  site's schema, the tokens against `tokens.xsd`), and its `build` and
+  `test` tasks depend on it (`#MISE depends=["validate"]`), so nobody runs
+  it by hand.
+- **What the build makes and then reads** (`build/dates.xml`, a
+  command's and packages' captures): the stylesheet imports
+  `schema/build.xsd` and reads each through strict validation
+  (`f:validated`), so a broken one stops the build with the rule it
+  broke, and its values are typed.
+- **What the build publishes** for others to read (each audience and
+  voice file): the test validates them against the published
+  `audience.xsd` and `voice.xsd`.
+- **Queries** with a schema of their own import it and validate their
+  input (`render/tokens.xq`). `Kit.xquery` runs a query file in its own
+  directory: sxml 0.5.0 resolves `import schema ... at` against the
+  working directory, not the query's location.
 
 ## Styles and tokens
 
