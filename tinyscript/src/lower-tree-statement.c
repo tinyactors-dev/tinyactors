@@ -308,7 +308,8 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
             uint32_t dispatch = entry + 1, code = TA_TREE_FIRST_EXIT;
             for (uint32_t at = ir->nodes[dispatch].first; at != 0; at = ir->nodes[at].next) ++code;
             uint32_t slot = ir->nodes[entry].index;
-            node = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+            /* It never completes: it branches to the cleanup, whose dispatch takes the exit. */
+            node = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {(uint32_t[]){
                 ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN, .value = ta_tree_integer(ir, (int32_t)code)}),
                 ta_ir_br(ir, (ta_ir_br_fields){.label = entry})}, 2}});
             then = ta_ir_then(ir, (ta_ir_then_fields){0});
@@ -334,7 +335,7 @@ uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t 
     if (keep == UINT32_MAX) return 0;
     uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = keep, .variable = kept, .value = value});
     uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .value = ta_tree_get(ir, keep, kept), .site = site});
-    return jump == 0 ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){set, jump}, 2}});
+    return jump == 0 ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[jump].type, .body = {(uint32_t[]){set, jump}, 2}});
 }
 
 /* The label text of a statement's label field, or empty. */
@@ -515,7 +516,8 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (!crosses) return ta_tree_push(lowering, ta_ir_return(ir, (ta_ir_return_fields){.site = site,
         .value = ta_tree_generator_result(lowering, value)}));
     uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .value = ta_tree_get(ir, keep, type), .site = site});
-    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){value, jump}, 2}}));
+    return jump != 0 && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[jump].type,
+        .body = {(uint32_t[]){value, jump}, 2}}));
 }
 
 /* throw: the value, tagged, as the exception's (the program then has its exception tag). */
@@ -1027,8 +1029,12 @@ static bool ta_tree_try(ta_tree_lowering *lowering, ta_tree_frame *frame)
         .left = ta_tree_get(ir, kind, TA_BOOLEAN), .right = ta_tree_integer(ir, TA_TREE_THROWN)});
     uint32_t again = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = thrown_test,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&rethrow, 1}})});
-    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-        entry, values.nodes[expected - 1], again, dispatch}, 4}}));
+    /* Neither the block nor the handler completes normally: the finally then runs, rethrows or takes
+     * the exit that came through, and the statement never completes either. */
+    bool never = ir->nodes[values.nodes[0]].type == TA_IR_NEVER && (!caught || ir->nodes[values.nodes[1]].type == TA_IR_NEVER);
+    uint32_t tail = never ? ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}) : 0;
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = never ? TA_IR_NEVER : TA_VOID,
+        .body = {(uint32_t[]){entry, values.nodes[expected - 1], again, dispatch, tail}, never ? 5u : 4u}}));
 }
 
 /* finally: its block, walked alone. */

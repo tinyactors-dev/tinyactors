@@ -215,6 +215,13 @@ order o1: 3 lines 3/4/5 pen,ink,pad
 5 42 2
 5 refund  7 USD refund 9 GBP a+b'
 test "$("$binary" run tests/try-returns.ts)" = '5 -1 2'
+test "$("$binary" run tests/try-finally-returns.ts)" = 'true false 0 0 7 20'
+test "$("$binary" run tests/this-parameter.ts)" = '44 1 total 40 80 5'
+for source in 'const f = (this: number) => 1;' 'function f(a: number, this: number) {}'; do
+    printf '%s\n' "$source" > "$scratch/this-parameter.ts"
+    if "$binary" run "$scratch/this-parameter.ts" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "^tinyscript: this-parameter.ts:1:[0-9]*: syntax error: .*'this' parameter" "$scratch/error"
+done
 "$binary" compile --out "$scratch/build/" tests/function-text.js
 for program in tests/function-text.js "$scratch/build/function-text.wasm"; do
     test "$("$binary" run "$program")" = 'function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
