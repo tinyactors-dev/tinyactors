@@ -94,6 +94,15 @@ picks a parser by file extension and parses each source into a syntax
 tree: every node has a grammar symbol, such as `binary_expression`, and
 named fields, such as `left`, `operator` and `right`.
 
+The compiler names symbols and fields by generated enums, not by their
+text. At build time `tools/generate-parser.c` writes each grammar's
+names and node types, and `tools/grammar-symbols.xq` turns them into
+`build/grammar-symbols.h`: one constant per name, such as
+`TA_GRAMMAR_binary_expression` or `TA_GRAMMAR_FIELD_left`, shared by
+JavaScript and TypeScript where both grammars have the name, and a table
+per grammar from the ids its trees report to the constants. A grammar
+change that renames a symbol the compiler uses fails the build.
+
 TypeScript's types are read for the facts they give, such as an
 annotation, a record's fields or a literal type. They are then erased:
 they never reach the image.
@@ -346,9 +355,75 @@ When the workspace runs out, the result is `LIMIT` with a message that
 names what ran out. The command-line tool gives the compiler 16 MiB.
 Compiling at run time starts with 16 MiB and retries once with 64 MiB.
 
+The parser gets half of the workspace that is left when the first source
+is scanned. It loads the grammar there (0.63 MB for JavaScript), then
+parses each source in turn. Today each tree is walked into tokens and
+freed at once (`ta_scan` in src/source.c), and the next parse reuses its
+memory, so the parser's peak is the largest tree plus the grammar. Only
+the tokens live for the whole compilation.
+
 A function may have at most 256 locals, which covers its parameters, its
 variables and the compiler's own temporaries. Temporaries go back to a
 free list when the statement that used them ends.
+
+### What a tree costs
+
+Measured on 2026-12-05, on an Intel Xeon at 2.30 GHz with 4 CPUs and 15
+GiB of memory, Linux 6.18, clang 22 at `-O2`, with other work running on
+the machine. The numbers come from a copy of the command-line tool's
+compile path with counters added (not committed): the parser's memory
+and the workspace are filled with a known byte before compiling, and the
+highest byte that changed is the peak. A tree's size is what its parser
+reserved, less the grammar and a first parser's set-up, which a warm-up
+parse pays before the measured one. Times are from `clock_gettime`,
+the median of 7 runs.
+
+| Source | Bytes | Nodes | Tree | Per node | Per source byte | Parse |
+|---|---|---|---|---|---|---|
+| xstate's `createActor-5e70ff4b.development.esm.js` | 279,191 | 91,055 | 26,237,664 B | 288 B | 94 B | 26 ms |
+| pi-durable's `harness/scheduler.js` | 150,132 | 43,555 | 13,656,128 B | 314 B | 91 B | 8.8 ms |
+| zod's `v3/types.js` | 131,408 | 47,436 | 12,540,896 B | 264 B | 95 B | 9.3 ms |
+| a run-time `compile("a, b", "return a * 10 + b;")` | 80 | 57 | 26,688 B | 468 B | 334 B | 0.08 ms |
+
+A tree costs about 290 bytes per node and about 94 bytes per byte of
+source, though a node's record is 40 bytes. The rest is what the parser
+reserves while it parses and keeps until it is freed; how it divides
+between abandoned alternatives and arrays copied as they grow is not
+measured.
+
+The whole compile of xstate's file (72 sources, 326,662 bytes, 119,912
+nodes, an image of 1,065,170 bytes):
+
+| | Tree freed after scanning (today) | Every tree kept to the end |
+|---|---|---|
+| Parser's peak | 27,193,776 B | 41,491,904 B |
+| Smallest workspace that compiles it | 56 MiB (48 fails) | 80 MiB (72 fails) |
+| Compile time, 128 MiB workspace | 228 ms (parsing 36 ms) | 232 ms (parsing 39 ms) |
+
+The compiler outside the parser touched 9.9 MB of the workspace. zod's
+and pi-durable's files parse, but their compiles stop at an import the
+command-line tool cannot supply, so only their trees are measured.
+
+Compiling at run time opens a new parser each time and loads the grammar
+again: 956,112 bytes of the workspace and 0.25 to 0.45 ms, against 0.08
+ms to parse the source. The whole `ta_compile_linked` call takes 1.0 to
+1.4 ms.
+
+What this means for keeping a source's tree while it compiles:
+
+- **Memory.** Keeping one source's tree until its functions are compiled
+  does not raise the parser's peak: today's peak is already the largest
+  tree. It only keeps that memory from the functions' own work while
+  they compile. Keeping every tree is what costs more (+53 % for
+  xstate).
+- **Time.** Keeping trees costs nothing measurable: 2 % here, within the
+  spread of the runs.
+- **Size.** A source needs about 100 times its size in parser memory. The
+  command-line tool's 16 MiB (8 MiB for the parser) fits a source of
+  about 75 KB; xstate's file needs 56 MiB. A smaller tree pays off
+  wherever large sources compile, kept or not.
+- **Run-time compiles.** Loading the grammar costs more than parsing a
+  small source; a grammar loaded once per realm would remove it.
 
 ## Status
 
@@ -369,6 +444,8 @@ compiler does not yet work this way:
     again from its tokens, and an undo log (`ta_emission_undo`) discards
     what the failed attempt wrote.
 - **It finds callees by scanning tokens** for a name followed by `(`.
+- **It keeps no tree.** Each source's tree is freed as soon as it has
+  been walked into tokens ("Memory while compiling").
 
 Because each construct is read from text one form at a time, some
 constructs worked in some forms and not in others.
