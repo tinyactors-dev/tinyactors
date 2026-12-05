@@ -156,6 +156,38 @@ static int generator(regions memory)
     return 1;
 }
 
+/* A host generator's arguments are the values its invocation passes, before defaults. */
+static int generator_arguments(regions memory)
+{
+    static const uint8_t filename[] = "receipts.js";
+    static const uint8_t source[] =
+        "export function* receipts(total, fee = 5) { yield arguments.length; yield arguments[1] === undefined ? fee : -1; }";
+    static const uint8_t name[] = "receipts";
+    const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
+    const ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile host generator with arguments")) return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, RUN_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare host generator with arguments")) return 0;
+    const ta_tinyscript_value values[2] = {{.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 9}, {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}};
+    ta_tinyscript_invoke_request invoke = {
+        .name = {name, sizeof name - 1}, .argument_count = 2, .values = values, .workspace = {memory.frames, RUN_BYTES, 0},
+    };
+    ta_tinyscript_invocation *invocation;
+    if (!check(ta_tinyscript_invoke_values(prepared.module, &invoke, &invocation) == TA_TINYSCRIPT_OK, "start host generator with arguments"))
+        return 0;
+    ta_tinyscript_outcome outcome;
+    if (!check(ta_tinyscript_run(invocation, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED && outcome.number == 2,
+               "a host generator's arguments count its parameters")) return 0;
+    ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, 1, 0};
+    return check(ta_tinyscript_resume(invocation, &next) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(invocation, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED && outcome.number == 5,
+                 "a host generator's arguments hold the value passed, its parameter the default");
+}
+
 static int fuel(regions memory)
 {
     static const uint8_t filename[] = "loop.js";
@@ -3061,7 +3093,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

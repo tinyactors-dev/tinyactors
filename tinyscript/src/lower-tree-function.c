@@ -716,10 +716,22 @@ static bool ta_tree_arguments_object(ta_tree_lowering *lowering, const tinyparse
     lowering->arguments = 0;
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     if (!source->names_arguments) return true;
-    if (!body->generic_source) /* A host generator: the embedder's call has no lanes. */
-        return ta_tree_unsupported(lowering, code, "a host generator naming arguments is not lowered yet");
     ta_ir *ir = &lowering->ir;
-    uint32_t list = ta_tree_rest_array(lowering, 0, prologue);
+    uint32_t list = 0;
+    if (!body->generic_source) {
+        /* A host generator: the embedder passes exactly its parameters (an invocation of another
+         * count is refused), so its arguments are their values as passed, before any default. */
+        if (source->rest_parameter) return ta_tree_unsupported(lowering, code, "a host generator's rest with arguments is not lowered yet");
+        ta_ir_children none = {0};
+        list = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY,
+            .arguments = none});
+        for (uint32_t index = 0; index < source->parameter_count; ++index) {
+            uint32_t value = ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index,
+                .type = body->function->parameter_types[index]}), 0);
+            list = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_APPEND,
+                .type = TA_ARRAY, .arguments = {(uint32_t[]){list, value}, 2}});
+        }
+    } else list = ta_tree_rest_array(lowering, 0, prologue);
     uint32_t slot = ta_tree_frame_slot(lowering, TA_DYNAMIC);
     if (list == 0 || slot == UINT32_MAX) return false;
     ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
