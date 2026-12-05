@@ -512,6 +512,15 @@ static bool ta_close_operators(ta_reader *reader, ta_body *body, ta_expression *
             ++body->labels;
             for (unsigned i = 0; i < marker.opcode; ++i) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, spilled[i]);
         }
+        /* A program's JSON call names how many arguments it wrote, so a replaced member gets them as
+         * written (d-patched-builtins). */
+        if (marker.kind == TA_OBJECT_CALL && argc > 1) {
+            uint8_t written = (uint8_t)marker.function;
+            if (written == TA_INTRINSIC_JSON_PARSE) written = TA_INTRINSIC_JSON_PARSE_TWO;
+            else if (written == TA_INTRINSIC_JSON_STRINGIFY)
+                written = argc > 2 ? TA_INTRINSIC_JSON_STRINGIFY_THREE : TA_INTRINSIC_JSON_STRINGIFY_TWO;
+            marker.function = (marker.function & ~0xffu) | written;
+        }
         if (unary_call) {
             ta_call_intrinsic(body, TA_INTRINSIC_CALL_UNARY);
         } else if (marker.kind == TA_APPLY_CALL) {

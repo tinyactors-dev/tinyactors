@@ -184,8 +184,8 @@ bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call)
     ta_binary64 arguments[3];
     unsigned count = call.count < 3 ? call.count : 3, width = fn->type->count - 3;
     for (unsigned i = count; i > 0; --i) arguments[i - 1] = state->hot.values[--state->hot.value_count];
-    while (count && arguments[count - 1].bits == ta_pack_value(TA_VOID, 0).bits) --count;
-    if (count > width) count = width;
+    if (call.written < count) count = call.written;
+    if (count > width) return ta_unsupported(state, "a JSON call with more arguments than the image's frame");
     if (!ta_push_slot(state, (ta_binary64){.bits = call.live[0]}) || !ta_push_slot(state, (ta_binary64){.bits = call.live[1]})) return false;
     for (unsigned i = 0; i < width; ++i)
         if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;

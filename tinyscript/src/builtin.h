@@ -906,13 +906,15 @@ typedef struct {
     uint32_t id;
 } ta_static_member;
 bool ta_static_live(const ta_tinyscript_executor *state, ta_static_member member, uint64_t live[2]);
-/* A replaced static's call: the live owner and value, and the intrinsic's argument count. */
+/* A replaced static's call: the live owner and value, the intrinsic's argument count on the stack,
+ * and how many of them the call wrote (the rest are padding). */
 typedef struct {
     uint64_t live[2];
     unsigned count;
+    unsigned written;
 } ta_static_call;
 bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call);
-bool ta_json_call(ta_tinyscript_executor *state, bool parse);
+bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic);
 bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* Small helpers the run loop and the built-ins inline. */
