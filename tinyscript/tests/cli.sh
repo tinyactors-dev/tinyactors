@@ -1898,3 +1898,9 @@ function run() {
 console.log(run());
 SOURCE
 test "$("$binary" run --script "$scratch/const-logical.js")" = 'or=1 and:TypeError nullish:TypeError set=1 zero=0 2'
+# A TypeScript default import (import name from) binds the name, read in a function and at the top.
+mkdir -p "$scratch/default-import"
+printf 'export default true;\n' > "$scratch/default-import/flag.ts"
+printf "import isDevelopment from './flag.ts';\nconsole.log(isDevelopment);\nexport function main() { return isDevelopment ? 1 : 2; }\n" > "$scratch/default-import/index.ts"
+test "$("$binary" run "$scratch/default-import/index.ts")" = 'true
+1'
