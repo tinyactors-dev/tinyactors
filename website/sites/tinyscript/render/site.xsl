@@ -454,7 +454,14 @@ node protocol/harness.mjs --side=engine \
           <s:p>{normalize-space(.)}</s:p>
         </xsl:for-each>
         <xsl:if test="$proto-v2/p:frames/p:versioning">
-          <s:p><s:strong>API-level versioning (<s:code>{$proto-v2/p:frames/p:versioning/@api}</s:code>):</s:strong> {normalize-space($proto-v2/p:frames/p:versioning)}</s:p>
+          <s:table>
+            <s:caption>API-level version negotiation declared in tinyscript/spec/host-protocol-v2.xml.</s:caption>
+            <s:head><s:cell>Query API</s:cell><s:cell>Contract</s:cell></s:head>
+            <s:row>
+              <s:cell><s:code>{$proto-v2/p:frames/p:versioning/@api}</s:code></s:cell>
+              <s:cell>{normalize-space($proto-v2/p:frames/p:versioning)}</s:cell>
+            </s:row>
+          </s:table>
         </xsl:if>
         <s:table>
           <s:caption>Target positional CBOR frames in tinyscript/spec/host-protocol-v2.xml (slot 0 is a pure frame-kind tag 0..4; reversioned to v1 on landing packet p2-host-protocol).</s:caption>
