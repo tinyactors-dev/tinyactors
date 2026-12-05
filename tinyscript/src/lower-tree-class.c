@@ -623,6 +623,7 @@ typedef struct {
     const tinyparse_tree_cursor_storage *tail; /* The member's call_tail. */
     uint32_t this_local;
     uint32_t site;
+    bool optional; /* A method called with ?.(): only when the property is neither undefined nor null. */
 } ta_class_super_member;
 
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering)
@@ -772,7 +773,9 @@ uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&thrown, 1}})});
 }
 
-/* super.name(arguments) (13.3.6.1): the property's value called with this as its receiver. */
+/* super.name(arguments) (13.3.6.1): the property's value called with this as its receiver; with ?.()
+ * (13.3.9), its arguments evaluated and the call made only when the value is not undefined or null,
+ * undefined otherwise. */
 static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class_super_member *member,
                                       const tinyparse_tree_cursor_storage *arguments)
 {
@@ -795,6 +798,19 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .site = member->site, .arguments = {values, arity + 3}});
     uint32_t statements[2] = {setup, call};
+    if (member->optional) {
+        uint32_t read[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC}),
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC})};
+        uint32_t nullish = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_OR, .type = TA_BOOLEAN,
+            .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[0],
+                .right = ta_class_undefined(ir)}),
+            .right = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[1],
+                .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})})});
+        uint32_t absent = ta_class_undefined(ir);
+        statements[1] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = member->site, .condition = nullish,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&absent, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&call, 1}})});
+    }
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 2}});
 }
 
@@ -814,16 +830,27 @@ uint32_t ta_tree_super_reference(ta_tree_lowering *lowering, const tinyparse_tre
     uint32_t this_local = ta_class_temporary(lowering, TA_DYNAMIC);
     if (this_local == UINT32_MAX) return 0;
     *receiver = this_local;
-    return ta_class_super_property(lowering, &(ta_class_super_member){&only, this_local, ta_tree_site(lowering, chain)});
+    return ta_class_super_property(lowering, &(ta_class_super_member){&only, this_local, ta_tree_site(lowering, chain), false});
 }
 
-bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
+/* How a tail after super.x opens: with ?. (1), with a tag's template (2), otherwise 0. */
+static unsigned ta_class_tail_opening(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
 {
-    frame->visit = TA_TREE_NONE;
-    tinyparse_tree_cursor_storage tail = frame->node;
+    tinyparse_tree_cursor_storage first = *tail;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&first;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    while (ta_trivia_symbol(ta_symbol(lowering->syntax, cursor)))
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return 0;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+    return symbol == TA_GRAMMAR_TOKEN_QUESTION_DOT ? 1u : symbol == TA_GRAMMAR_template_string ? 2u : 0u;
+}
+
+uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *end)
+{
+    tinyparse_tree_cursor_storage tail = *chain;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
-    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-    uint32_t tails = 0, site = ta_tree_site(lowering, &frame->node);
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    uint32_t tails = 0, site = ta_tree_site(lowering, chain);
     tinyparse_tree_cursor_storage first, second;
     do {
         if (!ta_class_symbol_is(lowering->syntax, &tail, TA_GRAMMAR_call_tail)) continue;
@@ -831,20 +858,29 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (tails == 1) second = tail;
         ++tails;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-    tinyparse_tree_cursor_storage arguments = first;
+    if (tails == 0) return 0;
+    tinyparse_tree_cursor_storage arguments = first, *last = &first;
     uint32_t value = 0;
-    if (tails == 1 && ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments))
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments))
         value = ta_class_super_call(lowering, &arguments, site);
-    else if (tails >= 1 && tails <= 2 && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) {
+    else {
         uint32_t this_local = ta_class_temporary(lowering, TA_DYNAMIC);
-        if (this_local == UINT32_MAX) return false;
-        ta_class_super_member member = {&first, this_local, site};
+        if (this_local == UINT32_MAX) return 0;
+        ta_class_super_member member = {&first, this_local, site, false};
+        unsigned opening = tails >= 2 ? ta_class_tail_opening(lowering, &second) : 0;
         arguments = second;
-        if (tails == 1) value = ta_class_super_property(lowering, &member);
-        else if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) value = ta_class_super_method(lowering, &member, &arguments);
+        bool call = tails >= 2 && ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments);
+        /* super.x`t` and super.x?.() keep this: a template is not lowered yet here, and an
+         * optional call only ends the chain (a short circuit would skip the tails after it). */
+        if (opening == 2 || (call && opening == 1 && tails > 2)) return 0;
+        member.optional = call && opening == 1;
+        if (call) {
+            value = ta_class_super_method(lowering, &member, &arguments);
+            last = &second;
+        } else value = ta_class_super_property(lowering, &member);
     }
-    if (value == 0) return ta_class_refuse(lowering, &frame->node);
-    return ta_tree_push(lowering, value);
+    *end = tails > (last == &first ? 1u : 2u) ? tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)last) : 0;
+    return value;
 }
 
 bool ta_tree_class_returns(ta_tree_lowering *lowering)

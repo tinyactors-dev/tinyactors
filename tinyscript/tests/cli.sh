@@ -2184,3 +2184,16 @@ done
 printf 'const o = { f() {} };\no?.f`x`;\n' > "$scratch/tagged-optional.js"
 if "$binary" run --script "$scratch/tagged-optional.js" 2> "$scratch/tagged-optional.err"; then exit 1; fi
 grep -q 'syntax error: a tagged template in an optional chain' "$scratch/tagged-optional.err"
+# A chain on super goes on after super(...), super.x or super.x(...) as any value's does; super.x?.()
+# calls with this, its arguments evaluated only when the method is there; ?. may have spaces around it.
+cat > "$scratch/super-chains.js" <<'JS'
+class A { a() { return this.v ?? { c: 3 }; } get g() { return { h: 4 }; } }
+let evaluated = 0;
+class B extends A {
+    constructor() { super(); this.made = typeof super.a?.name; }
+    m() { return [super.a?.c, super.a()?.c, super.nope?.x, super["a"]?.name, super.g.h, super.a?.(), super.b?.(++evaluated)]; }
+}
+const b = new B(), o = { f() { return this.n; }, n: 7, a: { b: 2 } };
+console.log(JSON.stringify(b.m()), b.made, evaluated, o ?. f(), o ?. ["n"], o ?. a ?. b);
+JS
+test "$("$binary" run --script "$scratch/super-chains.js")" = '[null,3,null,"a",4,{"c":3},null] string 0 7 7 2'

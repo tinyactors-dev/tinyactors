@@ -186,6 +186,8 @@ struct ta_tree_lowering {
     /* A const enum's member read at the head of a longer chain (P.L.toFixed()), its constant the
      * chain's first value: the head's and the first link's starts + 1, which lower to nothing; 0 otherwise. */
     uint32_t enum_skip_head, enum_skip_link;
+    /* A chain on super goes on after its first tails (ta_tree_super_chain): where they end; 0 otherwise. */
+    uint32_t super_skip_end;
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
      * calls is still the original. generic is the second body's widening (NULL: no kernel here). */
@@ -333,7 +335,10 @@ uint32_t ta_tree_parameter_properties(ta_tree_lowering *lowering);
 uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering);
 /* super(arguments), super.name and super[key] as a chain's head: the whole chain lowered, its
  * value pushed. */
-bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame);
+/* A chain on super: its first tails, super(...), super.x or super[k] and super.x(...), lowered;
+ * *end is where the tails after them start, which the chain then takes as any value's (0: none).
+ * 0 refuses. */
+uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *end);
 /* this in a function (9.4.4, ResolveThisBinding): a generic entry's receiver, a derived
  * constructor's this cell checked, undefined in a direct definition; 0 in an arrow (refused). */
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
