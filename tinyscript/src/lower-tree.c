@@ -70,6 +70,43 @@ static bool ta_tree_function_symbol(ta_grammar_symbol symbol)
         symbol == TA_GRAMMAR_arrow_function;
 }
 
+/* The start of the case clause of the switch body at body that holds offset: the cursor descends
+ * from the root through the nodes that hold offset; UINT32_MAX when none does. */
+static uint32_t ta_tree_clause_at(const ta_syntax *syntax, uint32_t body, uint32_t offset)
+{
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    bool inside = false;
+    for (;;) {
+        if (inside) return tinyparse_tree_cursor_start_byte(cursor);
+        inside = tinyparse_tree_cursor_start_byte(cursor) == body && ta_symbol(syntax, cursor) == TA_GRAMMAR_switch_body;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return UINT32_MAX;
+        while (tinyparse_tree_cursor_end_byte(cursor) <= offset)
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return UINT32_MAX;
+        if (tinyparse_tree_cursor_start_byte(cursor) > offset) return UINT32_MAX;
+    }
+}
+
+/* A let, const or class of a case clause used directly from another clause: whether it is
+ * initialized there depends on which case the switch entered. Such a binding is kept in a cell, as a
+ * captured one is, whose reads and writes check its dead zone (a ReferenceError before the
+ * declaration has run). */
+static void ta_tree_switch_zones(const ta_syntax *syntax, ta_resolved_source *resolved)
+{
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        uint32_t binding = resolved->references[i].binding;
+        if (binding == TA_RESOLVE_NONE) continue;
+        ta_resolved_binding *entry = &resolved->bindings[binding];
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+        if (entry->captured || scope->symbol != TA_GRAMMAR_switch_body ||
+            (entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_CLASS)) continue;
+        uint32_t declared = ta_tree_clause_at(syntax, scope->start, entry->start);
+        if (declared == UINT32_MAX || declared != ta_tree_clause_at(syntax, scope->start, resolved->references[i].start))
+            entry->captured = true;
+    }
+}
+
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 {
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));
@@ -81,9 +118,12 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     if (!ta_resolve(request, &facts->resolved)) return false;
     const char *message;
     uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);
-    if (start == TA_RESOLVE_NONE) return true;
-    ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start});
-    return false;
+    if (start != TA_RESOLVE_NONE) {
+        ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start});
+        return false;
+    }
+    ta_tree_switch_zones(request->syntax, &facts->resolved);
+    return true;
 }
 
 

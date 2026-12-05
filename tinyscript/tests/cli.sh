@@ -469,6 +469,16 @@ test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
 test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
+# A case clause's let read from a later clause the switch entered directly is in its dead zone.
+cat > "$scratch/case-zone.js" <<'JS'
+function read(k) { switch (k) { case 0: let c = "set"; case 1: return c; } }
+export function main() {
+    let r = read(0);
+    try { read(1); r += " no"; } catch (e) { r += " " + e.name; }
+    return r;
+}
+JS
+test "$("$binary" run "$scratch/case-zone.js")" = "set ReferenceError"
 test "$("$binary" run tests/iterator-close.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
