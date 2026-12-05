@@ -1457,7 +1457,7 @@ static bool ta_pattern_emit_strings(ta_parser *parser, ta_class_span span, size_
         if (!ta_class_strings_pass(parser, &strings, &pass)) return false;
     size_t end = ta_pattern_here(parser), characters = strings_start - class_start;
     if (end == strings_start) return true;
-    /* The GOTOs land after the characters once the strings are moved in front of them. */
+    /* The jumps land after the characters once the strings are moved in front of them. */
     for (uint32_t link = pass.pending; link;) {
         size_t at = link - 1;
         link = ta_regexp_u32(parser->code->data + at + 1);
