@@ -2107,6 +2107,14 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
     tinyparse_tree_cursor_storage property = tail, first = tail;
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
+    /* A call whose arguments spread (Math.max(...values)) is no kernel's: the generic chain reads the
+     * method and spreads its list (ta_tree_spread_dispatch). */
+    tinyparse_tree_cursor_storage call = tail;
+    for (uint32_t tails = 0; tails < 2; ++tails) {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&call) == TA_GRAMMAR_call_tail && ta_tree_spreads(lowering, &call))
+            return false;
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&call)) break;
+    }
     if (number) { /* Number(value): its first tail is the call; a kernel's, guarded as Math's methods are. */
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments ||
             lowering->math_generic || lowering->generic == NULL) return false;

@@ -1816,3 +1816,7 @@ printf '%s\n' 'const toJSON = function toJSON() { const { toJSON, ...rest } = th
     'const retry = function retry(n) { if (n) return retry(n - 1) + 1; var count = 0; return count; };' \
     'console.log(toJSON.call({ toJSON: 1, id: 2 }), retry(3));' > "$scratch/own-name.js"
 test "$("$binary" run --script "$scratch/own-name.js")" = '1,id 3'
+# Math's and Number's calls with spread arguments in a function: the generic call.
+printf '%s\n' 'function cheapest(prices) { return Math.min(...prices.map((p) => p[1])) + Number(...["1"]); }' \
+    'console.log(cheapest([["a", 3], ["b", 2]]));' > "$scratch/math-spread.js"
+test "$("$binary" run --script "$scratch/math-spread.js")" = 3
