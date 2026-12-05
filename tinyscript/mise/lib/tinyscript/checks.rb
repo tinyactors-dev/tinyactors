@@ -75,8 +75,10 @@ class Checks
       passed = if @fast
                  # --fast: the C build and the suites that take seconds (the command-line cases,
                  # the embedding and datamodel tests), counted; no gates, no sanitizers. A compile
-                 # alone let a broken embedding test reach main (4248095a, 2026-12-05).
+                 # alone let a broken embedding test reach main (4248095a, 2026-12-05), and a
+                 # broken protocol vector (5a8385305; the protocol test takes 10 s).
                  check('compile', 'all', 'build/v/embedding-test', 'build/v/scxml-test', 'build/v/datamodel-test') &&
+                   check('protocol', 'protocol-test') &&
                    fast_counted
                else
                  acronyms &&
