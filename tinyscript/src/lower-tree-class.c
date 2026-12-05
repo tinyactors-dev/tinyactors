@@ -145,9 +145,8 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
     const ta_tokens *tokens = unit->reader->source;
     /* A field's initializer or a static block: a function of its own (15.7.10, 15.7.11), its node
      * found from the start of its value or of its block's brace. An anonymous class as a field's
-     * value takes the key as its name, a parameter not lowered yet. */
+     * value takes the key as its name: the initializer's parameter (ta_class_value names it). */
     if (lexical->initializer) {
-        if (lexical->named_class) return TA_TREE_MEMBER_NONE;
         if (!lexical->static_block) return ta_class_initializer_at(unit->syntax, source->text_start, node) ?
             TA_TREE_MEMBER_INITIALIZER : TA_TREE_MEMBER_NONE;
         if (!ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_statement_block}, node) ||
@@ -179,6 +178,7 @@ static bool ta_class_names_value(const ta_tree_lowering *lowering, const ta_clas
 {
     if (!field->initializer || field->kind == TA_FIELD_BLOCK) return false;
     const ta_program *program = lowering->program;
+    if (program->closures[field->initializer - 1]->named_class) return false; /* Named before its statics. */
     const ta_function *initializer = &program->closures[field->initializer - 1]->source;
     const ta_token *tokens = lowering->reader->source->tokens;
     uint32_t first = initializer->body, end = initializer->end;
@@ -223,6 +223,8 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
             arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC});
             arguments[1] = ta_class_list_read(ir, placement, 2 * field->index + 1);
             for (uint32_t index = 0; index < arity; ++index) arguments[2 + index] = ta_class_undefined(ir);
+            /* An anonymous class's initializer takes the key, its name (binding.c, field.key). */
+            if (lowering->program->closures[field->initializer - 1]->named_class) arguments[2] = ta_class_list_read(ir, placement, 2 * field->index);
             arguments[2 + arity] = ta_class_word(ir, 0);
             value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
                 .arguments = {arguments, arity + 3}});
@@ -527,12 +529,14 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, value);
 }
 
-bool ta_tree_class_returns(ta_tree_lowering *lowering, uint32_t root)
+bool ta_tree_class_returns(ta_tree_lowering *lowering)
 {
     if (lowering->this_cell == 0) return true;
     ta_ir *ir = &lowering->ir;
+    /* Every return of the body, made before the root as well as the one after its last statement
+     * (the IR is the constructor's alone; index 0 is no node). */
     uint32_t count = ir->count;
-    for (uint32_t index = root; index < count && !ir->failed; ++index) {
+    for (uint32_t index = 1; index < count && !ir->failed; ++index) {
         if (ir->nodes[index].kind != TA_IR_RETURN) continue;
         uint32_t value = ir->nodes[index].first;
         if (value != 0) {
@@ -1039,6 +1043,31 @@ static bool ta_class_private_names(ta_tree_lowering *lowering, ta_class_site *si
     return !any || ta_class_add(site, names);
 }
 
+/* The expression a heritage extends: JavaScript's value, or TypeScript's single extends clause,
+ * whose type arguments and implements clause are erased. */
+static bool ta_class_heritage_value(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *heritage)
+{
+    tinyparse_tree_cursor_storage value = *heritage;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) {
+        *heritage = value;
+        return true;
+    }
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)heritage;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_extends_clause)
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    uint32_t singles = 0;
+    tinyparse_tree_cursor_storage child = *heritage;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return false;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_extends_clause_single) continue;
+        if (singles++ == 0) value = child;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+    if (singles != 1 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return false;
+    *heritage = value;
+    return true;
+}
+
 static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
 {
     ta_ir *ir = &lowering->ir;
@@ -1073,7 +1102,7 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
      * prototypes linked to its (TA_INTRINSIC_CLASS_EXTENDS throws when it is no constructor). */
     uint32_t parent = 0;
     if (ta_class_symbol_is(lowering->syntax, &heritage, TA_GRAMMAR_class_heritage)) {
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &heritage)) return false;
+        if (!ta_class_heritage_value(lowering, &heritage)) return ta_class_refuse(lowering, &heritage);
         uint32_t height = lowering->value_count;
         if (!ta_tree_lower(lowering, &heritage) || lowering->value_count != height + 1) return false;
         parent = lowering->values[--lowering->value_count];
@@ -1085,6 +1114,16 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     ta_class_evaluation evaluation = {ta_class_constructor(lowering, site->node, &body)};
     lowering->fields_cell = outer;
     if (evaluation.value == 0) return false;
+    /* An anonymous class as a field's value is named by the field's key before its elements are
+     * defined (15.7.10 through NamedEvaluation, 15.7.14 step 27's SetFunctionName): the key is
+     * the initializer's parameter. */
+    const ta_lexical *initializer = lowering->body->lexical;
+    if (initializer != NULL && initializer->initializer && initializer->named_class == tinyparse_tree_cursor_start_byte(
+            (const tinyparse_tree_cursor *)site->node) + 1) {
+        uint32_t named[2] = {evaluation.value, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 1, .type = TA_DYNAMIC})};
+        evaluation.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_FUNCTION_NAME,
+            .type = TA_FUNCTION, .site = head, .arguments = {named, 2}});
+    }
     if (parent != 0) {
         uint32_t linked[2] = {parent, evaluation.value};
         evaluation.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLASS_EXTENDS,
@@ -1226,6 +1265,11 @@ static const ta_tree_case ta_tree_class_rows[] = {
     {TA_GRAMMAR_kw_static, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_heritage, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_extends, TA_TREE_WALKED, NULL, NULL},
+    /* TypeScript's heritage: the class's evaluation reads the extended value (ta_class_heritage_value);
+     * the type arguments and the implements clause are erased. */
+    {TA_GRAMMAR_extends_clause, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_extends_clause_single, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_implements_clause, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_super, TA_TREE_WALKED, NULL, NULL}, /* Read by its chain (ta_tree_super_chain). */
     /* #x in o's left side; o.#x is read by its tail, a key by the class's evaluation. */
     {TA_GRAMMAR_private_property_identifier, TA_TREE_WALKED, ta_class_private_operand, NULL},

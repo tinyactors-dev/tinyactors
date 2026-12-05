@@ -104,6 +104,8 @@ test "$("$binary" run tests/tree-class-fields.js)" = 0
 test "$("$binary" run tests/tree-module-class.js)" = 0
 test "$("$binary" run tests/tree-class-names.js)" = 0
 test "$("$binary" run tests/tree-class-private.js)" = 0
+test "$("$binary" run tests/tree-class-values.js)" = 0
+test "$("$binary" run tests/tree-class-heritage.ts)" = 0
 for body in 'class C { #a = 1; m() { return this.#b; } }' 'function f(o) { return o.#a; }' 'class C { #a = 1; m() { return #a; } }'; do
     printf 'export function main(){ %s return 0; }\n' "$body" > "$scratch/invalid-private.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-private.js" > "$scratch/error" 2>&1; then exit 1; fi

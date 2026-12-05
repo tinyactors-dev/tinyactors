@@ -348,7 +348,11 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_function *function = lowering->body->function;
     const ta_resolved_source *resolved = lowering->resolved;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)declaration);
-    if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) return ta_tree_default_constructor(lowering);
+    /* A class as the root is its default constructor, unless the root is a field's value, a class
+     * expression the initializer evaluates. */
+    const ta_lexical *member = lowering->body->lexical;
+    if ((symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) &&
+        !(member != NULL && member->initializer && !member->static_block)) return ta_tree_default_constructor(lowering);
     lowering->function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
                                          tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)declaration));
     if (lowering->function == TA_RESOLVE_NONE) return 0;
@@ -440,7 +444,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     }
     /* After a body's last return, as every body ends: the call inliner reads it. */
     ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
-    return ta_tree_class_returns(lowering, root) ? root : 0;
+    return ta_tree_class_returns(lowering) ? root : 0;
 }
 
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)

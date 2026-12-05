@@ -245,7 +245,7 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame);
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
 /* A derived constructor's returns: each value through TA_INTRINSIC_DERIVED_RESULT with its this
  * cell (15.7.14, [[Construct]] steps 10 to 12). false when the IR ran out. */
-bool ta_tree_class_returns(ta_tree_lowering *lowering, uint32_t root);
+bool ta_tree_class_returns(ta_tree_lowering *lowering);
 /* left instanceof right, both evaluated: a TA_BOOLEAN node; 0 refuses. */
 typedef struct {
     uint32_t left, right, site;

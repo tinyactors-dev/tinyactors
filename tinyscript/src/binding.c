@@ -389,6 +389,9 @@ static bool ta_read_lexical(ta_reader *reader, ta_lexical *fn)
         if (!(grouped ? ta_parameter_target(reader, &fn->source, i) : ta_identifier(reader, &fn->source.parameters[i]))) return false;
         for (uint32_t j = 0; j < i && fn->source.parameters[i].length; ++j)
             if (ta_equal(fn->source.parameters[i], fn->source.parameters[j])) return ta_early_error(reader, "duplicate parameter");
+        /* TypeScript's optional parameter (b?: T): its ? erases, as in ta_signature; a closure's
+         * parameters are dynamic already. */
+        if (grouped) (void)ta_take(reader, "?");
         if (!ta_parameter_type(reader, &(ta_parameter_annotation){&fn->source, i, TA_DYNAMIC, NULL})) return false;
         if (grouped && !ta_parameter_initializer(reader, &fn->source, i)) return false;
         ++fn->source.parameter_count;
