@@ -1623,6 +1623,7 @@ static int call_depth(regions memory)
 {
     const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("depth.js"), ta_text(
         "export function deep(n){return n===0?Date.now():1+deep(n-1);}"
+        "export function plain(n){return n===0?0:1+plain(n-1);}"
         "export function over(n){function f(k){return f(k+1)+1;}"
         "try{f(n);return 0;}catch(e){return e instanceof RangeError&&e.message==='Maximum call stack size exceeded'?1:2;}}")});
     if (!module) return 0;
@@ -1657,8 +1658,23 @@ static int call_depth(regions memory)
         run_to_end(realms[0], (slot_call){.name = "over", .slot = 0}, &out[0]) == TA_TINYSCRIPT_DONE && out[0].number == 1;
     if (!check(ok, "a call past max_call_depth throws a RangeError the guest catches")) return 0;
     for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
-    return check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0,
-                 "closing the executor gives its frames back");
+    if (!check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0,
+               "closing the executor gives its frames back")) return 0;
+    /* With no allocator, the calls past the inline frames take the rest of the executor's own
+     * workspace: 1,000 calls in 512 KiB, and past it a RangeError the guest catches. */
+    ta_tinyscript_invocation *realm = NULL;
+    const ta_tinyscript_value thousand = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1000};
+    ok = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+            &executor) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor,
+            .module = module, .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 0, &thousand) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, (slot_call){.name = "plain", .slot = 0}, &out[0]) == TA_TINYSCRIPT_DONE && out[0].number == 1000 &&
+        ta_tinyscript_write_slot(realm, 0, &zero) == TA_TINYSCRIPT_OK &&
+        run_to_end(realm, (slot_call){.name = "over", .slot = 0}, &out[0]) == TA_TINYSCRIPT_DONE && out[0].number == 1;
+    if (realm) ta_tinyscript_close_realm(realm);
+    return check(ok && ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK,
+                 "an executor without an allocator calls on in the rest of its workspace");
 }
 
 /* Calls on the session that is current, twice in a row, leave it as it is: a swap to the current

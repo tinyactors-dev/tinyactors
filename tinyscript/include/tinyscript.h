@@ -127,9 +127,11 @@ typedef struct {
     size_t compile_cache_bytes;
     /* The deepest guest call a session may make: past it, the call throws a RangeError ("Maximum
      * call stack size exceeded"). Zero: 10,000. The first calls run in the executor's own storage
-     * (64 calls, or fewer with many locals); deeper ones take about 300 bytes per call (more with
-     * many locals) from the allocator, kept until the executor closes. Without an allocator, a
-     * session's calls stop there. */
+     * (about 90 KB of the workspace: 64 calls, or fewer with many locals); deeper ones take about
+     * 300 bytes per call (more with many locals) from the rest of the workspace first, then from
+     * the allocator, kept until the executor closes. Without an allocator, calls stop with that
+     * RangeError where the workspace ends: a 512 KiB workspace holds about 1,400 calls of a small
+     * function. */
     uint32_t max_call_depth;
 } ta_tinyscript_executor_request;
 

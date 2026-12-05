@@ -345,6 +345,9 @@ struct ta_tinyscript_executor {
      * that deep and kept until the executor closes; frame_limit frames in all (a RangeError past it). */
     ta_frame **frame_chunks;
     uint32_t frame_chunk_count, frame_chunk_capacity, frame_limit;
+    /* The executor's own workspace past it (ta_tinyscript_open_executor), which frames and locals
+     * past the inline ones take first, before the allocator; NULL for an executor in a realm's. */
+    uint8_t *rest_base, *rest_top, *rest_end;
     /* Where the next frame's locals go, and the end of their segment: local_inline, or a segment of
      * local_chunks, from the allocator as calls first need it and kept until the executor closes. */
     ta_binary64 *local_top, *local_end;
