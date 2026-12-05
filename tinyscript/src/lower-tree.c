@@ -337,20 +337,29 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (entry->kind != TA_BIND_PARAMETER) continue;
-        if (entry->pattern) return 0; /* A captured one is made a cell by the prologue. */
+        /* A name a pattern, a default or a rest binds is the prologue's (lower-tree-function.c); a
+         * captured one is made a cell there. */
+        if (entry->pattern) continue;
         uint32_t index = 0;
         while (index < source->parameter_count && !ta_equal(source->parameters[index], entry->name)) ++index;
         if (index == source->parameter_count) return 0;
+        if (ta_tree_parameter_form(source, index)) continue;
         /* A generic entry's parameters are tagged already; a definition's inferred one may be widened. */
         if (!base && ta_tree_widened(lowering, binding)) function->parameter_types[index] = TA_DYNAMIC;
         lowering->locals[lowering->local_count++] = (ta_tree_local){binding, index + base,
             base ? TA_DYNAMIC : function->parameter_types[index], false};
     }
+    /* An arrow's body is its arrow_body child's (a node of no field): a block, or an expression
+     * whose value it returns. */
     tinyparse_tree_cursor_storage body = *declaration;
-    if (!ta_goto_field(lowering->syntax, (tinyparse_tree_cursor *)&body, TA_GRAMMAR_FIELD_body)) return 0;
-    /* An arrow's body is its arrow_body's: a block, or an expression whose value it returns. */
-    bool expression = false;
-    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) == TA_GRAMMAR_arrow_body) {
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&body;
+    bool arrow = ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arrow_function, expression = false;
+    if (arrow) {
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+        while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arrow_body)
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return 0;
+    } else if (!ta_goto_field(lowering->syntax, cursor, TA_GRAMMAR_FIELD_body)) return 0;
+    if (arrow) {
         if (!ta_goto_field(lowering->syntax, (tinyparse_tree_cursor *)&body, TA_GRAMMAR_FIELD_body)) return 0;
         expression = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) != TA_GRAMMAR_statement_block;
     }
@@ -460,7 +469,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     tinyparse_tree_cursor_storage declaration;
     if (!ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
     error.what = source->generator ? "generator function" : source->async ? "async function" :
-        source->script ? "script function" : !ta_plain_parameters(source) ? "parameters with defaults, patterns or rest" :
+        source->script ? "script function" : source->names_arguments ? "function naming arguments" :
         function->local_count != 0 ? "function with locals before its body" :
         lexical && (lexical->method || lexical->home) ? "method" :
         lexical && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :
@@ -477,7 +486,9 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     uint8_t result = function->result_type;
     ta_tree_widening widening = {0};
     ta_tree_lowering lowering;
+    const ta_reader entered = *reader;
     for (bool widened_all = false;;) {
+        *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .reader = reader,
             .syntax = &held->syntax, .resolved = &tokens->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
             compilation->sources[source->source].text.length}, .cases = cases, .frame_capacity = TA_TREE_FRAMES,

@@ -157,8 +157,12 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
     for (uint32_t r = ta_tree_first_reference(resolved, tinyparse_tree_cursor_start_byte(cursor));
          r < resolved->reference_count && resolved->references[r].start < end; ++r) {
         uint32_t binding = resolved->references[r].binding;
-        if (binding == TA_RESOLVE_NONE || resolved->scopes[resolved->bindings[binding].scope].function != lowering->function)
-            continue;
+        if (binding == TA_RESOLVE_NONE) continue;
+        /* The function's own bindings, and those of the functions around it, which it captured
+         * itself (the prologue gave them cells); a module's and the nested function's own are not. */
+        const ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
+        if (scope->kind == TA_SCOPE_MODULE || (scope->function != lowering->function &&
+            scope->start >= tinyparse_tree_cursor_start_byte(cursor) && scope->start < end)) continue;
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         bool seen = false;
         for (uint32_t i = 0; i < count && !seen; ++i) seen = ta_equal(fn->captures[i].name, entry->name);
@@ -253,6 +257,98 @@ static void ta_tree_prologue_add(ta_tree_lowering *lowering, uint32_t *prologue,
     ta_ir_attach(ir, *prologue, statement);
 }
 
+/* Whether the parameter at index has a default, a pattern or is the rest: the prologue binds it
+ * (ta_tree_bind), and ta_tree_build gives it no local of its slot. */
+bool ta_tree_parameter_form(const ta_function *source, uint32_t index)
+{
+    return (source->parameter_forms && (source->parameter_forms[index].initializer || source->parameter_forms[index].pattern)) ||
+        source->rest_parameter == index + 1;
+}
+
+/* A rest parameter's array (ECMA-262 10.2.11, step 25: CreateListFromArrayLike of the arguments
+ * past it): a generic entry's lanes from index on that the call supplied; a direct entry has none. */
+static uint32_t ta_tree_rest_array(ta_tree_lowering *lowering, uint32_t index, uint32_t *prologue)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_function *function = lowering->body->function;
+    uint32_t list = function->parameter_count + function->local_count;
+    if (list >= TA_MAX_LOCALS) return 0;
+    function->local_types[function->local_count++] = TA_ARRAY;
+    ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = list, .variable = TA_ARRAY,
+        .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY})}));
+    uint32_t arity = lowering->body->program->arity;
+    for (uint32_t lane = index; lowering->body->generic_source && lane < arity; ++lane) {
+        uint32_t appended[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}),
+                                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lane + 1, .type = TA_DYNAMIC})};
+        uint32_t append = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_ARRAY_APPEND, .type = TA_BOOLEAN, .arguments = {appended, 2}})});
+        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+            .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 3, .type = TA_BOOLEAN}),
+            .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)lane, .type = TA_BOOLEAN})});
+        ta_tree_prologue_add(lowering, prologue, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = supplied,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&append, 1}})}));
+    }
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY});
+}
+
+/* Whether the body's first statement is a "use strict" directive: an early error beside non-simple
+ * parameters (ECMA-262 15.2.1), which the token compiler reports. */
+static bool ta_tree_strict_body(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body)
+{
+    tinyparse_tree_cursor_storage child = *body;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_statement_block || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_expression_statement) return false;
+        ta_bytes text = ta_tree_text(lowering, &child);
+        return text.length >= 12 && (ta_equal((ta_bytes){text.data + 1, 10}, ta_text("use strict")));
+    }
+    return false;
+}
+
+/* The parameters with a default, a pattern or a rest (ECMA-262 10.2.11, step 26: IteratorBindingInitialization
+ * of the formals), each bound from its slot in order. A closure in the parameter list (its own
+ * environment, step 28) is the token compiler's still. */
+static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
+{
+    const ta_body *body_of = lowering->body;
+    const ta_function *source = body_of->generic_source ? body_of->generic_source : body_of->function;
+    uint32_t base = body_of->generic_source ? 1 : 0;
+    bool forms = false;
+    for (uint32_t i = 0; i < source->parameter_count; ++i) forms = forms || ta_tree_parameter_form(source, i);
+    if (!forms) return true;
+    if (ta_tree_strict_body(lowering, body)) return false;
+    tinyparse_tree_cursor_storage parameters = *body;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameters;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration &&
+           ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_expression &&
+           ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arrow_function)
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters) ||
+        ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameters) return false;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
+    for (uint32_t other = lowering->function + 1; other < resolved->function_count && resolved->functions[other].start < end; ++other)
+        if (resolved->functions[other].start >= start) return false;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    uint32_t index = 0;
+    do {
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameter) continue;
+        if (index >= source->parameter_count) return false;
+        if (ta_tree_parameter_form(source, index)) {
+            uint32_t slot = index + base;
+            if (!base && body_of->function->parameter_types[index] != TA_DYNAMIC) return false;
+            uint32_t value = source->rest_parameter == index + 1 ? ta_tree_rest_array(lowering, index, prologue) :
+                ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC});
+            if (value == 0 || !ta_tree_bind(lowering, &(ta_tree_bind_request){.target = parameters, .value = value,
+                .kind = TA_TREE_BIND_PARAMETER})) return false;
+            ta_tree_prologue_add(lowering, prologue, lowering->values[--lowering->value_count]);
+        }
+        ++index;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return index == source->parameter_count;
+}
+
 bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
 {
     ta_ir *ir = &lowering->ir;
@@ -294,6 +390,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
             .variable = TA_BOOLEAN, .value = ta_tree_cell_new(lowering, argument)}));
         *local = (ta_tree_local){local->binding, slot, TA_DYNAMIC, true};
     }
+    if (!ta_tree_parameters(lowering, body, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
