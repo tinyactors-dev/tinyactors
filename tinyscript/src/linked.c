@@ -289,13 +289,18 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
     if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     const ta_tinyscript_module *code = instance->entry->module;
     const ta_prepared_function *fn = &code->functions[code->tables[0].slots[slot] - 1];
-    /* Compiled at least as wide as its program, it takes every argument of the program's calls; a
-     * wider linked image's call with more is refused as the program's apply with more is. */
+    /* Compiled at least as wide as its program, it takes every argument of the program's calls; past
+     * its width, the window holds the rest after it (ta_call_native), as for a program function. */
     uint32_t width = fn->type->count - 4u, count = site->count;
     uint32_t base = site->base;
-    /* More than it takes, from a wider image: a function that reads only its formals gets those. */
+    /* More than it takes: a function that reads only its formals gets those. */
     if (count > width && fn->argument_reach && fn->argument_reach - 1u <= width) count = fn->argument_reach - 1u;
-    if (count > width || base + width + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* One that reads its arguments or a rest parameter takes the rest in its prologue (d-call-overflow). */
+    if (count > width && !fn->argument_reach) {
+        if (!ta_array_from_arguments(state, (ta_native_arguments){window + 2 + width, count - width}, false)) return false;
+        state->call_overflow = (uint32_t)ta_pop_slot(state).bits; /* Nothing runs before its prologue takes it. */
+    } else if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (base + width + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* The window becomes the callee's generic entry's: each value moves down or stays. */
     ta_binary64 *values = state->hot.values;
     values[base] = receiver;

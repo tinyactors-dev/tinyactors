@@ -1228,6 +1228,21 @@ export function main() { const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push
   <command args="run wide.js"><stdout>1 29 30
 0</stdout></command>
   </case>
+  <case id="wide-spread-run-time">
+  <description>A function compiled at run time (new Function, indirect eval) that reads its arguments or a rest parameter gets every argument of a call wider than the frame, by spread, apply, Reflect.apply and bind.</description>
+  <file name="wide.js">export function main() {
+  const xs = []; for (let i = 1; i &lt;= 30; i++) xs.push(i);
+  const count = new Function("...items", "return items.length + ':' + items[items.length - 1];");
+  const total = new Function("let s = 0; for (let i = 0; i &lt; arguments.length; i++) s += arguments[i]; return arguments.length + '/' + s;");
+  const made = (0, eval)("(function (order, ...lines) { return order + ':' + lines.length; })");
+  console.log(count(...xs), count.apply(null, xs), Reflect.apply(count, null, xs), count.bind(null, 0)(...xs));
+  console.log(total(...xs), made(...xs), made.apply(null, xs));
+  return 0;
+}</file>
+  <command args="run wide.js"><stdout>30:30 30:30 30:30 31:30
+30/465 1:29 1:29
+0</stdout></command>
+  </case>
   <case id="wide-spread-native">
   <description>A built-in called with more arguments than the frame holds, by spread or apply, reads every one.</description>
   <file name="wide.js">export function main() {
