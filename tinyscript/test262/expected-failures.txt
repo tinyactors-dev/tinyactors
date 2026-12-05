@@ -2361,7 +2361,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 593 failing (runtime-error 593); most often execution resource limit exceeded
+# built-ins/RegExp: 592 failing (10 run now: runtime-error 10; 582 not run); most often unsupported runtime operation
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js
@@ -2876,7 +2876,6 @@ built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js
 built-ins/RegExp/prototype/Symbol.replace/poisoned-stdlib.js
-built-ins/RegExp/prototype/Symbol.search/coerce-string-err.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-index.js
 built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-invalid.js
 built-ins/RegExp/prototype/Symbol.search/get-lastindex-err.js

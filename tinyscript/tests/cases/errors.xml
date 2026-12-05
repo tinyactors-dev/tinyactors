@@ -660,7 +660,7 @@ export function main() { return `${Symbol()}${later()}`; }
     <command args="compile --out build/ invalid-primitive.js"/>
     <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
   </case>
-  <case id="regexp-test-symbol" fails="/x/.test(Symbol()) converts the Symbol without throwing: exit 0, prints 0">
+  <case id="regexp-test-symbol">
     <description>RegExp.prototype.test of a Symbol throws a TypeError.</description>
     <file name="invalid-primitive.js">export function main() { /x/.test(Symbol()); return 0; }</file>
     <command args="run invalid-primitive.js"><exit>failure</exit><contains stream="output">TypeError: Cannot convert a Symbol to a string</contains></command>

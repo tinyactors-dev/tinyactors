@@ -92,6 +92,17 @@ static void ta_restore_search_index(ta_body *body, ta_last_index index)
     ta_write_byte(w, TA_OP_END);
 }
 
+/* ToString's TypeError for a Symbol in the local (7.1.17), before TA_INTRINSIC_VALUE_TO_STRING, which
+ * converts one as String(value) does. */
+static bool ta_refuse_symbol(ta_place *reader, ta_body *body, uint32_t local)
+{
+    ta_search_type(body, local, TA_NAME_SYMBOL);
+    ta_empty_block(&body->writer, TA_OP_IF);
+    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("Cannot convert a Symbol to a string"))) return false;
+    ta_write_byte(&body->writer, TA_OP_END);
+    return true;
+}
+
 static bool ta_emit_regexp_methods(ta_place *reader, ta_body *body)
 {
     ta_writer *w = &body->writer;
@@ -119,6 +130,7 @@ static bool ta_emit_regexp_methods(ta_place *reader, ta_body *body)
     ta_empty_block(w, TA_OP_IF);
     if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("RegExp method requires an object"))) return false;
     ta_write_byte(w, TA_OP_END);
+    if (!ta_refuse_symbol(reader, body, 2)) return false;
     ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
     ta_index_instruction(w, TA_OP_LOCAL_SET, text);
@@ -240,6 +252,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     ta_write_byte(w, TA_OP_RETURN);
     ta_write_byte(w, TA_OP_END);
     ta_write_byte(w, TA_OP_END);
+    if (!ta_refuse_symbol(&reader, body, 0) || !ta_refuse_symbol(&reader, body, 2)) return false;
     ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
     ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
     ta_index_instruction(w, TA_OP_LOCAL_SET, text);
