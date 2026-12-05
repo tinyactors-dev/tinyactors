@@ -130,6 +130,8 @@ test "$("$binary" run "$scratch/stringify.js")" = '0'
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
 test "$("$binary" run tests/date.js)" = 0
 test "$("$binary" run tests/uint8array.js)" = 0
+# Patched Date.now, JSON and Reflect statics are read live, called and as values (d-patched-builtins).
+test "$("$binary" run tests/patched-builtins.js)" = 0
 test "$("$binary" run tests/web.js)" = 0
 test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).

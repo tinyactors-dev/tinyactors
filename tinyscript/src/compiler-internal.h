@@ -360,6 +360,7 @@ typedef struct {
     bool bare_call;
     ta_class_field *field;
     bool has_object; /* Object literal under construction on the operand stack. */
+    uint32_t static_guard; /* A guarded static call (d-patched-builtins): its guard local + 1, the live receiver and callee after it; 0 for none. */
 } ta_operator;
 
 typedef struct {
@@ -530,6 +531,13 @@ bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 /* lower-builtin.c */
 bool ta_read_builtin(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_lowered_builtin(const ta_reader *reader);
+/* The arguments of a guarded static call, spilled to locals, and its guard (ta_operator.static_guard). */
+typedef struct {
+    const uint8_t *slots;
+    uint32_t count;
+    uint32_t guard;
+} ta_static_arguments;
+void ta_static_fallback(ta_body *body, ta_static_arguments arguments);
 bool ta_math_argument(ta_reader *reader, ta_body *body, ta_expression *expr);
 bool ta_builtin_member(ta_reader *reader, ta_body *body, ta_expression *expression);
 bool ta_builtin_member_known(uint8_t receiver, ta_token member);

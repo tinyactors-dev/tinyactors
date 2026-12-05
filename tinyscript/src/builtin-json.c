@@ -151,12 +151,13 @@ static bool ta_json_indent(ta_json_output *out, ta_bytes gap, uint32_t depth)
  * not call (d-json-guest). */
 typedef enum { TA_JSON_FAILED, TA_JSON_DONE, TA_JSON_GUEST } ta_json_step;
 
-/* JSON.stringify never returns null: the compiled call reads it as "run the visitor's JSON.stringify
- * mode from the start". The serializer returns it before calling anything, so nothing it did is
- * observable (d-json-guest). */
+/* JSON.stringify never returns null: the compiled call reads a null of payload 1, which no guest value
+ * is, as "run the visitor's JSON.stringify mode from the start", so a replaced JSON.stringify's null
+ * stays its answer (d-patched-builtins). The serializer returns it before calling anything, so nothing
+ * it did is observable (d-json-guest). */
 static bool ta_json_guest(ta_tinyscript_executor *state)
 {
-    return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
+    return ta_push_slot(state, ta_pack_value(TA_NULL, 1));
 }
 
 /* Array replacers supply the property list for every object. Array holes
@@ -434,4 +435,15 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
     if (!ta_put_data_field(state, record, &field)) return false;
     ta_object_at(state, handle, TA_OBJECT_RECORD)->value.ordinary.raw_json = true;
     return ta_integrity_level(state, ta_pack_value(TA_RECORD, handle), TA_NATIVE_STATIC_OBJECT_FREEZE);
+}
+
+/* A program's JSON.parse or JSON.stringify call (TA_INTRINSIC_JSON_PARSE, _STRINGIFY): the live member
+ * once it is replaced (d-patched-builtins), else the native's work; the library's bodies call
+ * TA_INTRINSIC_JSON_*_LIBRARY. The run loop calls it once the realm has a global object. */
+bool ta_json_call(ta_tinyscript_executor *state, bool parse)
+{
+    ta_static_call call = {.count = parse ? 2u : 3u};
+    if (!ta_static_live(state, (ta_static_member){'J', parse ? TA_NATIVE_STATIC_JSON_PARSE : TA_NATIVE_STATIC_JSON_STRINGIFY}, call.live))
+        return ta_call_live_static(state, call);
+    return parse ? ta_parse_json(state) : ta_stringify_json(state);
 }
