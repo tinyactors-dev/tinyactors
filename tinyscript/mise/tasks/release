@@ -183,7 +183,8 @@ begin
       The compiler is being rebuilt: programs outside what it lowers
       today are refused with "not lowered yet".
       The CLI's smoke test runs `help`, `disassemble` and `run` on a
-      committed image, and compiles and runs examples/cli, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'}.
+      committed image, and compiles and runs examples/cli, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'};
+      the macOS builds are checked by their symbols and architecture, not run.
     TEXT
   else
     notes.write(Release.notes(prefix: PREFIX, version: version, title: TITLE.call(version)))
