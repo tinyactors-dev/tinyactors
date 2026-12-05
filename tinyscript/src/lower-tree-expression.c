@@ -2115,10 +2115,9 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
             return false;
         if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&call)) break;
     }
-    if (number) { /* Number(value): its first tail is the call; a kernel's, guarded as Math's methods are. */
-        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments ||
-            lowering->math_generic || lowering->generic == NULL) return false;
-        lowering->math_number = true;
+    if (number) { /* Number(value): its first tail is the call (ta_tree_number_call). */
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
+        if (!lowering->math_generic && lowering->generic != NULL) lowering->math_number = true;
         frame->state[0] = TA_TREE_MATH_NUMBER;
         return true;
     }
@@ -2194,6 +2193,85 @@ static bool ta_tree_math_primitive(uint8_t type)
     return type == TA_NUMBER || type == TA_BOOLEAN || type == TA_NULL || type == TA_STRING;
 }
 
+/* Number(arguments) outside a kernel (13.3.6.1, d-patched-builtins): Number read as the call reads its
+ * callee, before the arguments: when it is the realm's own (constructor_original, which runs no guest
+ * code) the conversion, folded for a string literal; otherwise the callee read then and called with
+ * the arguments, each evaluated once. */
+typedef struct {
+    const ta_tree_frame *chain;
+    const uint32_t *operands;
+    uint32_t count, site;
+} ta_tree_number_call_input;
+
+/* A string literal's value as a Number, folded; 0 when the operand is not one. */
+static uint32_t ta_tree_number_literal(ta_tree_lowering *lowering, uint32_t operand)
+{
+    const ta_ir_node *node = &lowering->ir.nodes[operand];
+    if (node->kind != TA_IR_I32_CONST || node->type != TA_STRING) return 0;
+    ta_buffer *data = &lowering->program->data;
+    uint32_t offset = (uint32_t)node->bits - lowering->program->literal_base;
+    if (offset + 4 > data->length) return 0;
+    uint32_t units = 0;
+    for (unsigned index = 0; index < 4; ++index) units |= (uint32_t)data->data[offset + index] << (8 * index);
+    if ((size_t)units * 2 > data->length - offset - 4) return 0;
+    double value;
+    if (!ta_parse_number((ta_bytes){data->data + offset + 4, (size_t)units * 2}, TA_NUMBER_STRING, &value)) return 0;
+    return ta_ir_f64_const(&lowering->ir, (ta_ir_f64_const_fields){.f64 = value});
+}
+
+static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number_call_input *input)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = input->site, arity = lowering->program->arity, key;
+    tinyparse_tree_cursor_storage head = input->chain->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || input->count > arity || arity + 3 > TA_MAX_LOCALS) return false;
+    ta_tree_name name = ta_tree_global_name(lowering, &head);
+    if (name.kind != TA_TREE_NAME_GLOBAL ||
+        !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
+            (ta_literal){.kind = TA_WORD, .text = ta_text("Number")}}, &key)) return false;
+    uint32_t original = ta_tree_temporary(lowering, TA_BOOLEAN), callee = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (original == UINT32_MAX || callee == UINT32_MAX) return false;
+    uint32_t statements[TA_MAX_LOCALS + 4], count = 0;
+    statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = original, .variable = TA_BOOLEAN,
+        .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CONSTRUCTOR_ORIGINAL,
+            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
+            .i32 = (int32_t)key, .type = TA_STRING})}, 1}})});
+    uint32_t is_original = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = original, .type = TA_BOOLEAN});
+    uint32_t read = ta_tree_name_read(lowering, &name);
+    if (read == 0) return false;
+    statements[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site,
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = is_original}),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_local_set(ir, (ta_ir_local_set_fields){
+            .local = callee, .variable = TA_DYNAMIC, .value = ta_ir_box(ir, read, site)})}, 1}})});
+    /* The arguments, each evaluated into a temporary after the callee; the first converted. */
+    uint32_t arguments[TA_MAX_LOCALS + 3], converted = input->count == 0 ? ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0}) : 0;
+    for (uint32_t index = 0; index < input->count; ++index) {
+        uint32_t value = input->operands[index];
+        uint8_t type = ir->nodes[value].type;
+        uint32_t local = ta_tree_operand(type) ? ta_tree_temporary(lowering, type) : UINT32_MAX;
+        if (local == UINT32_MAX) return false;
+        uint32_t folded = index == 0 ? ta_tree_number_literal(lowering, value) : 0;
+        statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = local, .variable = type, .value = value});
+        if (index == 0 && (converted = folded != 0 ? folded : ta_tree_number_value(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){
+            .local = local, .type = type}), site)) == 0) return false;
+        arguments[2 + index] = ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = type}), site);
+    }
+    arguments[0] = ta_tree_undefined(ir);
+    arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC});
+    for (uint32_t index = input->count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
+    arguments[2 + arity] = ta_tree_word(ir, (int32_t)input->count);
+    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .site = site, .arguments = {arguments, arity + 3}});
+    uint32_t choice = ta_tree_choose(ir, &(ta_tree_choice){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = original,
+        .type = TA_BOOLEAN}), converted, call, site});
+    if (choice == 0) return false;
+    statements[count++] = choice;
+    ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    chain->state[0] = 0;
+    chain->state[1] = TA_TREE_CHAIN_VALUE;
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, count}}));
+}
+
 /* The call: every argument evaluated in order, then the ones the method reads converted to numbers
  * in order (7.1.4), then the operation. When a conversion may run guest code or an argument is not
  * read, the arguments go to temporaries first, so no conversion runs before a later argument. */
@@ -2207,6 +2285,8 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint8_t kind = conversion ? TA_MATH_UNARY : ta_math_methods[chain->state[0]].kind;
     uint8_t opcode = conversion ? 0 : ta_math_methods[chain->state[0]].opcode;
     uint32_t site = ta_tree_site(lowering, &frame->node), count = values.count;
+    if (conversion && !lowering->math_number)
+        return ta_tree_number_call(lowering, &(ta_tree_number_call_input){chain, values.nodes, count, site});
     uint32_t read = kind == TA_MATH_HOST ? 0 : kind == TA_MATH_FOLD ? count :
         kind == TA_MATH_UNARY || opcode != TA_OP_I32_MUL ? 1 : 2;
     if (read > count) read = count;
