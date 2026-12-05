@@ -3,7 +3,9 @@
 #include <string.h>
 #include "tinyparse.h"
 
-enum { GRANT_BYTES = 64 * 1024 * 1024 };
+/* The emitter packs the grammar, loads it back and freezes it to write it as
+ * static tables: TypeScript's needs between 72 and 80 MiB. */
+enum { GRANT_BYTES = 128 * 1024 * 1024 };
 
 static tinyparse_string read_grammar(const char *path)
 {

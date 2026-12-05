@@ -70,7 +70,9 @@ reference specifies each entry point.
 A generated parser uses the ordinary engine, grammar and parser objects. The
 program calls `P_load` where it would compile or load a grammar, and `P_run`
 where it would call `tinyparse_finish`; everything else, from pushing input to
-walking the tree, is the [C API](../reference/c-api.md) as with the VM.
+walking the tree, is the [C API](../reference/c-api.md) as with the VM. The
+grammar is in the file as static const tables, so `P_load` reads no image and
+takes nothing from the grant.
 
 1. Save this program as `$WORK/host.c`. It parses a fixed string and prints
    each node's kind and byte range:

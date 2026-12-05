@@ -445,6 +445,21 @@ void tp_grammar_build_hidden_index(tinyparse_grammar *grammar)
         tp_vm_build_hidden_index(grammar);
 }
 
+/* ** Build the grammar's caches once per grammar: the O(1) token-by-symbol index
+** (W66); the extras lead-byte fast-path set (W16-1), so the per-terminal
+** consume_extras can reject a non-extra cursor byte in O(1); and the O(1)
+** hidden-rule-by-symbol index (W17-FLAT), so the shared node-close can decide
+** collapse with one array read. Shared by the VM and the generated parser (both
+** run tp_vm_state_init), so they flatten identically, and by tp_grammar_freeze. */
+void tp_grammar_build_caches(tinyparse_grammar *grammar)
+{
+    if (grammar->token_index == 0)
+        tp_vm_build_token_index(grammar);
+    if (grammar->extras_lead_state == 0)
+        tp_extras_lead_build(grammar);
+    tp_grammar_build_hidden_index(grammar);
+}
+
 /* ** True when `symbol' names a hidden rule (W17-FLAT): one array read against the
 ** index tp_grammar_build_hidden_index already built. Returns 0 when no rule is
 ** hidden or the index was not built. */
@@ -2364,20 +2379,11 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
         }
     }
 
-    /* Build the O(1) token-by-symbol index once per grammar (W66). */
-    if (parser->grammar->token_index == 0)
-        tp_vm_build_token_index(parser->grammar);
-
-    /* Build the extras lead-byte fast-path set once per grammar (W16-1) so the
-    ** per-terminal consume_extras can reject a non-extra cursor byte in O(1). */
-    if (parser->grammar->extras_lead_state == 0)
-        tp_extras_lead_build(parser->grammar);
-
-    /* Build the O(1) hidden-rule-by-symbol index once per grammar (W17-FLAT) so
-    ** the shared node-close can decide collapse with one array read. Shared by the
-    ** VM and the generated parser (both run tp_vm_state_init), so they flatten
-    ** identically. */
-    tp_grammar_build_hidden_index(parser->grammar);
+    /* A grammar with no arena is a generated parser's static tables
+    ** (tp_grammar_freeze): every cache below was built when it was generated, and
+    ** the tables are read-only. */
+    if (parser->grammar->arena != 0)
+        tp_grammar_build_caches(parser->grammar);
 
     /* The rule memo (W67) bounds PEG backtracking; scoped to this parse. It is
     ** dormant until the parse goes super-linear (see tp_vm_state), so a clean parse
@@ -2398,6 +2404,30 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     } else if (parser->engine->vm_rule_memo_force == 2) {/* off */
         state->memo_threshold = 0xFFFFFFFFu;
     }
+}
+
+/* ** The grammar lowered for the parser's start symbol. The lowering is a pure
+** function of (grammar, start symbol), so it is cached on the grammar and reused
+** across parses; it comes from the grammar's (persistent) arena, not the parser's
+** -- a parser's child arena is reset on parser_free, and a cache pointing into
+** reset memory would dangle on the next parse. A grammar a generated parser
+** carries as static tables (no arena) holds the program for its own start symbol;
+** another start symbol is lowered into the parser's arena for this parse alone.
+** NULL when the arena is spent. */
+tp_program *tp_grammar_program(tinyparse_parser *parser)
+{
+    tinyparse_grammar *grammar = parser->grammar;
+    tp_program *program;
+    if (grammar->vm_program != 0 && grammar->vm_program_start == parser->start_symbol)
+        return grammar->vm_program;
+    if (grammar->arena == 0)
+        return tp_compile_program(parser->arena, grammar, parser->start_symbol);
+    program = tp_compile_program(grammar->arena, grammar, parser->start_symbol);
+    if (program != 0) {
+        grammar->vm_program       = program;
+        grammar->vm_program_start = parser->start_symbol;
+    }
+    return program;
 }
 
 /* ** Run the compiled grammar over the buffered input via the bytecode VM -- the
@@ -2440,24 +2470,9 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
         return TINYPARSE_SYNTAX_ERROR;
     }
 
-    /* Lower the grammar once per start symbol and reuse it across parses: the
-    ** IR->bytecode lowering is a pure function of (grammar, start symbol), so the
-    ** cache on the grammar amortises it to at most once per start symbol. */
-    if (parser->grammar->vm_program != 0 &&
-        parser->grammar->vm_program_start == parser->start_symbol) {
-        program = parser->grammar->vm_program;
-    } else {
-        /* The lowered program is cached on the grammar and reused across every
-        ** parse, so it MUST come from the grammar's (persistent) arena, not the
-        ** per-parser arena -- a per-parser child arena is reset on parser_free, and
-        ** a cache pointing into reset memory would dangle on the next parse. */
-        program = tp_compile_program(parser->grammar->arena, parser->grammar,
-                                     parser->start_symbol);
-        if (program == 0)
-            return TINYPARSE_OUT_OF_MEMORY;
-        parser->grammar->vm_program       = program;
-        parser->grammar->vm_program_start = parser->start_symbol;
-    }
+    program = tp_grammar_program(parser);
+    if (program == 0)
+        return TINYPARSE_OUT_OF_MEMORY;
     tp_vm_state_init(&state, parser, program);
 
     children.items = 0; children.count = 0; children.capacity = 0;

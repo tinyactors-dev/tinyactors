@@ -141,6 +141,7 @@ Around the pipeline:
 | [`nodetypes.c`](../../src/nodetypes.c) | renders a compiled grammar's node kinds and fields as JSON |
 | [`emit.c`](../../src/emit.c) | writes a generated module: the packed grammar as a C array |
 | [`emitparser.c`](../../src/emitparser.c) | writes a generated parser |
+| [`tables.c`](../../src/tables.c) | freezes a loaded grammar and writes it into a generated parser as static const tables |
 | [`version.c`](../../src/version.c) | the version string |
 
 Each generator builds its C text in two passes, a measuring pass and a
@@ -167,6 +168,18 @@ A generated parser includes `src/internal.h` and links against
 handling, recovery and injection functions the VM calls. That shared code is
 what makes the next constraint achievable: every generated parser builds the
 VM's tree, byte for byte.
+
+A generated parser reads its grammar in place. The generator packs the
+compiled grammar, loads it back as a program would, freezes it (fills every
+cache the engine would fill at the first parse: each node's first bytes and
+choice heads, each token's matcher program, the token and hidden-rule indexes,
+the extras' lead bytes, the start rule's VM program, and the same for every
+injected grammar), and writes the whole object graph as `static const`
+initializers in the engine's own structs (`src/tables.c`). `P_load` returns
+the address. Such a grammar has no arena, and that is how the engine tells it
+is read-only: it builds no cache on it, compiles another start rule's program
+into the parser's memory, and interns no new name (the freeze interned every
+name a parse can ask for).
 
 ## Hard constraints
 

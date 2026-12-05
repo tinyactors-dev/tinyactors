@@ -1297,8 +1297,9 @@ static int paced_library(ta_tinyscript_invocation *realm, const heap_count *coun
     return passed && check(status == TA_TINYSCRIPT_DONE && out.number == 4, "the paused library call answers");
 }
 
-/* A compile workspace too small for the grammar is LIMIT, a retry with more room, not a parser that
- * failed: tinyparse names a grammar it has no room to load out of memory. */
+/* A compile workspace too small for the parse is LIMIT, a retry with more room, not a parser that
+ * failed. The grammar takes no room (the generated parser reads its static tables in place): 16 KiB's
+ * half for the parser is too small for the parse itself, 32 KiB is enough. */
 static int small_compile_workspace(regions memory)
 {
     static const uint8_t filename[] = "order.js", source[] = "export function total(): number { return 3; }";
@@ -1306,9 +1307,9 @@ static int small_compile_workspace(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     static const char exhausted[] = "parser workspace exhausted";
     return check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
-            .workspace = {memory.compilation, 300u << 10, 0}}, &compiled) == TA_TINYSCRIPT_LIMIT &&
+            .workspace = {memory.compilation, 16u << 10, 0}}, &compiled) == TA_TINYSCRIPT_LIMIT &&
         compiled.diagnostic.message && strcmp(compiled.diagnostic.message, exhausted) == 0,
-        "a compile workspace with no room for the grammar is LIMIT");
+        "a compile workspace with no room for the parse is LIMIT");
 }
 
 /* Built-ins reached through a computed key in a program that links no wider visitor run in the

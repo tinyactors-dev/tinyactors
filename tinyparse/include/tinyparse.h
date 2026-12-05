@@ -206,7 +206,9 @@ TINYPARSE_API tinyparse_result tinyparse_grammar_serialize(
 ** generated parser with no main() and with the entries <prefix>_load,
 ** <prefix>_run and, when the start rule repeats top-level items,
 ** <prefix>_run_chunk (`tinyparse c --parser-lib`). The prefix is the grammar's
-** name. Ignored without TINYPARSE_EMIT_PARSER. */
+** name. The grammar is in the file as static const tables in the engine's own
+** layout, every cache filled; <prefix>_load hands it out, loading and
+** allocating nothing. Ignored without TINYPARSE_EMIT_PARSER. */
 #define TINYPARSE_EMIT_PARSER_LIB 0x4u
 
 /* ** Emit C source for a grammar; flags select the output (see the
