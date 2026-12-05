@@ -355,6 +355,10 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
             return ta_tree_early_error(lowering, &lowering->frames[0].node, "a var redeclares a lexical name of an enclosing block");
         /* A captured var's cell is made by the prologue, holding undefined: that is its declaration. */
         if (resolved->bindings[binding].captured) continue;
+        /* A var declared again names the same variable, which it does not set (ECMA-262 14.3.2.1). */
+        uint32_t again;
+        if (!ta_tree_redeclare(lowering, binding, &again)) return false;
+        if (again != UINT32_MAX) continue;
         uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
         if (slot == UINT32_MAX || !ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = ta_tree_undefined(ir)}))) return false;
     }

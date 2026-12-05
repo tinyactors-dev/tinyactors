@@ -27,17 +27,6 @@ static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, 
     return slot;
 }
 
-/* Whether another binding of its scope has its name: an early error the token compiler reports
- * (ta_tree_declare refuses it too). */
-static bool ta_tree_duplicate(const ta_tree_lowering *lowering, uint32_t binding)
-{
-    const ta_resolved_source *resolved = lowering->resolved;
-    const ta_resolved_binding *entry = &resolved->bindings[binding];
-    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
-        if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return true;
-    return false;
-}
-
 /* The local that holds the binding, or NULL before it is declared. */
 static ta_tree_local *ta_tree_local_of(ta_tree_lowering *lowering, uint32_t binding)
 {
@@ -122,22 +111,28 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
     if (value == 0 || binding == TA_RESOLVE_NONE) return 0;
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     ta_tree_local *local = ta_tree_local_of(lowering, binding);
+    /* A captured var declared again writes the variable declared first, whose local it shares. */
+    uint32_t again = UINT32_MAX;
+    if (local == NULL && entry->captured && lowering->resolved->scopes[entry->scope].function == lowering->function) {
+        if (!ta_tree_redeclare(lowering, binding, &again)) return 0;
+        if (again != UINT32_MAX) local = ta_tree_local_of(lowering, binding);
+    }
     if (local != NULL && local->cell)
         /* Its cell was made by the prologue: a var's is written, a lexical one's leaves its dead zone. */
         return ta_tree_cell_store(lowering, &(ta_tree_store){local->slot, value,
                                   entry->kind == TA_BIND_VAR ? TA_INTRINSIC_CELL_WRITE : TA_INTRINSIC_CELL_INIT});
     if (local != NULL) return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot}, value);
     if (entry->captured) {
-        if (lowering->resolved->scopes[entry->scope].function != lowering->function || ta_tree_duplicate(lowering, binding)) return 0;
+        if (lowering->resolved->scopes[entry->scope].function != lowering->function) return 0;
         uint32_t slot = ta_tree_add_local(lowering, binding, true);
         if (slot == UINT32_MAX) return 0;
         return ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN,
             .value = ta_tree_cell_new(lowering, value)});
     }
-    uint8_t type = lowering->ir.nodes[value].type;
-    uint32_t slot = ta_tree_declare_binding(lowering, binding, type);
-    if (slot == UINT32_MAX) return 0;
-    return ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = value});
+    /* The local may be wider than the value: a widened binding, a name declared again. */
+    if (ta_tree_declare_binding(lowering, binding, lowering->ir.nodes[value].type) == UINT32_MAX) return 0;
+    local = ta_tree_local_of(lowering, binding);
+    return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot}, value);
 }
 
 /* new.target (13.3.12, 9.4.5 GetNewTarget): a generic entry's new.target lane, which a class
@@ -623,7 +618,10 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (!entry->captured || entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_SELF) continue;
         if (entry->pattern || (entry->kind != TA_BIND_VAR && entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST &&
-            entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION) || ta_tree_duplicate(lowering, binding)) return false;
+            entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION)) return false;
+        uint32_t again;
+        if (!ta_tree_redeclare(lowering, binding, &again)) return false;
+        if (again != UINT32_MAX) continue;
         uint32_t slot = ta_tree_add_local(lowering, binding, true);
         if (slot == UINT32_MAX) return false;
         uint32_t value = entry->kind == TA_BIND_VAR ?

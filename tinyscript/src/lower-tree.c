@@ -184,6 +184,47 @@ uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return ta_tree_declare_binding(lowering, ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), true), type);
 }
 
+/* Whether a binding of this kind is the function's variable, which a var, a function declaration
+ * or a parameter may declare more than once (ECMA-262 8.2.1 VarDeclaredNames, 10.2.11). */
+static bool ta_tree_var_scoped(uint8_t kind)
+{
+    return kind == TA_BIND_VAR || kind == TA_BIND_FUNCTION || kind == TA_BIND_PARAMETER;
+}
+
+/* Whether another binding of the binding's scope has its name. */
+static bool ta_tree_named_again(const ta_resolved_source *resolved, uint32_t binding)
+{
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
+        if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return true;
+    return false;
+}
+
+bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot)
+{
+    *slot = UINT32_MAX;
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next) {
+        if (other == binding || !ta_equal(resolved->bindings[other].name, entry->name)) continue;
+        /* A lexical name declared twice, or beside a var, is an early error, not lowered yet; so is a
+         * function declared twice in a block, where it is lexical (ECMA-262 14.2.1). */
+        if (!ta_tree_var_scoped(entry->kind) || entry->kind == TA_BIND_PARAMETER || !ta_tree_var_scoped(resolved->bindings[other].kind) ||
+            lowering->function == TA_RESOLVE_NONE || entry->scope != resolved->functions[lowering->function].scope)
+            return false;
+        for (uint32_t i = 0; i < lowering->local_count; ++i) {
+            ta_tree_local earlier = lowering->locals[i];
+            if (earlier.binding != other || *slot != UINT32_MAX) continue;
+            /* A typed parameter keeps its type: a var of the same name is refused (not widened yet). */
+            if (!earlier.cell && earlier.type != TA_DYNAMIC) return false;
+            if (lowering->local_count >= TA_MAX_LOCALS) return false;
+            lowering->locals[lowering->local_count++] = (ta_tree_local){binding, earlier.slot, earlier.type, earlier.cell};
+            *slot = earlier.slot;
+        }
+    }
+    return true;
+}
+
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type)
 {
     ta_function *function = lowering->body->function;
@@ -192,10 +233,11 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     if (entry->captured || resolved->scopes[entry->scope].function != lowering->function) return UINT32_MAX;
-    /* A name declared twice in a scope is an early error, not lowered yet. */
-    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
-        if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return UINT32_MAX;
-    if (ta_tree_widened(lowering, binding)) type = TA_DYNAMIC;
+    uint32_t again;
+    if (!ta_tree_redeclare(lowering, binding, &again)) return UINT32_MAX;
+    if (again != UINT32_MAX) return again;
+    /* The first of several declarations holds whatever each assigns: two functions, a function and a var. */
+    if (ta_tree_widened(lowering, binding) || ta_tree_named_again(resolved, binding)) type = TA_DYNAMIC;
     uint32_t slot = function->parameter_count + function->local_count;
     function->local_types[function->local_count++] = type;
     lowering->locals[lowering->local_count++] = (ta_tree_local){binding, slot, type, false};

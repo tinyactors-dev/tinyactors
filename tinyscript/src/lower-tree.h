@@ -163,6 +163,10 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
 /* The same for a binding of the resolve pass (a var hoisted to the function's start). */
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type);
+/* A var, function or parameter of the same name declared earlier in the binding's scope: the
+ * binding is made a name of its local, whose slot is *slot (UINT32_MAX when it is the first).
+ * False when a lexical declaration shares the name, an early error not lowered yet. */
+bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot);
 /* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, chosen by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
 /* Refuses for a binding that needs a type wider than the one it was given: returns false, and the
