@@ -219,6 +219,11 @@
     <xsl:sequence select="string-join(s:feature ! ('- **[' || f:md-inline(s:name) || '](' || f:md-href(.) || ')**: ' || f:md-inline(s:text)), $nl)"/>
   </xsl:template>
 
+  <!-- A glossary: each term's name, bold, then what it is. -->
+  <xsl:template match="s:glossary" mode="md" as="xs:string">
+    <xsl:sequence select="string-join(s:term ! ('&lt;a id=&quot;' || @id || '&quot;&gt;&lt;/a&gt;**' || normalize-space(s:name) || '**: ' || f:md-inline(s:text)), $blank)"/>
+  </xsl:template>
+
   <xsl:template match="s:list" mode="md" as="xs:string">
     <xsl:variable name="ordered" select="@ordered = 'true'"/>
     <xsl:sequence select="string-join(s:item ! (

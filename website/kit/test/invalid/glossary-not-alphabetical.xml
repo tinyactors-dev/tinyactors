@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A reader looks a word up, so a glossary's terms are in alphabetical order. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}glossary' breaks the assertion '(: terms in alphabetical order :) -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/t/"><title>T</title><description>A test page.</description><purpose kind="reference" for="a"/><reference><headline>Glossary</headline><glossary><term id="realm"><name>realm</name><text>A session's globals and heap.</text></term><term id="image"><name>image</name><text>A compiled program.</text></term></glossary></reference></page>

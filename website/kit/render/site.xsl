@@ -39,13 +39,17 @@
   <xsl:import-schema namespace="https://www.tinyactors.dev/ns/site" schema-location="../schema/site.xsd"/>
 
   <!-- A page a site's stylesheet made, valid against the content's schema,
-       or the build stops with the rule it broke. -->
+       or the build stops with the rule it broke. Returned untyped, as a
+       page read from its file is, so its attributes compare as text. -->
   <xsl:function name="f:valid-page" as="element(s:page)">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:variable name="document" as="document-node()">
       <xsl:document validation="strict"><xsl:sequence select="$page"/></xsl:document>
     </xsl:variable>
-    <xsl:sequence select="$document/s:page"/>
+    <xsl:variable name="untyped" as="document-node()">
+      <xsl:document validation="strip"><xsl:sequence select="$document/s:page"/></xsl:document>
+    </xsl:variable>
+    <xsl:sequence select="$untyped/s:page"/>
   </xsl:function>
 
   <xsl:function name="f:validated" as="document-node()">
@@ -178,8 +182,8 @@
       <xsl:if test="empty($target)">
         <xsl:message terminate="yes">site: {f:where(.)}: a link to the page "{@to}", which the site does not list</xsl:message>
       </xsl:if>
-      <!-- a section, or a group the commands page makes (a job, the shared options) -->
-      <xsl:if test="@section and empty($target/s:section[@id = current()/@section])
+      <!-- a section, a glossary's term, or a group the commands page makes (a job, the shared options) -->
+      <xsl:if test="@section and empty($target/s:section[@id = current()/@section]) and empty($target//s:glossary/s:term[@id = current()/@section])
                     and not($target//s:commands and current()/@section = ($commands/s:job/@id, 'program-options', 'commands'))">
         <xsl:message terminate="yes">site: {f:where(.)}: a link to the section "{@section}", which the page "{@to}" does not have</xsl:message>
       </xsl:if>
@@ -727,6 +731,19 @@
         </li>
       </xsl:for-each>
     </ul>
+  </xsl:template>
+
+  <!-- A glossary: each term a definition with an anchor a link names
+       (#id), which the term's name links to itself. -->
+  <xsl:template match="s:glossary">
+    <dl class="glossary">
+      <xsl:for-each select="s:term">
+        <div class="glossary__term" id="{@id}">
+          <dt><a class="glossary__anchor" href="#{@id}"><xsl:apply-templates select="s:name/node()"/></a></dt>
+          <dd><xsl:apply-templates select="s:text/node()"/></dd>
+        </div>
+      </xsl:for-each>
+    </dl>
   </xsl:template>
 
   <!-- A split section: its heading and words in one column, the one thing

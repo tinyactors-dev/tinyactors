@@ -103,3 +103,16 @@ ol.items .items__term::before { counter-increment: item; content: counter(item) 
 .claim__text { font: var(--type-body); color: var(--fg-2); }
 .claim__sources { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--border-1); font: var(--type-body-sm); color: var(--fg-3); }
 .claim__label { margin-right: var(--space-1); }
+
+/* ---------------------------------------------------- glossary */
+
+/* A glossary: each term's name above what it is, a rule between terms; the
+   name links to the term itself, as a section's heading does. */
+.glossary { margin: 0; max-width: var(--prose-max); display: grid; }
+.glossary__term { padding: var(--space-5) 0; border-top: 1px solid var(--border-1); scroll-margin-top: var(--space-16); }
+.glossary__term:target { background: var(--surface-code); }
+.glossary__term dt { font: var(--type-h3); letter-spacing: var(--tracking-tight); margin-bottom: var(--space-2); }
+.glossary__term dd { margin: 0; font: var(--type-prose); color: var(--fg-2); }
+.glossary__anchor { color: var(--fg-1); text-decoration: none; }
+.glossary__anchor::after { content: "#"; margin-left: 0.3em; color: var(--fg-4); opacity: 0; transition: opacity var(--dur-fast); }
+.glossary__anchor:hover::after, .glossary__anchor:focus-visible::after { opacity: 1; }

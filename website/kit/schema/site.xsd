@@ -893,6 +893,31 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="glossary">
+    <xs:annotation><xs:documentation>
+      The words a site uses, each a `term`: its `name` as a reader meets it
+      in the text and a `text` saying what it is (a paragraph), with an
+      `id` a link names (`to` the page, `section` the term). A reader looks
+      a word up, so the terms are in alphabetical order.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="term" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="plain"/>
+              <xs:element name="text" type="paragraph"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: every term once :) count(distinct-values(*:term/@id)) = count(*:term)"/>
+      <xs:assert test="(: terms in alphabetical order :) every $i in 2 to count(*:term) satisfies
+                       lower-case(normalize-space(*:term[$i - 1]/*:name)) le lower-case(normalize-space(*:term[$i]/*:name))"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="news">
     <xs:annotation><xs:documentation>
       The news, newest first, in two kinds of entry, each marked with its
@@ -989,6 +1014,7 @@
       <xs:element ref="news"/>
       <xs:element ref="image"/>
       <xs:element ref="features"/>
+      <xs:element ref="glossary"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>
     </xs:choice>

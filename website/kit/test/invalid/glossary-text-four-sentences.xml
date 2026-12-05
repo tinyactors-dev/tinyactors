@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A term says what it is in one to three sentences. expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}text' breaks the assertion '(: at most three sentences :) -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/t/"><title>T</title><description>A test page.</description><purpose kind="reference" for="a"/><reference><headline>Glossary</headline><glossary><term id="image"><name>image</name><text>A compiled program. It is a module. It has sections. It runs.</text></term></glossary></reference></page>
