@@ -500,14 +500,24 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
 ta_binary64 ta_unit_value(ta_bytes units, size_t index);
 const ta_key *ta_own_key(const ta_record *record, const ta_key *key);
 bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value);
-bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_arena *arena, bool define);
+/* Where a record's storage grows, and whether a store defines its key's attributes too (a
+ * [[DefineOwnProperty]]) or keeps the existing ones (a [[Set]]). */
+typedef struct { ta_arena *arena; bool define; } ta_store_mode;
+bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage);
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 ta_binary64 ta_function_proto_ref(void);
 ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 object);
 bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value);
-bool ta_chain_lookup(const ta_tinyscript_executor *state, ta_binary64 object,
-                            const ta_key *key, uint64_t *value, ta_binary64 *holder);
-bool ta_array_lookup(const ta_tinyscript_executor *state, const ta_array *array, const ta_key *key, uint64_t *value);
+/* A property key of an object (receiver). */
+typedef struct { ta_binary64 receiver; const ta_key *key; } ta_key_query;
+/* A property key of a record or an array, by its storage. */
+typedef struct { const ta_record *record; const ta_key *key; } ta_record_key;
+typedef struct { const ta_array *array; const ta_key *key; } ta_array_key;
+/* The key's value on the receiver's prototype chain, receiver included, into value; false when absent. */
+bool ta_chain_lookup(const ta_tinyscript_executor *state, ta_key_query query, uint64_t *value);
+/* The object on the receiver's prototype chain that holds the key, into holder; false when absent. */
+bool ta_chain_holder(const ta_tinyscript_executor *state, ta_key_query query, ta_binary64 *holder);
+bool ta_array_lookup(const ta_tinyscript_executor *state, ta_array_key query, uint64_t *value);
 uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *array, double index);
 bool ta_array_index(const ta_key *key);
 bool ta_array_put(ta_tinyscript_executor *state, ta_array *array, const ta_map_pair *pair);
@@ -536,14 +546,16 @@ bool ta_change_parent(ta_tinyscript_executor *state, ta_binary64 object, ta_bina
 const uint64_t *ta_guarded_own_slot(const ta_record *record, uint32_t slot, int32_t name);
 uint64_t *ta_guarded_writable_slot(ta_record *record, uint32_t slot, int32_t name);
 bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_accessor_descriptor *out);
-bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_binary64 receiver,
-                        ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome);
+/* Plans the call of a setter (plan's target) with receiver, argument and result, into call; pushes the result. */
+bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_accessor_call plan);
 bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *call);
 bool ta_array_prototype(ta_tinyscript_executor *state);
 bool ta_parent_of(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *parent);
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
-bool ta_property_access_plan(ta_tinyscript_executor *state, uint32_t intrinsic,
-                                    const ta_binary64 *actual, ta_accessor_call *call);
+/* A property operation (TA_INTRINSIC_PROPERTY_*) on the stack's operands, and the receiver an accessor
+ * gets when it is not the object (Reflect's receiver; NULL: the object). */
+typedef struct { uint32_t intrinsic; const ta_binary64 *actual; } ta_property_access_request;
+bool ta_property_access_plan(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call);
 bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner);
 bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic);
 
@@ -552,22 +564,25 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
 void ta_record_own_source(const ta_record *record, ta_own_source *source);
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
 unsigned ta_own_group(const ta_key *key, uint32_t op);
-bool ta_order_properties(ta_tinyscript_executor *state, const ta_own_source *source, uint32_t op,
-                                ta_property_order *order);
+/* An object's own properties and the operation that lists them (TA_INTRINSIC_OBJECT_KEYS, ...). */
+typedef struct { const ta_own_source *source; uint32_t op; } ta_own_listing;
+bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, ta_property_order *order);
 ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
 bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op);
-bool ta_begin_definitions(ta_tinyscript_executor *state, ta_binary64 target, ta_binary64 descriptors, ta_binary64 result);
-ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key, ta_property_flags *flags);
+/* Object.defineProperties' target and its descriptors object. */
+typedef struct { ta_binary64 target, descriptors; } ta_definitions;
+bool ta_begin_definitions(ta_tinyscript_executor *state, ta_definitions definitions, ta_binary64 result);
+ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_key_query query, ta_property_flags *flags);
 bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, const ta_key *key);
-bool ta_delete_own(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key, bool *deleted);
+bool ta_delete_own(ta_tinyscript_executor *state, ta_key_query query, bool *deleted);
 bool ta_delete_property(ta_tinyscript_executor *state, ta_property_query query, bool strict);
 
 /* value.c */
 bool ta_value_test(ta_tinyscript_executor *state, uint32_t intrinsic);
 ta_binary64 ta_terminal_value(const ta_tinyscript_executor *state);
 const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_binary64 receiver);
-bool ta_primitive_receiver(ta_tinyscript_executor *state, ta_binary64 receiver, uint8_t expected,
-                                  ta_binary64 *value);
+/* The primitive a wrapper method's receiver holds, in place of the receiver; a TypeError unless it is of kind `expected`. */
+bool ta_primitive_receiver(ta_tinyscript_executor *state, ta_binary64 *value, uint8_t expected);
 bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta_writer *writer);
 bool ta_finish_string(ta_tinyscript_executor *state, ta_buffer *storage, size_t before);
 bool ta_value_string(ta_tinyscript_executor *state, ta_binary64 value);
@@ -596,10 +611,13 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target);
 /* GetPrototypeFromConstructor's Get: new_target's prototype property, undefined when it has none. */
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype);
-bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 method,
-                                         ta_native_arguments args);
+/* A native function called or constructed: receiver is this, or new.target when constructing. */
+typedef struct { ta_binary64 receiver, method; ta_native_arguments args; } ta_native_invocation;
+bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_box_object(ta_tinyscript_executor *state, ta_binary64 value, uint32_t mode);
-bool ta_name_new_function(ta_tinyscript_executor *state, ta_binary64 function, ta_binary64 key, uint32_t accessor);
+/* SetFunctionName's name (a property key) and prefix (an accessor kind, 0 for none). */
+typedef struct { ta_binary64 key; uint32_t accessor; } ta_function_naming;
+bool ta_name_new_function(ta_tinyscript_executor *state, ta_binary64 function, ta_function_naming naming);
 bool ta_link_class(ta_tinyscript_executor *state);
 bool ta_super_constructor(ta_tinyscript_executor *state);
 bool ta_derived_receiver(ta_tinyscript_executor *state, bool bind);
@@ -613,10 +631,15 @@ bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_generic_array_iterator(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t mode);
 bool ta_array_from_arguments(ta_tinyscript_executor *state, ta_native_arguments args, bool constructor);
 bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length);
-bool ta_array_like_index(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t index, uint64_t *out);
-bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
-                                ta_binary64 receiver, ta_native_arguments args);
+/* An integer index of an array-like receiver. */
+typedef struct { ta_binary64 receiver; uint64_t index; } ta_index_read;
+bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint64_t *out);
+/* The two operands of a binary operator; a unary one's left, again as its right. */
+typedef struct { ta_binary64 left, right; } ta_operands;
+/* A native method by id, its receiver, and its first two arguments (undefined when absent). */
+typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_method_call;
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_array_call;
+bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_array_call *call);
 bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call);
 bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call);
 /* A visitor mode with this bit runs in the wider visitor (array-visitors.xsl adds 128 for a
@@ -624,12 +647,14 @@ bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call);
 enum { TA_WIDE_VISITOR = 128, TA_WIDE_VISITOR_PARAMETERS = 6 };
 typedef struct { const ta_binary64 *frame; uint32_t id, count; ta_binary64 list, callback, option; bool route; } ta_visitor_call;
 bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call);
-bool ta_element_get(ta_tinyscript_executor *state, ta_binary64 receiver, double index, ta_binary64 *value);
+/* An element of a list: its receiver and integral index; Get's value, and whether it was present. */
+typedef struct { ta_binary64 receiver; double index; ta_binary64 value; bool present; } ta_list_item;
+/* Get(O, index) for an element into item->value: undefined when absent; an accessor is unsupported. */
+bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item);
 typedef struct { ta_binary64 value; bool more; } ta_list_step;
 bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator);
 bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step);
-bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
-                            ta_native_arguments args);
+bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call);
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
@@ -648,8 +673,7 @@ bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bo
 bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args);
 bool ta_require_number(ta_tinyscript_executor *state, ta_binary64 value, double *out);
 bool ta_apply_text_method(ta_tinyscript_executor *invocation, uint32_t intrinsic);
-bool ta_invoke_text_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
-                                  ta_binary64 first, ta_binary64 second);
+bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic);
 bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args);
 
@@ -657,18 +681,20 @@ bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args);
 bool ta_number_predicate(ta_binary64 value, uint32_t predicate);
 bool ta_ascii_value(ta_tinyscript_executor *state, ta_bytes ascii);
 bool ta_radix_argument(ta_tinyscript_executor *state, ta_binary64 arg, unsigned *out);
-bool ta_number_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
-bool ta_numeric_global(ta_tinyscript_executor *state, uint32_t id, ta_binary64 arg, ta_binary64 second);
+bool ta_number_method(ta_tinyscript_executor *state, const ta_method_call *call);
+/* isNaN, isFinite, parseFloat and parseInt (call's receiver unused). */
+bool ta_numeric_global(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_get_math_object(ta_tinyscript_executor *state);
 bool ta_math_original(ta_tinyscript_executor *state);
 bool ta_invoke_math_opcode(ta_tinyscript_executor *state, uint8_t opcode, ta_native_arguments args);
 bool ta_invoke_math_hypot(ta_tinyscript_executor *state, ta_native_arguments args);
-bool ta_invoke_math_exact(ta_tinyscript_executor *state, uint32_t method, ta_binary64 first, ta_binary64 second);
+/* A Math function of one or two numbers (call's receiver unused). */
+bool ta_invoke_math_exact(ta_tinyscript_executor *state, const ta_method_call *call);
 
 /* builtin-bigint.c */
 bool ta_bigint_instruction(ta_tinyscript_executor *invocation, uint32_t intrinsic);
 bool ta_convert_bigint(ta_tinyscript_executor *state, uint32_t intrinsic);
-bool ta_bigint_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg);
+bool ta_bigint_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result);
 
 /* builtin-collection.c */
@@ -679,8 +705,7 @@ bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_weak_ref_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
-bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
-                                        ta_binary64 first, ta_binary64 second);
+bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args);
 /* The collection a subclass's instance boxes (TA_BRAND_COLLECTION), or receiver itself. */
 ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64 receiver);
@@ -708,10 +733,13 @@ bool ta_extensibility(ta_tinyscript_executor *state, ta_binary64 argument, uint3
 bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uint32_t method);
 bool ta_static_operation(ta_tinyscript_executor *state, unsigned intrinsic, ta_native_arguments args);
 bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 parent);
-bool ta_reflect_property(ta_tinyscript_executor *state, uint32_t method, ta_native_arguments args, ta_accessor_call *call);
+/* A Reflect method (TA_NATIVE_STATIC_REFLECT_*) and its arguments. */
+typedef struct { uint32_t method; ta_native_arguments args; } ta_reflect_call;
+bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect, ta_accessor_call *call);
 bool ta_descriptors(ta_tinyscript_executor *state, unsigned method, ta_property_query query);
-bool ta_apply_descriptor(ta_tinyscript_executor *state, unsigned method, ta_binary64 target,
-                                ta_key key, ta_descriptor_input input);
+/* [[DefineOwnProperty]] of key on target, for Object.defineProperty or Reflect.defineProperty (method). */
+typedef struct { unsigned method; ta_binary64 target; ta_key key; ta_descriptor_input input; } ta_descriptor_definition;
+bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition definition);
 bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_define_array_result(ta_tinyscript_executor *state);
 /* CreateUnmappedArgumentsObject from the array of a call's supplied arguments (builtin-arguments.c). */
@@ -725,8 +753,12 @@ bool ta_value_predicate(ta_tinyscript_executor *state);
 
 /* builtin-error.c */
 bool ta_ensure_error_prototype(ta_tinyscript_executor *state, unsigned kind);
-bool ta_error_cause(ta_tinyscript_executor *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred);
-bool ta_invoke_error(ta_tinyscript_executor *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype);
+/* An error and the options its constructor was given. */
+typedef struct { ta_record *error; ta_binary64 options; } ta_error_options;
+bool ta_error_cause(ta_tinyscript_executor *state, ta_error_options given, ta_binary64 *deferred);
+/* An error constructor's kind, its arguments and the prototype (not an object: the kind's own). */
+typedef struct { unsigned kind; ta_native_arguments args; ta_binary64 prototype; } ta_error_construction;
+bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction *construction);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data);
 
@@ -824,9 +856,8 @@ typedef struct { ta_binary64 new_target, pattern, flags; } ta_regexp_constructio
 bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construction *call);
 /* RegExpCreate(pattern, flags) (22.2.3.1): a RegExp of %RegExp.prototype%, pushed. */
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
-/* A RegExp method by native id, and String.prototype.search; second is a method's second argument. */
-typedef struct { uint32_t id; ta_binary64 receiver, argument, second; } ta_regexp_call;
-bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call);
+/* A RegExp method by native id, and String.prototype.search. */
+bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };
 /* hot.pending_error while a native is paused: the run that paused ends, and the next run of the
@@ -846,7 +877,7 @@ enum { TA_ERROR_JOB_TAKE = 0x7FFFFFFD };
 enum { TA_PROMISE_RESERVE_SHARE = 8 };
 /* A paused call: the native, its receiver and arguments, and whether its caller wanted the result
  * as a truth (a bound @@hasInstance). */
-typedef struct { ta_regexp_call call; bool truth_result; } ta_pending_call;
+typedef struct { ta_method_call call; bool truth_result; } ta_pending_call;
 /* The pausable kernels run between these (native.c, builtin-string.c). */
 void ta_native_journal_begin(ta_tinyscript_executor *state);
 void ta_native_journal_end(ta_tinyscript_executor *state);
@@ -1007,10 +1038,9 @@ bool ta_own_source_refused(ta_tinyscript_executor *state, ta_binary64 receiver, 
 bool ta_module_namespace_integrity(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t method);
 /* A namespace's own properties (namespace.c, d-namespace-object): [[GetOwnProperty]]'s attributes,
  * [[Get]] of a converted key (an export read live; an uninitialized one throws) and its keys. */
-typedef struct { ta_binary64 receiver; const ta_key *key; } ta_namespace_query;
-ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_namespace_query query,
+ta_own_attributes ta_module_namespace_attributes(const ta_tinyscript_executor *state, ta_key_query query,
                                                  ta_property_flags *flags);
-bool ta_module_namespace_get(ta_tinyscript_executor *state, ta_namespace_query query);
+bool ta_module_namespace_get(ta_tinyscript_executor *state, ta_key_query query);
 bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t op);
 
 /* Handles and allocation.
@@ -1123,7 +1153,12 @@ static inline bool ta_same_property(const ta_key *left, const ta_key *right)
 
 static inline bool ta_record_put(ta_record *r, const ta_map_pair *pair, ta_arena *arena)
 {
-    return ta_record_store(r, pair, arena, false);
+    return ta_record_store(r, pair, (ta_store_mode){arena, false});
+}
+
+static inline bool ta_record_define(ta_record *r, const ta_map_pair *pair, ta_arena *arena)
+{
+    return ta_record_store(r, pair, (ta_store_mode){arena, true});
 }
 
 static inline const ta_array *ta_array_at(const ta_tinyscript_executor *state, double ref)
@@ -1185,9 +1220,10 @@ static inline bool ta_callable(ta_binary64 v)
     return kind == TA_FUNCTION || kind == TA_NATIVE;
 }
 
-static inline bool ta_record_lookup(const ta_tinyscript_executor *state, const ta_record *record, const ta_key *key, uint64_t *value)
+static inline bool ta_record_lookup(const ta_tinyscript_executor *state, ta_record_key query, uint64_t *value)
 {
-    return record && (ta_record_own(record, key, value) || ta_chain_lookup(state, record->prototype, key, value, NULL));
+    const ta_record *record = query.record;
+    return record && (ta_record_own(record, query.key, value) || ta_chain_lookup(state, (ta_key_query){record->prototype, query.key}, value));
 }
 
 /* Positive function references name image entries. Negative references name
@@ -1360,11 +1396,14 @@ static inline bool ta_get_plan(ta_tinyscript_executor *state, ta_binary64 receiv
     return true;
 }
 
-static inline bool ta_hidden_field(ta_tinyscript_executor *state, ta_record *record, ta_key key, ta_binary64 value)
+/* A property's key and value, as a built-in defines it. */
+typedef struct { ta_key key; ta_binary64 value; } ta_property_entry;
+
+static inline bool ta_hidden_field(ta_tinyscript_executor *state, ta_record *record, ta_property_entry field)
 {
-    key.hidden = true;
-    if (key.read_only) ta_note_read_only_field(state);
-    ta_map_pair pair = {.key = key, .value = value.bits};
+    field.key.hidden = true;
+    if (field.key.read_only) ta_note_read_only_field(state);
+    ta_map_pair pair = {.key = field.key, .value = field.value.bits};
     return ta_record_put(record, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 

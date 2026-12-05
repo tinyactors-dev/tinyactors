@@ -224,13 +224,13 @@ bool ta_promise_prototype(ta_tinyscript_executor *state)
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     ta_record *record = ta_new_record_at(state, handle);
-    if (!ta_hidden_field(state, record, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE)))
+    if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE)}))
         return false;
     for (unsigned id = TA_NATIVE_PROMISE_THEN; id <= TA_NATIVE_PROMISE_FINALLY; ++id)
-        if (!ta_hidden_field(state, record, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    return ta_hidden_field(state, record, tag, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_GLOBAL_PROMISE)) &&
+    return ta_hidden_field(state, record, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_GLOBAL_PROMISE)}) &&
         ta_push(state, handle);
 }
 
@@ -238,7 +238,7 @@ bool ta_promise_prototype(ta_tinyscript_executor *state)
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor)
 {
     for (unsigned id = TA_NATIVE_PROMISE_RESOLVE; id <= TA_NATIVE_PROMISE_TRY; ++id)
-        if (!ta_hidden_field(state, constructor, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        if (!ta_hidden_field(state, constructor, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     return true;
 }
 

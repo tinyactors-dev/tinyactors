@@ -173,9 +173,13 @@ typedef struct {
     bool extended;
 } ta_block_builder;
 
-static bool ta_register_expression(ta_register_constants *pool, ta_block_builder *block,
-                                   const ta_region_builder *expression, uint8_t *result)
+/* A block being built and the constants its registers take. */
+typedef struct { ta_register_constants *pool; ta_block_builder *block; } ta_block_build;
+
+static bool ta_register_expression(ta_block_build build, const ta_region_builder *expression, uint8_t *result)
 {
+    ta_register_constants *pool = build.pool;
+    ta_block_builder *block = build.block;
     for (uint32_t i = 0; i < expression->operation_count; ++i) {
         const ta_numeric_operation *op = &expression->operations[i];
         ta_register_op prepared = {.opcode = op->opcode, .destination = (uint8_t)(pool->first - TA_REGION_OPERATIONS + i)};
@@ -195,9 +199,9 @@ static bool ta_register_expression(ta_register_constants *pool, ta_block_builder
 
 /* Register expressions consume only their own inputs. Values held beneath
  * them, for example a resolved callee, stay rooted on the WASM stack. */
-static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
-                             ta_register_constants *pool, ta_block_builder *block)
+static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start, ta_block_build build)
 {
+    ta_block_builder *block = build.block;
     uint32_t pc = start, expressions = 0;
     /* The instructions the block covers in order: up to its first jump, which it follows. */
     uint32_t linear_end = UINT32_MAX;
@@ -256,7 +260,7 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start,
         if (expression.guarded && expressions != 0)
             block->resumes[block->resume_count++] = (ta_block_resume){.position = pc, .cost = block->cost, .first = block->count};
         uint8_t result;
-        if (!ta_register_expression(pool, block, &expression, &result)) return false;
+        if (!ta_register_expression(build, &expression, &result)) return false;
         block->cost += end - pc + 1 - skipped + called;
         ++expressions;
         pc = end + 1;
@@ -353,7 +357,7 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         if (i < covered && !fn->instructions[i].block_entry) continue;
         ta_block_builder block = {.taken = TA_NO_TARGET};
         uint32_t previous = pool.count;
-        if (!ta_prepare_block(fn, i, &pool, &block)) {
+        if (!ta_prepare_block(fn, i, (ta_block_build){&pool, &block})) {
             pool.count = previous;
             continue;
         }

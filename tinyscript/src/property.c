@@ -9,7 +9,7 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_RECORD) {
-        if (!ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(value)), TA_HINT_STRING, &value))
+        if (!ta_record_primitive(state, &value, TA_HINT_STRING))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to a property key");
         kind = ta_tag_kind(value.bits);
     }
@@ -89,8 +89,13 @@ bool ta_change_parent(ta_tinyscript_executor *state, ta_binary64 object, ta_bina
 
 /* A source declaration predicts a slot. Only its present own data property
  * can satisfy the prediction; ordinary lookup handles accessor sentinels. */
-static const uint64_t *ta_plain_own_slot(const ta_record *record, uint32_t slot, int32_t name, bool write)
+/* A declaration's predicted slot and the name (a string id) it must hold. */
+typedef struct { uint32_t slot; int32_t name; } ta_slot_guess;
+
+static const uint64_t *ta_plain_own_slot(const ta_record *record, ta_slot_guess guess, bool write)
 {
+    uint32_t slot = guess.slot;
+    int32_t name = guess.name;
     const ta_key *key;
     const uint64_t *value;
     if (record->field_count == TA_RECORD_SHAPED) {
@@ -113,13 +118,13 @@ static const uint64_t *ta_plain_own_slot(const ta_record *record, uint32_t slot,
 
 const uint64_t *ta_guarded_own_slot(const ta_record *record, uint32_t slot, int32_t name)
 {
-    return ta_plain_own_slot(record, slot, name, false);
+    return ta_plain_own_slot(record, (ta_slot_guess){slot, name}, false);
 }
 
 /* The slot lies in `record`, which the caller may change, so its pointer may be too. */
 uint64_t *ta_guarded_writable_slot(ta_record *record, uint32_t slot, int32_t name)
 {
-    return (uint64_t *)(uintptr_t)ta_plain_own_slot(record, slot, name, true);
+    return (uint64_t *)(uintptr_t)ta_plain_own_slot(record, (ta_slot_guess){slot, name}, true);
 }
 
 bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_accessor_descriptor *out)
@@ -192,12 +197,12 @@ bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call)
     return ta_push(state, count) && (ta_start_frame(state, fn) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
-bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_binary64 receiver,
-                        ta_binary64 setter, ta_binary64 argument, ta_binary64 outcome)
+bool ta_set_plan(ta_tinyscript_executor *state, ta_accessor_call *call, ta_accessor_call plan)
 {
     if (!call) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    *call = (ta_accessor_call){.receiver = receiver, .target = setter, .argument = argument, .result = outcome, .setter = true};
-    return ta_push_slot(state, outcome);
+    *call = plan;
+    call->setter = true;
+    return ta_push_slot(state, plan.result);
 }
 
 bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *call)
@@ -286,7 +291,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
         }
     }
     read->value = ta_tag_prefix(TA_VOID);
-    ta_record_lookup(state, record, &key, &read->value);
+    ta_record_lookup(state, (ta_record_key){record, &key}, &read->value);
     if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
     /* Named writes invalidate this cache regardless of which ancestor owns
      * the property. Typed Array writes can change indices and length without
@@ -422,9 +427,9 @@ bool ta_parent_of(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary
 
 /* String exotic own indices name UTF-16 code units, even inside a
  * surrogate pair. Length and indices stay virtual and allocate no cells. */
-static bool ta_string_property(ta_tinyscript_executor *state, ta_binary64 receiver,
-                               ta_binary64 name, bool write)
+static bool ta_string_property(ta_tinyscript_executor *state, ta_property_query query, bool write)
 {
+    ta_binary64 receiver = query.receiver, name = query.name;
     if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a string primitive");
     ta_key key;
     ta_string_view string;
@@ -438,12 +443,12 @@ static bool ta_string_property(ta_tinyscript_executor *state, ta_binary64 receiv
     } else {
         bool found;
         if (state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]) {
-            found = ta_record_lookup(state, ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]), &key, &value.bits);
+            found = ta_record_lookup(state, (ta_record_key){ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]), &key}, &value.bits);
         } else {
             unsigned id = ta_member_function(state, TA_STRING, &key);
             found = id != 0;
             if (found) value = ta_pack_value(TA_NATIVE, id);
-            else found = ta_record_lookup(state, state->hot.root, &key, &value.bits) ||
+            else found = ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &value.bits) ||
                 ta_inherited_method(state, (ta_property_reference){TA_STRING, &key}, &value);
         }
         bool default_proto = !found && !state->hot.root && key.type == TA_STRING &&
@@ -469,7 +474,7 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
     if (state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]) {
         ta_key key = ta_native_key(id);
         value = ta_pack_value(TA_VOID, 0);
-        ta_record_lookup(state, ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]), &key, &value.bits);
+        ta_record_lookup(state, (ta_record_key){ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE]), &key}, &value.bits);
         if (value.bits == ta_pack_value(TA_NATIVE, id).bits) value.bits = ta_tag_prefix(0);
     }
     return ta_push_slot(state, value);
@@ -479,8 +484,7 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
 {
     if (!state->host_globals && !state->hot.has_read_only_fields && !ta_key_filter_may_hold(&state->module->image.read_only_keys, key)) return false;
     ta_binary64 holder;
-    uint64_t value;
-    if (!ta_chain_lookup(state, receiver, key, &value, &holder) || !(uint32_t)holder.bits) return false;
+    if (!ta_chain_holder(state, (ta_key_query){receiver, key}, &holder) || !(uint32_t)holder.bits) return false;
     if (ta_tag_kind(holder.bits) == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, (uint32_t)holder.bits);
         if (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length"))) return array->length_read_only;
@@ -556,7 +560,7 @@ static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write wri
     /* A new field or brand extends the record's layout, as a data property does. */
     if (define && !element->key.read_only) {
         if (!ta_put_data_field(state, writable, element)) return false;
-    } else if (!ta_record_store(writable, element, &state->hot.managed, define)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else if (!ta_record_store(writable, element, (ta_store_mode){&state->hot.managed, define})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_invalidate_fields(state);
     return true;
 }
@@ -633,7 +637,7 @@ bool ta_private_access(ta_tinyscript_executor *state, const ta_private_request *
     if (!ta_accessor_pair(state, lookup.value, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (write) {
         if (!ta_callable(pair.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a private accessor without a setter");
-        return ta_set_plan(state, call, request->receiver, pair.set, request->value, request->value);
+        return ta_set_plan(state, call, (ta_accessor_call){.receiver = request->receiver, .target = pair.set, .argument = request->value, .result = request->value});
     }
     if (!ta_callable(pair.get)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot read a private accessor without a getter");
     return ta_push_slot(state, (ta_binary64){.bits = lookup.value});
@@ -646,8 +650,10 @@ static inline bool ta_private_reference(const ta_tinyscript_executor *state, uin
         intrinsic == TA_INTRINSIC_PROPERTY_WRITE || intrinsic == TA_INTRINSIC_PROPERTY_READ);
 }
 
-static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual, ta_accessor_call *call)
+static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call)
 {
+    uint32_t intrinsic = request.intrinsic;
+    const ta_binary64 *actual = request.actual;
     bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS;
     bool write = intrinsic == TA_INTRINSIC_PROPERTY_WRITE;
     ta_binary64 value = {.bits = ta_tag_prefix(TA_VOID)};
@@ -667,14 +673,14 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
     if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
     if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
-        return ta_string_property(state, receiver, name, write);
+        return ta_string_property(state, (ta_property_query){receiver, name}, write);
     if (!has && (owner == TA_SYMBOL || owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
         ta_key key;
         if (!ta_property_key(state, name, &key)) return false;
         if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a primitive");
         if (!ta_get_primitive_prototype(state, owner)) return false;
         uint32_t prototype = (uint32_t)ta_pop(state);
-        ta_record_lookup(state, ta_record_at(state, prototype), &key, &value.bits);
+        ta_record_lookup(state, (ta_record_key){ta_record_at(state, prototype), &key}, &value.bits);
         if (value.bits == ta_tag_prefix(0)) value = ta_pack_value(TA_RECORD, prototype);
         return ta_push_slot(state, value);
     }
@@ -726,18 +732,18 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
     if (write) {
         if (state->hot.has_guest_accessors) {
             uint64_t raw;
-            if (ta_chain_lookup(state, receiver, &pair.key, &raw, NULL) && ta_tag_kind(raw) == TA_ACCESSOR) {
+            if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
                 ta_accessor_descriptor accessor;
                 if (!ta_accessor_pair(state, raw, &accessor)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 if (!ta_callable(accessor.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Property has no setter");
-                return ta_set_plan(state, call, actual ? *actual : original, accessor.set, value, value);
+                return ta_set_plan(state, call, (ta_accessor_call){.receiver = actual ? *actual : original, .target = accessor.set, .argument = value, .result = value});
             }
         }
         if (ta_readonly_property(state, receiver, &pair.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
         uint64_t inherited;
         if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
-            ta_chain_lookup(state, receiver, &pair.key, &inherited, NULL) && inherited == ta_tag_prefix(0)) {
+            ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &inherited) && inherited == ta_tag_prefix(0)) {
             uint8_t kind = ta_tag_kind(value.bits);
             if (kind == TA_NULL || kind == TA_RECORD || kind == TA_ARRAY || ta_callable(value)) {
                 if (!ta_change_parent(state, original, value)) return false;
@@ -752,7 +758,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
             if (!ta_put_data_field(state, writable, &pair)) return false;
             ta_invalidate_fields(state);
         } else {
-            bool found = ta_record_lookup(state, record, &pair.key, &value.bits);
+            bool found = ta_record_lookup(state, (ta_record_key){record, &pair.key}, &value.bits);
             if (has) return ta_push(state, found);
             if (!ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
         }
@@ -777,7 +783,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
         if (pair.key.type == TA_NUMBER && n >= writable->length && n < UINT32_MAX && (uint32_t)n == n)
             writable->length = (uint32_t)n + 1;
     } else {
-        bool found = ta_array_lookup(state, array, &pair.key, &value.bits);
+        bool found = ta_array_lookup(state, (ta_array_key){array, &pair.key}, &value.bits);
         if (has) return ta_push(state, found);
         if (found && !ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
         if (intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {
@@ -790,24 +796,24 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
     return ta_push_slot(state, value);
 }
 
-bool ta_property_access_plan(ta_tinyscript_executor *state, uint32_t intrinsic,
-                                    const ta_binary64 *actual, ta_accessor_call *call)
+bool ta_property_access_plan(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call)
 {
-    ta_binary64 receiver = actual ? *actual : state->hot.values[state->hot.value_count - 2];
-    if (!ta_property_access_raw(state, intrinsic, actual, call)) return false;
+    uint32_t intrinsic = request.intrinsic;
+    ta_binary64 receiver = request.actual ? *request.actual : state->hot.values[state->hot.value_count - 2];
+    if (!ta_property_access_raw(state, request, call)) return false;
     return intrinsic == TA_INTRINSIC_PROPERTY_HAS || intrinsic == TA_INTRINSIC_PROPERTY_WRITE ||
         ta_get_plan(state, receiver, call);
 }
 
 static bool ta_property_access_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual)
 {
-    return ta_property_access_plan(state, intrinsic, actual, NULL);
+    return ta_property_access_plan(state, (ta_property_access_request){intrinsic, actual}, NULL);
 }
 
 bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual)
 {
     ta_accessor_call call = {0};
-    return ta_property_access_plan(state, intrinsic, actual, &call) && ta_complete_access(state, &call);
+    return ta_property_access_plan(state, (ta_property_access_request){intrinsic, actual}, &call) && ta_complete_access(state, &call);
 }
 
 bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic)
@@ -827,15 +833,15 @@ bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner)
     ta_record *proto = ta_new_record_at(state, ta_pop(state));
     for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
         if (ta_constructors[slot].kind == owner &&
-            !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, ta_constructors[slot].id))) return false;
+            !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, ta_constructors[slot].id)})) return false;
     }
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id) {
         if (id == TA_NATIVE_PROTO_STRING_ITERATOR && owner == TA_STRING) {
-            if (!ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, id))) return false;
+            if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, id)})) return false;
             continue;
         }
         if (id != TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE && ta_native_methods[id].owner == owner &&
-            !ta_hidden_field(state, proto, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+            !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
     if (owner == TA_SYMBOL) {
         ta_key key;
@@ -843,17 +849,17 @@ bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner)
             !ta_property_key(state, state->hot.values[--state->hot.value_count], &key)) return false;
         ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_SYMBOL_DESCRIPTION), ta_pack_value(TA_VOID, 0)};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = getter}) ||
-            !ta_hidden_field(state, proto, key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
+            !ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))})) return false;
         key = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
         key.read_only = true;
-        if (!ta_hidden_field(state, proto, key, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE))) return false;
+        if (!ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE)})) return false;
     }
     if (owner == TA_BIGINT || owner == TA_SYMBOL) {
         if (!ta_ascii_value(state, ta_text(owner == TA_SYMBOL ? "Symbol" : "BigInt"))) return false;
         ta_binary64 name = state->hot.values[--state->hot.value_count];
         ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
         tag.read_only = true;
-        if (!ta_hidden_field(state, proto, tag, name)) return false;
+        if (!ta_hidden_field(state, proto, (ta_property_entry){.key = tag, .value = name})) return false;
     }
     *handle = proto->identity;
     return ta_push(state, proto->identity);

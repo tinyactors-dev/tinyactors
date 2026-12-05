@@ -74,12 +74,18 @@ typedef struct ta_join_frame {
     size_t start, after_name;
 } ta_join_frame;
 
+/* A field of an error and the string it reads as when the error has none. */
+typedef struct {
+    int32_t name;
+    int32_t fallback;
+} ta_error_part;
+
 /* An error's name or message for Error.prototype.toString; a DOMException's come from its record. */
-static ta_binary64 ta_error_field(const ta_tinyscript_executor *state, const ta_record *record, int32_t name, int32_t fallback)
+static ta_binary64 ta_error_field(const ta_tinyscript_executor *state, const ta_record *record, ta_error_part part)
 {
-    ta_key key = ta_fixed_key(name);
+    ta_key key = ta_fixed_key(part.name);
     ta_binary64 field;
-    if (!ta_record_lookup(state, record, &key, &field.bits) || ta_tag_kind(field.bits) == TA_VOID) return ta_pack_value(TA_STRING, fallback);
+    if (!ta_record_lookup(state, (ta_record_key){record, &key}, &field.bits) || ta_tag_kind(field.bits) == TA_VOID) return ta_pack_value(TA_STRING, part.fallback);
     if (__builtin_expect(ta_tag_kind(field.bits) == TA_ACCESSOR, 0)) ta_exception_field(state, ta_pack_value(TA_RECORD, record->identity), &field);
     return field;
 }
@@ -95,11 +101,10 @@ const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_bi
 
 /* Wrapper methods use the private primitive slot. Inheriting from a
  * wrapper prototype grants its methods without granting its brand. */
-bool ta_primitive_receiver(ta_tinyscript_executor *state, ta_binary64 receiver, uint8_t expected,
-                                  ta_binary64 *value)
+bool ta_primitive_receiver(ta_tinyscript_executor *state, ta_binary64 *value, uint8_t expected)
 {
-    const ta_binary64 *boxed = ta_boxed_primitive(state, receiver);
-    *value = boxed ? *boxed : receiver;
+    const ta_binary64 *boxed = ta_boxed_primitive(state, *value);
+    if (boxed) *value = *boxed;
     return ta_tag_kind(value->bits) == expected || ta_language_error(state, TA_ERROR_TYPEERROR,
         expected == TA_NUMBER ? "Number method requires a Number receiver" :
         expected == TA_STRING ? "String method requires a String receiver" :
@@ -116,7 +121,7 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
     for (unsigned index = 0; index < 2; ++index) {
         ta_key key = ta_fixed_key(index ? TA_FIELD_REGEX_FLAGS : TA_FIELD_REGEX_SOURCE);
         parts[index] = ta_pack_value(TA_VOID, 0).bits;
-        ta_record_lookup(state, record, &key, &parts[index]);
+        ta_record_lookup(state, (ta_record_key){record, &key}, &parts[index]);
         if (!ta_read_getter(state, receiver, &parts[index])) return false;
         uint8_t kind = ta_tag_kind(parts[index]);
         if (kind == 0 || kind == TA_ACCESSOR || kind == TA_SYMBOL || ta_object_type(kind)) return false;
@@ -154,7 +159,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
         if (!exotic) {
             unsigned id = ((hint == TA_HINT_STRING) != (attempt != 0)) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF;
             ta_key name = ta_native_key(id);
-            if (!ta_record_lookup(state, record, &name, &method)) continue;
+            if (!ta_record_lookup(state, (ta_record_key){record, &name}, &method)) continue;
             /* A guest method is called on a guest frame: a native conversion that skipped it would
              * answer without the object's own valueOf or toString, so it is refused instead. */
             if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
@@ -169,8 +174,8 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             case TA_NATIVE_PROTO_NUMBER_TOSTRING: case TA_NATIVE_PROTO_BIGINT_TOSTRING:
             case TA_NATIVE_PROTO_NUMBER_VALUEOF: case TA_NATIVE_PROTO_BIGINT_VALUEOF: {
                 uint32_t id = (uint32_t)method;
-                if (!ta_primitive_receiver(state, ta_pack_value(TA_RECORD, record->identity),
-                                           (uint8_t)ta_native_methods[id].owner, result)) return false; /* A primitive tag kind. */
+                *result = ta_pack_value(TA_RECORD, record->identity);
+                if (!ta_primitive_receiver(state, result, (uint8_t)ta_native_methods[id].owner)) return false; /* A primitive tag kind. */
                 if (id == TA_NATIVE_PROTO_SYMBOL_TOSTRING || id == TA_NATIVE_PROTO_BOOLEAN_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_BIGINT_TOSTRING)
                     *result = ta_pack_value(TA_BOXED_PRIMITIVE_TEXT, record->identity);
                 return true;
@@ -201,13 +206,14 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
     return false;
 }
 
-bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result)
+bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
     if (!record) return false;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t method = ta_tag_prefix(TA_VOID);
-    ta_record_lookup(state, record, &special, &method);
-    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, result});
+    ta_record_lookup(state, (ta_record_key){record, &special}, &method);
+    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, value});
 }
 
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
@@ -221,7 +227,7 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
         for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {
             ta_key name = ta_native_key(id);
             uint64_t method = ta_tag_prefix(TA_VOID);
-            if (ta_record_lookup(state, record, &name, &method) && ta_callable((ta_binary64){.bits = method}))
+            if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}))
                 return ta_unsupported(state, "an object converted by its own toString or valueOf");
         }
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
@@ -247,7 +253,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         case TA_RECORD: {
             const ta_object *object = ta_object_at(state, ref, TA_OBJECT_RECORD);
             if (!object) return false;
-            ta_record_lookup(state, object->value.ordinary.record, &key, &custom);
+            ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
                 object->value.ordinary.brand == TA_BRAND_ARGUMENTS ? "Arguments" :
                 object->value.ordinary.brand == TA_BRAND_DATE ? "Date" :
@@ -263,7 +269,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         case TA_ARRAY: {
             const ta_array *array = ta_array_at(state, ref);
             if (!array) return false;
-            ta_array_lookup(state, array, &key, &custom);
+            ta_array_lookup(state, (ta_array_key){array, &key}, &custom);
             name = "Array";
             break;
         }
@@ -273,7 +279,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             const ta_iterator *it = object->value.iterator;
             uint32_t record = it->properties ? it->properties : state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + ta_iterator_family(it)];
             if (record) {
-                ta_record_lookup(state, ta_record_at(state, record), &key, &custom);
+                ta_record_lookup(state, (ta_record_key){ta_record_at(state, record), &key}, &custom);
                 name = "Object";
             } else {
                 name = it->source == TA_REGEXPSTRING ? "RegExp String Iterator" :
@@ -289,7 +295,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
                 kind == TA_STRING ? state->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE] : kind == TA_BIGINT ? state->hot.well_known[TA_WELL_KNOWN_BIGINT_PROTOTYPE] : state->hot.well_known[TA_WELL_KNOWN_SYMBOL_PROTOTYPE];
             bool named_by_tag = kind == TA_BIGINT || kind == TA_SYMBOL;
             if (prototype || !named_by_tag)
-                ta_record_lookup(state, prototype ? ta_record_at(state, prototype) : state->hot.root, &key, &custom);
+                ta_record_lookup(state, (ta_record_key){prototype ? ta_record_at(state, prototype) : state->hot.root, &key}, &custom);
             name = kind == TA_BOOLEAN ? "Boolean" : kind == TA_NUMBER ? "Number" : kind == TA_STRING ? "String" :
                 prototype ? "Object" : kind == TA_SYMBOL ? "Symbol" : "BigInt";
             break;
@@ -301,7 +307,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         case TA_WEAK_SET: name = "WeakSet"; break;
         case TA_NAMESPACE: custom = ta_pack_value(TA_STRING, TA_FIELD_MODULE).bits; name = "Module"; break;
         default:
-            ta_record_lookup(state, state->hot.root, &key, &custom);
+            ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &custom);
             switch (kind) {
                 case TA_NATIVE: case TA_FUNCTION: name = "Function"; break;
                 default: return false;
@@ -345,7 +351,7 @@ static bool ta_write_value_text(ta_tinyscript_executor *state, ta_binary64 value
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_RECORD) {
-        if (!ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(value)), TA_HINT_STRING, &value)) return false;
+        if (!ta_record_primitive(state, &value, TA_HINT_STRING)) return false;
         kind = ta_tag_kind(value.bits);
     }
     if (kind == TA_BOXED_PRIMITIVE_TEXT) {
@@ -384,7 +390,7 @@ static bool ta_write_value_text(ta_tinyscript_executor *state, ta_binary64 value
         case TA_OBJECT_TAG_TEXT: return ta_write_object_tag(state, ta_pack_value(TA_RECORD, scalar), writer);
         case TA_NATIVE: case TA_FUNCTION: return ta_write_callable_text(state, value, writer);
         case TA_BIGINT:
-            if (!ta_bigint_format(ta_bigint_at(state, scalar), 10, writer->output, true)) writer->failed = true;
+            if (!ta_bigint_format(ta_bigint_at(state, scalar), (ta_bigint_notation){.radix = 10, .utf16 = true}, writer->output)) writer->failed = true;
             return true;
         case TA_NULL: text = "null"; break;
         case TA_VOID: text = "undefined"; break;
@@ -450,7 +456,7 @@ again:;
     for (;;) {
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD) {
-            if (!ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(value)), TA_HINT_STRING, &value))
+            if (!ta_record_primitive(state, &value, TA_HINT_STRING))
                 return ta_primitive_refused(state);
             kind = ta_tag_kind(value.bits);
             if (kind == TA_SYMBOL) {
@@ -498,11 +504,11 @@ again:;
         }
         if (!frame) break;
         if (frame->error) {
-            if (frame->next++ == 0) value = ta_error_field(state, frame->error, TA_FIELD_NAME, TA_ERROR_NAME_REFERENCE + TA_ERROR_ERROR);
+            if (frame->next++ == 0) value = ta_error_field(state, frame->error, (ta_error_part){TA_FIELD_NAME, TA_ERROR_NAME_REFERENCE + TA_ERROR_ERROR});
             else {
                 frame->after_name = storage->length;
                 if (storage->length > frame->start) ta_write_ascii_units(&writer, ta_text(": "));
-                value = ta_error_field(state, frame->error, TA_FIELD_MESSAGE, INT32_MIN);
+                value = ta_error_field(state, frame->error, (ta_error_part){TA_FIELD_MESSAGE, INT32_MIN});
             }
         } else {
             if (frame->next) ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});
@@ -542,7 +548,7 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
     if (kind == TA_RECORD) {
-        if (!ta_record_primitive(state, ta_record_at(state, scalar), TA_HINT_NUMBER, &value)) return ta_primitive_refused(state);
+        if (!ta_record_primitive(state, &value, TA_HINT_NUMBER)) return ta_primitive_refused(state);
         kind = ta_tag_kind(value.bits);
         scalar = ta_unpack_scalar(value);
     }
@@ -595,8 +601,7 @@ bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
-        const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
-        if (!ta_record_primitive(state, record, hint, value)) return ta_primitive_refused(state);
+        if (!ta_record_primitive(state, value, hint)) return ta_primitive_refused(state);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT && ta_tag_kind(value->bits) != TA_ERROR_TEXT &&
             ta_tag_kind(value->bits) != TA_BOXED_PRIMITIVE_TEXT) return true;
     }
@@ -609,7 +614,7 @@ bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
 bool ta_to_numeric(ta_tinyscript_executor *state, ta_binary64 *value)
 {
     if (ta_tag_kind(value->bits) == TA_RECORD &&
-        !ta_record_primitive(state, ta_record_at(state, ta_unpack_scalar(*value)), TA_HINT_NUMBER, value))
+        !ta_record_primitive(state, value, TA_HINT_NUMBER))
         return ta_primitive_refused(state);
     if (ta_tag_kind(value->bits) == TA_BIGINT || ta_tag_kind(value->bits) == TA_NUMBER) return true;
     if (!ta_push_slot(state, *value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
@@ -659,10 +664,18 @@ static int ta_compare_units(ta_bytes left, ta_bytes right)
 
 enum { TA_UNORDERED = 2 };
 
+/* A BigInt and the value it is compared with: a BigInt, a string or a number. */
+typedef struct {
+    const ta_bigint *left;
+    ta_binary64 right;
+} ta_integer_comparison;
+
 /* Compare the exact integer to a string or binary64 without rounding the
  * BigInt to a double. Intermediate limbs never escape this comparison. */
-static bool ta_compare_integer(ta_tinyscript_executor *state, const ta_bigint *left, ta_binary64 right, int *order)
+static bool ta_compare_integer(ta_tinyscript_executor *state, ta_integer_comparison comparison, int *order)
 {
+    const ta_bigint *left = comparison.left;
+    ta_binary64 right = comparison.right;
     *order = TA_UNORDERED;
     uint8_t kind = ta_tag_kind(right.bits);
     if (kind == TA_BIGINT) {
@@ -724,7 +737,7 @@ bool ta_loose_equal(ta_tinyscript_executor *state)
             const ta_bigint *integer = ta_bigint_at(state, ta_unpack_scalar(left == TA_BIGINT ? a : b));
             if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             int order;
-            return ta_compare_integer(state, integer, left == TA_BIGINT ? b : a, &order) && ta_push(state, order == 0);
+            return ta_compare_integer(state, (ta_integer_comparison){integer, left == TA_BIGINT ? b : a}, &order) && ta_push(state, order == 0);
         }
         if (!ta_to_numeric(state, &a) || !ta_to_numeric(state, &b)) return false;
         return ta_push(state, a.number == b.number);
@@ -747,7 +760,7 @@ bool ta_value_relational(ta_tinyscript_executor *state)
         bool reverse = left != TA_BIGINT;
         const ta_bigint *integer = ta_bigint_at(state, ta_unpack_scalar(reverse ? b : a));
         if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_compare_integer(state, integer, reverse ? a : b, &order)) return false;
+        if (!ta_compare_integer(state, (ta_integer_comparison){integer, reverse ? a : b}, &order)) return false;
         if (reverse && order != TA_UNORDERED) order = -order;
     } else {
         if (!ta_to_numeric(state, &a) || !ta_to_numeric(state, &b)) return false;
@@ -764,15 +777,16 @@ bool ta_value_relational(ta_tinyscript_executor *state)
     }
 }
 
-bool ta_value_bits(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right, uint8_t opcode)
+bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t opcode)
 {
+    ta_binary64 left = operands.left, right = operands.right;
     bool complement = opcode == TA_BITWISE_NOT;
     if (ta_tag_kind(left.bits) == TA_BIGINT) {
         const ta_bigint *a = ta_bigint_at(state, ta_unpack_scalar(left));
         const ta_bigint *b = complement ? a : ta_bigint_at(state, ta_unpack_scalar(right));
         if (!a || !b) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (opcode == TA_OP_I32_SHR_U) return ta_language_error(state, TA_ERROR_TYPEERROR, "BigInt has no unsigned right shift");
-        const ta_bigint *result = ta_bigint_bits(&state->hot.managed, a, b, opcode);
+        const ta_bigint *result = ta_bigint_bits(&state->hot.managed, (ta_bigint_bitwise){.left = a, .right = b, .opcode = opcode});
         if (result == a) return ta_push_slot(state, left);
         if (!ta_managed_store(state, result)) return false;
         return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
@@ -801,7 +815,7 @@ bool ta_value_arithmetic(ta_tinyscript_executor *state)
     if (!ta_to_numeric(state, &left) || !ta_to_numeric(state, &right)) return false;
     if (ta_tag_kind(left.bits) != ta_tag_kind(right.bits))
         return ta_numeric_type_error(state, ta_tag_kind(left.bits) == TA_BIGINT ? left : right, "Cannot mix BigInt and Number");
-    if (bitwise) return ta_value_bits(state, left, right, (uint8_t)opcode);
+    if (bitwise) return ta_value_bits(state, (ta_operands){left, right}, (uint8_t)opcode);
     if (ta_tag_kind(left.bits) == TA_BIGINT) {
         if (!ta_push(state, ta_unpack_scalar(left)) || !ta_push(state, ta_unpack_scalar(right)) ||
             !ta_bigint_instruction(state, operation)) return false;

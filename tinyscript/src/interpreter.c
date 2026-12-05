@@ -107,7 +107,8 @@ static bool ta_managed_log(ta_tinyscript_executor *invocation, ta_wire_request *
     return true;
 }
 
-static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload);
+/* Throws an outcome (its value, whether it carries one, its lane) with tag; thrown is not read. */
+static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_outcome outcome);
 
 /* Generators (ECMA-262 27.5). A generator's frame lies on the executor's stack while its body runs
  * and in its record while it is suspended. Nothing recurses in C: next, return and throw move the
@@ -256,7 +257,7 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     if (generator->state == TA_GENERATOR_COMPLETED) {
         generator->frame = NULL;
         if (call->method == TA_NATIVE_GENERATOR_THROW)
-            return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, call->value);
+            return ta_throw_value(state, call->value);
         ta_binary64 value = call->method == TA_NATIVE_GENERATOR_RETURN ? call->value : ta_pack_value(TA_VOID, 0);
         if (!ta_iteration_result(state, value, true) || !ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)))) return false;
         return !call->truth_result || ta_boolean_result(state);
@@ -301,7 +302,7 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     ta_writer writer = {&packet, false};
     ta_wire_prefix(&writer, 4, state->next_request);
     ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
-    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, args, &packet, state->host_scratch);
+    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch}, &packet);
     if (status == TA_TINYSCRIPT_UNSUPPORTED)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request contains a value outside the CBOR data model");
     if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
@@ -452,7 +453,7 @@ static bool ta_leave_frame(ta_tinyscript_executor *invocation)
             ta_promise_outcome outcome = {value, has_result, false, invocation->result_type};
             if (!invocation->promise_draining) return ta_promise_drain(invocation, &outcome);
             ta_promise_drained(invocation, &outcome);
-            if (outcome.thrown) return ta_unwind(invocation, 0, outcome.lane, outcome.has_result, outcome.value);
+            if (outcome.thrown) return ta_unwind(invocation, 0, outcome);
             value = outcome.value;
             has_result = outcome.has_result;
             invocation->result_type = outcome.lane;
@@ -799,8 +800,11 @@ static bool ta_step_f32(ta_tinyscript_executor *state, const ta_instruction *op)
     return true;
 }
 
-static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane, bool carries, ta_binary64 payload)
+static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_outcome outcome)
 {
+    ta_binary64 payload = outcome.value;
+    bool carries = outcome.has_result;
+    uint8_t lane = outcome.lane;
     if (state->frame_count && (state->thrown.bits != payload.bits || state->thrown.owner != state->current)) {
         const ta_frame *top = &state->frames[state->frame_count - 1];
         state->thrown.owner = state->current;
@@ -844,7 +848,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, uint8_t lane,
 
 bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value)
 {
-    return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
+    return ta_unwind(state, state->module->exception_tag - 1, (ta_promise_outcome){value, true, true, TA_DYNAMIC});
 }
 
 static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
@@ -853,7 +857,7 @@ static bool ta_throw_tag(ta_tinyscript_executor *state, uint32_t tag)
     bool carries = type->count == 1;
     ta_binary64 value = carries ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
     uint8_t lane = state->module->exception_tag == tag + 1 ? TA_DYNAMIC : carries ? type->arguments[0] : TA_VOID;
-    return ta_unwind(state, tag, lane, carries, value);
+    return ta_unwind(state, tag, (ta_promise_outcome){value, carries, true, lane});
 }
 
 /* A paused native (TA_ERROR_PAUSED) ends the run, its fuel spent; the next run finishes it. A value a
@@ -871,7 +875,7 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
     if (__builtin_expect(kind == TA_ERROR_THROW_VALUE, 0)) {
         ta_binary64 thrown = state->hot.values[--state->hot.value_count];
         state->hot.status = TA_TINYSCRIPT_YIELD;
-        return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, thrown);
+        return ta_throw_value(state, thrown);
     }
     if (!ta_ascii_value(state, ta_text(state->hot.error_message))) return false;
     ta_binary64 message = state->hot.values[--state->hot.value_count];
@@ -880,7 +884,7 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
     ta_binary64 value = ta_pack_value(TA_RECORD, ta_pop(state));
     state->hot.status = TA_TINYSCRIPT_YIELD;
     /* With no declared JS tag a native WASM catch_all may still receive it. */
-    return ta_unwind(state, state->module->exception_tag - 1, TA_DYNAMIC, true, value);
+    return ta_throw_value(state, value);
 }
 
 /* Operators enter a guest frame only when an ordinary object needs
@@ -1147,7 +1151,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
                         ta_needs_own_visits(invocation, invocation->hot.values[invocation->hot.value_count - 1])) {
                         ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
-                        return ta_begin_values(invocation, source, intrinsic, false, false);
+                        return ta_begin_values(invocation, source, (ta_values_request){intrinsic, TA_VALUES_HANDLE});
                     }
                     return ta_enumerate(invocation, intrinsic);
                 }
@@ -1190,12 +1194,12 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
                 if (intrinsic == TA_INTRINSIC_EMPTY_REDUCE) return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
                 if (intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME)
-                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 4u, true, true, true);
+                    return ta_call_native(invocation, (ta_native_frame){invocation->module->functions[callee].type->count - 4u, true, true, true});
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME || intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME)
-                    return ta_call_native(invocation, invocation->module->functions[callee].type->count - 3u, true,
-                                          intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME, false);
+                    return ta_call_native(invocation, (ta_native_frame){invocation->module->functions[callee].type->count - 3u, true,
+                                          intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME, false});
                 if (intrinsic == TA_INTRINSIC_CALL_NATIVE || intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR)
-                    return ta_call_native(invocation, intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false, false);
+                    return ta_call_native(invocation, (ta_native_frame){intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false, false});
                 if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
                     return ta_error_operation(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_MODULE_INITIALIZED) return ta_pop(invocation) != 0 ||
@@ -1263,7 +1267,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
                     uint32_t destination = (uint32_t)(int32_t)ta_pop(invocation);
                     return ta_tag_kind(source.bits) == TA_NULL || ta_tag_kind(source.bits) == TA_VOID ||
-                        ta_visit_source_keys(invocation, source, TA_VISIT_ASSIGN_KEYS, destination);
+                        ta_visit_source_keys(invocation, (ta_own_visit){source, TA_VISIT_ASSIGN_KEYS, destination});
                 }
                 if (intrinsic == TA_INTRINSIC_APPLY_STAGED_PROPERTIES) return ta_apply_staged_properties(invocation);
                 if (intrinsic == TA_INTRINSIC_APPLY_DESCRIPTOR) return ta_finish_descriptor(invocation);
@@ -1274,7 +1278,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_FUNCTION_NAME) {
                     ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
                     double ref = ta_pop(invocation);
-                    return ta_name_new_function(invocation, ta_pack_value(TA_FUNCTION, ref), name, 0) && ta_push(invocation, ref);
+                    return ta_name_new_function(invocation, ta_pack_value(TA_FUNCTION, ref), (ta_function_naming){.key = name}) && ta_push(invocation, ref);
                 }
                 if (intrinsic == TA_INTRINSIC_FIELD_REGISTER) return ta_register_class_field(invocation);
                 if (intrinsic == TA_INTRINSIC_FIELD_DEFINE) return ta_define_public_field(invocation);
@@ -1344,7 +1348,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_NUMBER_INT32) return ta_push(invocation, (int32_t)ta_number_word(ta_pop(invocation)));
                 if (intrinsic == TA_INTRINSIC_VALUE_BIT_NOT) {
                     ta_binary64 operand = invocation->hot.values[--invocation->hot.value_count];
-                    return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, operand, operand, TA_BITWISE_NOT);
+                    return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, (ta_operands){operand, operand}, TA_BITWISE_NOT);
                 }
                 if (intrinsic == TA_INTRINSIC_VALUE_NEGATE) return ta_value_negate(invocation);
                 if (intrinsic == TA_INTRINSIC_VALUE_UPDATE) return ta_value_update(invocation);

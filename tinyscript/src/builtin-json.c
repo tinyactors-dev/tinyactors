@@ -41,9 +41,13 @@ typedef struct ta_json_frame {
     bool object;
 } ta_json_frame;
 
-static bool ta_json_member(ta_tinyscript_executor *state, ta_json_reader *reader, ta_json_frame *frame,
-                           ta_json_token *token)
+/* The reader and the token it read last. */
+typedef struct { ta_json_reader *reader; ta_json_token *token; } ta_json_cursor;
+
+static bool ta_json_member(ta_tinyscript_executor *state, ta_json_frame *frame, ta_json_cursor cursor)
 {
+    ta_json_reader *reader = cursor.reader;
+    ta_json_token *token = cursor.token;
     if (!frame->object) return true;
     if (token->kind != TA_JSON_TEXT) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
     if (!ta_json_string_value(state, token, &frame->key)) return false;
@@ -88,7 +92,7 @@ bool ta_parse_json(ta_tinyscript_executor *state)
                 if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 *next = (ta_json_frame){.previous = frame, .container = value, .object = object};
                 frame = next;
-                if (!ta_json_member(state, &reader, frame, &token)) return false;
+                if (!ta_json_member(state, frame, (ta_json_cursor){&reader, &token})) return false;
                 continue;
             }
             default: return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
@@ -104,7 +108,7 @@ bool ta_parse_json(ta_tinyscript_executor *state)
             token = ta_json_next(&reader);
             if (token.kind == TA_JSON_COMMA) {
                 token = ta_json_next(&reader);
-                if (!ta_json_member(state, &reader, frame, &token)) return false;
+                if (!ta_json_member(state, frame, (ta_json_cursor){&reader, &token})) return false;
                 break;
             }
             if (token.kind != (frame->object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY))
@@ -171,7 +175,7 @@ static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_bina
         ta_own_source_refused(state, replacer, "a JSON.stringify replacer that is a module namespace object");
         return TA_JSON_FAILED;
     }
-    if (!ta_order_properties(state, &own, TA_INTRINSIC_OBJECT_KEYS, &order)) return TA_JSON_FAILED;
+    if (!ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_OBJECT_KEYS}, &order)) return TA_JSON_FAILED;
     for (uint32_t i = 0; i < order.count; ++i) {
         ta_map_pair p = ta_ordered_own_slot(&own, &order, i);
         if (ta_own_group(&p.key, TA_INTRINSIC_OBJECT_KEYS) != TA_INDEX_KEY) break;
@@ -224,13 +228,17 @@ static bool ta_json_needs_guest(const ta_tinyscript_executor *state, ta_binary64
     if (!ta_object_type(kind)) return false;
     if (kind != TA_RECORD && kind != TA_ARRAY && kind != TA_FUNCTION && kind != TA_NATIVE) return true;
     uint64_t method = ta_tag_prefix(TA_VOID);
-    if (!ta_chain_lookup(state, value, &hook, &method, NULL)) return false;
+    if (!ta_chain_lookup(state, (ta_key_query){value, &hook}, &method)) return false;
     return ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR;
 }
 
-static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_container *frame, ta_binary64 value,
-                                   const ta_ordered_table *keys)
+/* A value to serialize and the replacer's property list (NULL: its own keys). */
+typedef struct { ta_binary64 value; const ta_ordered_table *keys; } ta_json_source;
+
+static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_container *frame, ta_json_source source)
 {
+    ta_binary64 value = source.value;
+    const ta_ordered_table *keys = source.keys;
     double ref = ta_unpack_scalar(value);
     if (ta_tag_kind(value.bits) == TA_ARRAY) {
         frame->array = ta_array_at(state, ref);
@@ -246,7 +254,7 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
         if (!ta_own_source_for(state, value, &frame->members->own)) return ta_own_source_refused(state, value, "JSON.stringify of a module namespace object");
         if (keys) frame->length = keys->size;
         else {
-            if (!ta_order_properties(state, &frame->members->own, TA_INTRINSIC_OBJECT_KEYS, &frame->members->order)) return false;
+            if (!ta_order_properties(state, (ta_own_listing){&frame->members->own, TA_INTRINSIC_OBJECT_KEYS}, &frame->members->order)) return false;
             frame->length = frame->members->order.count;
         }
     }
@@ -255,12 +263,17 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
     return true;
 }
 
-static ta_map_pair ta_json_select(const ta_tinyscript_executor *state, const ta_json_container *frame, const ta_ordered_table *keys, uint32_t i)
+/* The replacer's property list (NULL: the frame's own keys) and the member's index in it. */
+typedef struct { const ta_ordered_table *keys; uint32_t index; } ta_json_position;
+
+static ta_map_pair ta_json_select(const ta_tinyscript_executor *state, const ta_json_container *frame, ta_json_position position)
 {
+    const ta_ordered_table *keys = position.keys;
+    uint32_t i = position.index;
     if (!keys) return ta_ordered_own_slot(&frame->members->own, &frame->members->order, i);
     ta_map_pair p = {.key = keys->entries[i].key, .value = ta_tag_prefix(TA_VOID)};
     if (frame->record) {
-        ta_record_lookup(state, frame->record, &p.key, &p.value);
+        ta_record_lookup(state, (ta_record_key){frame->record, &p.key}, &p.value);
         if (p.value == ta_tag_prefix(0)) p.value = frame->record->prototype.bits;
     } else {
         for (uint32_t j = 0; j < frame->members->own.named; ++j) {
@@ -356,7 +369,7 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             else next = ta_allocate(ta_heap_arena(state), sizeof *next, _Alignof(ta_json_container));
             if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             *next = (ta_json_container){.previous = frame, .members = members};
-            if (!ta_json_open_container(state, next, value, keys)) return false;
+            if (!ta_json_open_container(state, next, (ta_json_source){value, keys})) return false;
             if (!active) {
                 active_bytes = (size_t)ta_handle_bound(state) / 8 + 1;
                 active = ta_allocate(ta_heap_arena(state), active_bytes, 1);
@@ -387,7 +400,7 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             ta_map_pair field = {0};
             if (frame->array) value.bits = ta_array_element(state, frame->array, i);
             else {
-                field = ta_json_select(state, frame, keys, i);
+                field = ta_json_select(state, frame, (ta_json_position){keys, i});
                 value.bits = field.value;
                 if (ta_json_omitted(ta_tag_kind(value.bits))) continue;
             }

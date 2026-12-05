@@ -515,17 +515,17 @@ bool ta_date_prototype(ta_tinyscript_executor *state)
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     ta_record *prototype = ta_new_record_at(state, handle);
-    if (!ta_hidden_field(state, prototype, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE)))
+    if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE)}))
         return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
         if (ta_native_methods[id].owner == TA_DATE && id != TA_NATIVE_PROTO_DATE_TOPRIMITIVE &&
-            !ta_hidden_field(state, prototype, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+            !ta_hidden_field(state, prototype, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     key.read_only = true;
-    if (!ta_hidden_field(state, prototype, key, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOPRIMITIVE))) return false;
+    if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOPRIMITIVE)})) return false;
     /* Annex B.2.3.1: toGMTString is the same function object as toUTCString. */
     if (!ta_ascii_value(state, ta_text("toGMTString")) || !ta_property_key(state, ta_pop_slot(state), &key) ||
-        !ta_hidden_field(state, prototype, key, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOUTCSTRING))) return false;
+        !ta_hidden_field(state, prototype, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOUTCSTRING)})) return false;
     return ta_push(state, handle);
 }
 

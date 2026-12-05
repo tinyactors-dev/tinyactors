@@ -67,9 +67,11 @@ bool ta_convert_bigint(ta_tinyscript_executor *state, uint32_t intrinsic)
     return ta_managed_store(state, integer);
 }
 
-bool ta_bigint_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
+bool ta_bigint_method(ta_tinyscript_executor *state, const ta_method_call *call)
 {
-    if (!ta_primitive_receiver(state, receiver, TA_BIGINT, &receiver)) return false;
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver, arg = call->argument;
+    if (!ta_primitive_receiver(state, &receiver, TA_BIGINT)) return false;
     if (id == TA_NATIVE_PROTO_BIGINT_VALUEOF) return ta_push_slot(state, receiver);
     unsigned radix;
     if (!ta_radix_argument(state, arg, &radix)) return false;
@@ -77,7 +79,7 @@ bool ta_bigint_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 re
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = (ta_buffer){ta_heap_arena(state)->data + ta_heap_arena(state)->used, ta_heap_arena(state)->capacity - ta_heap_arena(state)->used, 0};
-    while (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), radix, storage, true))
+    while (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), (ta_bigint_notation){.radix = radix, .utf16 = true}, storage))
         if (!ta_heap_room_grow(ta_heap_arena(state), storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_finish_string(state, storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
@@ -98,6 +100,6 @@ bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result)
     double handle = ta_pop(state);
     const ta_bigint *integer = ta_bigint_at(state, handle);
     if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_bigint *result = ta_bigint_narrow(ta_heap_arena(state), integer, bits, signed_result);
+    const ta_bigint *result = ta_bigint_narrow(ta_heap_arena(state), integer, (ta_bigint_narrowing){.bits = bits, .signed_result = signed_result});
     return result == integer ? ta_push(state, handle) : ta_managed_store(state, result);
 }

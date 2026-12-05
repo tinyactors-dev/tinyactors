@@ -19,8 +19,10 @@ static void ta_bigint_trim(ta_bigint *value)
 /* Reduce modulo 2^bits; a set sign bit selects the negative representative
  * for asIntN. Compute only the requested low words, with no power-of-two
  * temporary. A very wide index usually returns the immutable input. */
-const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, uint64_t bits, bool signed_result)
+const ta_bigint *ta_bigint_narrow(ta_arena *arena, const ta_bigint *value, ta_bigint_narrowing width)
 {
+    uint64_t bits = width.bits;
+    bool signed_result = width.signed_result;
     if (!value->count || (bits > (uint64_t)value->count * 32 && (signed_result || !value->negative)))
         return value;
     if (bits > TA_BIGINT_LIMBS * 32) return NULL;
@@ -62,8 +64,11 @@ static uint32_t ta_complement_word(uint32_t word, bool negative, uint32_t *carry
     return (uint32_t)converted;
 }
 
-static const ta_bigint *ta_bigint_shift(ta_arena *arena, const ta_bigint *value, const ta_bigint *amount, bool left)
+/* operation.left shifted by operation.right, left for TA_OP_I32_SHL, else right. */
+static const ta_bigint *ta_bigint_shift(ta_arena *arena, ta_bigint_bitwise operation)
 {
+    const ta_bigint *value = operation.left, *amount = operation.right;
+    bool left = operation.opcode == TA_OP_I32_SHL;
     if (!value->count || !amount->count) return value;
     if (amount->negative) left = !left;
     uint32_t bits = amount->count == 1 ? amount->limbs[0] : UINT32_MAX;
@@ -109,10 +114,11 @@ static const ta_bigint *ta_bigint_shift(ta_arena *arena, const ta_bigint *value,
     return result;
 }
 
-const ta_bigint *ta_bigint_bits(ta_arena *arena, const ta_bigint *left, const ta_bigint *right, uint8_t opcode)
+const ta_bigint *ta_bigint_bits(ta_arena *arena, ta_bigint_bitwise operation)
 {
-    if (opcode == TA_OP_I32_SHL || opcode == TA_OP_I32_SHR_S)
-        return ta_bigint_shift(arena, left, right, opcode == TA_OP_I32_SHL);
+    const ta_bigint *left = operation.left, *right = operation.right;
+    uint8_t opcode = operation.opcode;
+    if (opcode == TA_OP_I32_SHL || opcode == TA_OP_I32_SHR_S) return ta_bigint_shift(arena, operation);
     uint32_t count = left->count > right->count ? left->count : right->count;
     bool sign = opcode == TA_BITWISE_NOT ? !left->negative : opcode == TA_OP_I32_AND ? left->negative && right->negative :
                 opcode == TA_OP_I32_OR ? left->negative || right->negative : left->negative != right->negative;
@@ -421,8 +427,10 @@ ta_bigint *ta_bigint_negate(ta_arena *arena, const ta_bigint *value)
 /* Divide by as many radix digits as fit a machine word. Only the local
  * quotient changes; write the immutable value directly to the target
  * ASCII or UTF-16LE buffer, including when appending to a string join. */
-bool ta_bigint_format(const ta_bigint *value, unsigned radix, ta_buffer *output, bool utf16)
+bool ta_bigint_format(const ta_bigint *value, ta_bigint_notation notation, ta_buffer *output)
 {
+    unsigned radix = notation.radix;
+    bool utf16 = notation.utf16;
     uint32_t words[TA_BIGINT_LIMBS];
     if (!value || value->count > TA_BIGINT_LIMBS || radix < 2 || radix > 36) return false;
     unsigned count = value->count, width = 1;

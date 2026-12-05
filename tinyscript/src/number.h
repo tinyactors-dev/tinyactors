@@ -55,7 +55,11 @@ static inline uint8_t ta_radix_digit(unsigned digit)
 size_t ta_number_radix(double value, unsigned radix, uint8_t out[TA_RADIX_BYTES]);
 /* precision is in the method's validated range. -1 selects the omitted
  * precision/exponential argument. Fixed always receives 0 through 100. */
-size_t ta_format_number(double value, ta_number_format format, int precision, uint8_t out[TA_FORMAT_BYTES]);
+typedef struct {
+    ta_number_format format;
+    int precision;
+} ta_number_notation;
+size_t ta_format_number(double value, ta_number_notation notation, uint8_t out[TA_FORMAT_BYTES]);
 bool ta_js_space(uint32_t unit);
 
 typedef struct {

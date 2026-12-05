@@ -78,25 +78,25 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
     static const uint32_t methods[] = {TA_NATIVE_PROTO_REGEXP_EXEC, TA_NATIVE_PROTO_REGEXP_TEST,
                                        TA_NATIVE_PROTO_REGEXP_TOSTRING, TA_NATIVE_PROTO_REGEXP_COMPILE};
     for (size_t index = 0; index < sizeof methods / sizeof methods[0]; ++index)
-        if (!ta_hidden_field(state, proto, ta_native_key(methods[index]), ta_pack_value(TA_NATIVE, methods[index]))) return false;
-    if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP))) return false;
-    if (!ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SEARCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCH), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_REPLACE), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_SPLIT), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SPLIT)) ||
-        !ta_hidden_field(state, proto, ta_protocol_key(TA_WELL_KNOWN_MATCHALL), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCHALL))) return false;
+        if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(methods[index]), .value = ta_pack_value(TA_NATIVE, methods[index])})) return false;
+    if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP)})) return false;
+    if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_SEARCH), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH)}) ||
+        !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_MATCH), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH)}) ||
+        !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_REPLACE), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE)}) ||
+        !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_SPLIT), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SPLIT)}) ||
+        !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_MATCHALL), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCHALL)})) return false;
     ta_key source = ta_fixed_key(TA_FIELD_REGEX_SOURCE), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
     source.read_only = true;
     flags.read_only = true;
-    if (!ta_hidden_field(state, proto, source, (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}) ||
-        !ta_hidden_field(state, proto, flags, (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER})) return false;
+    if (!ta_hidden_field(state, proto, (ta_property_entry){.key = source, .value = (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}}) ||
+        !ta_hidden_field(state, proto, (ta_property_entry){.key = flags, .value = (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER}})) return false;
     static const char *const flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
                                                                  "dotAll", "unicode", "unicodeSets", "sticky"};
     for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
         ta_key key;
         if (!ta_ascii_value(state, ta_text(flag_names[bit])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
         key.read_only = true;
-        if (!ta_hidden_field(state, proto, key, (ta_binary64){.bits = ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit)})) return false;
+        if (!ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = (ta_binary64){.bits = ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit)}})) return false;
     }
     ta_set_well_known(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE, proto->identity);
     return ta_push(state, proto->identity);
@@ -115,7 +115,7 @@ static bool ta_regexp_alloc(ta_tinyscript_executor *state, ta_binary64 prototype
     if (regexp & TA_REGEXP_RUNTIME) object->value.ordinary.brand = TA_BRAND_REGEXP;
     ta_key last = ta_fixed_key(TA_FIELD_LAST_INDEX);
     last.permanent = true;
-    return ta_hidden_field(state, obj, last, ta_pack_value(TA_NUMBER, 0)) && ta_push(state, handle);
+    return ta_hidden_field(state, obj, (ta_property_entry){.key = last, .value = ta_pack_value(TA_NUMBER, 0)}) && ta_push(state, handle);
 }
 
 bool ta_regexp_object(ta_tinyscript_executor *state)
@@ -413,7 +413,7 @@ bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construc
 
 /* RegExp.prototype.compile (B.2.4.1): RegExpInitialize of this RegExp, from another RegExp's source
  * and flags or from a pattern and flags. */
-static bool ta_regexp_compile_method(ta_tinyscript_executor *state, const ta_regexp_call *call)
+static bool ta_regexp_compile_method(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     uint32_t regexp, original = ta_regexp_descriptor(state, call->argument);
     if (!ta_regexp_descriptor(state, call->receiver))
@@ -683,8 +683,12 @@ static bool ta_regexp_resume(ta_tinyscript_executor *state, ta_regexp_state *res
  * its outcome and its captures' slots, below the last logged run at the top of the workspace; a
  * kernel's runs share one program. The run's backtrack stack stops below the log; one that reaches
  * it takes the log's words and the call no longer pauses. */
-static bool ta_regexp_journaled(ta_tinyscript_executor *state, const ta_regexp_match *match, ta_regexp_state *run, bool *matched)
+typedef struct { const ta_regexp_match *match; ta_regexp_state *run; } ta_regexp_execution;
+
+static bool ta_regexp_journaled(ta_tinyscript_executor *state, ta_regexp_execution execution, bool *matched)
 {
+    const ta_regexp_match *match = execution.match;
+    ta_regexp_state *run = execution.run;
     ta_native_journal *journal = ta_native_journal_of(state);
     uint32_t captured = 2 * match->program->captures, width = 1 + captured;
     uint32_t slot_count = captured + match->program->registers, words;
@@ -734,7 +738,7 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     uint32_t slot_count = 2 * engine->program.captures + engine->program.registers;
     ta_regexp_state match_state = {engine->slots, engine->slots + slot_count, engine->words - slot_count, 0, 0, 0, 0, 0};
     ta_regexp_match match = {&engine->program, view.units, attempt->start, attempt->sticky};
-    if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, &match, &match_state, matched);
+    if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, (ta_regexp_execution){&match, &match_state}, matched);
     uint64_t fuel = ta_regexp_steps;
     ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
     if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -815,7 +819,7 @@ static bool ta_regexp_builtin(ta_tinyscript_executor *state, ta_binary64 regexp)
 {
     ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
     uint64_t method;
-    if (ta_chain_lookup(state, regexp, &key, &method, NULL) &&
+    if (ta_chain_lookup(state, (ta_key_query){regexp, &key}, &method) &&
         method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
         (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR))
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -850,9 +854,9 @@ static bool ta_regexp_test(ta_tinyscript_executor *state, ta_binary64 receiver, 
 }
 
 /* SameValue(left, right), as a C answer. */
-static bool ta_regexp_same(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right, bool *same)
+static bool ta_regexp_same(ta_tinyscript_executor *state, ta_operands operands, bool *same)
 {
-    if (!ta_same_value(state, left, right)) return false;
+    if (!ta_same_value(state, operands.left, operands.right)) return false;
     *same = ta_pop_slot(state).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
     return true;
 }
@@ -868,7 +872,7 @@ static bool ta_regexp_search(ta_tinyscript_executor *state, ta_binary64 receiver
     if (journal->replaying) previous.bits = ta_peek(state, 0)->bits = journal->aside;
     journal->aside = previous.bits;
     bool same;
-    if (!ta_regexp_same(state, previous, ta_pack_value(TA_NUMBER, 0), &same) ||
+    if (!ta_regexp_same(state, (ta_operands){previous, ta_pack_value(TA_NUMBER, 0)}, &same) ||
         (!same && !ta_regexp_set_index(state, receiver, 0)) || !ta_regexp_builtin(state, receiver)) return false;
     ta_regexp_subject subject = {.regexp = receiver, .input = ta_unpack_scalar(*ta_peek(state, 1))};
     bool matched;
@@ -876,7 +880,7 @@ static bool ta_regexp_search(ta_tinyscript_executor *state, ta_binary64 receiver
     double index = matched ? (double)subject.engine.slots[0] : -1;
     if (!ta_regexp_get(state, receiver, TA_FIELD_LAST_INDEX)) return false;
     ta_binary64 current = ta_pop_slot(state);
-    if (!ta_regexp_same(state, current, previous, &same) ||
+    if (!ta_regexp_same(state, (ta_operands){current, previous}, &same) ||
         (!same && !ta_regexp_set_last_index(state, receiver, previous))) return false;
     ta_drop(state, 2);
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, index));
@@ -1054,7 +1058,7 @@ static void ta_regexp_substitute(const ta_regexp_template *template, ta_writer *
 
 /* RegExp.prototype[@@replace] (22.2.6.11) with a string replacement; a function's is a guest call
  * (Q5). Without g one exec runs, with its observable steps; with g the scan replays the loop. */
-static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_regexp_call *call)
+static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     ta_binary64 regexp = call->receiver;
     if (!ta_regexp_receiver(state, regexp) || !ta_regexp_input(state, call->argument)) return false;
@@ -1113,7 +1117,7 @@ static bool ta_regexp_species_field(ta_tinyscript_executor *state, ta_binary64 *
     ta_binary64 holder = *object;
     if (!ta_function_properties(state, &holder)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, holder, key, &raw, NULL);
+    ta_chain_lookup(state, (ta_key_query){holder, key}, &raw);
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) {
         ta_accessor_descriptor accessor;
         if (!ta_accessor_pair(state, raw, &accessor) ||
@@ -1209,7 +1213,7 @@ static bool ta_regexp_split_pass(ta_tinyscript_executor *state, ta_regexp_splitt
 /* RegExp.prototype[@@split] (22.2.6.14). The splitter it constructs is %RegExp% over R's source with
  * R's flags and y; its program is R's when those flags compile alike (g, d and y do not change it),
  * else one made for them. */
-static bool ta_regexp_split(ta_tinyscript_executor *state, const ta_regexp_call *call)
+static bool ta_regexp_split(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     ta_binary64 regexp = call->receiver;
     uint32_t flags;
@@ -1254,7 +1258,7 @@ static double ta_regexp_length(ta_tinyscript_executor *state)
 /* RegExp.prototype[@@matchAll] (22.2.6.9). The matcher it constructs is %RegExp% over R's source and
  * flags: a RegExp of R's program when the flags, read through Get, are R's own, else of one made for
  * them. */
-static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_regexp_call *call)
+static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     ta_binary64 regexp = call->receiver;
     uint32_t flags;
@@ -1336,7 +1340,7 @@ static bool ta_regexp_string_search(ta_tinyscript_executor *state, ta_binary64 r
     if (ta_object_type(ta_tag_kind(pattern.bits))) {
         ta_key key = ta_protocol_key(TA_WELL_KNOWN_SEARCH);
         uint64_t method;
-        if (ta_chain_lookup(state, pattern, &key, &method, NULL)) {
+        if (ta_chain_lookup(state, (ta_key_query){pattern, &key}, &method)) {
             if (method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH).bits) return ta_regexp_search(state, pattern, receiver);
             if (ta_tag_kind(method) != TA_VOID && ta_tag_kind(method) != TA_NULL) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         }
@@ -1346,13 +1350,13 @@ static bool ta_regexp_string_search(ta_tinyscript_executor *state, ta_binary64 r
     ta_binary64 created = ta_pop_slot(state), text = ta_pack_value(TA_STRING, ta_pop(state));
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_SEARCH);
     uint64_t method;
-    if (!ta_chain_lookup(state, created, &key, &method, NULL) ||
+    if (!ta_chain_lookup(state, (ta_key_query){created, &key}, &method) ||
         method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_SEARCH).bits)
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     return ta_regexp_search(state, created, text);
 }
 
-bool ta_regexp_method(ta_tinyscript_executor *state, const ta_regexp_call *call)
+bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     switch (call->id) {
         case TA_NATIVE_PROTO_REGEXP_EXEC: return ta_regexp_exec(state, call->receiver, call->argument);

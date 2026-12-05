@@ -40,9 +40,11 @@ bool ta_radix_argument(ta_tinyscript_executor *state, ta_binary64 arg, unsigned 
     return true;
 }
 
-bool ta_number_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_binary64 arg)
+bool ta_number_method(ta_tinyscript_executor *state, const ta_method_call *call)
 {
-    if (!ta_primitive_receiver(state, receiver, TA_NUMBER, &receiver)) return false;
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver, arg = call->argument;
+    if (!ta_primitive_receiver(state, &receiver, TA_NUMBER)) return false;
     double number = receiver.number;
     if (id == TA_NATIVE_PROTO_NUMBER_VALUEOF) return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
     if (id == TA_NATIVE_PROTO_NUMBER_TOSTRING || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING) {
@@ -68,12 +70,14 @@ bool ta_number_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 re
         }
     }
     uint8_t output[TA_FORMAT_BYTES];
-    size_t length = ta_format_number(number, format, precision, output);
+    size_t length = ta_format_number(number, (ta_number_notation){.format = format, .precision = precision}, output);
     return ta_ascii_value(state, (ta_bytes){output, length});
 }
 
-bool ta_numeric_global(ta_tinyscript_executor *state, uint32_t id, ta_binary64 arg, ta_binary64 second)
+bool ta_numeric_global(ta_tinyscript_executor *state, const ta_method_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 arg = call->argument, second = call->second;
     double number;
     if (id == TA_NATIVE_GLOBAL_ISNAN || id == TA_NATIVE_GLOBAL_ISFINITE) {
         if (!ta_require_number(state, arg, &number)) return false;
@@ -103,15 +107,15 @@ bool ta_get_math_object(ta_tinyscript_executor *state)
     for (unsigned i = 0; i < sizeof ta_math_constants / sizeof ta_math_constants[0]; ++i) {
         ta_key key = {.type = TA_STRING, .value = TA_MATH_NAME_REFERENCE + (int32_t)i, .read_only = true, .permanent = true};
         if (!ta_make_key(state, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (!ta_hidden_field(state, math, key, ta_pack_value(TA_NUMBER, ta_math_constants[i].value))) return false;
+        if (!ta_hidden_field(state, math, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NUMBER, ta_math_constants[i].value)})) return false;
     }
     for (unsigned i = 0; i < sizeof ta_math_functions / sizeof ta_math_functions[0]; ++i) {
         unsigned id = ta_math_functions[i];
-        if (!ta_hidden_field(state, math, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        if (!ta_hidden_field(state, math, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    if (!ta_hidden_field(state, math, tag, ta_pack_value(TA_STRING, TA_FIELD_MATH))) return false;
+    if (!ta_hidden_field(state, math, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, TA_FIELD_MATH)})) return false;
     ta_set_well_known(state, TA_WELL_KNOWN_MATH, math->identity);
     return ta_push(state, math->identity);
 }
@@ -190,8 +194,10 @@ bool ta_invoke_math_hypot(ta_tinyscript_executor *state, ta_native_arguments arg
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, x));
 }
 
-bool ta_invoke_math_exact(ta_tinyscript_executor *state, uint32_t method, ta_binary64 first, ta_binary64 second)
+bool ta_invoke_math_exact(ta_tinyscript_executor *state, const ta_method_call *call)
 {
+    uint32_t method = call->id;
+    ta_binary64 first = call->argument, second = call->second;
     double x;
     if (!ta_require_number(state, first, &x)) return false;
     switch (method) {

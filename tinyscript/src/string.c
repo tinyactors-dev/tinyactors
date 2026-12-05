@@ -54,8 +54,11 @@ static uint32_t ta_hex_digit(uint8_t byte)
     return 16;
 }
 
-static bool ta_hex_escape(ta_bytes text, size_t *position, uint32_t kind, uint32_t *point)
+/* The escape \x or \u whose digits start at *position: *point holds its letter, x or u, on entry
+ * and the code point it names on success, and *position moves past it. */
+static bool ta_hex_escape(ta_bytes text, size_t *position, uint32_t *point)
 {
+    uint32_t kind = *point;
     bool braced = kind == 'u' && *position < text.length && text.data[*position] == '{';
     if (braced) ++*position;
     size_t start = *position;
@@ -114,8 +117,10 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
 {
     if (!ta_source_point(text, position, point)) return false;
-    return *point != '\\' || (*position < text.length && text.data[(*position)++] == 'u' &&
-                            ta_hex_escape(text, position, 'u', point));
+    if (*point != '\\') return true;
+    if (*position >= text.length || text.data[(*position)++] != 'u') return false;
+    *point = 'u';
+    return ta_hex_escape(text, position, point);
 }
 
 bool ta_identifier_string(ta_bytes text, ta_buffer *units)
@@ -160,7 +165,7 @@ static bool ta_cook_string(ta_bytes text, ta_buffer *units, uint8_t quote)
                     point = 0;
                     break;
                 case 'x': case 'u':
-                    if (!ta_hex_escape(text, &position, point, &point)) return false;
+                    if (!ta_hex_escape(text, &position, &point)) return false;
                     break;
                 default:
                     if (point >= '1' && point <= '9') return false;

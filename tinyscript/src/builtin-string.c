@@ -151,9 +151,14 @@ static size_t ta_text_position(double number, size_t length, bool relative)
     return 0;
 }
 
-static bool ta_text_range(ta_tinyscript_executor *state, double ref, const ta_string_view *view,
-                          size_t first, size_t last)
+/* Code units first to last of the string ref, whose view is view. */
+typedef struct { double ref; const ta_string_view *view; size_t first, last; } ta_text_span;
+
+static bool ta_text_range(ta_tinyscript_executor *state, const ta_text_span *slice)
 {
+    double ref = slice->ref;
+    const ta_string_view *view = slice->view;
+    size_t first = slice->first, last = slice->last;
     if (last <= first) return ta_push(state, INT32_MIN);
     if (!first && last == view->units.length / 2) return ta_push(state, ref);
     if (!first && view->storage)
@@ -191,8 +196,8 @@ static bool ta_string_position_method(ta_tinyscript_executor *state, uint32_t me
         last = ta_text_position(position, length, method == TA_INTRINSIC_STRING_SLICE);
     }
     if (method == TA_INTRINSIC_STRING_SUBSTRING && first > last)
-        return ta_text_range(state, ref, &view, last, first);
-    return ta_text_range(state, ref, &view, first, last);
+        return ta_text_range(state, &(ta_text_span){ref, &view, last, first});
+    return ta_text_range(state, &(ta_text_span){ref, &view, first, last});
 }
 
 static bool ta_text_matches(ta_bytes haystack, size_t position, ta_bytes needle)
@@ -206,7 +211,7 @@ bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp
     if (!ta_object_type(ta_tag_kind(value.bits))) return true;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
     uint64_t match = ta_tag_prefix(TA_VOID);
-    if (ta_chain_lookup(state, value, &key, &match, NULL) && ta_tag_kind(match) != TA_VOID) {
+    if (ta_chain_lookup(state, (ta_key_query){value, &key}, &match) && ta_tag_kind(match) != TA_VOID) {
         if (ta_tag_kind(match) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (!ta_push_slot(state, (ta_binary64){.bits = match}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
         *regexp = ta_pop(state) != 0;
@@ -263,7 +268,7 @@ static bool ta_string_trim(ta_tinyscript_executor *state, uint32_t method)
         while (first < last && ta_js_space(ta_text_unit(view.units, first))) ++first;
     if (method != TA_INTRINSIC_STRING_TRIM_START)
         while (first < last && ta_js_space(ta_text_unit(view.units, last - 1))) --last;
-    return ta_text_range(state, ref, &view, first, last);
+    return ta_text_range(state, &(ta_text_span){ref, &view, first, last});
 }
 
 static bool ta_string_well_formed(ta_tinyscript_executor *state, bool repair)
@@ -394,12 +399,13 @@ bool ta_apply_text_method(ta_tinyscript_executor *invocation, uint32_t intrinsic
     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
 }
 
-bool ta_invoke_text_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
-                                  ta_binary64 first, ta_binary64 second)
+bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *method)
 {
+    uint32_t id = method->id;
+    ta_binary64 receiver = method->receiver, first = method->argument, second = method->second;
     uint8_t kind = ta_tag_kind(receiver.bits);
     if (id == TA_NATIVE_PROTO_STRING_TOSTRING || id == TA_NATIVE_PROTO_STRING_VALUEOF)
-        return ta_primitive_receiver(state, receiver, TA_STRING, &receiver) && ta_push_slot(state, receiver);
+        return ta_primitive_receiver(state, &receiver, TA_STRING) && ta_push_slot(state, receiver);
     if (id >= TA_NATIVE_PROTO_STRING_SPLIT) {
         if (kind == TA_VOID || kind == TA_NULL)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid receiver for string conversion");
@@ -456,7 +462,7 @@ static bool ta_pattern_protocol(ta_tinyscript_executor *state, ta_pattern_method
     if (!ta_object_type(ta_tag_kind(method->pattern.bits))) return true;
     ta_key key = ta_protocol_key(method->symbol);
     uint64_t value;
-    if (!ta_chain_lookup(state, method->pattern, &key, &value, NULL)) return true;
+    if (!ta_chain_lookup(state, (ta_key_query){method->pattern, &key}, &value)) return true;
     uint8_t kind = ta_tag_kind(value);
     if (kind == TA_VOID || kind == TA_NULL) return true;
     method->found = method->builtin && value == ta_pack_value(TA_NATIVE, method->builtin).bits;
@@ -471,7 +477,7 @@ static bool ta_convertible_record(const ta_tinyscript_executor *state, ta_binary
     ta_key keys[] = {ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE), ta_native_key(TA_NATIVE_TOSTRING), ta_native_key(TA_NATIVE_VALUEOF)};
     for (unsigned i = 0; i < sizeof keys / sizeof *keys; ++i) {
         uint64_t method = ta_tag_prefix(TA_VOID);
-        if (ta_record_lookup(state, record, &keys[i], &method) &&
+        if (ta_record_lookup(state, (ta_record_key){record, &keys[i]}, &method) &&
             (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR)) return true;
     }
     return !record;
@@ -548,7 +554,7 @@ static bool ta_split_text(ta_tinyscript_executor *state, const ta_split_input *i
         if (!ta_text_view(state, input->text, &text) || !ta_text_view(state, input->separator, &separator)) return false;
         size_t end = !width ? i + 1 : !length ? 0 : ta_text_index(text.units, separator.units, position);
         if (end == SIZE_MAX) end = length;
-        if (!ta_text_range(state, input->text, &text, width ? position : i, end)) return false;
+        if (!ta_text_range(state, &(ta_text_span){input->text, &text, width ? position : i, end})) return false;
         ta_set_text_element(state, i);
         position = end + width;
     }
@@ -565,7 +571,7 @@ static bool ta_string_split(ta_tinyscript_executor *state, const ta_text_argumen
         return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.split requires a receiver");
     ta_pattern_method method = {separator, TA_WELL_KNOWN_SPLIT, TA_NATIVE_PROTO_REGEXP_SPLIT, false};
     if (!ta_pattern_protocol(state, &method)) return false;
-    if (method.found) return ta_regexp_method(state, &(ta_regexp_call){method.builtin, separator, call->receiver, limit});
+    if (method.found) return ta_regexp_method(state, &(ta_method_call){method.builtin, separator, call->receiver, limit});
     if (!ta_text_argument(state, call->receiver)) return false;
     double text = ta_pop(state), number;
     uint32_t count = UINT32_MAX;
@@ -648,7 +654,7 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     if (!ta_pattern_protocol(state, &method)) return false;
     /* RegExp's @@replace pushes a packed string; this function's callers pack a reference. */
     if (method.found)
-        return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, call->second}) &&
+        return ta_regexp_method(state, &(ta_method_call){method.builtin, call->first, call->receiver, call->second}) &&
                ta_push(state, ta_unpack_scalar(ta_pop_slot(state)));
     if (!ta_text_argument(state, call->receiver) || !ta_text_argument(state, call->first)) return false;
     if (ta_callable(call->second)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -685,7 +691,7 @@ static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_argumen
                                 all ? TA_NATIVE_PROTO_REGEXP_MATCHALL : TA_NATIVE_PROTO_REGEXP_MATCH, false};
     if (!ta_pattern_protocol(state, &method)) return false;
     if (method.found)
-        return ta_regexp_method(state, &(ta_regexp_call){method.builtin, call->first, call->receiver, ta_pack_value(TA_VOID, 0)});
+        return ta_regexp_method(state, &(ta_method_call){method.builtin, call->first, call->receiver, ta_pack_value(TA_VOID, 0)});
     if (!ta_text_argument(state, call->receiver)) return false;
     double global = (double)INT32_MIN + 1 + 'g';
     if (!ta_regexp_create(state, call->first, all ? ta_pack_value(TA_STRING, global) : ta_pack_value(TA_VOID, 0))) return false;
@@ -693,7 +699,7 @@ static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_argumen
     ta_binary64 text = ta_pack_value(TA_STRING, ta_pop(state));
     if (!ta_pattern_protocol(state, &method)) return false;
     if (!method.found) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    return ta_regexp_method(state, &(ta_regexp_call){method.builtin, method.pattern, text, ta_pack_value(TA_VOID, 0)});
+    return ta_regexp_method(state, &(ta_method_call){method.builtin, method.pattern, text, ta_pack_value(TA_VOID, 0)});
 }
 
 static const uint8_t ta_raw_name[] = {'r', 0, 'a', 0, 'w', 0};
@@ -722,7 +728,7 @@ bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args)
         ta_key key;
         if (!ta_compute_property_key(state, ta_pack_value(TA_STRING, ta_pop(state)), &key)) return false;
         uint64_t found;
-        if (ta_chain_lookup(state, template, &key, &found, NULL) && !ta_data_value(state, found, &raw)) return false;
+        if (ta_chain_lookup(state, (ta_key_query){template, &key}, &found) && !ta_data_value(state, found, &raw)) return false;
     }
     kind = ta_tag_kind(raw.bits);
     if (kind == TA_VOID || kind == TA_NULL)
@@ -733,7 +739,7 @@ bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args)
     for (uint64_t i = 0; i < count; ++i) {
         uint64_t element;
         ta_binary64 segment;
-        if (!ta_array_like_index(state, raw, i, &element) || !ta_data_value(state, element, &segment) ||
+        if (!ta_array_like_index(state, (ta_index_read){.receiver = raw, .index = i}, &element) || !ta_data_value(state, element, &segment) ||
             !ta_text_argument(state, segment)) return false;
         if (i + 1 == count) break;
         if (i + 1 < args.count && !ta_text_argument(state, args.values[i + 1])) return false;
@@ -1051,8 +1057,12 @@ static void ta_compose_points(ta_point_list *list)
 typedef enum { TA_FORM_NFC, TA_FORM_NFD, TA_FORM_NFKC, TA_FORM_NFKD } ta_normal_form;
 
 /* Pushes nothing: fills list with text's code points in form, from scratch at the heap's end. */
-static bool ta_normal_points(ta_tinyscript_executor *state, ta_bytes text, ta_normal_form form, ta_point_list *list)
+typedef struct { ta_bytes text; ta_normal_form form; } ta_normalization;
+
+static bool ta_normal_points(ta_tinyscript_executor *state, ta_normalization normalization, ta_point_list *list)
 {
+    ta_bytes text = normalization.text;
+    ta_normal_form form = normalization.form;
     *list = (ta_point_list){NULL, 0, form == TA_FORM_NFKC || form == TA_FORM_NFKD};
     size_t width;
     for (int pass = 0; pass < 2; ++pass) {
@@ -1094,7 +1104,7 @@ static bool ta_string_normalize(ta_tinyscript_executor *state, const ta_text_arg
     while (index < view.units.length / 2 && ta_text_unit(view.units, index) < 0xA0) ++index;
     if (index == view.units.length / 2) return ta_push_slot(state, ta_pack_value(TA_STRING, text));
     ta_point_list list;
-    if (!ta_normal_points(state, view.units, form, &list)) return false;
+    if (!ta_normal_points(state, (ta_normalization){view.units, form}, &list)) return false;
     ta_text_builder builder;
     if (!ta_begin_text(state, &builder)) return false;
     do
@@ -1110,8 +1120,8 @@ static bool ta_string_locale_compare(ta_tinyscript_executor *state, const ta_tex
     ta_string_view views[2];
     ta_point_list lists[2];
     if (!ta_text_view(state, text, &views[0]) || !ta_text_view(state, that, &views[1])) return false;
-    if (!ta_normal_points(state, views[0].units, TA_FORM_NFD, &lists[0]) ||
-        !ta_normal_points(state, views[1].units, TA_FORM_NFD, &lists[1])) return false;
+    if (!ta_normal_points(state, (ta_normalization){views[0].units, TA_FORM_NFD}, &lists[0]) ||
+        !ta_normal_points(state, (ta_normalization){views[1].units, TA_FORM_NFD}, &lists[1])) return false;
     double order = 0;
     for (size_t index = 0; order == 0; ++index) {
         bool ended = index == lists[0].count, other = index == lists[1].count;

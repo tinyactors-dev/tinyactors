@@ -332,7 +332,7 @@ static bool ta_read_flag(ta_tinyscript_executor *state, const ta_dictionary_flag
     ta_key key;
     if (!ta_ascii_value(state, ta_text(member->name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, member->dictionary, &key, &raw, NULL);
+    ta_chain_lookup(state, (ta_key_query){member->dictionary, &key}, &raw);
     if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "a TextDecoder option that is an accessor (a native calls no guest code)");
     if (!ta_push_slot(state, (ta_binary64){.bits = raw}) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
     *member->flag = ta_pop(state) != 0;
@@ -522,11 +522,11 @@ bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native)
     bool encoder = native == TA_NATIVE_GLOBAL_TEXTENCODER;
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
-    if (!ta_hidden_field(state, ta_new_record_at(state, handle), ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, native)))
+    if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)}))
         return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
         if (ta_native_methods[id].owner == (encoder ? TA_TEXTENCODER : TA_TEXTDECODER) &&
-            !ta_hidden_field(state, ta_new_record_at(state, handle), ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+            !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {
         {"encoding", TA_NATIVE_GET_TEXTENCODER_ENCODING}, {"encoding", TA_NATIVE_GET_TEXTDECODER_ENCODING},
         {"fatal", TA_NATIVE_GET_TEXTDECODER_FATAL}, {"ignoreBOM", TA_NATIVE_GET_TEXTDECODER_IGNOREBOM},
@@ -542,6 +542,6 @@ bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native)
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_ascii_value(state, ta_text(encoder ? "TextEncoder" : "TextDecoder")) ||
-        !ta_hidden_field(state, ta_new_record_at(state, handle), tag, ta_pop_slot(state))) return false;
+        !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     return ta_push(state, handle);
 }

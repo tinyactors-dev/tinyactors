@@ -50,7 +50,7 @@ bool ta_exception_prototype(ta_tinyscript_executor *state)
     if (!ta_new_record(state, error, NULL)) return false;
     double handle = ta_pop(state);
     ta_record *prototype = ta_new_record_at(state, handle);
-    if (!ta_hidden_field(state, prototype, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION)))
+    if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION)}))
         return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {
         {"name", TA_NATIVE_GET_DOMEXCEPTION_NAME}, {"message", TA_NATIVE_GET_DOMEXCEPTION_MESSAGE},
@@ -67,7 +67,7 @@ bool ta_exception_prototype(ta_tinyscript_executor *state)
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_ascii_value(state, ta_text("DOMException")) ||
-        !ta_hidden_field(state, ta_new_record_at(state, handle), tag, ta_pop_slot(state)) ||
+        !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)}) ||
         !ta_exception_constants_on(state, ta_new_record_at(state, handle))) return false;
     return ta_push(state, handle);
 }

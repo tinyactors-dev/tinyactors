@@ -222,28 +222,37 @@ static bool ta_plan_moves(const ta_move_plan *plan, uintptr_t at)
     return false;
 }
 
-static bool ta_span(ta_move_plan *plan, const void *ptr, size_t bytes, unsigned align, bool buffer)
+/* An allocation the collection may move: where it is, its size and alignment, and whether it is a
+ * string's buffer. */
+typedef struct {
+    const void *data;
+    size_t bytes;
+    unsigned align;
+    bool buffer;
+} ta_heap_span;
+
+static bool ta_span(ta_move_plan *plan, ta_heap_span span)
 {
-    if (!bytes || !ptr) return true;
-    uintptr_t at = (uintptr_t)ptr;
-    if (!ta_plan_holds(plan, at, bytes) || plan->count == plan->capacity) return false;
-    plan->ranges[plan->count++] = (ta_heap_range){at, 0, bytes, align, buffer};
+    if (!span.bytes || !span.data) return true;
+    uintptr_t at = (uintptr_t)span.data;
+    if (!ta_plan_holds(plan, at, span.bytes) || plan->count == plan->capacity) return false;
+    plan->ranges[plan->count++] = (ta_heap_range){at, 0, span.bytes, span.align, span.buffer};
     return true;
 }
 
 static bool ta_table_spans(ta_move_plan *p, const ta_ordered_table *t)
 {
     size_t n = t->capacity;
-    return ta_span(p, t->values, n * sizeof *t->values, _Alignof(uint64_t), false) &&
-        ta_span(p, t->entries, n * sizeof *t->entries, _Alignof(ta_key_entry), false) &&
-        ta_span(p, t->buckets, n * sizeof *t->buckets, _Alignof(uint32_t), false) &&
-        ta_span(p, t->ordinals, n * sizeof *t->ordinals, _Alignof(uint64_t), false);
+    return ta_span(p, (ta_heap_span){.data = t->values, .bytes = n * sizeof *t->values, .align = _Alignof(uint64_t)}) &&
+        ta_span(p, (ta_heap_span){.data = t->entries, .bytes = n * sizeof *t->entries, .align = _Alignof(ta_key_entry)}) &&
+        ta_span(p, (ta_heap_span){.data = t->buckets, .bytes = n * sizeof *t->buckets, .align = _Alignof(uint32_t)}) &&
+        ta_span(p, (ta_heap_span){.data = t->ordinals, .bytes = n * sizeof *t->ordinals, .align = _Alignof(uint64_t)});
 }
 
 static bool ta_generator_spans(ta_move_plan *p, const ta_generator_record *generator)
 {
     const ta_generator_frame *frame = generator->frame;
-    return !frame || ta_span(p, frame, sizeof *frame + frame->capacity * sizeof *frame->slots, _Alignof(ta_generator_frame), false);
+    return !frame || ta_span(p, (ta_heap_span){.data = frame, .bytes = sizeof *frame + frame->capacity * sizeof *frame->slots, .align = _Alignof(ta_generator_frame)});
 }
 
 static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
@@ -251,40 +260,38 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
     switch (obj->kind) {
         case TA_OBJECT_BIGINT: {
             const ta_bigint *b = obj->value.bigint;
-            return ta_span(p, b, sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint), false);
+            return ta_span(p, (ta_heap_span){.data = b, .bytes = sizeof *b + b->count * sizeof *b->limbs, .align = _Alignof(ta_bigint)});
         }
         case TA_OBJECT_STRING: {
             /* Only the bytes written move: the room past them was for appending, and the collection
              * gives it back (ta_heap_apply leaves the buffer's capacity at its length). */
             const ta_buffer *b = obj->value.string.storage;
-            return ta_span(p, b, sizeof *b, _Alignof(ta_buffer), true) && ta_span(p, b->data, b->length, 1, false);
+            return ta_span(p, (ta_heap_span){.data = b, .bytes = sizeof *b, .align = _Alignof(ta_buffer), .buffer = true}) && ta_span(p, (ta_heap_span){.data = b->data, .bytes = b->length, .align = 1});
         }
         case TA_OBJECT_LAYOUT: {
             const ta_record_shape *shape = obj->value.shape;
-            return ta_span(p, shape, sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape), false);
+            return ta_span(p, (ta_heap_span){.data = shape, .bytes = sizeof *shape + shape->count * sizeof *shape->keys, .align = _Alignof(ta_record_shape)});
         }
-        case TA_OBJECT_RECORD: return ta_span(p, obj->value.ordinary.record, ta_record_size(obj),
-                obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
-                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record), false) &&
+        case TA_OBJECT_RECORD: return ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record, .bytes = ta_record_size(obj), .align = obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
+                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record)}) &&
             (obj->value.ordinary.brand != TA_BRAND_GENERATOR || ta_generator_spans(p, (const ta_generator_record *)obj->value.ordinary.record)) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties)) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_SHAPED ||
              obj->value.ordinary.record->compact.shape->count <= TA_SHAPE_INLINE ||
-             ta_span(p, obj->value.ordinary.record->compact.overflow,
-                ta_overflow_capacity(obj->value.ordinary.record->compact.shape->count) * sizeof(uint64_t), _Alignof(uint64_t), false));
-        case TA_OBJECT_ARRAY: return ta_span(p, obj->value.array, sizeof(ta_array), _Alignof(ta_array), false) &&
+             ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record->compact.overflow, .bytes = ta_overflow_capacity(obj->value.ordinary.record->compact.shape->count) * sizeof(uint64_t), .align = _Alignof(uint64_t)}));
+        case TA_OBJECT_ARRAY: return ta_span(p, (ta_heap_span){.data = obj->value.array, .bytes = sizeof(ta_array), .align = _Alignof(ta_array)}) &&
             ta_table_spans(p, &obj->value.array->elements);
-        case TA_OBJECT_TABLE: return ta_span(p, obj->value.table, sizeof(ta_ordered_table), _Alignof(ta_ordered_table), false) &&
+        case TA_OBJECT_TABLE: return ta_span(p, (ta_heap_span){.data = obj->value.table, .bytes = sizeof(ta_ordered_table), .align = _Alignof(ta_ordered_table)}) &&
             ta_table_spans(p, obj->value.table);
         case TA_OBJECT_BOUND_FUNCTION: {
             const ta_bound_function *f = obj->value.bound;
-            return ta_span(p, f, sizeof *f + f->count * sizeof *f->arguments, _Alignof(ta_bound_function), false);
+            return ta_span(p, (ta_heap_span){.data = f, .bytes = sizeof *f + f->count * sizeof *f->arguments, .align = _Alignof(ta_bound_function)});
         }
         case TA_OBJECT_CLOSURE: {
             const ta_closure *c = obj->value.closure;
-            return ta_span(p, c, sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure), false);
+            return ta_span(p, (ta_heap_span){.data = c, .bytes = sizeof *c + c->capacity * sizeof *c->cells, .align = _Alignof(ta_closure)});
         }
-        case TA_OBJECT_ITERATOR: return ta_span(p, obj->value.iterator, sizeof(ta_iterator), _Alignof(ta_iterator), false);
+        case TA_OBJECT_ITERATOR: return ta_span(p, (ta_heap_span){.data = obj->value.iterator, .bytes = sizeof(ta_iterator), .align = _Alignof(ta_iterator)});
         case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
         case TA_OBJECT_NAMESPACE: return true;
     }
@@ -474,7 +481,7 @@ bool ta_heap_plan(ta_heap_trace *trace)
     p.ranges = ta_allocate(&trace->scratch, 0, _Alignof(ta_heap_range));
     if (!p.ranges) return false;
     p.capacity = (trace->scratch.capacity - trace->scratch.used) / sizeof *p.ranges;
-    if (heap->symbols && (!ta_span(&p, heap->symbols, sizeof *heap->symbols, _Alignof(ta_ordered_table), false) ||
+    if (heap->symbols && (!ta_span(&p, (ta_heap_span){.data = heap->symbols, .bytes = sizeof *heap->symbols, .align = _Alignof(ta_ordered_table)}) ||
         !ta_table_spans(&p, heap->symbols))) return false;
     for (uint32_t i = 0; i < trace->count; ++i)
         if (!ta_object_spans(&p, &heap->end[-(ptrdiff_t)trace->live[i]])) return false;

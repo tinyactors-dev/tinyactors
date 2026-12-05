@@ -23,9 +23,17 @@ static uint32_t ta_vm_input_unit(const ta_machine *machine, uint32_t index)
 
 typedef struct { uint32_t point, width; } ta_character;
 
+/* A position in the input and the direction a read from it goes. */
+typedef struct {
+    uint32_t position;
+    bool backward;
+} ta_vm_cursor;
+
 /* The character after (forward) or before (backward) position; false at the input's edge. */
-static bool ta_vm_read(const ta_machine *machine, uint32_t position, bool backward, ta_character *character)
+static bool ta_vm_read(const ta_machine *machine, ta_vm_cursor cursor, ta_character *character)
 {
+    uint32_t position = cursor.position;
+    bool backward = cursor.backward;
     if (!backward) {
         if (position >= machine->length) return false;
         uint32_t unit = ta_vm_input_unit(machine, position);
@@ -76,7 +84,7 @@ static uint32_t ta_vm_atom(const ta_machine *machine, const uint8_t *instruction
 {
     bool backward = (instruction[0] & TA_REGEXP_BACKWARD) != 0;
     ta_character character;
-    if (!ta_vm_read(machine, position, backward, &character)) return UINT32_MAX;
+    if (!ta_vm_read(machine, (ta_vm_cursor){.position = position, .backward = backward}, &character)) return UINT32_MAX;
     bool good;
     switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
         case TA_REGEXP_OP_CHAR: good = character.point == ta_regexp_u32(instruction + 1); break;
@@ -147,8 +155,8 @@ static uint32_t ta_vm_backreference(const ta_machine *machine, const uint8_t *in
     uint32_t captured = backward ? end : start;
     while (backward ? captured > start : captured < end) {
         ta_character expected, actual;
-        (void)ta_vm_read(machine, captured, backward, &expected);
-        if (!ta_vm_read(machine, position, backward, &actual)) return UINT32_MAX;
+        (void)ta_vm_read(machine, (ta_vm_cursor){.position = captured, .backward = backward}, &expected);
+        if (!ta_vm_read(machine, (ta_vm_cursor){.position = position, .backward = backward}, &actual)) return UINT32_MAX;
         if (ta_regexp_canonicalize(expected.point, machine->unicode) != ta_regexp_canonicalize(actual.point, machine->unicode))
             return UINT32_MAX;
         captured = backward ? captured - expected.width : captured + expected.width;
@@ -173,7 +181,7 @@ static bool ta_vm_next_start(ta_machine *machine, bool sticky)
     ta_regexp_state *state = machine->state;
     if (sticky || state->start >= machine->length) return false;
     ta_character character;
-    (void)ta_vm_read(machine, state->start, false, &character);
+    (void)ta_vm_read(machine, (ta_vm_cursor){.position = state->start, .backward = false}, &character);
     state->start += character.width;
     ta_vm_begin_attempt(machine);
     return true;
@@ -207,7 +215,7 @@ static bool ta_vm_backtrack(ta_machine *machine, uint64_t *fuel)
                     /* Greedy: give one character back. */
                     bool backward = (atom[0] & TA_REGEXP_BACKWARD) != 0;
                     ta_character character;
-                    (void)ta_vm_read(machine, position, !backward, &character);
+                    (void)ta_vm_read(machine, (ta_vm_cursor){.position = position, .backward = !backward}, &character);
                     position = backward ? position + character.width : position - character.width;
                     --count;
                 } else {

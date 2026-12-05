@@ -211,8 +211,10 @@ bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value)
     return false;
 }
 
-bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_arena *arena, bool define)
+bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage)
 {
+    ta_arena *arena = storage.arena;
+    bool define = storage.define;
     if (r->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = r->compact.shape;
         uint32_t i = ta_shape_find(shape, &pair->key);
@@ -364,9 +366,15 @@ bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value)
     return false;
 }
 
-bool ta_chain_lookup(const ta_tinyscript_executor *state, ta_binary64 object,
-                            const ta_key *key, uint64_t *value, ta_binary64 *holder)
+/* Where a lookup writes the value it finds, and the object on the chain that holds it (or NULL). */
+typedef struct { uint64_t *value; ta_binary64 *holder; } ta_chain_found;
+
+static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query query, ta_chain_found into)
 {
+    ta_binary64 object = query.receiver;
+    const ta_key *key = query.key;
+    uint64_t *value = into.value;
+    ta_binary64 *holder = into.holder;
     for (; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object)) {
         bool found = false;
         uint32_t id = (uint32_t)object.bits;
@@ -398,11 +406,24 @@ bool ta_chain_lookup(const ta_tinyscript_executor *state, ta_binary64 object,
     return false;
 }
 
-bool ta_array_lookup(const ta_tinyscript_executor *state, const ta_array *array, const ta_key *key, uint64_t *value)
+bool ta_chain_lookup(const ta_tinyscript_executor *state, ta_key_query query, uint64_t *value)
 {
+    return ta_chain_find(state, query, (ta_chain_found){value, NULL});
+}
+
+bool ta_chain_holder(const ta_tinyscript_executor *state, ta_key_query query, ta_binary64 *holder)
+{
+    uint64_t value;
+    return ta_chain_find(state, query, (ta_chain_found){&value, holder});
+}
+
+bool ta_array_lookup(const ta_tinyscript_executor *state, ta_array_key query, uint64_t *value)
+{
+    const ta_array *array = query.array;
+    const ta_key *key = query.key;
     if (ta_array_own(array, key, value)) return true;
     ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
-    return ta_chain_lookup(state, parent, key, value, NULL);
+    return ta_chain_lookup(state, (ta_key_query){parent, key}, value);
 }
 
 uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *array, double index)
@@ -413,7 +434,7 @@ uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *a
         (uint32_t)index == index) return array->elements.values[(uint32_t)index];
     uint64_t word = ta_tag_prefix(TA_VOID);
     ta_key key = ta_index_key(index);
-    ta_array_lookup(state, array, &key, &word);
+    ta_array_lookup(state, (ta_array_key){array, &key}, &word);
     return word;
 }
 
@@ -711,7 +732,7 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (!ta_change_parent(state, ta_record_ref(literal), value)) return false;
         } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     } else {
-        if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, name, 0)) return false;
+        if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, (ta_function_naming){.key = name})) return false;
         ta_map_pair pair = {.value = value.bits};
         if (!ta_property_key(state, name, &pair.key)) return false;
         /* A later data definition replaces a getter-only descriptor with a
@@ -720,7 +741,7 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         uint64_t prior;
         if (state->hot.has_guest_accessors && ta_record_own(record, &pair.key, &prior) && ta_tag_kind(prior) == TA_ACCESSOR) {
-            if (!ta_record_store(record, &pair, &state->hot.managed, true)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_record_define(record, &pair, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else if (!ta_put_data_field(state, record, &pair)) return false;
         if (!ta_install_home(state, value, ta_record_ref(record))) return false;
     }

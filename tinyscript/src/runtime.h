@@ -493,8 +493,9 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
 
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
-ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 value,
-                                           ta_buffer *output, ta_buffer scratch);
+/* A value to write as CBOR, and the scratch its frames take. */
+typedef struct { ta_binary64 value; ta_buffer scratch; } ta_cbor_export;
+ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_export source, ta_buffer *output);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
 
 /* object.c */
@@ -523,19 +524,26 @@ bool ta_module_namespace_initialized(ta_tinyscript_executor *state, ta_binary64 
 bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source);
 bool ta_object_spread(ta_tinyscript_executor *state);
 bool ta_concat_item(ta_tinyscript_executor *state);
-bool ta_start_own_driver(ta_tinyscript_executor *state, ta_binary64 source, uint32_t destination, uint32_t keys, uint32_t op);
-bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, uint32_t destination);
-bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, uint32_t op, bool tagged, bool truth);
+/* A visit of source's own properties for op (an intrinsic or TA_VISIT_*), into the array destination. */
+typedef struct { ta_binary64 source; uint32_t op, destination; } ta_own_visit;
+bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint32_t keys);
+bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_own_visit visit);
+/* Object.values and Object.entries by visits (op), and what the call answers: the array's handle,
+ * the array, or true (a call whose result is only tested). */
+typedef enum { TA_VALUES_HANDLE, TA_VALUES_ARRAY, TA_VALUES_TRUE } ta_values_result;
+typedef struct { uint32_t op; ta_values_result result; } ta_values_request;
+bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, ta_values_request request);
 bool ta_collect_own_value(ta_tinyscript_executor *state);
 bool ta_own_test(ta_tinyscript_executor *state, unsigned method, ta_property_query query);
 
 /* value.c */
 bool ta_boolean_result(ta_tinyscript_executor *state);
 bool ta_tagged_yield(const ta_tinyscript_executor *state);
-bool ta_record_primitive(ta_tinyscript_executor *state, const ta_record *record, ta_primitive_hint hint, ta_binary64 *result);
+/* ToPrimitive of a record value, in place. */
+bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
 bool ta_loose_equal(ta_tinyscript_executor *state);
 bool ta_value_relational(ta_tinyscript_executor *state);
-bool ta_value_bits(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right, uint8_t opcode);
+bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t opcode);
 bool ta_value_arithmetic(ta_tinyscript_executor *state);
 bool ta_value_add(ta_tinyscript_executor *state);
 bool ta_value_negate(ta_tinyscript_executor *state);
@@ -543,7 +551,10 @@ bool ta_value_update(ta_tinyscript_executor *state);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
-bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted, bool construct, bool has_receiver);
+/* A native call's frame: the arguments it holds (width), whether a count follows them, whether it
+ * constructs, and whether a bound receiver lies below it. */
+typedef struct { uint32_t width; bool counted, construct, has_receiver; } ta_native_frame;
+bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape);
 /* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the
  * compile that paused without a resume object (ta_linked_resume). */
 bool ta_native_resume(ta_tinyscript_executor *state);

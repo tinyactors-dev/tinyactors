@@ -161,7 +161,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
     for (uint64_t index = 0; index < length; ++index) {
         ta_binary64 element;
         uint8_t byte;
-        if (!ta_array_like_index(state, fill->source, index, &element.bits)) return false;
+        if (!ta_array_like_index(state, (ta_index_read){.receiver = fill->source, .index = index}, &element.bits)) return false;
         if (ta_tag_kind(element.bits) == TA_ACCESSOR) return ta_unsupported(state, "a typed array made from an object whose element is an accessor");
         if (!ta_byte_of(state, element, &byte)) return false;
         /* A conversion runs no guest code, so the target keeps its bytes and its length. */
@@ -179,7 +179,7 @@ static bool ta_other_iterable(ta_tinyscript_executor *state, ta_binary64 object)
     if (kind != TA_RECORD) return kind == TA_MAP || kind == TA_SET || kind == TA_ITERATOR;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
     uint64_t method = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, object, &key, &method, NULL);
+    ta_chain_lookup(state, (ta_key_query){object, &key}, &method);
     uint8_t method_kind = ta_tag_kind(method);
     return method_kind != TA_VOID && method_kind != TA_NULL;
 }
@@ -479,7 +479,7 @@ bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record)
     ta_key key;
     if (!ta_ascii_value(state, ta_text("BYTES_PER_ELEMENT")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     key.read_only = key.permanent = true;
-    return ta_hidden_field(state, record, key, ta_pack_value(TA_NUMBER, 1));
+    return ta_hidden_field(state, record, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NUMBER, 1)});
 }
 
 bool ta_typedarray_prototype(ta_tinyscript_executor *state)
@@ -488,12 +488,12 @@ bool ta_typedarray_prototype(ta_tinyscript_executor *state)
     double base = ta_pop(state);
     ta_record *typed = ta_new_record_at(state, base);
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_methods[id].owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, ta_native_key(id), ta_pack_value(TA_NATIVE, id)))
+        if (ta_native_methods[id].owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     /* @@iterator is values, and toString is Array.prototype.toString, the same function objects
      * (23.2.3.37, 23.2.3.35). */
-    if (!ta_hidden_field(state, typed, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_VALUES)) ||
-        !ta_hidden_field(state, typed, ta_native_key(TA_NATIVE_PROTO_ARRAY_TOSTRING), ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_TOSTRING)))
+    if (!ta_hidden_field(state, typed, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_VALUES)}) ||
+        !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(TA_NATIVE_PROTO_ARRAY_TOSTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_TOSTRING)}))
         return false;
     static const struct { const char *name; uint32_t getter; } getters[] = {
         {"buffer", TA_NATIVE_GET_TYPEDARRAY_BUFFER}, {"byteLength", TA_NATIVE_GET_TYPEDARRAY_BYTELENGTH},
@@ -505,18 +505,18 @@ bool ta_typedarray_prototype(ta_tinyscript_executor *state)
         if (!ta_ascii_value(state, ta_text(getters[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
         key.read_only = true;
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = accessor}) ||
-            !ta_hidden_field(state, typed, key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
+            !ta_hidden_field(state, typed, (ta_property_entry){.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))})) return false;
     }
     /* get [Symbol.toStringTag] (23.2.3.38): an accessor with no setter, keyed by the well-known symbol. */
     ta_accessor_descriptor tag = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG), ta_pack_value(TA_VOID, 0)};
     ta_key tag_key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag_key.read_only = true;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = tag}) ||
-        !ta_hidden_field(state, typed, tag_key, ta_pack_value(TA_ACCESSOR, ta_pop(state)))) return false;
+        !ta_hidden_field(state, typed, (ta_property_entry){.key = tag_key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))})) return false;
     if (!ta_new_record(state, typed, NULL)) return false;
     double handle = ta_pop(state);
     ta_record *prototype = ta_new_record_at(state, handle);
-    if (!ta_hidden_field(state, prototype, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY)) ||
+    if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY)}) ||
         !ta_bytes_per_element(state, prototype)) return false;
     return ta_push(state, handle);
 }

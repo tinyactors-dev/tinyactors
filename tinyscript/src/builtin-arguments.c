@@ -20,14 +20,14 @@ bool ta_arguments_from_array(ta_tinyscript_executor *state)
         ta_map_pair item = {.key = ta_index_key(index), .value = ta_array_element(state, list, index)};
         if (!ta_put_data_field(state, record, &item)) return false;
     }
-    if (!ta_hidden_field(state, record, ta_fixed_key(TA_FIELD_LENGTH), ta_pack_value(TA_NUMBER, count)) ||
-        !ta_hidden_field(state, record, ta_protocol_key(TA_WELL_KNOWN_ITERATOR), ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES)))
+    if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, count)}) ||
+        !ta_hidden_field(state, record, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES)}))
         return false;
     ta_binary64 thrower = ta_pack_value(TA_NATIVE, TA_NATIVE_THROW_TYPE_ERROR);
     ta_key callee = ta_fixed_key(TA_FIELD_CALLEE);
     callee.permanent = true;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}}) ||
-        !ta_hidden_field(state, record, callee, ta_pack_value(TA_ACCESSOR, ta_pop(state))))
+        !ta_hidden_field(state, record, (ta_property_entry){.key = callee, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
         return false;
     uint32_t handle = (uint32_t)ta_pop(state);
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));

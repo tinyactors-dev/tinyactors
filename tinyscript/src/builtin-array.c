@@ -53,7 +53,7 @@ bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         return ta_push_slot(state, (ta_binary64){.bits = ta_array_element(state, array, index)});
     if (intrinsic == TA_INTRINSIC_ARRAY_HAS) {
         ta_key key = ta_index_key(ta_pop(state));
-        return ta_push(state, ta_array_lookup(state, array, &key, &(uint64_t){0}));
+        return ta_push(state, ta_array_lookup(state, (ta_array_key){array, &key}, &(uint64_t){0}));
     }
     ta_array *writable = ta_writable_array(state, array, ref);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -61,7 +61,7 @@ bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         uint64_t value = ta_tag_prefix(TA_VOID);
         if (writable->length) {
             ta_key key = ta_index_key(writable->length - 1);
-            ta_array_lookup(state, writable, &key, &value);
+            ta_array_lookup(state, (ta_array_key){writable, &key}, &value);
             const ta_key *attributes = ta_stored_key(&writable->elements, &key);
             if (attributes && attributes->permanent)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent array element");
@@ -168,7 +168,7 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         }
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
-        ta_record_lookup(state, record, &key, &field.bits);
+        ta_record_lookup(state, (ta_record_key){record, &key}, &field.bits);
         double n;
         if (!ta_require_number(state, field, &n)) return false;
         *length = !(n > 0) ? 0 : n >= 9007199254740991.0 ? UINT64_C(9007199254740991) : (uint64_t)n;
@@ -178,8 +178,10 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
 
 /* Read a canonical integer index, including inherited data and UTF-16 code
  * units. The caller has already checked the bounds against ToLength. */
-bool ta_array_like_index(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t index, uint64_t *out)
+bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint64_t *out)
 {
+    ta_binary64 receiver = read.receiver;
+    uint64_t index = read.index;
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t kind = ta_tag_kind(receiver.bits);
     double ref = ta_unpack_scalar(receiver);
@@ -194,16 +196,18 @@ bool ta_array_like_index(ta_tinyscript_executor *state, ta_binary64 receiver, ui
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ref) : ta_object_prototype(state);
         ta_key key = ta_index_key((double)index);
         *out = ta_tag_prefix(TA_VOID);
-        ta_record_lookup(state, record, &key, out);
+        ta_record_lookup(state, (ta_record_key){record, &key}, out);
     }
     return true;
 }
 
 /* These methods use Get semantics, including for holes. The replacement
  * supplied to with() completely bypasses the read at that index. */
-bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
-                                ta_binary64 receiver, ta_native_arguments args)
+bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_array_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver;
+    ta_native_arguments args = call->args;
     uint64_t length;
     if (!ta_array_like_length(state, receiver, &length)) return false;
     uint64_t index = 0;
@@ -219,7 +223,7 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
         index = n <= -1 ? length - (uint64_t)(-n) : n >= 1 ? (uint64_t)n : 0;
         if (id == TA_NATIVE_ARRAY_AT) {
             ta_binary64 item;
-            return ta_array_like_index(state, receiver, index, &item.bits) && ta_push_slot(state, item);
+            return ta_array_like_index(state, (ta_index_read){.receiver = receiver, .index = index}, &item.bits) && ta_push_slot(state, item);
         }
     }
     if (length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
@@ -235,7 +239,7 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
         array->elements.values = items;
         for (uint32_t i = 0; i < count; ++i) {
             if (id == TA_NATIVE_ARRAY_WITH && i == index) items[i] = args.count > 1 ? args.values[1].bits : undef.bits;
-            else if (!ta_array_like_index(state, receiver, id == TA_NATIVE_ARRAY_WITH ? i : count - i - 1, items + i))
+            else if (!ta_array_like_index(state, (ta_index_read){.receiver = receiver, .index = id == TA_NATIVE_ARRAY_WITH ? i : count - i - 1}, items + i))
                 return false;
         }
     }
@@ -243,9 +247,13 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, unsigned id,
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-static bool ta_array_search_equal(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 right,
-                                  bool includes, bool *equal)
+/* A search's target and an element it meets; includes compares NaN equal to NaN. equal is the answer. */
+typedef struct { ta_binary64 target, element; bool includes, equal; } ta_search_match;
+
+static bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match)
 {
+    ta_binary64 left = match->target, right = match->element;
+    bool includes = match->includes, *equal = &match->equal;
     uint8_t kind = ta_tag_kind(left.bits);
     if (kind != ta_tag_kind(right.bits)) { *equal = false; return true; }
     if (kind == TA_NUMBER) {
@@ -269,8 +277,12 @@ static ta_binary64 ta_data_parent(ta_tinyscript_executor *state, ta_binary64 own
     return ta_tag_kind(parent.bits) == TA_NULL ? ta_pack_value(TA_VOID, 0) : parent;
 }
 
-static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 owner, const ta_key *key)
+/* A walk up a receiver's prototype chain, up to (not including) owner. */
+typedef struct { ta_binary64 receiver, owner; } ta_chain_walk;
+
+static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_chain_walk walk, const ta_key *key)
 {
+    ta_binary64 receiver = walk.receiver, owner = walk.owner;
     while (receiver.bits != owner.bits) {
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_ARRAY && ta_set_has(&ta_array_at(state, ta_unpack_scalar(receiver))->elements, key)) return true;
@@ -280,8 +292,11 @@ static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_binary64 receive
     return false;
 }
 
-static bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args)
+static bool ta_array_search(ta_tinyscript_executor *state, const ta_array_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver;
+    ta_native_arguments args = call->args;
     bool reverse = id == TA_NATIVE_ARRAY_LAST_INDEX_OF;
     bool includes = id == TA_NATIVE_ARRAY_INCLUDES;
     ta_binary64 miss = includes ? ta_pack_value(TA_BOOLEAN, 0) : ta_pack_value(TA_NUMBER, -1);
@@ -317,11 +332,11 @@ static bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binar
             ta_map_pair item = ta_own_slot(&data, (uint32_t)(ordered ? cursor + data.named : cursor));
             double key = item.key.value;
             if (item.key.type != TA_NUMBER || !(key >= (double)first && key < (double)end) || (double)(uint64_t)key != key) continue;
-            if (ta_shadowed_index(state, receiver, owner, &item.key)) continue;
+            if (ta_shadowed_index(state, (ta_chain_walk){.receiver = receiver, .owner = owner}, &item.key)) continue;
             ++present;
-            bool matched;
-            if (!ta_array_search_equal(state, target, (ta_binary64){.bits = item.value}, includes, &matched)) return false;
-            if (!matched) continue;
+            ta_search_match match = {.target = target, .element = {.bits = item.value}, .includes = includes};
+            if (!ta_array_search_equal(state, &match)) return false;
+            if (!match.equal) continue;
             if (includes) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 1));
             if (best == end || (reverse ? key > (double)best : key < (double)best)) best = (uint64_t)key;
             if (best == (reverse ? end - 1 : first) || (ordered && owner.bits == receiver.bits && high == end))
@@ -338,9 +353,11 @@ static bool ta_array_search(ta_tinyscript_executor *state, uint32_t id, ta_binar
 
 /* Array methods are generic. Borrowed calls on an ordinary object use its
  * ToLength and inherited data properties. Only arrays enforce uint32 length. */
-bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver,
-                            ta_native_arguments args)
+bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 receiver = call->receiver;
+    ta_native_arguments args = call->args;
     uint8_t kind = ta_tag_kind(receiver.bits);
     const ta_array *source_array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
     const ta_record *source_record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
@@ -386,9 +403,9 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
         return ta_push(state, ta_unpack_scalar(receiver)) && ta_array_instruction(state, TA_INTRINSIC_ARRAY_POP);
     } else if (record && length != 0) {
         ta_key key = ta_index_key(--length);
-        ta_record_lookup(state, record, &key, &result.bits);
+        ta_record_lookup(state, (ta_record_key){record, &key}, &result.bits);
         bool deleted;
-        if (!ta_delete_own(state, receiver, &key, &deleted)) return false;
+        if (!ta_delete_own(state, (ta_key_query){receiver, &key}, &deleted)) return false;
         if (!deleted) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a non-configurable property");
     }
     if (record) {
@@ -405,9 +422,8 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
  * receiver through HasProperty, Get, Set and DeletePropertyOrThrow on integer keys; a guest
  * accessor or a guest comparator would call guest code from C, which d-native-reentry rules
  * out, so either is UNSUPPORTED here. Indices and lengths are integral doubles up to 2^53-1. */
-typedef struct { ta_binary64 receiver; double index; ta_binary64 value; bool present; } ta_list_item;
 
-static bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
+bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
 {
     item->present = false;
     item->value = ta_pack_value(TA_VOID, 0);
@@ -419,7 +435,7 @@ static bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
         if (!ta_string_view_at(state, ta_unpack_scalar(receiver), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (item->index >= (double)(text.units.length / 2)) return true;
         item->present = true;
-        return ta_array_like_index(state, receiver, (uint64_t)item->index, &item->value.bits);
+        return ta_array_like_index(state, (ta_index_read){.receiver = receiver, .index = (uint64_t)item->index}, &item->value.bits);
     }
     if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
@@ -432,7 +448,7 @@ static bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
     } else if (kind != TA_RECORD) return true;
     ta_key key = ta_index_key(item->index);
     uint64_t raw;
-    if (!ta_chain_lookup(state, receiver, &key, &raw, NULL)) return true;
+    if (!ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw)) return true;
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     item->present = true;
     item->value.bits = raw;
@@ -445,7 +461,7 @@ static bool ta_list_put(ta_tinyscript_executor *state, ta_binary64 receiver, ta_
     ta_binary64 key = pair.key.type == TA_NUMBER ? (ta_binary64){.number = pair.key.value} :
         ta_pack_value(TA_STRING, pair.key.value);
     ta_binary64 values[3] = {receiver, key, {.bits = pair.value}};
-    if (!ta_reflect_property(state, TA_NATIVE_STATIC_REFLECT_SET, (ta_native_arguments){values, 3}, NULL)) return false;
+    if (!ta_reflect_property(state, (ta_reflect_call){TA_NATIVE_STATIC_REFLECT_SET, {values, 3}}, NULL)) return false;
     if (ta_unpack_scalar(ta_pop_slot(state)) == 0) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a read-only property");
     return true;
 }
@@ -467,13 +483,12 @@ static bool ta_list_set_length(ta_tinyscript_executor *state, ta_binary64 receiv
         .value = ta_pack_value(TA_NUMBER, length).bits});
 }
 
-/* Moves the element at `from` to `to`, or deletes `to` when `from` is a hole. */
-static bool ta_list_move(ta_tinyscript_executor *state, ta_binary64 receiver, double from, double to)
+/* Moves the element at item->index to `to`, or deletes `to` when item->index is a hole. */
+static bool ta_list_move(ta_tinyscript_executor *state, ta_list_item *item, double to)
 {
-    ta_list_item item = {.receiver = receiver, .index = from};
-    if (!ta_list_read(state, &item)) return false;
-    item.index = to;
-    return item.present ? ta_list_write(state, &item) : ta_list_remove(state, &item);
+    if (!ta_list_read(state, item)) return false;
+    item->index = to;
+    return item->present ? ta_list_write(state, item) : ta_list_remove(state, item);
 }
 
 /* ToIntegerOrInfinity of `value`, as a position in 0..length: a negative one counts from the
@@ -530,7 +545,7 @@ static bool ta_species_field(ta_tinyscript_executor *state, ta_binary64 *object,
     ta_binary64 holder = *object;
     if (!ta_function_properties(state, &holder)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, holder, key, &raw, NULL);
+    ta_chain_lookup(state, (ta_key_query){holder, key}, &raw);
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) {
         ta_accessor_descriptor accessor;
         if (!ta_accessor_pair(state, raw, &accessor) ||
@@ -543,9 +558,11 @@ static bool ta_species_field(ta_tinyscript_executor *state, ta_binary64 *object,
 }
 
 /* ArraySpeciesCreate (10.4.2.3): %Array% unless the receiver is an array whose constructor
- * names another species. Constructing that species would run guest code: UNSUPPORTED. */
-static bool ta_species_list(ta_tinyscript_executor *state, ta_binary64 receiver, double length, ta_binary64 *list)
+ * names another species. Constructing that species would run guest code: UNSUPPORTED. *list is
+ * the receiver on entry and the new list of `length` on success. */
+static bool ta_species_list(ta_tinyscript_executor *state, ta_binary64 *list, double length)
 {
+    ta_binary64 receiver = *list;
     ta_binary64 constructor = receiver;
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         ta_key name = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
@@ -618,7 +635,7 @@ static bool ta_list_to_string(ta_tinyscript_executor *state, ta_binary64 receive
     if (!ta_function_properties(state, &object)) return false;
     ta_key key = ta_native_key(TA_NATIVE_PROTO_ARRAY_JOIN);
     uint64_t raw = ta_tag_prefix(TA_VOID);
-    if (ta_object_type(ta_tag_kind(object.bits))) ta_chain_lookup(state, object, &key, &raw, NULL);
+    if (ta_object_type(ta_tag_kind(object.bits))) ta_chain_lookup(state, (ta_key_query){object, &key}, &raw);
     else if (kind == TA_STRING || kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_BIGINT || kind == TA_SYMBOL)
         raw = ta_pack_value(TA_VOID, 0).bits; /* Their prototypes have no join. */
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -666,16 +683,19 @@ static bool ta_list_shift_tail(ta_tinyscript_executor *state, const ta_list_shif
     double count = move->length - move->start;
     for (double n = 0; n < count; ++n) {
         double from = move->shift < 0 ? move->start + n : move->length - 1 - n;
-        if (!ta_list_move(state, move->receiver, from, from + move->shift)) return false;
+        if (!ta_list_move(state, &(ta_list_item){.receiver = move->receiver, .index = from}, from + move->shift)) return false;
     }
     return true;
 }
 
-/* Deletes the indices from `first` up to `last`, highest first. */
-static bool ta_list_truncate(ta_tinyscript_executor *state, ta_binary64 receiver, double first, double last)
+/* The indices of a list from `first` up to, not including, `last`. */
+typedef struct { ta_binary64 receiver; double first, last; } ta_list_range;
+
+/* Deletes the indices of the range, highest first. */
+static bool ta_list_truncate(ta_tinyscript_executor *state, ta_list_range range)
 {
-    for (double k = last; k > first; --k) {
-        ta_list_item item = {.receiver = receiver, .index = k - 1};
+    for (double k = range.last; k > range.first; --k) {
+        ta_list_item item = {.receiver = range.receiver, .index = k - 1};
         if (!ta_list_remove(state, &item)) return false;
     }
     return true;
@@ -734,7 +754,7 @@ static bool ta_list_shift_first(ta_tinyscript_executor *state, ta_binary64 recei
     if (length == 0) return ta_list_set_length(state, receiver, 0) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_list_item first = {.receiver = receiver, .index = 0};
     if (!ta_list_read(state, &first) || !ta_list_shift_tail(state, &(ta_list_shift){receiver, 1, length, -1}) ||
-        !ta_list_truncate(state, receiver, length - 1, length) || !ta_list_set_length(state, receiver, length - 1)) return false;
+        !ta_list_truncate(state, (ta_list_range){.receiver = receiver, .first = length - 1, .last = length}) || !ta_list_set_length(state, receiver, length - 1)) return false;
     return ta_push_slot(state, first.value);
 }
 
@@ -787,8 +807,8 @@ static bool ta_list_slice(ta_tinyscript_executor *state, ta_binary64 receiver, t
     ta_list_position start = {ta_argument(args, 0), length, 0, 0}, end = {ta_argument(args, 1), length, length, 0};
     if (!ta_relative_position(state, &start) || !ta_relative_position(state, &end)) return false;
     double count = end.result > start.result ? end.result - start.result : 0;
-    ta_binary64 list;
-    if (!ta_species_list(state, receiver, count, &list)) return false;
+    ta_binary64 list = receiver;
+    if (!ta_species_list(state, &list, count)) return false;
     return ta_list_copy_range(state, &(ta_list_copy){receiver, list, start.result, end.result, 0}) &&
         ta_list_finish(state, list, count);
 }
@@ -819,8 +839,8 @@ static bool ta_list_splice(ta_tinyscript_executor *state, ta_binary64 receiver, 
     ta_native_arguments items = {args.values + (args.count > 2 ? 2 : args.count), args.count > 2 ? args.count - 2 : 0};
     if (range.length + items.count - range.removed > 9007199254740991.0)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Array-like length exceeds safe integer");
-    ta_binary64 removed;
-    if (!ta_species_list(state, receiver, range.removed, &removed)) return false;
+    ta_binary64 removed = receiver;
+    if (!ta_species_list(state, &removed, range.removed)) return false;
     ta_array *packed = ta_packed_array(state, receiver);
     if (packed && ta_packed_splice_allowed(state, packed, items.count)) {
         ta_array *result = ta_new_array_at(state, ta_unpack_scalar(removed));
@@ -836,7 +856,7 @@ static bool ta_list_splice(ta_tinyscript_executor *state, ta_binary64 receiver, 
     double shift = (double)items.count - range.removed, tail = range.start + range.removed;
     if (shift < 0) {
         if (!ta_list_shift_tail(state, &(ta_list_shift){receiver, tail, range.length, shift}) ||
-            !ta_list_truncate(state, receiver, range.length + shift, range.length)) return false;
+            !ta_list_truncate(state, (ta_list_range){.receiver = receiver, .first = range.length + shift, .last = range.length})) return false;
     } else if (shift > 0 && !ta_list_shift_tail(state, &(ta_list_shift){receiver, tail, range.length, shift})) return false;
     for (uint32_t i = 0; i < items.count; ++i) {
         ta_list_item item = {.receiver = receiver, .index = range.start + i, .value = items.values[i]};
@@ -903,7 +923,7 @@ static bool ta_list_copy_within(ta_tinyscript_executor *state, ta_binary64 recei
     bool backward = start.result < target.result && target.result < start.result + count;
     for (double n = 0; n < count; ++n) {
         double offset = backward ? count - 1 - n : n;
-        if (!ta_list_move(state, receiver, start.result + offset, target.result + offset)) return false;
+        if (!ta_list_move(state, &(ta_list_item){.receiver = receiver, .index = start.result + offset}, target.result + offset)) return false;
     }
     return ta_push_slot(state, receiver);
 }
@@ -920,8 +940,8 @@ static bool ta_list_flat(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         if (!ta_require_number(state, args.values[0], &depth)) return false;
         depth = depth != depth || depth < 0 ? 0 : ta_round_integral(TA_OP_F64_TRUNC, depth);
     }
-    ta_binary64 list;
-    if (!ta_species_list(state, receiver, 0, &list)) return false;
+    ta_binary64 list = receiver;
+    if (!ta_species_list(state, &list, 0)) return false;
     ta_flat_level *levels = ta_allocate(ta_heap_arena(state), TA_FLAT_LEVELS * sizeof *levels, _Alignof(ta_flat_level));
     if (!levels) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     unsigned top = 0;
@@ -1038,7 +1058,7 @@ static bool ta_list_sort(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         ta_list_item item = {.receiver = receiver, .index = k, .value = ta_pack_value(TA_VOID, 0)};
         if (!ta_list_write(state, &item)) return false;
     }
-    return ta_list_truncate(state, receiver, k, sort.length) && ta_push_slot(state, receiver);
+    return ta_list_truncate(state, (ta_list_range){.receiver = receiver, .first = k, .last = sort.length}) && ta_push_slot(state, receiver);
 }
 
 static bool ta_list_to_sorted(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 comparator)
@@ -1072,7 +1092,7 @@ static bool ta_concat_spreadable(ta_tinyscript_executor *state, ta_binary64 item
     if (!ta_function_properties(state, &holder)) return false;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_ISCONCATSPREADABLE);
     uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, holder, &key, &raw, NULL);
+    ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw);
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (ta_tag_kind(raw) == TA_VOID) {
         *spread = kind == TA_ARRAY;
@@ -1093,8 +1113,8 @@ static bool ta_list_concat(ta_tinyscript_executor *state, ta_binary64 receiver, 
         if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
         receiver = ta_pop_slot(state);
     }
-    ta_binary64 list;
-    if (!ta_species_list(state, receiver, 0, &list)) return false;
+    ta_binary64 list = receiver;
+    if (!ta_species_list(state, &list, 0)) return false;
     double total = 0;
     for (uint32_t pass = 0; pass < 2; ++pass) {
         double n = 0;
@@ -1149,7 +1169,7 @@ bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
         /* Only the wider visitor runs these: a program that never names them links none. */
         case TA_NATIVE_PROTO_ARRAY_FLATMAP: case TA_NATIVE_PROTO_ARRAY_TOLOCALESTRING:
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        default: return ta_array_search(state, call->id, receiver, args);
+        default: return ta_array_search(state, call);
     }
 }
 
@@ -1268,7 +1288,9 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_PROTO_NUMBER_TOEXPONENTIAL:
             /* thisNumberValue comes first; then the guest body converts an object argument. */
             call->route = ta_object_type(ta_tag_kind(first.bits));
-            return !call->route || ta_primitive_receiver(state, receiver, TA_NUMBER, &call->list);
+            if (!call->route) return true;
+            call->list = receiver;
+            return ta_primitive_receiver(state, &call->list, TA_NUMBER);
         case TA_NATIVE_PROTO_STRING_CONCAT: case TA_NATIVE_STATIC_STRING_FROMCHARCODE:
         case TA_NATIVE_STATIC_STRING_FROMCODEPOINT: case TA_NATIVE_STATIC_STRING_RAW: {
             /* Each argument is converted in order (ToString, or ToNumber for the code points); the guest
@@ -1310,7 +1332,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
             uint64_t method;
             call->route = ta_object_type(ta_tag_kind(receiver.bits)) &&
-                ((ta_chain_lookup(state, receiver, &key, &method, NULL) &&
+                ((ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method) &&
                   method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
                   (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR)) ||
                  ta_tag_kind(first.bits) == TA_SYMBOL || ta_object_type(ta_tag_kind(first.bits)) ||
@@ -1403,11 +1425,3 @@ bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
     return ta_list_finish(state, list, length);
 }
 
-/* Get(O, index) for an element: undefined when absent; an accessor is unsupported. */
-bool ta_element_get(ta_tinyscript_executor *state, ta_binary64 receiver, double index, ta_binary64 *value)
-{
-    ta_list_item item = {.receiver = receiver, .index = index};
-    if (!ta_list_read(state, &item)) return false;
-    *value = item.value;
-    return true;
-}

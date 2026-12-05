@@ -46,17 +46,17 @@ static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global
     for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i) {
         if (!ta_equals_ascii(name.tail, ta_text(ta_static_functions[i].owner))) continue;
         uint32_t id = ta_static_functions[i].id;
-        if (!ta_hidden_field(state, space, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        if (!ta_hidden_field(state, space, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
     /* console's members have no catalog entry, so no static function stands for them. */
     static const uint32_t console_members[] = {TA_NATIVE_CONSOLE_LOG, TA_NATIVE_CONSOLE_WARN, TA_NATIVE_CONSOLE_ERROR};
     for (size_t i = 0; field == TA_FIELD_CONSOLE && i < sizeof console_members / sizeof console_members[0]; ++i)
-        if (!ta_hidden_field(state, space, ta_native_key(console_members[i]), ta_pack_value(TA_NATIVE, console_members[i])))
+        if (!ta_hidden_field(state, space, (ta_property_entry){.key = ta_native_key(console_members[i]), .value = ta_pack_value(TA_NATIVE, console_members[i])}))
             return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    return ta_hidden_field(state, space, tag, ta_pack_value(TA_STRING, field)) &&
-        ta_hidden_field(state, global, name, ta_pack_value(TA_RECORD, space->identity));
+    return ta_hidden_field(state, space, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, field)}) &&
+        ta_hidden_field(state, global, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, space->identity)});
 }
 
 /* The global object with the built-in bindings (undefined, NaN, Infinity, the constructors and
@@ -71,19 +71,19 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
         .tail = ta_type_name_units(TA_NAME_UNDEFINED)};
     ta_key nan = ta_index_key(ta_binary64_nan()), infinity = ta_index_key(ta_binary64_infinity());
     nan.permanent = nan.read_only = infinity.permanent = infinity.read_only = true;
-    if (!ta_hidden_field(state, global, undef, ta_pack_value(TA_VOID, 0)) ||
-        !ta_hidden_field(state, global, nan, ta_pack_value(TA_NUMBER, ta_binary64_nan())) ||
-        !ta_hidden_field(state, global, infinity, ta_pack_value(TA_NUMBER, ta_binary64_infinity())))
+    if (!ta_hidden_field(state, global, (ta_property_entry){.key = undef, .value = ta_pack_value(TA_VOID, 0)}) ||
+        !ta_hidden_field(state, global, (ta_property_entry){.key = nan, .value = ta_pack_value(TA_NUMBER, ta_binary64_nan())}) ||
+        !ta_hidden_field(state, global, (ta_property_entry){.key = infinity, .value = ta_pack_value(TA_NUMBER, ta_binary64_infinity())}))
         return false;
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i) {
         unsigned id = ta_initial_globals[i];
-        if (!ta_hidden_field(state, global, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
+        if (!ta_hidden_field(state, global, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
     if (!ta_get_math_object(state) ||
-        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_MATH), ta_pack_value(TA_RECORD, ta_pop(state))) ||
+        !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_MATH), .value = ta_pack_value(TA_RECORD, ta_pop(state))}) ||
         !ta_namespace_object(state, global, TA_FIELD_JSON) || !ta_namespace_object(state, global, TA_FIELD_REFLECT) ||
         !ta_namespace_object(state, global, TA_FIELD_CONSOLE) ||
-        !ta_hidden_field(state, global, ta_fixed_key(TA_FIELD_GLOBAL_THIS), ta_pack_value(TA_RECORD, global->identity)))
+        !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_GLOBAL_THIS), .value = ta_pack_value(TA_RECORD, global->identity)}))
         return false;
     ta_set_well_known(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL, global->identity);
     return ta_push(state, global->identity);
@@ -119,7 +119,7 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
     bool declared = env && ta_record_own(env, &entry.key, &entry.value);
     bool lexical = declared && ta_environment_lexical(entry.value);
     if (mode <= TA_ENV_PRESENT) {
-        bool found = lexical || ta_record_lookup(state, global, &entry.key, &entry.value);
+        bool found = lexical || ta_record_lookup(state, (ta_record_key){global, &entry.key}, &entry.value);
         if (mode == TA_ENV_PRESENT) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
         if (!found && mode == TA_ENV_READ) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Identifier is not defined");
         if (lexical && entry.value == ta_tag_prefix(0)) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Lexical binding is uninitialized");
@@ -303,7 +303,7 @@ static bool ta_format_conversion(ta_tinyscript_executor *state, uint8_t letter, 
     double number = ta_binary64_nan();
     if (ta_tag_kind(current.bits) != TA_SYMBOL) {
         uint32_t id = letter == 'f' ? TA_NATIVE_GLOBAL_PARSEFLOAT : TA_NATIVE_GLOBAL_PARSEINT;
-        if (!ta_numeric_global(state, id, current, ta_pack_value(TA_NUMBER, 10))) return false;
+        if (!ta_numeric_global(state, &(ta_method_call){.id = id, .argument = current, .second = ta_pack_value(TA_NUMBER, 10)})) return false;
         number = ta_unpack_scalar(ta_pop_slot(state));
     }
     return ta_value_string(state, ta_pack_value(TA_NUMBER, number));

@@ -26,8 +26,8 @@ bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta
             if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             ta_key zero = ta_index_key(0), one = ta_index_key(1);
             element.bits = pair.value = ta_tag_prefix(TA_VOID);
-            ta_record_lookup(state, record, &zero, &element.bits);
-            ta_record_lookup(state, record, &one, &pair.value);
+            ta_record_lookup(state, (ta_record_key){record, &zero}, &element.bits);
+            ta_record_lookup(state, (ta_record_key){record, &one}, &pair.value);
         } else {
             ta_key identity = {.type = kind, .value = ref};
             if (!ta_make_key(state, &identity))
@@ -64,9 +64,13 @@ static bool ta_array_index_in_span(const ta_key *key, uint32_t first, uint32_t l
 
 /* Index data can be sparse at every level. Count and collect only inherited
  * indices in the uncovered range so billion-hole arrays stay cheap. */
-static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, const ta_array *array,
-                                         uint32_t first, uint32_t *indices)
+/* The indices from first up an array's prototypes hold. */
+typedef struct { const ta_array *array; uint32_t first; } ta_inherited_scan;
+
+static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta_inherited_scan scan, uint32_t *indices)
 {
+    const ta_array *array = scan.array;
+    uint32_t first = scan.first;
     size_t count = 0;
     ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE));
     for (; ta_tag_kind(parent.bits) != TA_NULL; parent = ta_parent_ref(state, parent)) {
@@ -111,7 +115,7 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
             if (!ta_table_consume(state, table, (ta_binary64){.bits = elements->values[first]})) return false;
         if (first == array->length) return true;
     }
-    size_t inherited = ta_inherited_array_indices(state, array, first, NULL);
+    size_t inherited = ta_inherited_array_indices(state, (ta_inherited_scan){array, first}, NULL);
     if (elements->dense && !inherited) return ta_table_consume(state, table, hole);
     size_t own = elements->dense ? 0 : elements->size;
     /* Borrow scratch space at the far end of the invocation arena. */
@@ -132,7 +136,7 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
         indices = ta_allocate(arena, bytes, _Alignof(uint32_t));
         if (!indices) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    uint32_t count = inherited ? (uint32_t)ta_inherited_array_indices(state, array, first, indices) : 0;
+    uint32_t count = inherited ? (uint32_t)ta_inherited_array_indices(state, (ta_inherited_scan){array, first}, indices) : 0;
     if (!elements->dense) for (uint32_t i = 0; i < elements->used; ++i) {
         const ta_key *key = &elements->entries[i].key;
         if (ta_array_index_in_span(key, first, array->length)) indices[count++] = (uint32_t)key->value;
@@ -332,9 +336,10 @@ ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64
 /* Dynamic calls and compiled member calls use the same table operations.
  * Check the JavaScript receiver brand before consuming any handle. A method that returns its
  * receiver (set, add) returns a subclass's instance, not the collection it boxes. */
-bool ta_invoke_collection_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 this_value,
-                                        ta_binary64 first, ta_binary64 second)
+bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_call *call)
 {
+    uint32_t id = call->id;
+    ta_binary64 this_value = call->receiver, first = call->argument, second = call->second;
     uint16_t owner = ta_native_methods[id].owner;
     ta_binary64 receiver = ta_collection_value(state, this_value);
     if (ta_tag_kind(receiver.bits) != owner)

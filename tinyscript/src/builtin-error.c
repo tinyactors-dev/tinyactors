@@ -9,11 +9,10 @@ bool ta_ensure_error_prototype(ta_tinyscript_executor *state, unsigned kind)
             const ta_record *base = index == TA_ERROR_ERROR ? ta_object_prototype(state) : ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR));
             if (!ta_new_record(state, base, NULL)) return false;
             ta_record *proto = ta_new_record_at(state, ta_pop(state));
-            if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_NAME), ta_pack_value(TA_STRING, TA_ERROR_NAME_REFERENCE + (int32_t)index)) ||
-                !ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, INT32_MIN))) return false;
-            if (!ta_hidden_field(state, proto, ta_fixed_key(TA_FIELD_CONSTRUCTOR), ta_pack_value(TA_NATIVE, ta_error_constructors[index]))) return false;
-            if (index == TA_ERROR_ERROR && !ta_hidden_field(state, proto, ta_native_key(TA_NATIVE_TOSTRING),
-                    ta_pack_value(TA_NATIVE, TA_NATIVE_ERROR_TOSTRING))) return false;
+            if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_NAME), .value = ta_pack_value(TA_STRING, TA_ERROR_NAME_REFERENCE + (int32_t)index)}) ||
+                !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_MESSAGE), .value = ta_pack_value(TA_STRING, INT32_MIN)})) return false;
+            if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, ta_error_constructors[index])})) return false;
+            if (index == TA_ERROR_ERROR && !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(TA_NATIVE_TOSTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ERROR_TOSTRING)})) return false;
             ta_set_well_known(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + index, proto->identity);
         }
         if (index == kind) return true;
@@ -30,7 +29,7 @@ static bool ta_make_error(ta_tinyscript_executor *state, ta_binary64 prototype, 
     if (ta_tag_kind(message.bits) != TA_VOID) {
         if (ta_tag_kind(message.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
         if (!ta_value_string(state, message)) return false;
-        if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_MESSAGE), ta_pack_value(TA_STRING, ta_pop(state)))) return false;
+        if (!ta_hidden_field(state, error, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_MESSAGE), .value = ta_pack_value(TA_STRING, ta_pop(state))})) return false;
     }
     return true;
 }
@@ -38,13 +37,15 @@ static bool ta_make_error(ta_tinyscript_executor *state, ta_binary64 prototype, 
 /* A native data field can be copied immediately. For an accessor, install
  * the ordinary hidden destination and let the WASM continuation call Get on
  * the original options object before it requests the first iterator value. */
-bool ta_error_cause(ta_tinyscript_executor *state, ta_record *error, ta_binary64 options, ta_binary64 *deferred)
+bool ta_error_cause(ta_tinyscript_executor *state, ta_error_options given, ta_binary64 *deferred)
 {
+    ta_record *error = given.error;
+    ta_binary64 options = given.options;
     if (!ta_object_type(ta_tag_kind(options.bits))) return true;
     ta_binary64 owner = options, cause;
     if (!ta_function_properties(state, &owner)) return false;
     ta_key key = ta_fixed_key(TA_FIELD_CAUSE);
-    if (!ta_chain_lookup(state, owner, &key, &cause.bits, NULL)) return true;
+    if (!ta_chain_lookup(state, (ta_key_query){owner, &key}, &cause.bits)) return true;
     ta_accessor_descriptor descriptor;
     if (ta_accessor_pair(state, cause.bits, &descriptor)) {
         if (ta_tag_kind(descriptor.get.bits) != TA_VOID) {
@@ -53,11 +54,14 @@ bool ta_error_cause(ta_tinyscript_executor *state, ta_record *error, ta_binary64
         }
         cause = ta_pack_value(TA_VOID, 0);
     }
-    return ta_hidden_field(state, error, key, cause);
+    return ta_hidden_field(state, error, (ta_property_entry){.key = key, .value = cause});
 }
 
-bool ta_invoke_error(ta_tinyscript_executor *state, unsigned kind, ta_native_arguments args, ta_binary64 prototype)
+bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction *construction)
 {
+    unsigned kind = construction->kind;
+    ta_native_arguments args = construction->args;
+    ta_binary64 prototype = construction->prototype;
     if (!ta_object_type(ta_tag_kind(prototype.bits))) {
         if (!ta_ensure_error_prototype(state, kind)) return false;
         prototype = ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + kind));
@@ -69,8 +73,8 @@ bool ta_invoke_error(ta_tinyscript_executor *state, unsigned kind, ta_native_arg
     } else if (kind == TA_ERROR_SUPPRESSEDERROR) {
         if (!ta_make_error(state, prototype, args.count > 2 ? args.values[2] : absent)) return false;
         ta_record *error = ta_new_record_at(state, ta_peek(state, 0)->number);
-        if (!ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_ERROR), first) ||
-            !ta_hidden_field(state, error, ta_fixed_key(TA_FIELD_SUPPRESSED), second)) return false;
+        if (!ta_hidden_field(state, error, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_ERROR), .value = first}) ||
+            !ta_hidden_field(state, error, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_SUPPRESSED), .value = second})) return false;
     } else if (!ta_make_error(state, prototype, first)) return false;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
@@ -94,7 +98,7 @@ bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     uint32_t prototype = ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + kind);
     if (intrinsic == TA_INTRINSIC_ERROR_PROTOTYPE) return ta_push(state, prototype);
     if (!ta_make_error(state, ta_pack_value(TA_RECORD, prototype), message)) return false;
-    return ta_error_cause(state, ta_new_record_at(state, ta_peek(state, 0)->number), options, NULL);
+    return ta_error_cause(state, (ta_error_options){ta_new_record_at(state, ta_peek(state, 0)->number), options}, NULL);
 }
 
 /* The error kind a name gives, or TA_ERROR_NONE when no built-in error class has it. */
@@ -127,7 +131,7 @@ bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data)
         (kind != TA_ERROR_NONE ? kind : TA_ERROR_ERROR)));
     if (ta_record_own(error, &message, &value.bits)) {
         if (!ta_remove_own_record(state, error, &message)) return false;
-        if (ta_tag_kind(value.bits) == TA_STRING && !ta_hidden_field(state, error, message, value)) return false;
+        if (ta_tag_kind(value.bits) == TA_STRING && !ta_hidden_field(state, error, (ta_property_entry){.key = message, .value = value})) return false;
     }
     ta_handle_slot(state, (uint32_t)handle)->value.ordinary.error = true;
     return ta_push_slot(state, data);
