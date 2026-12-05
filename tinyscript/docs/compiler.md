@@ -322,9 +322,13 @@ the receiver, the field's name and the slot; a predicted write is
 one `shape_literal` call. The check and the fallback live in the
 intrinsics, and the interpreter recognizes them and caches their lookups.
 
-The shapes and members tables are not filled yet. Until they are, a member
-access is an ordinary lookup by name, and a member access whose receiver
-has a type annotation or a host layout is `not lowered yet`.
+The resolve pass fills the shapes and members tables. A member gets an
+entry only when its receiver's shape lists the name, and only for an
+ordinal below `TA_LITERAL_FIELDS`; any other member access is an ordinary
+lookup by name. When a binding has both a host layout and a TypeScript
+type, the host's layout wins, and the type is the fallback. In a chain
+such as `o.a.b = v`, each step before the last reads by slot when its
+receiver's shape lists the name.
 
 ## Lowering from the tree
 
@@ -371,6 +375,49 @@ Cases share helpers the frame provides:
   (`ta_tree_name_is`, `ta_tree_name_string`), and the object and key of a
   member target of any depth (`ta_tree_member_reference`), each property
   but the last read once.
+
+### Top levels, units and libraries
+
+- **A module's or a classic script's top level** lowers through the same
+  cases as a function body, into the start function (`ta_tree_module`,
+  `src/lower-tree-module.c`). A script declares first, as ECMA-262 16.1.7
+  says: each top-level name is checked and created in the realm, `var`
+  and `function` names are declared as globals, and the function
+  declarations' closures are stored. Then its statements run. A script's
+  top-level names are realm bindings reached by name, not module
+  bindings; `this` at the top level is the global object in a script and
+  `undefined` in a module.
+- **Each function is a unit of its own.** A nested function captures the
+  outer locals it uses as cells, in the order `closure_capture` lists
+  them, and binds its parameters through `ta_tree_bind`, as a declaration
+  does.
+- **The library's own functions**, such as the visitors behind
+  `Array.prototype.map` or the promise jobs, are lowered from their trees
+  like the program's (`lower-tree-library.c`). When a library function
+  cannot be lowered, its diagnostic is reported at the program's token
+  that first needed the library, with the library's message.
+
+Two traps for whoever writes a case:
+
+- **A node without a closing token ends at its last child.** Reading the
+  byte after it reaches over whitespace to the next token, so a line break
+  between them goes unseen. Statement ends come from tokens, not from node
+  ends; this is what automatic semicolon insertion depends on (`return`
+  followed by a line break returns `undefined`).
+- **A value a statement leaves is dropped, not teed.** A `local.tee` whose
+  result nobody reads becomes a `local.set`.
+
+Statements (`src/lower-tree-statement.c`):
+
+- **Only strict code is lowered.** A `with` statement is the early error
+  "Strict mode code may not include a with statement".
+- **A classic `for`'s captured `let` bindings are one per iteration**
+  (ECMA-262 14.7.4.4): `ta_tree_iteration_cells` gives each captured
+  binding of the head a new cell after the initialization and before each
+  update, so `for (let i = 0; i < 3; i++) fs.push(() => i)` gives 0, 1, 2.
+- **Types are erased by OPAQUE rows.** A type alias or an interface
+  declaration lowers to nothing, wherever it appears, and so do type
+  arguments outside a call.
 
 ## The intermediate representation
 
@@ -464,6 +511,15 @@ function is then lowered again from its tree with that binding dynamic.
 If a lowering fails with nothing to widen, it is tried once more with
 every inferred parameter dynamic. Only then is the function an error
 (`ta_tree_function` in `src/lower-tree.c`).
+
+A generator or an async function lowers like any other function. Its
+`yield` and `await` become calls of the runtime's intrinsics
+(`generator_start`, `generator_yield`, `generator_return`,
+`async_start`). The interpreter suspends by copying the running frame's
+locals and operands into the generator's heap record, and resumes by
+copying them back, with no stack switching and no C recursion
+(`src/interpreter.c`). An async function is a generator that the promise
+driver steps. The compiler builds no state machine of its own.
 
 ## Functions in order: callees first
 

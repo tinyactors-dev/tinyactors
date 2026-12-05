@@ -52,9 +52,10 @@ class Checks
     PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
-    def initialize(workspace, tree, sanitizers: false, quick: false, out: $stdout)
+    def initialize(workspace, tree, sanitizers: false, quick: false, fast: false, out: $stdout)
       @workspace = workspace
       @quick = quick
+      @fast = fast
       @tree = tree
       @sanitizers = sanitizers
       @out = out
@@ -70,11 +71,16 @@ class Checks
       FileUtils.rm_rf(@directory)
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
-passed = acronyms &&
-         check('gates', 'test-gates') &&
-         check('spec.valid', 'build/v/spec.valid') &&
-         counted &&
-         (@quick || !@sanitizers || sanitizer_checks)
+      passed = if @fast
+                 # --fast: the C build only (all and the test programs); no counts, no sanitizers.
+                 check('compile', 'all', 'build/v/embedding-test', 'build/v/scxml-test', 'build/v/datamodel-test')
+               else
+                 acronyms &&
+                   check('gates', 'test-gates') &&
+                   check('spec.valid', 'build/v/spec.valid') &&
+                   counted &&
+                   (@quick || !@sanitizers || sanitizer_checks)
+               end
       FileUtils.rm_rf(@directory) if passed
       passed
     end

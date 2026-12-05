@@ -26,7 +26,7 @@ module Tinyscript
 
     class Failed < StandardError; end
 
-    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, reset_counts: false, out: $stdout)
+    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, reset_counts: false, fast: false, out: $stdout)
       @workspace = workspace
       @git = workspace.git
       @message = Land.message(message)
@@ -35,6 +35,7 @@ module Tinyscript
       @sanitizers = sanitizers
       @push = push
       @reset_counts = reset_counts
+      @fast = fast
       @out = out
     end
 
@@ -79,7 +80,7 @@ module Tinyscript
           # reruns only the quick checks: the full set passed on the change.
           quick = checked && (@git.changed_paths(checked, target) & touched).empty?
           @out.puts "land: origin moved without touching the change's files; quick checks only" if quick
-          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, quick: quick, out: @out)
+          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, quick: quick, fast: @fast, out: @out)
           raise Failed, "not landed: a check failed on #{checks.directory}" unless checks.run
 
           measured.merge!(checks.counts)
