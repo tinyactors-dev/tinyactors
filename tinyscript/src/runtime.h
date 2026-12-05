@@ -668,7 +668,7 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
 /* proxySlots(value) in the Proxy internal methods' bodies: [target, handler] of a proxy, undefined for
  * any other value, a TypeError once the proxy is revoked. */
 bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value);
-/* Object.keys or Reflect.ownKeys (op, the listing intrinsic) given a proxy: the native's generic call,
+/* Object.keys, getOwnPropertyNames, getOwnPropertySymbols or Reflect.ownKeys (op, the listing intrinsic) given a proxy: the native's generic call,
  * which runs their guest body (d-native-reentry). */
 bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op);
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);

@@ -106,5 +106,14 @@ export function main() {
   try { Object.keys(new Proxy(Object.freeze({ id: 1 }), { getOwnPropertyDescriptor: () => undefined })); } catch (error) { thrown += error.name; }
   try { Object.keys(new Proxy({ id: 1 }, { getOwnPropertyDescriptor: () => ({ value: 1, configurable: false }) })); } catch (error) { thrown += error.name; }
   if (thrown !== "TypeError".repeat(5)) return 18;
+  // The other key listings and descriptors through the traps.
+  const tag = Symbol("tag");
+  const listed = new Proxy({ id: 1, [tag]: 2 }, {
+    getOwnPropertyDescriptor: (t, key) => key === "id" ? { value: 10, writable: true, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, key),
+  });
+  const described = Object.getOwnPropertyDescriptors(listed);
+  if (Object.getOwnPropertyNames(listed).join() !== "id" || Object.getOwnPropertySymbols(listed)[0] !== tag ||
+      Object.getOwnPropertyDescriptor(listed, "id").value !== 10 || Reflect.getOwnPropertyDescriptor(listed, tag).value !== 2 ||
+      described.id.value !== 10 || described[tag].value !== 2 || Object.getOwnPropertyDescriptor(listed, "none") !== undefined) return 19;
   return 0;
 }

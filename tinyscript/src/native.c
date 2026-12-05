@@ -724,7 +724,9 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
 {
     ta_binary64 proxy = ta_pop_slot(state);
-    uint32_t native = op == TA_INTRINSIC_OBJECT_KEYS ? TA_NATIVE_STATIC_OBJECT_KEYS : TA_NATIVE_STATIC_REFLECT_OWNKEYS;
+    uint32_t native = op == TA_INTRINSIC_OBJECT_KEYS ? TA_NATIVE_STATIC_OBJECT_KEYS : op == TA_INTRINSIC_OBJECT_NAMES ?
+        TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES : op == TA_INTRINSIC_OBJECT_SYMBOLS ? TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS :
+        TA_NATIVE_STATIC_REFLECT_OWNKEYS;
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_push_slot(state, ta_pack_value(TA_NATIVE, native)) &&
         ta_push_slot(state, proxy) && ta_push(state, 1) && ta_call_native(state, (ta_native_frame){.width = 1, .counted = true});
 }

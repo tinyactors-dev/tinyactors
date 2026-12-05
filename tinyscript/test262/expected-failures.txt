@@ -1978,7 +1978,7 @@ built-ins/Number/proto-from-ctor-realm.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 160 failing (runtime-error 160); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 150 failing (7 run now: runtime-error 7; 143 not run); most often uncaught exception: TypeError: Cannot convert object to a property key
 built-ins/Object/assign/source-own-prop-desc-missing.js
 built-ins/Object/assign/source-own-prop-error.js
 built-ins/Object/assign/source-own-prop-keys-error.js
@@ -2030,16 +2030,6 @@ built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-45.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-46.js
 built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-47.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
-built-ins/Object/getOwnPropertyDescriptors/proxy-no-ownkeys-returned-keys-order.js
-built-ins/Object/getOwnPropertyDescriptors/proxy-undefined-descriptor.js
-built-ins/Object/getOwnPropertyNames/proxy-invariant-absent-not-configurable-symbol-key.js
-built-ins/Object/getOwnPropertyNames/proxy-invariant-duplicate-symbol-entry.js
-built-ins/Object/getOwnPropertyNames/proxy-invariant-not-extensible-absent-symbol-key.js
-built-ins/Object/getOwnPropertyNames/proxy-invariant-not-extensible-extra-symbol-key.js
-built-ins/Object/getOwnPropertySymbols/proxy-invariant-absent-not-configurable-string-key.js
-built-ins/Object/getOwnPropertySymbols/proxy-invariant-duplicate-string-entry.js
-built-ins/Object/getOwnPropertySymbols/proxy-invariant-not-extensible-absent-string-key.js
-built-ins/Object/getOwnPropertySymbols/proxy-invariant-not-extensible-extra-string-key.js
 built-ins/Object/hasOwn/symbol_property_toPrimitive.js
 built-ins/Object/hasOwn/symbol_property_toString.js
 built-ins/Object/hasOwn/symbol_property_valueOf.js
@@ -2144,7 +2134,7 @@ built-ins/Object/values/order-after-define-property.js
 built-ins/Promise/get-prototype-abrupt.js
 built-ins/Promise/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 223 failing (runtime-error 223); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 203 failing (13 run now: runtime-error 13; 190 not run); most often unsupported runtime operation: a Proxy whose target is a Proxy (not built yet)
 built-ins/Proxy/apply/arguments-realm.js
 built-ins/Proxy/apply/null-handler-realm.js
 built-ins/Proxy/apply/null-handler.js
@@ -2225,24 +2215,10 @@ built-ins/Proxy/get/trap-is-not-callable-realm.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js
 built-ins/Proxy/get/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/call-parameters.js
 built-ins/Proxy/getOwnPropertyDescriptor/null-handler.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-is-undefined-target-is-not-extensible.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-is-undefined-targetdesc-is-not-configurable.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-is-undefined-targetdesc-is-undefined.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-is-undefined.js
 built-ins/Proxy/getOwnPropertyDescriptor/result-type-is-not-object-nor-undefined-realm.js
-built-ins/Proxy/getOwnPropertyDescriptor/result-type-is-not-object-nor-undefined.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-is-invalid-descriptor.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-is-not-configurable-not-writable-targetdesc-is-writable.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-is-not-configurable-targetdesc-is-configurable.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-is-not-configurable-targetdesc-is-undefined.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-return-configurable.js
-built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-return-not-configurable.js
-built-ins/Proxy/getOwnPropertyDescriptor/return-is-abrupt.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-not-callable-realm.js
-built-ins/Proxy/getOwnPropertyDescriptor/trap-is-not-callable.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-null-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined.js
@@ -2287,18 +2263,12 @@ built-ins/Proxy/isExtensible/trap-is-not-callable.js
 built-ins/Proxy/isExtensible/trap-is-null-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/isExtensible/trap-is-undefined.js
-built-ins/Proxy/ownKeys/call-parameters-object-getownpropertynames.js
-built-ins/Proxy/ownKeys/call-parameters-object-getownpropertysymbols.js
-built-ins/Proxy/ownKeys/extensible-return-trap-result-absent-not-configurable-keys.js
-built-ins/Proxy/ownKeys/extensible-return-trap-result.js
-built-ins/Proxy/ownKeys/not-extensible-return-keys.js
 built-ins/Proxy/ownKeys/null-handler.js
 built-ins/Proxy/ownKeys/return-not-list-object-throws-realm.js
 built-ins/Proxy/ownKeys/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/ownKeys/trap-is-not-callable-realm.js
 built-ins/Proxy/ownKeys/trap-is-null-target-is-proxy.js
 built-ins/Proxy/ownKeys/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/ownKeys/trap-is-undefined.js
 built-ins/Proxy/preventExtensions/call-parameters.js
 built-ins/Proxy/preventExtensions/null-handler.js
 built-ins/Proxy/preventExtensions/return-false.js
@@ -2369,7 +2339,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 22 failing (unsupported 3, runtime-error 19); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 21 failing (1 run now: runtime-error 1; 20 not run); most often uncaught exception: Error: Expected a Test262Error but got a TypeError
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -2383,7 +2353,6 @@ built-ins/Reflect/deleteProperty/return-abrupt-from-property-key.js
 built-ins/Reflect/deleteProperty/return-abrupt-from-result.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/getOwnPropertyDescriptor/return-abrupt-from-property-key.js
-built-ins/Reflect/getOwnPropertyDescriptor/return-abrupt-from-result.js
 built-ins/Reflect/getPrototypeOf/return-abrupt-from-result.js
 built-ins/Reflect/has/return-abrupt-from-property-key.js
 built-ins/Reflect/has/return-abrupt-from-result.js

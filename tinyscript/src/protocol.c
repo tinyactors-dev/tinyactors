@@ -640,9 +640,14 @@ void ta_note_wide_names(ta_program *p, const ta_name_use *use)
         (ta_equal(name, ta_text("parse")) ? "jsonParse" : ta_equal(name, ta_text("stringify")) ? "jsonStringify" : NULL) : NULL;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
         if (ta_equal(name, ta_text(ta_wide_visitor_names[k])) || (json && ta_equal(ta_text(json), ta_text(ta_wide_visitor_names[k])))) {
-            /* Object.keys and Reflect.ownKeys have bodies only for a Proxy: their names link the visitor only
-             * in a program that can reach one, so map.keys() alone links nothing (ta_note_proxy_names). */
-            if (ta_equal(name, ta_text("keys")) || ta_equal(name, ta_text("ownKeys"))) {
+            /* Object.keys, Reflect.ownKeys and the own-property listings have bodies only for a Proxy: their
+             * names link the visitor only in a program that can reach one, so map.keys() alone links nothing
+             * (ta_note_proxy_names). */
+            static const char *const proxy_only[] = {"keys", "ownKeys", "getOwnPropertyNames", "getOwnPropertySymbols",
+                "getOwnPropertyDescriptor", "getOwnPropertyDescriptors"};
+            bool gated = false;
+            for (size_t i = 0; i < sizeof proxy_only / sizeof proxy_only[0]; ++i) gated = gated || ta_equal(name, ta_text(proxy_only[i]));
+            if (gated) {
                 p->proxy_named[k / 64] |= UINT64_C(1) << k % 64;
                 continue;
             }
