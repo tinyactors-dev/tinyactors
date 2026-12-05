@@ -530,6 +530,8 @@ the plan, so update both in one commit):
 | p2-native-coercion | done (5ac29f97) | Library calls coerce through guest code |
 | p2-type-imports | done (7363b1db) | Type-only imports and declarations erased |
 | p2-typescript | todo | Erasable TypeScript as libraries write it |
+| p2-enums | todo | TypeScript enums: their values as tsc emits them, their members as constants |
+| p2-cli-results | todo | The command-line tool prints any result as JSON, raw text or flat lines |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
