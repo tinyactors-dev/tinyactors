@@ -487,7 +487,7 @@ the plan, so update both in one commit):
 | p1-state | done (9676958a) | A session is stored as its values |
 | p1-strict | todo | Strict semantics everywhere, SCXML's exceptions named |
 | p1-errors | done (fca4af4a) | An uncaught exception says what and where |
-| p1-runtime-compiler | todo | The compiler callable inside an invocation |
+| p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
 | p2-globals | done (b25af893) | Every built-in global is a first-class value |
 | p2-native-coercion | done (5ac29f97) | Library calls coerce through guest code |
