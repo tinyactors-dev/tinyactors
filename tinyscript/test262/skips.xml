@@ -1,12 +1,10 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <!--
   The test262 tests Tinyscript does not run (d-test262-scope): the schema is
   skips.xsd; run-one.sh reports each skipped test with the reason of the
   first entry that selects it, and expected-failures.txt lists none of them.
   A stage-3 feature leaves the table when it reaches stage 4 and is built;
   one whose tests pass is not listed (nonextensible-applies-to-private).
--->
-<skips xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="skips.xsd">
+--><skips xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="skips.xsd">
   <skip flag="noStrict" reason="out-of-scope">Strict mode only: a sloppy behaviour exists only as an SCXML exception.</skip>
   <skip flag="raw" reason="out-of-scope">A raw test runs without the "use strict" directive and the harness; Tinyscript runs strict code only.</skip>
   <skip flag="CanBlockIsTrue" reason="out-of-scope">Blocks the main agent (Atomics.wait); one thread per session by design.</skip>
@@ -19,6 +17,7 @@
   <skip feature="Temporal" reason="planned" packet="p4-temporal">Temporal, on the clock effect and host-supplied time-zone data.</skip>
   <skip path="built-ins/Temporal" reason="planned" packet="p4-temporal">Temporal, on the clock effect and host-supplied time-zone data.</skip>
   <skip path="intl402" reason="planned" packet="p4-intl">ECMA-402 Intl, an intrinsic family with host-supplied locale data.</skip>
+  <skip feature="cross-realm" reason="planned" packet="p4-realms">$262.createRealm: another realm's intrinsics over the same heap; a realm here is a session with its own heap, and a built-in is the same value in every realm.</skip>
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
   <skip feature="Intl.Locale-info" reason="stage-3">Intl.Locale info getters.</skip>
   <skip feature="Intl.NumberFormat-v3" reason="stage-3">Intl.NumberFormat v3.</skip>
