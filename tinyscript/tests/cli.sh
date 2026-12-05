@@ -1391,3 +1391,12 @@ test "$("$binary" run "$scratch/number-result.js")" = 0.1
 printf 'throw 0.1;\n' > "$scratch/number-thrown.js"
 if "$binary" run --script "$scratch/number-thrown.js" 2> "$scratch/number-thrown.err"; then exit 1; fi
 grep -q 'uncaught exception: 0.1$' "$scratch/number-thrown.err"
+# A computed key names its function through parentheses and comments; Reflect.construct called.
+cat > "$scratch/named-keys.js" <<'SOURCE'
+const handlers = { ["refund"]: (/* c */ function () {}), ["charge"]: (/* d */ () => 0), ["void"]: (0, function () {}) };
+class Order { constructor(id) { this.id = id; this.kind = new.target.name; } }
+class Rush extends Order {}
+const made = Reflect.construct(Order, [4], Rush);
+console.log(handlers.refund.name, handlers.charge.name, JSON.stringify(handlers.void.name), made.id, made.kind, made instanceof Rush);
+SOURCE
+test "$("$binary" run --script "$scratch/named-keys.js")" = 'refund charge "" 4 Rush true'
