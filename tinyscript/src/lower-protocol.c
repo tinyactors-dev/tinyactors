@@ -788,6 +788,19 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
     return !w->failed;
 }
 
+/* Whether a library body, compiled after the dispatcher, has a `new` (a thrown TypeError): its
+ * construction calls the construct entry, which the dispatcher builds only when a call needs it. */
+static bool ta_source_constructs(const char *source)
+{
+    for (const char *at = source; *at; ++at) {
+        if (at[0] != 'n' || at[1] != 'e' || at[2] != 'w' || (at[3] != ' ' && at[3] != '\n')) continue;
+        char before = at == source ? ' ' : at[-1];
+        if (!((before >= 'a' && before <= 'z') || (before >= 'A' && before <= 'Z') || (before >= '0' && before <= '9') ||
+              before == '_' || before == '$' || before == '.')) return true;
+    }
+    return false;
+}
+
 bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -840,7 +853,9 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
     ta_body body = {.program = program, .writer = {&program->code, false}};
     bool constructs = program->dynamic_visitors; /* The visitor can construct a custom species. */
     for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function == UINT32_MAX) constructs = true;
+        if (site->function == UINT32_MAX ||
+            (site->function >= TA_CALL_LOWERED && ta_source_constructs(ta_lowered_visitors[site->function - TA_CALL_LOWERED].source)))
+            constructs = true;
     if (program->table_count) {
         /* Both native imports borrow the same operand window. They interpret
          * its first lane as either an ordinary receiver or newTarget. */

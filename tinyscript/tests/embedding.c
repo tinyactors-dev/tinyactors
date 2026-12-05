@@ -1063,6 +1063,8 @@ static int runtime_compiler(regions memory)
             "compiled code reads built-ins, makes literal keys and strings, throws and calls the program");
         passed = passed && check(run_to_end(realm, "invalid", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a body that does not parse throws a SyntaxError");
+        passed = passed && check(run_to_end(realm, "stringify", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+            "a compiled library body that constructs prepares and reads the program's literal keys");
         if (!round) passed = passed && paced_compile(realm, &count);
         /* UNSUPPORTED ends the realm: one such case a round. */
         static const char cap[] = "compiling at run time a source above 256 KiB";

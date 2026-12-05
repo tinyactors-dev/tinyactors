@@ -67,3 +67,11 @@ export function huge(seed: number): number {
     compile("", " ".repeat(140000));
     return seed;
 }
+
+// A library body that constructs (JSON.stringify's TypeError) prepares, and reads the program's
+// literal keys on the linked frame.
+export function stringify(seed: number): number {
+    const text = compile("value, replacer, space", "return JSON.stringify(value, replacer, space);") as
+        (value: unknown, replacer: unknown, space: unknown) => string;
+    return text({total: seed}, null, 0) === '{"total":' + seed + '}' ? seed : 0;
+}

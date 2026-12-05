@@ -449,9 +449,12 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->tags = code->tags;
         module->tag_count = code->tag_count;
         module->exception_tag = code->exception_tag;
-        module->data = code->data;
-        module->segments = code->segments;
-        module->segment_count = code->segment_count;
+        /* The program's data: a value the program made (a literal key, a string) names its offsets
+         * there, read on a linked frame too. The image's own literals are above TA_LINKED_BASE, read
+         * from its entry (ta_linked_literal), and a linked image reads no memory (no regexps). */
+        module->data = program->data;
+        module->segments = program->segments;
+        module->segment_count = program->segment_count;
         module->dispatch = code->dispatch;
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
