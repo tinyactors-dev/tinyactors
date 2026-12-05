@@ -55,6 +55,10 @@ cp "$scratch/words.js" "$scratch/words.ts"
 test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
 test "$("$binary" run tests/conversions.js)" = 0
+# A compile that runs out of its workspace or image buffer compiles again with it doubled, up to
+# --max-memory (bytes, or K, M or G) or the machine's memory.
+test "$("$binary" run --max-memory 64M tests/conversions.js)" = 0
+if "$binary" run --max-memory 12X tests/conversions.js 2> /dev/null; then exit 1; fi
 test "$("$binary" run tests/tree-patterns.ts)" = 0
 test "$("$binary" run tests/tree-visitors.ts)" = 0
 test "$("$binary" run tests/top-level-statements.js)" = 0

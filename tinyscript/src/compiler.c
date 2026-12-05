@@ -683,6 +683,13 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     ta_program *program = NULL;
     ta_tinyscript_status status = ta_compile_program(compile, &program);
     ta_tinyscript_diagnostic *diagnostic = &compile->result->diagnostic;
+    /* A limit names what ran out (d-no-arbitrary-limits): the image's buffer when it bounded the
+     * code and data the program is written into, else the compilation's workspace. */
+    if (status == TA_TINYSCRIPT_LIMIT && diagnostic->message == NULL) {
+        bool image = program != NULL && program->code.data != NULL && program->code.capacity == compile->result->image.capacity;
+        *diagnostic = (ta_tinyscript_diagnostic){image ? "the image exceeds its output buffer" : "compilation workspace exhausted",
+            compile->request->entry_source, 0};
+    }
     if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
         !ta_statically_reached(program, compile->request->entry_source, diagnostic->source)) {
         diagnostic->message = "an import()ed module with an early error rejects its import(), which is not supported";
