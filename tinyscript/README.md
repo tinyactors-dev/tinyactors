@@ -503,6 +503,7 @@ the plan, so update both in one commit):
 | p2-regexp | done (7a729a08) | Regular expressions complete |
 | p2-web-platform | todo | The pure web-platform APIs as built-ins |
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
+| p2-linked-parity | todo | Code compiled at run time is indistinguishable from code compiled ahead of time |
 | p2-complete | todo | The complete tier |
 | p3-datamodel | todo | The SCXML adapter becomes a datamodel |
 | p4-release | later | Release artifacts and a release repository |
