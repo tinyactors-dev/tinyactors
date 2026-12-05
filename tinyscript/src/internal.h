@@ -135,8 +135,7 @@ enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 enum { TA_METHOD_STATIC = 1, TA_METHOD_GET = 2, TA_METHOD_SET = 4, TA_METHOD_LITERAL = 8 };
 enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR, TA_FORM_DERIVED_CTOR };
 
-enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_PUNCTUATION, TA_TEMPLATE_CHUNK, TA_TEMPLATE_BEGIN,
-       TA_TEMPLATE_END, TA_SUBSTITUTION_BEGIN, TA_SUBSTITUTION_END, TA_ASSERTION, TA_OVERLOAD };
+enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK };
 
 /* A function compiled at run time (d-linked-images): where its wrapper put the parameters' parentheses
  * and the body's braces, as byte offsets in source 0. Its parameters and body are each valid alone
@@ -154,17 +153,40 @@ typedef struct {
     ta_wrapped_function wrapped;
 } ta_compilation;
 
+/* A TypeScript type name a source declares: a type alias or an interface (scope_end zero: the
+ * whole source), or a type parameter, in scope over its owner's bytes. */
 typedef struct ta_ts_declaration {
     struct ta_ts_declaration *next;
     ta_bytes name;
-    const ta_token *target; /* First token of a record type, intersection or interface heritage. */
-    uint32_t scope_begin, scope_end; /* Zero end denotes a source-level name. */
+    uint32_t scope_begin, scope_end;
 } ta_ts_declaration;
 
+/* A literal as written, and which: TA_WORD (a name, interned as its text), TA_LITERAL_STRING
+ * (quoted, decoded), TA_LITERAL_NUMBER, TA_LITERAL_REGEX or TA_TEMPLATE_CHUNK (cooked). */
+typedef struct {
+    ta_bytes text;
+    uint8_t kind;
+} ta_literal;
+
+/* A literal whose pattern the program's regular-expression section holds: a regular expression
+ * literal, or a string passed straight to search(). input is the name in a literal's
+ * .test(name[0]), which a DFA over the command line's input may match (literal.c). */
+typedef struct ta_literal_site {
+    struct ta_literal_site *next;
+    ta_literal literal;
+    ta_bytes input;
+    uint32_t offset;
+} ta_literal_site;
+
+/* What the compiler keeps of a source once its parse is gone: the type names it declares, the
+ * resolve pass's tables (lower-tree.h), its patterns in order, and whether it names search or
+ * RegExp. */
 typedef struct {
     ta_ts_declaration *type_names;
-    struct ta_tree_facts *tree_facts; /* The resolve pass's tables, when a function lowers from the tree (lower-tree.h). */
-} ta_tokens;
+    struct ta_tree_facts *tree_facts;
+    ta_literal_site *literals;
+    bool names_search, names_regexp;
+} ta_source_facts;
 
 /* Private initial value in the final capture of a method with [[HomeObject]].
  * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
@@ -172,17 +194,15 @@ typedef struct {
 
 enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_ASYNC_GENERATOR, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
-/* A formal parameter beyond a plain name: the one-based tokens of its pattern
- * and of its initializer, 0 for none. */
+/* A formal parameter beyond a plain name: one past the start bytes of its pattern and of its
+ * initializer, 0 for none. */
 typedef struct { uint32_t pattern, initializer; } ta_parameter_form;
 
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
     uint8_t parameter_types[TA_MAX_PARAMETERS];
-    const ta_token **parameter_shapes; /* Lazily allocated source-only layout suggestions. */
     ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
-    uint32_t parameter_head; /* The first token of the parameter list. */
     uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
     bool names_arguments; /* Reads its arguments object: its own code or its arrows' names arguments. */
     uint8_t local_types[TA_MAX_LOCALS];
@@ -190,8 +210,8 @@ typedef struct {
     uint32_t inferred_parameters; /* Unannotated formals initially specialized as Numbers. */
     uint32_t local_count;
     uint32_t source;
-    uint32_t body;
-    uint32_t end;
+    uint32_t body; /* The start byte of its body: a block's brace, or a concise arrow body. */
+    uint32_t end; /* The byte its function ends at. */
     uint8_t result_type;
     bool exported;
     bool infer_result;
@@ -202,7 +222,8 @@ typedef struct {
     bool script;
     bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
     uint8_t callable_kind, source_arity;
-    uint32_t name_offset, inferred_name;
+    uint32_t name_offset;
+    ta_literal inferred_name; /* The name it gets where it is defined (named evaluation); empty for none. */
     uint32_t text_start, text_end;
     ta_bytes code;
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
@@ -213,7 +234,7 @@ typedef struct {
 typedef struct ta_module_binding {
     struct ta_module_binding *next;
     ta_bytes name;
-    ta_token literal;
+    ta_literal literal;
     uint64_t bits;
     uint32_t source, index, begin, end, flag;
     uint8_t type;
@@ -339,10 +360,22 @@ void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic);
+/* A source while its parse is alive: its tree, its text and index, and its facts. */
+typedef struct ta_source_tree {
+    const struct ta_syntax *syntax;
+    ta_bytes text;
+    uint32_t source;
+    ta_source_facts *facts;
+} ta_source_tree;
+
+/* A source to scan: parsed, checked and resolved into output, then read by read (NULL: none) while
+ * its tree is alive, with context. */
 typedef struct {
     ta_compilation *compilation;
-    ta_tokens *output;
+    ta_source_facts *output;
     uint32_t source;
+    bool (*read)(const ta_source_tree *tree, void *context);
+    void *context;
 } ta_scan_request;
 
 ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size);

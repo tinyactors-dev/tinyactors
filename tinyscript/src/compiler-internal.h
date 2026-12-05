@@ -8,6 +8,16 @@
 #include "number.h"
 #include "instructions.inc"
 #include "array-visitors.inc"
+#include "resolve.h"
+
+/* Where a diagnostic points: a byte of a source, with the compilation that reports it and the
+ * source's facts. */
+typedef struct {
+    ta_compilation *compilation;
+    const ta_source_facts *source;
+    uint32_t source_index;
+    uint32_t offset;
+} ta_place;
 
 
 /* What an import or export names, once followed through re-exports: a
@@ -56,7 +66,6 @@ typedef struct ta_position_site {
 
 typedef struct {
     ta_bytes name;
-    const ta_token *shape;
     bool writable;
 } ta_capture;
 
@@ -67,13 +76,14 @@ typedef struct ta_class_field {
     bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
 
-/* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers): its key token,
+/* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers): its key's start byte,
  * whether it is static, what it declares (TA_PRIVATE_*) and, for an accessor, TA_METHOD_GET or _SET. */
 typedef struct { uint32_t key; bool is_static; uint8_t kind, accessor; } ta_private_declaration;
 
 typedef struct {
     ta_function source;
     ta_class_field *fields;
+    uint32_t site; /* One past the start byte of the node that makes it (ta_closure_at), 0 for none. */
     uint32_t owner, after, capture_count, named_class;
     ta_capture *captures;
     bool arrow, expression, declaration, implicit_derived, method, home, initializer, static_block;
@@ -151,13 +161,14 @@ typedef struct {
      * are known. */
     ta_function *functions;
     ta_import *imports;
-    ta_tokens **sources; /* Each source's tokens stay where they are as the table grows. */
+    ta_source_facts **sources; /* Each source's facts stay where they are as the table grows. */
+    struct ta_class_plan *classes; /* Each class's fields and constructor closures (ta_class_at). */
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
     uint32_t definitions, closure_count, array_visitor, species_result, promise_driver, async_generator_driver;
     bool uses_promise; /* The program names Promise: it links the promise driver. */
     uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
     uint32_t async_generator_source; /* One-based: the async generator driver's module, when the program has an async generator. */
-    ta_tinyscript_diagnostic promise_cause; /* The program's token that linked the promise driver (Promise, async; else the entry), where a refusal inside a driver is reported. */
+    ta_tinyscript_diagnostic promise_cause; /* Where the program linked the promise driver (Promise, async; else the entry), where a refusal inside a driver is reported. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
     uint64_t wide_named; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
     bool names_string; /* The program names the String global. */
@@ -201,12 +212,11 @@ typedef struct {
     uint8_t type;
     bool writable;
     bool cell;
-    uint32_t declaration; /* One-based lexical declaration token, or UINT32_MAX for var. */
+    uint32_t declaration; /* One past a lexical declaration's start byte, or UINT32_MAX for var. */
     bool module;
     uint32_t flag;
     bool global; /* slot names an interned global object property. */
     bool session; /* slot names a realm slot: a session variable of the request. */
-    const ta_token *shape;
 } ta_binding;
 
 typedef struct {
@@ -229,15 +239,15 @@ bool free_locals[TA_MAX_LOCALS];
     uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
-    const ta_reader *reader; /* While ta_compile_body runs: where its throw sites are (ta_mark_token). */
+    const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
     ta_program *program;
     ta_writer writer;
 } ta_body;
 
-/* Where code is emitted: the source's reader (throw sites, literals) and the body being written. */
-typedef struct { ta_reader *reader; ta_body *body; } ta_emitter;
+/* Where code is emitted: the place its diagnostics point at and the body being written. */
+typedef struct { ta_place *place; ta_body *body; } ta_emitter;
 /* A literal to intern, and where its decoded UTF-16 units go (NULL: not wanted). */
-typedef struct { ta_token literal; ta_bytes *decoded_units; } ta_string_request;
+typedef struct { ta_literal literal; ta_bytes *decoded_units; } ta_string_request;
 
 /* A fallback whose left operand is known to exist is checked by the
  * compiler, then all contributions from the fallback are discarded. */
@@ -264,15 +274,49 @@ extern const uint8_t ta_compiler_source[];
 
 
 
-uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments);
-const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8_t type);
-/* A parameter's annotation: the function and the parameter's index, the type an absent one gives,
- * and where a rest parameter of arguments is noted (NULL: not allowed). */
-typedef struct { ta_function *function; unsigned index; uint8_t fallback; bool *arguments; } ta_parameter_annotation;
-uint8_t ta_parameter_type(ta_reader *reader, const ta_parameter_annotation *parameter);
-bool ta_line_break(const ta_reader *reader);
-bool ta_end_statement(ta_reader *reader);
-bool ta_signature(ta_reader *reader, ta_function *function);
+/* place.c: diagnostics at a byte of a source, and reading its tree. */
+/* A construct outside the supported profile, or a limit: TA_TINYSCRIPT_UNSUPPORTED. */
+bool ta_error(const ta_place *place, const char *message);
+/* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
+bool ta_early_error(const ta_place *place, const char *message);
+/* The place at byte offset of the tree's source. */
+ta_place ta_tree_place(ta_compilation *compilation, const ta_source_tree *tree, uint32_t offset);
+/* A node of a source's tree, held by value. */
+typedef struct { const ta_syntax *syntax; tinyparse_tree_cursor_storage storage; } ta_syntax_node;
+uint32_t ta_node_start(const ta_syntax_node *node);
+uint32_t ta_node_end(const ta_syntax_node *node);
+ta_grammar_symbol ta_node_symbol(const ta_syntax_node *node);
+ta_bytes ta_node_text(const ta_source_tree *tree, const ta_syntax_node *node);
+/* The node's child under field, or its first or next named child (one that is not a token or trivia):
+ * false for none. */
+bool ta_node_field(ta_syntax_node *node, ta_grammar_field field);
+bool ta_node_first(ta_syntax_node *node);
+bool ta_node_next(ta_syntax_node *node);
+/* Whether the node has a direct child token or keyword spelled so. */
+bool ta_node_has(const ta_source_tree *tree, const ta_syntax_node *node, const char *spelling);
+bool ta_trivia_symbol(ta_grammar_symbol symbol);
+/* The innermost node of the tree that starts at offset and has the symbol: false for none. */
+bool ta_node_at(const ta_syntax *syntax, uint32_t offset, ta_grammar_symbol symbol, ta_syntax_node *node);
+/* A walk of a node's subtree in document order, trivia included, the node itself first. */
+typedef struct { ta_syntax_node node; uint32_t root_depth; bool started; } ta_node_walk;
+void ta_walk_begin(ta_node_walk *walk, const ta_syntax_node *root);
+/* Moves to the next node, not into the current one's children when skip: false at the end. */
+bool ta_walk_next(ta_node_walk *walk, bool skip);
+/* A name a binding may not take in strict code (ECMA-262 13.1.1). */
+bool ta_reserved_binding(ta_bytes name);
+const ta_ts_declaration *ta_type_name_lookup(const ta_source_facts *source, ta_bytes name, uint32_t offset);
+
+/* hints.c: types from TypeScript annotations, and function signatures. */
+/* The representation the annotation node gives (a type_annotation or return_type_annotation); a type
+ * the hints do not read is dynamic. arguments, when not NULL, is set for a string[] (main's). */
+typedef struct { const ta_source_tree *tree; const ta_syntax_node *annotation; bool *arguments; } ta_annotation_request;
+uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request);
+/* A function's signature read from its node: name, parameters, their types and forms, its result
+ * type, body and end. */
+typedef struct { ta_compilation *compilation; const ta_source_tree *tree; const ta_syntax_node *node; } ta_signature_request;
+bool ta_signature(const ta_signature_request *request, ta_function *function);
+/* A nested function's signature: parameters dynamic unless annotated, its form's flags. */
+bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn);
 
 /* imports.c */
 void ta_include_module(ta_program *program, uint32_t source);
@@ -284,37 +328,49 @@ bool ta_reserve_functions(ta_program *program, uint32_t count);
 bool ta_reserve_imports(ta_program *program, uint32_t count);
 bool ta_reserve_closures(ta_program *program, uint32_t count);
 bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32_t count);
-bool ta_imports(ta_reader *reader, ta_program *program);
-bool ta_exports(ta_reader *reader, ta_program *program, bool *handled);
-bool ta_add_export(ta_reader *reader, ta_program *program, ta_export_entry entry);
-bool ta_exported_type(ta_reader *reader, ta_program *program);
+/* A module's statement read from its node: the tree, the program and the statement. */
+/* offset: the statement's start, where a refusal without a node of its own points. */
+typedef struct { ta_compilation *compilation; const ta_source_tree *tree; ta_program *program; uint32_t offset; } ta_module_reader;
+bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
+/* An export statement: handled is set when it was all of the statement (no declaration follows). */
+bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement, bool *handled);
+bool ta_add_export(const ta_module_reader *reader, ta_export_entry entry);
+/* The type an export of a TypeScript declaration names (interface, type, declare, an overload). */
+bool ta_exported_type(const ta_module_reader *reader, const ta_syntax_node *declaration);
 ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name);
 ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item);
-bool ta_link_exports(ta_reader *reader, ta_program *program);
+bool ta_link_exports(ta_place *place, ta_program *program);
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module);
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
-bool ta_bigint_token(ta_token token);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);
-bool ta_add_module_step(ta_reader *r, ta_program *p, ta_module_step step);
+bool ta_add_module_step(const ta_module_reader *reader, ta_module_step step);
 /* A module declaration's kind: const or not, exported, and var (hoisted). */
 typedef struct { bool writable, exported, hoisted; } ta_declaration_flags;
-bool ta_module_declaration(ta_reader *r, ta_program *p, ta_declaration_flags flags);
-bool ta_private_names_valid(const ta_reader *r, uint32_t first);
-bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first);
+bool ta_module_declaration(const ta_module_reader *reader, const ta_syntax_node *declaration, ta_declaration_flags flags);
+bool ta_hoist_module_vars(const ta_module_reader *reader, const ta_syntax_node *statement);
 
 /* binding.c */
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner);
-bool ta_class_named_key(ta_token token, const char *name);
-/* The private name the class element starting at token element declares: false for none. */
-bool ta_private_element(const ta_reader *reader, uint32_t element, ta_private_declaration *out);
-static inline bool ta_private_identifier(ta_token token)
+/* Whether a key's text (a name or a string literal) is name. */
+bool ta_class_named_key(ta_literal key, const char *name);
+static inline bool ta_private_identifier(ta_bytes text)
 {
-    return token.kind == TA_WORD && token.text.length > 1 && token.text.data[0] == '#';
+    return text.length > 1 && text.data[0] == '#';
 }
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
+/* The one-based closure made at the node starting at offset of source: 0 for none. */
+uint32_t ta_closure_at(const ta_program *program, uint32_t source, uint32_t offset);
+/* A class's plan: its fields (with their initializer closures) and its constructor's closure, the
+ * explicit one's or a default one's. */
+typedef struct ta_class_plan {
+    struct ta_class_plan *next;
+    uint32_t source, start;
+    ta_class_field *fields;
+    uint32_t constructor, default_constructor; /* One-based closures, 0 for none. */
+} ta_class_plan;
+const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
-bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end);
 bool ta_uses_frame_binding(const ta_program *program, const ta_function *source, unsigned kinds);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
@@ -332,10 +388,10 @@ void ta_call_definition(ta_body *body, uint32_t function);
 /* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 void ta_definition_call(ta_body *body, uint32_t function);
-void ta_mark_token(ta_body *body, uint32_t token);
+/* The instruction emitted next is a throw site, at byte offset of the body's source. */
+void ta_mark_token(ta_body *body, uint32_t offset);
 void ta_load(ta_writer *writer, uint8_t opcode);
 void ta_box_value(ta_body *body, uint8_t type);
-bool ta_truth(ta_reader *reader, ta_body *body, uint8_t input);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 void ta_emit_type_name(ta_writer *writer, unsigned name);
@@ -343,22 +399,17 @@ void ta_number_constant(ta_writer *writer, double value);
 bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message);
 bool ta_template_sites(ta_compilation *compilation, ta_program *program);
 
-uint32_t ta_json_route(const ta_tokens *source, uint32_t position, bool stringify);
 
-/* lower-literal.c */
+/* literal.c */
 bool ta_emit_matcher(ta_emitter at, const ta_regex_table *table, bool cli);
 bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset);
 bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
-bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
-uint32_t ta_pattern_close(const ta_tokens *source, uint32_t open);
-bool ta_pattern_head(ta_token token);
+bool ta_emit_string(ta_emitter at, ta_literal literal);
 void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
 void ta_await_value(ta_body *body);
-bool ta_parameter_target(ta_reader *reader, ta_function *function, uint32_t index);
-bool ta_parameter_initializer(ta_reader *reader, ta_function *function, uint32_t index);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 bool ta_mark_arguments(ta_program *program);
@@ -374,7 +425,14 @@ bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function 
 uint32_t ta_frame_local(ta_function *fn, uint8_t type);
 /* Releases the temporaries taken after the first count; ta_keep_local exempts one a binding took. */
 void ta_release_temporaries(ta_body *body, uint32_t count);
-/* lower-protocol.c */
+/* protocol.c */
+/* A name as the source uses it: after a dot, called, a member of JSON. */
+typedef struct {
+    ta_bytes name;
+    bool after_dot, called, of_json;
+} ta_name_use;
+/* Notes the String and Number globals and the wider visitor's names the program uses. */
+void ta_note_wide_names(ta_program *p, const ta_name_use *use);
 bool ta_build_descriptor_driver(ta_program *program);
 bool ta_build_own_value_driver(ta_program *program);
 bool ta_build_iterable_driver(ta_program *program);
@@ -384,14 +442,14 @@ struct ta_tree_unit;
  * (lower-tree.h), else by the token compiler. */
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);
 /* lower-tree.h: compiles the function from its tree when it covers it (also declared there). */
-bool ta_tree_function(const struct ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+bool ta_tree_function(const struct ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* The array methods' visitors the program calls, lowered from the library's sources (source_count,
  * reserved), each from its tree through the unit (lower-tree.h). */
 bool ta_build_visitors(const struct ta_tree_unit *unit, ta_program *p);
 
 bool ta_bitwise_operator(uint8_t opcode);
 
-ta_binding *ta_session_binding(const ta_reader *r, ta_bytes name, ta_binding *location);
+ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding *location);
 
 const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta_bytes name);
 
@@ -401,7 +459,5 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
 
 /* Gives the definition an entry in the function table (its generic entry); false for one with no address. */
 bool ta_address_definition(ta_program *program, uint32_t definition);
-
-bool ta_pattern_binds(const ta_tokens *source, uint32_t open, ta_bytes name);
 
 #endif

@@ -159,7 +159,7 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
         if (!ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_declaration}, &class_node) &&
             !ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_class_expression}, &class_node))
             return TA_TREE_MEMBER_NONE;
-        ta_reader at = *unit->reader;
+        ta_place at = *unit->reader;
         at.position = 0;
         if (tokens->tokens[ta_token_at_byte(&at, source->text_start)].default_constructor) {
             *node = class_node;
@@ -180,7 +180,7 @@ static bool ta_class_names_value(const ta_tree_lowering *lowering, const ta_clas
     const ta_program *program = lowering->program;
     if (program->closures[field->initializer - 1]->named_class) return false; /* Named before its statics. */
     const ta_function *initializer = &program->closures[field->initializer - 1]->source;
-    const ta_token *tokens = lowering->reader->source->tokens;
+    const ta_token *tokens = lowering->place->source->tokens;
     uint32_t first = initializer->body, end = initializer->end;
     while (first < end && ta_is(tokens[first], "(") && ta_is(tokens[end - 1], ")")) {
         ++first;
@@ -289,7 +289,7 @@ uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering)
     if (body->generic_source == NULL || body->generic_source->callable_kind < TA_JS_CLASS) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t message;
-    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_text("Class constructor requires new")}}, &message)) {
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("Class constructor requires new")}}, &message)) {
         ir->failed = true;
         return 0;
     }
@@ -361,7 +361,7 @@ uint32_t ta_tree_class_this(ta_tree_lowering *lowering)
     /* A derived constructor's, or an arrow's: its cell, a ReferenceError before super() (9.1.1.3.4,
      * GetThisBinding). */
     uint32_t kept = ta_class_temporary(lowering, TA_DYNAMIC), message;
-    if (kept == UINT32_MAX || !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD,
+    if (kept == UINT32_MAX || !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD,
         .text = ta_text("Must call super constructor before accessing this")}}, &message)) return 0;
     uint32_t handle = ta_class_this_cell(lowering);
     uint32_t read = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
@@ -602,7 +602,7 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
 static uint32_t ta_class_closure_id(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t site = ta_tree_site(lowering, node);
-    return site == 0 ? 0 : lowering->reader->source->tokens[site - 1].closure;
+    return site == 0 ? 0 : lowering->place->source->tokens[site - 1].closure;
 }
 
 /* A private name's value (its symbol, TA_INTRINSIC_PRIVATE_NAME's) where #x is read: o.#x, #x in o,
@@ -724,7 +724,7 @@ static bool ta_class_method(ta_tree_lowering *lowering, const tinyparse_tree_cur
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters)) return false;
     uint32_t id = ta_class_closure_id(lowering, &parameters);
     if (id == 0) return false;
-    uint8_t form = lowering->reader->source->tokens[ta_tree_site(lowering, &parameters) - 1].form;
+    uint8_t form = lowering->place->source->tokens[ta_tree_site(lowering, &parameters) - 1].form;
     if (form == TA_FORM_CLASS_CTOR || form == TA_FORM_DERIVED_CTOR) return true; /* The class's own closure. */
     uint32_t flags = 0;
     tinyparse_tree_cursor_storage child = *method;
@@ -765,7 +765,7 @@ static bool ta_class_method(ta_tree_lowering *lowering, const tinyparse_tree_cur
 static uint32_t ta_class_constructor(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *class_node,
                                      const tinyparse_tree_cursor_storage *body)
 {
-    const ta_token *tokens = lowering->reader->source->tokens;
+    const ta_token *tokens = lowering->place->source->tokens;
     uint32_t site = ta_tree_site(lowering, class_node);
     if (site == 0) return 0;
     const ta_token *head = &tokens[site - 1];
@@ -1097,7 +1097,7 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     }
     uint32_t head = ta_tree_site(lowering, site->node);
     if (head == 0) return false;
-    ta_class_lists lists = {lowering->reader->source->tokens[head - 1].fields, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+    ta_class_lists lists = {lowering->place->source->tokens[head - 1].fields, UINT32_MAX, UINT32_MAX, UINT32_MAX,
         {UINT32_MAX, UINT32_MAX}};
     if (!ta_class_make_lists(lowering, site, &lists)) return ta_class_refuse(lowering, site->node);
     if (!ta_class_private_names(lowering, site, &lists)) return false;

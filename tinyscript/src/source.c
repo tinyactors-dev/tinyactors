@@ -11,12 +11,6 @@ tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result typescript_run(tinyparse_parser *parser);
 
-/* A node of a tree: a cursor's storage, copied freely, and its tree's tables. */
-typedef struct {
-    const ta_syntax *syntax;
-    tinyparse_tree_cursor_storage storage;
-} ta_syntax_node;
-
 enum { TA_ID_START = 1, TA_ID_CONTINUE, TA_OTHER };
 
 static bool ta_in_unicode_property(const uint32_t *bounds, size_t count, uint32_t point)
@@ -308,9 +302,12 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
         ta_fail(compilation, status, diagnostic);
         return false;
     }
-    /* The resolve pass's tables, made while the tree is alive (lower-tree.c). */
-    bool good = ta_tree_scan(&(ta_resolve_request){compilation, &(ta_syntax){tinyparse_parser_tree(parser),
-        ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar}, index}, request.output);
+    /* The resolve pass's tables, made while the tree is alive (lower-tree.c), then the reader's facts. */
+    ta_syntax syntax = {tinyparse_parser_tree(parser),
+        ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar};
+    bool good = ta_tree_scan(&(ta_resolve_request){compilation, &syntax, index}, request.output);
+    if (good && request.read)
+        good = request.read(&(ta_source_tree){&syntax, compilation->sources[index].text, index, request.output}, request.context);
     tinyparse_parser_free(parser);
     return good;
 }

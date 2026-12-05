@@ -17,7 +17,7 @@
 /* A tree and the tables of the grammar that parsed it. A node's kind and field are the grammar's
  * ids; the tables (tools/grammar-symbols.xq) give them as ta_grammar_symbol and ta_grammar_field,
  * the same constant for a name both grammars have. */
-typedef struct {
+typedef struct ta_syntax {
     const tinyparse_tree *tree;
     const ta_grammar_table *grammar;
 } ta_syntax;

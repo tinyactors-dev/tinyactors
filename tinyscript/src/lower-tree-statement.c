@@ -126,7 +126,7 @@ static bool ta_tree_break_between(const ta_tree_lowering *lowering, uint32_t sta
 /* The first token at or after byte, as an index of the source's tokens. */
 static uint32_t ta_tree_token(const ta_tree_lowering *lowering, uint32_t byte)
 {
-    ta_reader at = *lowering->reader;
+    ta_place at = *lowering->place;
     at.position = 0;
     return ta_token_at_byte(&at, byte);
 }
@@ -143,7 +143,7 @@ static bool ta_tree_terminated(const ta_tree_lowering *lowering, const tinyparse
         } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     /* Where no semicolon was written, the tree's nodes reach over the whitespace to the next token,
      * so the statement's text ends with the last token before that one. */
-    const ta_tokens *tokens = lowering->reader->source;
+    const ta_tokens *tokens = lowering->place->source;
     uint32_t next = ta_tree_token(lowering, tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)node));
     if (next >= tokens->count || ta_is(tokens->tokens[next], "}")) return true;
     if (next == 0) return false;
@@ -168,7 +168,7 @@ static bool ta_tree_restricted(ta_tree_lowering *lowering, ta_tree_frame *frame)
      * keyword's line. A tree that holds `return\n1` as one statement, where ECMA-262 inserts a
      * semicolon, is refused; under a grammar that splits it, the check passes. */
     const tinyparse_tree_cursor *node = (const tinyparse_tree_cursor *)&frame->node;
-    const ta_tokens *tokens = lowering->reader->source;
+    const ta_tokens *tokens = lowering->place->source;
     uint32_t word = ta_tree_token(lowering, tinyparse_tree_cursor_start_byte(node));
     if (word + 1 >= tokens->count) return true;
     ta_token keyword = tokens->tokens[word], next = tokens->tokens[word + 1];
@@ -1010,7 +1010,7 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, uint32_t base)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t iterator = base + TA_TREE_OF_ITERATOR, method = base + TA_TREE_OF_METHOD, offset;
-    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_text("return")}}, &offset)) return 0;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("return")}}, &offset)) return 0;
     uint32_t key = ta_ir_box(ir, ta_tree_constant(ir, (int32_t)offset, TA_STRING), 0);
     uint32_t read = ta_tree_call(ir, TA_INTRINSIC_PROPERTY_READ, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, iterator, TA_DYNAMIC), key}, 2});
     uint32_t call = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){

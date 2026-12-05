@@ -108,7 +108,7 @@ struct ta_tree_lowering {
     ta_compilation *compilation;
     ta_program *program;
     ta_body *body;
-    ta_reader *reader; /* The source's tokens: throw sites and literals, until the tree carries them. */
+    ta_place *place; /* The source's place: errors and throw sites. */
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
     uint32_t function; /* The resolve pass's entry of the function being lowered. */
@@ -148,7 +148,7 @@ struct ta_tree_lowering {
 bool ta_tree_child(const ta_tree_lowering *lowering, ta_grammar_field field, tinyparse_tree_cursor_storage *node);
 /* The node's source text. */
 ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
-/* The node's throw site: its first token, one-based (ta_mark_token). */
+/* The node's throw site: its start byte plus one (ta_mark_token). */
 uint32_t ta_tree_site(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* The values the frame's children left, in order. */
@@ -238,7 +238,7 @@ typedef enum {
 } ta_tree_member_kind;
 typedef struct {
     const ta_syntax *syntax;
-    ta_reader *reader;
+    ta_place *place;
     const ta_lexical *lexical;
 } ta_tree_class_unit;
 /* The member the unit's function is (ta_tree_member_kind), with node at the node it lowers from. */
@@ -340,12 +340,12 @@ bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases, 
 void ta_tree_case_table(const ta_tree_case **cases);
 
 /* At the scan (source.c, while the tree is alive): runs the resolve pass over the source into
- * tokens->tree_facts; false when it fails (its status set). The tables are made then, before any
+ * facts->tree_facts; false when it fails (its status set). The tables are made then, before any
  * function is compiled, at the arena's bottom, and live for the compilation. */
 struct ta_tree_facts {
     ta_resolved_source resolved;
 };
-bool ta_tree_scan(const ta_resolve_request *request, ta_tokens *tokens);
+bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *facts);
 
 /* The tree a source's functions lower from, parsed again when a function of it is compiled
  * and kept until a function of another source needs its own: one tree at a time. */
@@ -367,7 +367,7 @@ typedef struct ta_tree_unit {
     ta_tinyscript_compiler *scanner;
     ta_tree_source *held;
 } ta_tree_unit;
-bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+bool ta_tree_function(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* Frees the held tree. */
 void ta_tree_release(ta_tree_source *held);
 /* The source's tree held in unit->held, parsed again when another source's is held; false when the
@@ -377,7 +377,7 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source);
 /* The compile error for code not lowered: "not lowered yet: " and what, or the node's kind, at the
  * node. */
 typedef struct {
-    ta_reader *reader;
+    ta_place *place;
     const ta_syntax *syntax;
     const char *what;
 } ta_tree_unlowered;
@@ -386,11 +386,11 @@ bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_c
 /* lower-tree-module.c: a module's top level, its statements and its bindings' initializers in
  * order, lowered from its tree into the module steps' function (the start, or the async body a
  * top-level await runs them in); false fails the compilation. */
-bool ta_tree_module(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+bool ta_tree_module(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* A classic Script's entry (a function marked script): its declarations instantiated in the realm
  * (ECMA-262 16.1.7), then its statements, or its declarations only (declarations_only). Its
  * top-level bindings are the realm's, read and written by name as module bindings are by global. */
-bool ta_tree_script(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+bool ta_tree_script(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
 bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read

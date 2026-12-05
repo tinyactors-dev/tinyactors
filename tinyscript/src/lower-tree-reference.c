@@ -13,7 +13,7 @@ uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cu
 {
     ta_token token = {.kind = TA_WORD, .text = ta_tree_text(lowering, node)};
     uint32_t offset;
-    if (token.text.length == 0 || !ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = token}, &offset)) return 0;
+    if (token.text.length == 0 || !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = token}, &offset)) return 0;
     return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 
@@ -129,7 +129,7 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
 ta_tree_name ta_tree_session_name(const ta_tree_lowering *lowering, ta_bytes text)
 {
     ta_binding session;
-    if (!ta_session_binding(lowering->reader, text, &session)) return (ta_tree_name){0};
+    if (!ta_session_binding(lowering->place, text, &session)) return (ta_tree_name){0};
     return (ta_tree_name){TA_TREE_NAME_SESSION, TA_DYNAMIC, session.slot};
 }
 
@@ -158,8 +158,8 @@ uint32_t ta_tree_session_write(ta_tree_lowering *lowering, const ta_tree_name *n
     if (ta_tree_session_read_only(lowering, name->index)) {
         /* A write to a read-only session variable throws TypeError, its value evaluated first. */
         uint32_t offset;
-        if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal =
-            (ta_token){.kind = TA_WORD, .text = ta_text("Assignment to a read-only binding")}}, &offset)) return 0;
+        if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
+            (ta_literal){.kind = TA_WORD, .text = ta_text("Assignment to a read-only binding")}}, &offset)) return 0;
         lowering->program->exception_tag = true;
         uint32_t dropped = ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
         uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR,

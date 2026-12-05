@@ -97,7 +97,7 @@ ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cur
 
 uint32_t ta_tree_site(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
-    ta_reader at = *lowering->reader;
+    ta_place at = *lowering->place;
     at.position = 0;
     uint32_t token = ta_token_at_byte(&at, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
     return token < at.source->count ? token + 1 : 0;
@@ -141,7 +141,7 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
-    uint32_t function = ta_callable(lowering->program, lowering->reader->source_index, entry->name);
+    uint32_t function = ta_callable(lowering->program, lowering->place->source_index, entry->name);
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function};
 }
 
@@ -500,7 +500,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
 {
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
-    ta_reader *reader = error->reader;
+    ta_place *reader = error->reader;
     ta_bytes what = error->what ? ta_text(error->what) : (ta_bytes){0};
     if (!error->what) {
         tinyparse_string name = tinyparse_tree_symbol_name(error->syntax->tree, tinyparse_tree_cursor_kind(cursor));
@@ -602,8 +602,8 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     lowering->frames = (ta_tree_frame *)stacks;
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAMES * sizeof(ta_tree_frame));
     ta_ir_begin(&lowering->ir, arena);
-    const ta_reader *saved = body->reader;
-    body->reader = lowering->reader;
+    const ta_place *saved = body->place;
+    body->place = lowering->place;
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;
     const ta_tree_lowering start = *lowering;
     uint32_t root = ta_tree_build(lowering, declaration);
@@ -614,14 +614,14 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     if (written) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (!written) body->function->inline_nodes = NULL;
-    body->reader = saved;
+    body->place = saved;
     ta_ir_end(&lowering->ir);
     /* The stacks went first at the top; given back when nothing took the top since. */
     if (arena->capacity == bottom) arena->capacity = top;
     return written;
 }
 
-bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body)
+bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 {
     ta_function *function = body->function;
     /* A generic entry (ta_build_dispatch) compiles its source's body; a nested function's carries
@@ -656,10 +656,10 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     uint8_t result = function->result_type;
     ta_tree_widening widening = {0}, generic = {0};
     ta_tree_lowering lowering;
-    const ta_reader entered = *reader;
+    const ta_place entered = *reader;
     for (bool widened_all = false;;) {
         *reader = entered;
-        lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .reader = reader,
+        lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
             .syntax = &held->syntax, .resolved = &tokens->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
             compilation->sources[source->source].text.length}, .cases = cases, .frame_capacity = TA_TREE_FRAMES,
             .value_capacity = TA_TREE_VALUES, .widening = &widening, .generic = &generic};

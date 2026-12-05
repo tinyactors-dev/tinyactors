@@ -238,7 +238,7 @@ static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tr
 {
     uint32_t site = ta_tree_site(lowering, node);
     if (site == 0) return NULL;
-    ta_token token = lowering->reader->source->tokens[site - 1];
+    ta_token token = lowering->place->source->tokens[site - 1];
     if (!token.closure || token.class_end || token.offset != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node))
         return NULL;
     ta_lexical *fn = lowering->program->closures[token.closure - 1];
@@ -717,8 +717,8 @@ static uint32_t ta_tree_delegate_method(ta_tree_lowering *lowering, const ta_tre
 {
     ta_ir *ir = &lowering->ir;
     uint32_t offset;
-    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body},
-            (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_text(name)}}, &offset))
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body},
+            (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text(name)}}, &offset))
         return 0;
     uint32_t arguments[2] = {ta_tree_slot_get(ir, delegation->iterator, TA_DYNAMIC),
         ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}), delegation->site)};
@@ -964,7 +964,7 @@ const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_t
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
-    uint32_t definition = ta_callable(program, lowering->reader->source_index, ta_tree_text(lowering, node));
+    uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
     if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
         return 0;
     ta_ir *ir = &lowering->ir;

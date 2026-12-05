@@ -1,65 +1,124 @@
-/* Type and layout hints: TypeScript annotations, host record layouts, slot hints from shapes,
- * function signatures. */
+/* Type hints and signatures read from the syntax tree: TypeScript annotations give a function's
+ * parameters and result their representations; a function's node gives its parameters, their forms,
+ * its body and its end. */
 #include "compiler-internal.h"
 
-static bool ta_shape_utility(ta_token token)
+/* An annotation being read: the tree and whether a part the hints do not read was met. */
+typedef struct {
+    const ta_source_tree *tree;
+    bool refused;
+} ta_type_reading;
+
+static bool ta_type_word(const ta_type_reading *reading, const ta_syntax_node *node, const char *word)
 {
-    return ta_is(token, "Partial") || ta_is(token, "Required") || ta_is(token, "Readonly");
+    return ta_equal(ta_node_text(reading->tree, node), ta_text(word));
 }
 
-/* Keep the original intersection or named reference. Member lookup can
- * expand its declaration in source order without losing sibling types. */
-static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_token *type)
+static bool ta_shape_utility(ta_bytes name)
 {
-    if (type->type_fact == TA_TS_OBJECT) return type;
-    if (!type->identifier) return NULL;
-    bool ambiguous = false;
-    const ta_ts_declaration *decl = ta_type_name_lookup(reader->source, type, &ambiguous);
-    if (decl) return !ambiguous && decl->target ? type : NULL;
-    return (ta_is(*type, "Record") || ta_shape_utility(*type)) && type + 1 < reader->source->tokens + reader->source->count &&
-           type[1].type_fact == TA_TS_ARGUMENTS ? type : NULL;
+    return ta_equal(name, ta_text("Partial")) || ta_equal(name, ta_text("Required")) || ta_equal(name, ta_text("Readonly"));
 }
 
-static uint8_t ta_annotation_atom(ta_reader *reader)
+/* A collection's type argument: a union of the primitive names the hints accept. */
+static bool ta_collection_argument(ta_type_reading *reading, const ta_syntax_node *type)
 {
-    ta_token type = ta_peek(reader);
-    if (type.identifier && (ta_type_name_lookup(reader->source, &type, NULL) || ta_is(type, "Record") || ta_shape_utility(type))) {
-        ++reader->position;
-        ta_skip_type_span(reader, TA_TS_ARGUMENTS);
+    static const char *const accepted[] = {"number", "string", "boolean", "bigint", "null", "undefined", "unknown", "any", "object", "symbol"};
+    ta_syntax_node node = *type;
+    while (ta_node_symbol(&node) == TA_GRAMMAR_type || ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type) {
+        ta_syntax_node only = node;
+        if (!ta_node_first(&only)) return false;
+        ta_syntax_node after = only;
+        if (ta_node_next(&after)) return false;
+        node = only;
+    }
+    if (ta_node_symbol(&node) != TA_GRAMMAR_union_type) return false;
+    ta_syntax_node member = node;
+    for (bool more = ta_node_first(&member); more; more = ta_node_next(&member)) {
+        if (ta_node_symbol(&member) == TA_GRAMMAR_TOKEN_BAR) continue;
+        bool known = false;
+        for (size_t at = 0; at < sizeof accepted / sizeof accepted[0] && !known; ++at)
+            known = ta_type_word(reading, &member, accepted[at]);
+        if (!known) return false;
+    }
+    return true;
+}
+
+/* A generic collection's kind once its type arguments are read: count arguments of accepted names. */
+static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_node *arguments, uint8_t kind)
+{
+    unsigned wanted = kind == TA_MAP || kind == TA_WEAK_MAP ? 2u : 1u, count = 0;
+    ta_syntax_node argument = *arguments;
+    for (bool more = ta_node_first(&argument); more; more = ta_node_next(&argument)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&argument);
+        if (symbol == TA_GRAMMAR_TOKEN_LESS || symbol == TA_GRAMMAR_TOKEN_GREATER || symbol == TA_GRAMMAR_TOKEN_COMMA) continue;
+        if (++count > wanted || !ta_collection_argument(reading, &argument)) {
+            reading->refused = true;
+            return TA_DYNAMIC;
+        }
+    }
+    if (count != wanted) reading->refused = true;
+    return kind;
+}
+
+/* A named type: a declared name, Record or a shape utility is dynamic; a collection its kind. */
+static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *head, const ta_syntax_node *arguments)
+{
+    static const struct { const char *name; uint8_t kind; } collections[] = {
+        {"Array", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF}, {"WeakMap", TA_WEAK_MAP},
+        {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
+    };
+    ta_bytes name = ta_node_text(reading->tree, head);
+    if (ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head)) || ta_equal(name, ta_text("Record")) ||
+        ta_shape_utility(name) || (arguments == NULL && ta_equal(name, ta_text("Function")))) return TA_DYNAMIC;
+    for (size_t at = 0; at < sizeof collections / sizeof collections[0]; ++at) {
+        if (!ta_equal(name, ta_text(collections[at].name))) continue;
+        return arguments == NULL ? collections[at].kind : ta_generic_collection(reading, arguments, collections[at].kind);
+    }
+    reading->refused = true;
+    return TA_DYNAMIC;
+}
+
+/* A primary type's head: a predefined or literal type, a named or generic type, an object type. */
+static uint8_t ta_type_head(ta_type_reading *reading, const ta_syntax_node *primary)
+{
+    static const struct { const char *name; uint8_t kind; } words[] = {
+        {"unknown", TA_DYNAMIC}, {"any", TA_DYNAMIC}, {"object", TA_DYNAMIC}, {"undefined", TA_VOID}, {"void", TA_VOID},
+        {"number", TA_NUMBER}, {"bigint", TA_BIGINT}, {"boolean", TA_BOOLEAN}, {"null", TA_NULL}, {"symbol", TA_SYMBOL},
+        {"string", TA_STRING},
+    };
+    ta_syntax_node head = *primary;
+    if (!ta_node_first(&head) || ta_node_symbol(&head) != TA_GRAMMAR_primary_type_head || !ta_node_first(&head)) {
+        reading->refused = true;
         return TA_DYNAMIC;
     }
-    if (ta_take(reader, "Function")) return TA_DYNAMIC;
-    if (ta_take(reader, "unknown") || ta_take(reader, "any")) return TA_DYNAMIC;
-    if (ta_take(reader, "undefined")) return TA_VOID;
-    if (ta_take(reader, "number")) return TA_NUMBER;
-    if (ta_take(reader, "bigint")) return TA_BIGINT;
-    if (ta_take(reader, "Array")) return ta_collection_types(reader, false) ? TA_ARRAY : 0;
-    if (ta_take(reader, "Set")) return ta_collection_types(reader, false) ? TA_SET : 0;
-    if (ta_take(reader, "WeakRef")) return ta_collection_types(reader, false) ? TA_WEAK_REF : 0;
-    if (ta_take(reader, "WeakMap")) return ta_collection_types(reader, true) ? TA_WEAK_MAP : 0;
-    if (ta_take(reader, "WeakSet")) return ta_collection_types(reader, false) ? TA_WEAK_SET : 0;
-    if (ta_take(reader, "Map")) return ta_collection_types(reader, true) ? TA_MAP : 0;
-    if (ta_take(reader, "boolean")) return TA_BOOLEAN;
-    if (ta_take(reader, "null")) return TA_NULL;
-    if (ta_take(reader, "void")) return TA_VOID;
-    if (ta_take(reader, "object")) return TA_DYNAMIC;
-    if (ta_take(reader, "symbol")) return TA_SYMBOL;
-    if (ta_take(reader, "string")) return TA_STRING;
-    if (type.type_fact == TA_TS_OBJECT) {
-        reader->position = ta_token_at_byte(reader, type.type_end);
-        return TA_DYNAMIC;
+    ta_grammar_symbol symbol = ta_node_symbol(&head);
+    if (symbol == TA_GRAMMAR_object_type) return TA_DYNAMIC;
+    if (symbol == TA_GRAMMAR_predefined_type || symbol == TA_GRAMMAR_literal_type) {
+        for (size_t at = 0; at < sizeof words / sizeof words[0]; ++at)
+            if (ta_type_word(reading, &head, words[at].name)) return words[at].kind;
     }
-    ta_error(reader, "unsupported type annotation");
-    return TA_VOID;
+    if (symbol == TA_GRAMMAR_type_identifier) return ta_named_type(reading, &head, NULL);
+    if (symbol == TA_GRAMMAR_generic_type) {
+        ta_syntax_node name = head, arguments = head;
+        if (ta_node_field(&name, TA_GRAMMAR_FIELD_name) && ta_node_field(&arguments, TA_GRAMMAR_FIELD_type_arguments))
+            return ta_named_type(reading, &name, &arguments);
+    }
+    reading->refused = true;
+    return TA_DYNAMIC;
 }
 
-static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
+/* A primary type and its array suffixes: T, T[], T[][]. */
+static uint8_t ta_type_member(ta_type_reading *reading, const ta_syntax_node *primary, bool *arguments)
 {
-    uint8_t element = ta_annotation_atom(reader);
+    uint8_t element = ta_type_head(reading, primary);
     uint32_t dimensions = 0;
-    while (ta_take(reader, "[")) {
-        if (!ta_expect(reader, "]")) return 0;
-        ++dimensions;
+    ta_syntax_node suffix = *primary;
+    if (ta_node_first(&suffix)) {
+        while (ta_node_next(&suffix)) {
+            ta_grammar_symbol symbol = ta_node_symbol(&suffix);
+            if (symbol == TA_GRAMMAR_TOKEN_LEFT_BRACKET) ++dimensions;
+            else if (symbol != TA_GRAMMAR_TOKEN_RIGHT_BRACKET) reading->refused = true;
+        }
     }
     if (!dimensions) return element;
     if (arguments && dimensions == 1 && element == TA_STRING) {
@@ -69,161 +128,283 @@ static uint8_t ta_annotation_member(ta_reader *reader, bool *arguments)
     return TA_ARRAY;
 }
 
-static uint8_t ta_read_annotation(ta_reader *reader, bool *arguments);
-
-/* A type the hints read gives its representation; any other annotation
- * the grammar delimits (a type predicate, readonly T[], a literal type, a
- * function type, an imported or generic name, ...) is erased: dynamic. */
-uint8_t ta_annotation(ta_reader *reader, uint8_t fallback, bool *arguments)
+/* A type: a union of intersections of primary types. An intersection, or a union of two
+ * representations, is dynamic. */
+static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type, bool *arguments)
 {
-    ta_token colon = ta_peek(reader);
-    if (!ta_take(reader, ":")) return fallback;
-    if (colon.type_fact != TA_TS_ANNOTATION) return ta_read_annotation(reader, arguments);
-    uint32_t end = ta_token_at_byte(reader, colon.type_end);
-    ta_compilation *compilation = reader->compilation;
-    if (compilation->status != TA_TINYSCRIPT_OK) return 0;
-    uint8_t type = ta_read_annotation(reader, arguments);
-    if (type && compilation->status == TA_TINYSCRIPT_OK && reader->position == end) return type;
-    compilation->status = TA_TINYSCRIPT_OK;
-    *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
-    if (arguments) *arguments = false;
-    reader->position = end;
+    ta_syntax_node node = *type;
+    while (ta_node_symbol(&node) == TA_GRAMMAR_type || ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type) {
+        ta_syntax_node only = node, after;
+        if (!ta_node_first(&only)) break;
+        after = only;
+        if (ta_node_next(&after)) break;
+        node = only;
+    }
+    if (ta_node_symbol(&node) != TA_GRAMMAR_union_type) {
+        reading->refused = true;
+        return TA_DYNAMIC;
+    }
+    uint8_t result = 0;
+    unsigned members = 0;
+    ta_syntax_node member = node;
+    for (bool more = ta_node_first(&member); more; more = ta_node_next(&member)) {
+        if (ta_node_symbol(&member) == TA_GRAMMAR_TOKEN_BAR) continue;
+        if (ta_node_symbol(&member) != TA_GRAMMAR_intersection_type) {
+            reading->refused = true;
+            return TA_DYNAMIC;
+        }
+        ta_syntax_node primary = member;
+        if (!ta_node_first(&primary) || ta_node_symbol(&primary) != TA_GRAMMAR_primary_type) {
+            reading->refused = true;
+            return TA_DYNAMIC;
+        }
+        ta_syntax_node next = primary;
+        bool intersection = ta_node_next(&next);
+        uint8_t type_of = ta_type_member(reading, &primary, members == 0 ? arguments : NULL);
+        if (members != 0 && arguments != NULL && *arguments) {
+            reading->refused = true; /* main's string[] in a union or an intersection */
+            return TA_DYNAMIC;
+        }
+        if (intersection) {
+            for (bool again = true; again; again = ta_node_next(&next))
+                if (ta_node_symbol(&next) == TA_GRAMMAR_primary_type) (void)ta_type_member(reading, &next, NULL);
+            if (arguments != NULL && *arguments) {
+                reading->refused = true;
+                return TA_DYNAMIC;
+            }
+            type_of = TA_DYNAMIC;
+        }
+        result = members++ == 0 ? type_of : result == type_of ? result : TA_DYNAMIC;
+    }
+    return result ? result : TA_DYNAMIC;
+}
+
+uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request)
+{
+    (void)compilation;
+    if (request->arguments) *request->arguments = false;
+    ta_syntax_node type = *request->annotation;
+    if (!ta_node_field(&type, TA_GRAMMAR_FIELD_type)) return TA_DYNAMIC;
+    ta_type_reading reading = {request->tree, false};
+    uint8_t result = ta_read_type(&reading, &type, request->arguments);
+    if (!reading.refused) return result;
+    if (request->arguments) *request->arguments = false;
     return TA_DYNAMIC;
 }
 
-static uint8_t ta_read_annotation(ta_reader *reader, bool *arguments)
+/* The function's parameter forms, made on first need. */
+static ta_parameter_form *ta_parameter_forms(ta_compilation *compilation, ta_function *function)
 {
-    uint8_t type = ta_annotation_member(reader, arguments);
-    while (ta_is(ta_peek(reader), "|") || ta_is(ta_peek(reader), "&")) {
-        bool intersection = ta_take(reader, "&");
-        if (!intersection) ++reader->position;
-        if (arguments != NULL && *arguments) {
-            ta_error(reader, "main string[] cannot participate in a type union or intersection");
-            return 0;
-        }
-        uint8_t next = ta_annotation_member(reader, NULL);
-        if (intersection || next != type) type = TA_DYNAMIC;
+    if (!function->parameter_forms) {
+        size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_forms;
+        function->parameter_forms = ta_allocate(&compilation->arena, bytes, _Alignof(ta_parameter_form));
+        if (!function->parameter_forms) return NULL;
+        ta_zero(function->parameter_forms, bytes);
     }
-    return type;
+    return function->parameter_forms;
 }
 
-const ta_token *ta_declared_shape(const ta_reader *reader, uint32_t colon, uint8_t type)
-{
-    if (type != TA_DYNAMIC || reader->position <= colon + 1) return NULL;
-    const ta_token *token = &reader->source->tokens[colon + 1];
-    uint32_t end = ta_after_record_type(reader->source, token)[-1].source_end;
-    if (reader->source->tokens[reader->position - 1].source_end != end) return NULL;
-    return ta_annotation_shape(reader, token);
-}
+/* One formal parameter read: its target (a name or a pattern), whether it is optional, its
+ * annotation and its initializer. */
+typedef struct {
+    ta_syntax_node target, annotation, initializer;
+    bool rest, optional, has_annotation, has_initializer, pattern;
+} ta_formal;
 
-uint8_t ta_parameter_type(ta_reader *reader, const ta_parameter_annotation *parameter)
+static void ta_read_formal(const ta_source_tree *tree, const ta_syntax_node *parameter, ta_formal *formal)
 {
-    ta_function *function = parameter->function;
-    unsigned index = parameter->index;
-    uint8_t fallback = parameter->fallback;
-    bool *arguments = parameter->arguments;
-    uint32_t colon = reader->position;
-    uint8_t type = ta_annotation(reader, fallback, arguments);
-    const ta_token *shape = ta_declared_shape(reader, colon, type);
-    if (!shape) return type;
-    if (!function->parameter_shapes) {
-        size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_shapes;
-        function->parameter_shapes = ta_allocate(&reader->compilation->arena, bytes, _Alignof(const ta_token *));
-        if (!function->parameter_shapes) { ta_error(reader, "parameter shapes exceed workspace"); return 0; }
-        ta_zero(function->parameter_shapes, bytes);
-    }
-    function->parameter_shapes[index] = shape;
-    return type;
-}
-
-bool ta_line_break(const ta_reader *reader)
-{
-    if (reader->position == 0 || reader->position >= reader->source->count) return false;
-    ta_token previous = reader->source->tokens[reader->position - 1];
-    size_t start = previous.source_end;
-    size_t end = ta_peek(reader).offset;
-    ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
-    return ta_has_line_break(bytes, start, end);
-}
-
-bool ta_end_statement(ta_reader *reader)
-{
-    return ta_take(reader, ";") || ta_is(ta_peek(reader), "}") ||
-        ta_peek(reader).text.length == 0 || ta_line_break(reader) ||
-        ta_error(reader, "expected a semicolon or line break");
-}
-
-bool ta_signature(ta_reader *reader, ta_function *function)
-{
-    if (!ta_identifier(reader, &function->name)) return false;
-    ta_skip_type_span(reader, TA_TS_PARAMETERS);
-    if (!ta_expect(reader, "(")) return false;
-    bool plain_arguments = false;
-    while (!ta_take(reader, ")")) {
-        uint32_t index = function->parameter_count;
-        if (index >= TA_SOURCE_PARAMETERS) return ta_error(reader, "too many parameters");
-        if (!ta_parameter_target(reader, function, index)) return false;
-        for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
-            if (ta_equal(function->parameters[previous], function->parameters[index]))
-                return ta_early_error(reader, "duplicate parameter");
-        /* TypeScript's optional parameter (b?: T): a parameter whose argument may be missing, so
-         * undefined is among its values; the ? and the annotation erase. */
-        bool optional = ta_take(reader, "?");
-        bool arguments = false;
-        if (index == 0 && !ta_is(ta_peek(reader), ":") &&
-            ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
-        if (!ta_is(ta_peek(reader), ":")) function->inferred_parameters |= 1u << index;
-        uint8_t type = ta_parameter_type(reader, &(ta_parameter_annotation){function, index, TA_NUMBER,
-            index == 0 && ta_equal(function->name, ta_text("main")) ? &arguments : NULL});
-        if (reader->compilation->status != TA_TINYSCRIPT_OK) return false;
-        if (arguments) {
-            if (index != 0 || !ta_equal(function->name, ta_text("main")) || !ta_expect(reader, ")"))
-                return ta_error(reader, "only main takes a single string[] parameter");
-            function->arguments_main = true;
-            break;
-        }
-        if (type == TA_VOID) return ta_error(reader, "void is not a parameter type");
-        if (!ta_parameter_initializer(reader, function, index)) return false;
-        if (optional || function->rest_parameter == index + 1 || (function->parameter_forms &&
-            (function->parameter_forms[index].pattern || function->parameter_forms[index].initializer))) {
-            /* Such a parameter reads undefined, an array or any value: it is dynamic. */
-            type = TA_DYNAMIC;
-            function->inferred_parameters &= ~(1u << index);
-        }
-        function->parameter_types[index] = type;
-        ++function->parameter_count;
-        if (!ta_take(reader, ",")) {
-            if (!ta_expect(reader, ")")) return false;
-            break;
+    *formal = (ta_formal){0};
+    ta_syntax_node node = *parameter;
+    if (ta_node_symbol(&node) == TA_GRAMMAR_formal_parameter) {
+        ta_syntax_node rest = node;
+        if (ta_node_first(&rest) && ta_node_symbol(&rest) == TA_GRAMMAR_rest_parameter) {
+            node = rest;
+            formal->rest = true;
         }
     }
-    if (function->parameter_count == 1 && function->exported &&
-        ta_equal(function->name, ta_text("main")) &&
-        plain_arguments) {
+    if (ta_node_symbol(&node) == TA_GRAMMAR_identifier) {
+        formal->target = node;
+        return;
+    }
+    ta_syntax_node child = node;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        ta_grammar_field field = ta_field(child.syntax, (const tinyparse_tree_cursor *)&child.storage);
+        if (symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_object_pattern ||
+            symbol == TA_GRAMMAR_array_pattern) {
+            if (formal->target.syntax == NULL) formal->target = child;
+        } else if (symbol == TA_GRAMMAR_TOKEN_QUESTION) formal->optional = true;
+        else if (symbol == TA_GRAMMAR_type_annotation) {
+            formal->annotation = child;
+            formal->has_annotation = true;
+        } else if (field == TA_GRAMMAR_FIELD_value) {
+            formal->initializer = child;
+            formal->has_initializer = true;
+        }
+    }
+    (void)tree;
+    if (formal->target.syntax != NULL && ta_node_symbol(&formal->target) == TA_GRAMMAR_binding_target) {
+        ta_syntax_node inner = formal->target;
+        if (ta_node_first(&inner)) formal->target = inner;
+    }
+    formal->pattern = formal->target.syntax != NULL && ta_node_symbol(&formal->target) != TA_GRAMMAR_identifier;
+}
+
+/* The parameters of a function's node (its formal_parameters, or an arrow's one name): each
+ * parameter's name or pattern, its type (fallback when unannotated), its initializer. */
+typedef struct {
+    const ta_signature_request *request;
+    ta_function *function;
+    uint8_t fallback;
+    bool main; /* main's single string[] parameter is its arguments. */
+    bool plain_arguments; /* main(args) with no annotation. */
+} ta_parameter_reading;
+
+static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_node *parameter)
+{
+    const ta_signature_request *request = reading->request;
+    ta_function *function = reading->function;
+    ta_compilation *compilation = request->compilation;
+    uint32_t index = function->parameter_count;
+    ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(parameter));
+    if (index >= TA_SOURCE_PARAMETERS) return ta_error(&place, "too many parameters");
+    if (function->rest_parameter) return ta_early_error(&place, "a rest parameter must be last");
+    ta_formal formal;
+    ta_read_formal(request->tree, parameter, &formal);
+    if (formal.target.syntax == NULL) return ta_error(&place, "unsupported parameter");
+    if (formal.rest) function->rest_parameter = (uint8_t)(index + 1);
+    if (formal.pattern) {
+        ta_parameter_form *forms = ta_parameter_forms(compilation, function);
+        if (!forms) return ta_error(&place, "parameter forms exceed workspace");
+        forms[index].pattern = ta_node_start(&formal.target) + 1;
+        function->parameters[index] = (ta_bytes){0};
+    } else {
+        function->parameters[index] = ta_node_text(request->tree, &formal.target);
+        place.offset = ta_node_start(&formal.target);
+        if (ta_reserved_binding(function->parameters[index])) return ta_early_error(&place, "reserved word in binding");
+    }
+    for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
+        if (ta_equal(function->parameters[previous], function->parameters[index])) return ta_early_error(&place, "duplicate parameter");
+    bool arguments = false;
+    if (reading->main && index == 0 && !formal.has_annotation && ta_equal(function->parameters[index], ta_text("args")))
+        reading->plain_arguments = true;
+    if (!formal.has_annotation && reading->fallback == TA_NUMBER) function->inferred_parameters |= 1u << index;
+    uint8_t type = reading->fallback;
+    if (formal.has_annotation)
+        type = ta_annotation(compilation, &(ta_annotation_request){request->tree, &formal.annotation,
+            reading->main && index == 0 ? &arguments : NULL});
+    if (arguments) {
+        ta_syntax_node next = *parameter;
+        if (index != 0 || (ta_node_next(&next) && ta_node_symbol(&next) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS))
+            return ta_error(&place, "only main takes a single string[] parameter");
+        function->arguments_main = true;
+        return true;
+    }
+    if (formal.has_annotation && type == TA_VOID) return ta_error(&place, "void is not a parameter type");
+    if (formal.has_initializer) {
+        if (formal.rest) return ta_early_error(&place, "a rest parameter has no initializer");
+        ta_parameter_form *forms = ta_parameter_forms(compilation, function);
+        if (!forms) return ta_error(&place, "parameter forms exceed workspace");
+        forms[index].initializer = ta_node_start(&formal.initializer) + 1;
+    }
+    if (formal.optional || formal.rest || formal.pattern || formal.has_initializer) {
+        /* Such a parameter reads undefined, an array or any value: it is dynamic. */
+        type = TA_DYNAMIC;
+        function->inferred_parameters &= ~(1u << index);
+    }
+    function->parameter_types[index] = type;
+    ++function->parameter_count;
+    return true;
+}
+
+static bool ta_read_parameters(ta_parameter_reading *reading, const ta_syntax_node *node)
+{
+    ta_syntax_node parameters = *node;
+    if (!ta_node_field(&parameters, TA_GRAMMAR_FIELD_parameters)) return true;
+    if (ta_node_symbol(&parameters) == TA_GRAMMAR_identifier) return ta_read_parameter(reading, &parameters);
+    ta_syntax_node parameter = parameters;
+    for (bool more = ta_node_first(&parameter); more; more = ta_node_next(&parameter)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&parameter);
+        if (symbol != TA_GRAMMAR_formal_parameter && symbol != TA_GRAMMAR_rest_parameter) continue;
+        if (!ta_read_parameter(reading, &parameter)) return false;
+        if (reading->function->arguments_main) break;
+    }
+    return reading->request->compilation->status == TA_TINYSCRIPT_OK;
+}
+
+/* The body of a function's node: a statement block, or a concise arrow body. */
+static bool ta_function_body(const ta_syntax_node *node, ta_syntax_node *body)
+{
+    *body = *node;
+    if (!ta_node_field(body, TA_GRAMMAR_FIELD_body)) return false;
+    if (ta_node_symbol(body) == TA_GRAMMAR_arrow_body) return ta_node_field(body, TA_GRAMMAR_FIELD_body);
+    return true;
+}
+
+/* Whether a return with a value appears in the body (nested functions' included, as the token
+ * scan read them). */
+static bool ta_returns_value(const ta_syntax_node *body)
+{
+    ta_syntax_node at = *body;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at.storage;
+    uint32_t depth = 0;
+    for (;;) {
+        if (ta_node_symbol(&at) == TA_GRAMMAR_return_statement) {
+            ta_syntax_node value = at;
+            if (ta_node_first(&value) && ta_node_next(&value) && ta_node_symbol(&value) != TA_GRAMMAR_semi) return true;
+        }
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
+        for (;;) {
+            if (depth == 0) return false;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            tinyparse_tree_cursor_goto_parent(cursor);
+            --depth;
+        }
+    }
+}
+
+bool ta_signature(const ta_signature_request *request, ta_function *function)
+{
+    ta_compilation *compilation = request->compilation;
+    const ta_syntax_node *node = request->node;
+    ta_syntax_node name = *node, body;
+    ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(node));
+    if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
+    function->name = ta_node_text(request->tree, &name);
+    place.offset = ta_node_start(&name);
+    if (ta_reserved_binding(function->name)) return ta_early_error(&place, "reserved word in binding");
+    ta_parameter_reading reading = {request, function, TA_NUMBER, ta_equal(function->name, ta_text("main")), false};
+    if (!ta_read_parameters(&reading, node)) return false;
+    if (function->parameter_count == 1 && function->exported && reading.main && reading.plain_arguments) {
         function->arguments_main = true;
         function->parameter_count = 0;
     }
-    function->result_type = ta_annotation(reader, 0, NULL);
+    ta_syntax_node result = *node;
+    function->result_type = ta_node_field(&result, TA_GRAMMAR_FIELD_return_type) ?
+        ta_annotation(compilation, &(ta_annotation_request){request->tree, &result, NULL}) : 0;
     function->infer_result = function->result_type == 0 && !function->generator;
-    if (reader->compilation->status != TA_TINYSCRIPT_OK || !ta_expect(reader, "{")) return false;
-    function->body = reader->position;
-    uint32_t depth = 1;
-    while (reader->position < reader->source->count) {
-        if (ta_take(reader, "{")) {
-            ++depth;
-        } else if (ta_take(reader, "}")) {
-            if (--depth == 0) {
-                function->end = reader->position - 1;
-                if (function->result_type == 0) function->result_type = TA_VOID;
-                return true;
-            }
-        } else if (ta_take(reader, "return")) {
-            if (function->result_type == 0 && !ta_line_break(reader) &&
-                !ta_is(ta_peek(reader), ";") && !ta_is(ta_peek(reader), "}"))
-                function->result_type = function->generator ? TA_DYNAMIC : TA_NUMBER; /* A generator's completes any value. */
-        } else {
-            ++reader->position;
-        }
-    }
-    return ta_error(reader, "unterminated function body");
+    if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
+    function->body = ta_node_start(&body);
+    function->end = ta_node_end(node);
+    if (function->result_type == 0)
+        function->result_type = !ta_returns_value(&body) ? TA_VOID : function->generator ? TA_DYNAMIC : TA_NUMBER;
+    return true;
+}
+
+bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn)
+{
+    const ta_syntax_node *node = request->node;
+    ta_parameter_reading reading = {request, &fn->source, TA_DYNAMIC, false, false};
+    if (!ta_read_parameters(&reading, node)) return false;
+    ta_syntax_node body;
+    ta_place place = ta_tree_place(request->compilation, request->tree, ta_node_start(node));
+    if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
+    fn->expression = ta_node_symbol(&body) != TA_GRAMMAR_statement_block;
+    if (!fn->arrow && fn->expression) return ta_error(&place, "expected function body");
+    fn->source.body = ta_node_start(&body);
+    fn->source.end = ta_node_end(node);
+    fn->source.source = request->tree->source;
+    fn->source.result_type = TA_DYNAMIC;
+    fn->after = ta_node_end(node);
+    return true;
 }
