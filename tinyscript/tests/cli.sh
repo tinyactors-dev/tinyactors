@@ -1674,3 +1674,19 @@ function checker(rules) {
 console.log(checker({ limit: 5, pairs: [1, { fee: 2 }], late: "ok" }));
 SOURCE
 test "$("$binary" run --script "$scratch/captured-patterns.js")" = 'true,12,ReferenceError,ok'
+# ??=, ||= and &&= of a module binding, a captured local and an object value.
+cat > "$scratch/logical-names.js" <<'SOURCE'
+let prefix;
+let made = 0;
+function make() { ++made; return "run" + made; }
+export function main() {
+    const first = (prefix ??= make()), second = (prefix ??= make());
+    let failure;
+    const seen = () => failure;
+    failure ??= { error: "declined" };
+    let pending = 0;
+    pending ||= { count: 2 };
+    console.log(first, second, made, seen().error, pending.count);
+}
+SOURCE
+test "$("$binary" run "$scratch/logical-names.js")" = 'run1 run1 1 declined 2'

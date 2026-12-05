@@ -1210,7 +1210,12 @@ static bool ta_tree_logical_assignment(ta_tree_lowering *lowering, const ta_tree
     ta_ir *ir = &lowering->ir;
     uint32_t value = input->right;
     uint8_t type = ir->nodes[value].type;
-    if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type))) return false;
+    /* An object, an array or a function into a dynamic local is boxed; a value of another type than a
+     * typed local's widens the local, and the function is lowered again (ta_tree_widen_name). */
+    if (name->type == TA_DYNAMIC && type != TA_DYNAMIC && !ta_tree_scalar(type) && ta_tree_operand(type))
+        value = ta_ir_box(ir, value, input->site), type = TA_DYNAMIC;
+    if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type)))
+        return name->type != TA_DYNAMIC && ta_tree_operand(type) ? (void)ta_tree_widen_name(lowering, name), false : false;
     if (!ta_tree_scalar(name->type) || name->type == TA_NULL) return false;
     ta_tree_kept kept = {name->index, name->type};
     uint32_t write = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = name->index, .variable = name->type, .value = value});
@@ -1227,6 +1232,36 @@ static bool ta_tree_logical_assignment(ta_tree_lowering *lowering, const ta_tree
             ta_tree_choose(ir, &(ta_tree_choice){test, ta_tree_kept_value(ir, &kept), write, input->site});
     }
     return ta_tree_push(lowering, choice);
+}
+
+/* x ||= v, x &&= v and x ??= v of a name no frame local holds (a module's binding, a cell, a
+ * global): its value read once into a temporary and tested; written, and the temporary with it,
+ * only in the arm that assigns. The expression's value is the temporary's. */
+static bool ta_tree_logical_name(ta_tree_lowering *lowering, const ta_tree_logical_input *input, const ta_tree_name *name)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t value = input->right, read = ta_tree_name_read(lowering, name);
+    if (read == 0 || !ta_tree_operand(ir->nodes[value].type) || !ta_tree_operand(ir->nodes[read].type)) return false;
+    if (ir->nodes[read].type != TA_DYNAMIC) read = ta_ir_box(ir, read, input->site);
+    if (ir->nodes[value].type != TA_DYNAMIC) value = ta_ir_box(ir, value, input->site);
+    ta_tree_kept kept;
+    uint32_t keep = ta_tree_keep(lowering, read, &kept);
+    if (keep == 0) return false;
+    uint32_t assigned[2] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept.local, .variable = TA_DYNAMIC, .value = value}), 0};
+    assigned[1] = ta_tree_name_write(lowering, name, ta_tree_kept_value(ir, &kept));
+    if (assigned[1] == 0) return false;
+    uint32_t condition;
+    if (input->symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION_EQUALS)
+        condition = ta_tree_nullish(ir, ta_tree_kept_value(ir, &kept), &kept);
+    else {
+        condition = ta_tree_truth(lowering, ta_tree_kept_value(ir, &kept), input->site);
+        if (condition != 0 && input->symbol == TA_GRAMMAR_TOKEN_BAR_BAR_EQUALS)
+            condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = condition});
+    }
+    if (condition == 0) return false;
+    uint32_t steps[3] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = keep}), ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = input->site, .condition = condition,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {assigned, 2}})}), ta_tree_kept_value(ir, &kept)};
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 3}}));
 }
 
 /* The slot the resolve pass predicts for the property at node (the members table: its receiver's
@@ -1486,7 +1521,8 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
     if (!ta_tree_writable(lowering, &left, &name)) return false;
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
     uint32_t value = values.nodes[0];
-    if (ta_logical_opcode(opcode) && name.kind != TA_TREE_NAME_LOCAL) return false; /* Not lowered yet. */
+    if (ta_logical_opcode(opcode) && name.kind != TA_TREE_NAME_LOCAL) return ta_tree_logical_name(lowering, &(ta_tree_logical_input){
+        ta_assignment_operators[frame->state[0]].symbol, 0, values.nodes[0], ta_tree_site(lowering, &frame->node)}, &name);
     if (ta_logical_opcode(opcode)) return ta_tree_logical_assignment(lowering, &(ta_tree_logical_input){
         ta_assignment_operators[frame->state[0]].symbol, 0, values.nodes[0], ta_tree_site(lowering, &frame->node)}, &name);
     if (opcode != 0) {
