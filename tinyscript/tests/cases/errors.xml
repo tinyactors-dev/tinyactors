@@ -1485,4 +1485,22 @@ console.log(c, -1 &lt;!--x
     <command args="run --script html.js"><stdout>2 -1 2</stdout></command>
     <command args="run html.js"><exit>failure</exit><contains stream="stderr">html.js:2:1: syntax error: an HTML-like comment in a module</contains></command>
   </case>
+  <case id="to-primitive-guest-native">
+    <description>A native that converts an object whose Symbol.toPrimitive is a guest function refuses, naming it, as it refuses a guest valueOf or toString, never a trap of the engine.</description>
+    <file name="to-primitive.js">"use strict";
+console.log(new Uint8Array(4).at({ [Symbol.toPrimitive]: function () { return 0; } }));</file>
+    <command args="run --script to-primitive.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it</contains></command>
+  </case>
+  <case id="to-primitive-guest-max">
+    <description>Math.max converts an object whose Symbol.toPrimitive is a guest function on a guest frame, never a trap of the engine.</description>
+    <file name="to-primitive.js">"use strict";
+console.log(Math.max({ [Symbol.toPrimitive]: function () { return 0; } }));</file>
+    <command args="run --script to-primitive.js"><stdout>0</stdout></command>
+  </case>
+  <case id="to-primitive-not-callable">
+    <description>A Symbol.toPrimitive that is neither undefined nor callable is a TypeError (GetMethod), never a trap of the engine.</description>
+    <file name="to-primitive.js">"use strict";
+try { new Uint8Array(4).at({ [Symbol.toPrimitive]: 5 }); } catch (error) { console.log(error.name); }</file>
+    <command args="run --script to-primitive.js"><stdout>TypeError</stdout></command>
+  </case>
 </cases>

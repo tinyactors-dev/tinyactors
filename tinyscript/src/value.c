@@ -165,8 +165,11 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
                 return ta_unsupported(state, "converting an object whose conversion method is guest code, where no guest frame runs it");
             if (ta_tag_kind(method) != TA_NATIVE) continue;
-        }
-        if (ta_tag_kind(method) != TA_NATIVE) return false;
+        } else if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
+            /* @@toPrimitive is guest code, refused as a guest valueOf or toString is. */
+            return ta_unsupported(state, "converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it");
+        else if (ta_tag_kind(method) != TA_NATIVE) /* GetMethod (7.3.11): a value that is not callable. */
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.toPrimitive is not a function");
         switch ((uint32_t)method) {
             case TA_NATIVE_PROTO_SYMBOL_VALUEOF: case TA_NATIVE_PROTO_SYMBOL_TOSTRING: case TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE:
             case TA_NATIVE_PROTO_BOOLEAN_VALUEOF: case TA_NATIVE_PROTO_BOOLEAN_TOSTRING:
