@@ -1045,7 +1045,7 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     /* A later declaration of an enum refers to the first's binding; a const enum's name to nothing. */
     if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_enum_declaration) {
         if (declared == TA_CONTEXT_NONE) return;
-        uint32_t first = ta_lookup(walk, ta_node_text(walk, view));
+        uint32_t first = ta_lookup(walk, ta_node_text(walk, view), view->start);
         if (first != TA_RESOLVE_NONE && out->bindings[first].start != view->start)
             out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = first, .function = walk->function};
         return;
