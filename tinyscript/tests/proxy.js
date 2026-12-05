@@ -139,5 +139,21 @@ export function main() {
   try { callable.proxy(4); } catch (error) { thrown += error.name; }
   try { new callable.proxy(); } catch (error) { thrown += error.name; }
   if (thrown !== "TypeError".repeat(9) || typeof callable.proxy !== "function") return 23;
+  // Invariants of traps over a frozen target (chord proxies its immutable states), and Reflect.get
+  // through a proxy, which runs its get trap.
+  const frozen = Object.freeze({ id: 1 });
+  const checks = [];
+  const attempt = (f) => { try { f(); checks.push("ok"); } catch (error) { checks.push(error.name); } };
+  attempt(() => new Proxy(frozen, { get: (t, k) => t[k] }).id);
+  attempt(() => new Proxy(frozen, { get: () => 2 }).id);
+  attempt(() => "id" in new Proxy(frozen, { has: () => false }));
+  attempt(() => { new Proxy(frozen, { set: () => true }).id = 1; });
+  attempt(() => { new Proxy(frozen, { set: () => true }).id = 5; });
+  attempt(() => { delete new Proxy(frozen, { deleteProperty: () => true }).id; });
+  attempt(() => "x" in new Proxy(Object.preventExtensions({ x: 1 }), { has: () => false }));
+  const marker = Symbol("node");
+  const noted = new Proxy({ [marker]: 7 }, { get: (t, k, r) => k === "x" ? 2 : Reflect.get(t, k, r) });
+  if (checks.join() !== "ok,TypeError,TypeError,ok,TypeError,TypeError,TypeError" || Reflect.get(noted, marker) !== 7 ||
+      Reflect.get(noted, "x") !== 2) return 24;
   return 0;
 }

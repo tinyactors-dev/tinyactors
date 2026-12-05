@@ -495,6 +495,10 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * return makes the iteration result { value, done: false }. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION };
+/* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
+ * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
+ * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
+enum { TA_TRAP_CHECKED = 0x10 };
 
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the

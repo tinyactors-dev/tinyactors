@@ -49,24 +49,28 @@ static bool ta_trap_of(ta_tinyscript_executor *state, ta_trap_name lookup, ta_bi
     return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy handler's trap is not a function");
 }
 
-/* Whether a trap may run on the key: the invariants (10.5) constrain only a target that is not
- * extensible and a property of it that is not configurable, which are refused until they are checked. */
-static bool ta_trap_allowed(ta_tinyscript_executor *state, ta_binary64 target, const ta_key *key)
+/* Whether a trap over this target and key needs its result checked (TA_TRAP_CHECKED): the target is
+ * not extensible, or holds the key as a property that is not configurable. False with an error set
+ * when the target cannot be read. */
+static bool ta_trap_fixed(ta_tinyscript_executor *state, ta_key_query query, bool *fixed_out)
 {
+    ta_binary64 target = query.receiver;
+    const ta_key *key = query.key;
     /* A function's properties are its property record's; its prototype is not configurable. */
-    if (ta_callable(target) && (!ta_function_properties(state, &target) ||
-        (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("prototype")))))
-        return ta_unsupported(state, "a Proxy trap over a function target's prototype (its invariants are not checked yet)");
+    if (ta_callable(target)) {
+        if (!ta_function_properties(state, &target)) return false;
+        if (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("prototype"))) { *fixed_out = true; return true; }
+    }
     bool record = ta_tag_kind(target.bits) == TA_RECORD;
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(target), record ? TA_OBJECT_RECORD : TA_OBJECT_ARRAY);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    bool fixed = object->nonextensible;
+    bool fixed = object->nonextensible || (record ? object->value.ordinary.record->nonextensible : object->value.array->nonextensible);
     if (record) {
         const ta_key *own = ta_own_key(object->value.ordinary.record, key);
         fixed = fixed || (own && own->permanent);
     } else fixed = fixed || (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length")));
-    return !fixed || ta_unsupported(state, "a Proxy trap over a target property that is not configurable, or a target that is not extensible "
-        "(its invariants are not checked yet)");
+    *fixed_out = fixed;
+    return true;
 }
 
 /* A forwarded operation's target property must not be an accessor: its getter or setter would run
@@ -162,8 +166,9 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
         return pushed && ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
     }
     if (!call) return ta_unsupported(state, "a Proxy trap reached from a built-in (a native calls no guest code)");
-    if (!ta_trap_allowed(state, target, &property) || !ta_trap_key(state, request->name, &key)) return false;
-    *call = (ta_accessor_call){.receiver = parts[1], .target = trap, .trap = mode};
+    bool fixed;
+    if (!ta_trap_fixed(state, (ta_key_query){target, &property}, &fixed) || !ta_trap_key(state, request->name, &key)) return false;
+    *call = (ta_accessor_call){.receiver = parts[1], .target = trap, .trap = (uint8_t)(mode | (fixed ? TA_TRAP_CHECKED : 0))};
     /* The trap's arguments, then the placeholder ta_complete_access drops. */
     if (!ta_push_slot(state, target) || !ta_push_slot(state, key) ||
         (mode != TA_TRAP_HAS && !ta_push_slot(state, mode == TA_TRAP_SET ? request->value : request->receiver)) ||
@@ -178,21 +183,25 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
     if (!ta_proxy_parts(state, proxy, parts) || !ta_property_key(state, name, &property) ||
         !ta_trap_of(state, (ta_trap_name){parts[1], "deleteProperty"}, &trap)) return false;
     if (ta_tag_kind(trap.bits) == TA_VOID) return ta_delete_property(state, (ta_property_query){parts[0], name}, true);
-    if (!ta_trap_allowed(state, parts[0], &property) || !ta_trap_key(state, name, &key)) return false;
+    bool fixed;
+    if (!ta_trap_fixed(state, (ta_key_query){parts[0], &property}, &fixed) || !ta_trap_key(state, name, &key)) return false;
     return ta_push_slot(state, parts[0]) && ta_push_slot(state, key) &&
-        ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_TRAP_DELETE});
+        ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = (uint8_t)(TA_TRAP_DELETE | (fixed ? TA_TRAP_CHECKED : 0))});
 }
 
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
-    unsigned width = fn->type->count - 3u, count = call->trap == TA_TRAP_SET ? 4 : call->trap == TA_TRAP_GET ? 3 : 2;
+    unsigned trap = call->trap & ~(unsigned)TA_TRAP_CHECKED;
+    unsigned width = fn->type->count - 3u, count = trap == TA_TRAP_SET ? 4 : trap == TA_TRAP_GET ? 3 : 2;
     ta_binary64 arguments[4];
     state->hot.value_count -= count;
     for (unsigned i = 0; i < count; ++i) arguments[i] = state->hot.values[state->hot.value_count + i];
     if (count > width) return ta_unsupported(state, "a Proxy trap with more arguments than the program's widest call");
-    if (call->trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
+    /* A checked trap's target and key, for ta_checked_trap_return. */
+    if ((call->trap & TA_TRAP_CHECKED) && (!ta_push_slot(state, arguments[0]) || !ta_push_slot(state, arguments[1]))) return false;
+    if (trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
     if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
     for (unsigned i = 0; i < width; ++i)
         if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
@@ -202,8 +211,88 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     return true;
 }
 
+/* One field of a property descriptor object: its value, undefined when absent. */
+static ta_binary64 ta_descriptor_field(const ta_tinyscript_executor *state, ta_binary64 descriptor, int32_t field)
+{
+    ta_key key = ta_fixed_key(field);
+    uint64_t value = ta_tag_prefix(TA_VOID);
+    ta_record_own(ta_record_at(state, ta_unpack_scalar(descriptor)), &key, &value);
+    return (ta_binary64){.bits = value};
+}
+
+/* Whether a descriptor object holds the field at all (an accessor descriptor holds get and set). */
+static bool ta_descriptor_has(const ta_tinyscript_executor *state, ta_binary64 descriptor, int32_t field)
+{
+    ta_key key = ta_fixed_key(field);
+    uint64_t value;
+    return ta_record_own(ta_record_at(state, ta_unpack_scalar(descriptor)), &key, &value);
+}
+
+static bool ta_field_true(const ta_tinyscript_executor *state, ta_binary64 descriptor, int32_t field)
+{
+    return ta_descriptor_field(state, descriptor, field).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+}
+
+/* A checked trap's result (TA_TRAP_CHECKED): the conversion ta_trap_return makes, then the invariant
+ * of ECMA-262 10.5.8 (get), 10.5.7 (has), 10.5.9 (set) or 10.5.10 (deleteProperty) against the
+ * target's own property, from the target and key saved below the frame. */
+static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap, ta_binary64 value)
+{
+    ta_binary64 saved = trap == TA_TRAP_SET ? ta_pop_slot(state) : ta_pack_value(TA_VOID, 0);
+    ta_binary64 key = ta_pop_slot(state), target = ta_pop_slot(state);
+    bool truth = true;
+    if (trap != TA_TRAP_GET) {
+        if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        truth = ta_pop(state) != 0;
+        if (!truth && trap != TA_TRAP_HAS) return ta_language_error(state, TA_ERROR_TYPEERROR, trap == TA_TRAP_SET ?
+            "'set' on proxy: trap returned falsish" : "'deleteProperty' on proxy: trap returned falsish");
+    }
+    if (!ta_push_slot(state, value) || !ta_push_slot(state, saved) || /* Kept while the descriptor is made. */
+        !ta_descriptors(state, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR, (ta_property_query){target, key})) return false;
+    ta_binary64 descriptor = ta_pop_slot(state);
+    saved = ta_pop_slot(state);
+    value = ta_pop_slot(state);
+    bool present = ta_tag_kind(descriptor.bits) == TA_RECORD;
+    bool fixed = present && !ta_field_true(state, descriptor, TA_FIELD_CONFIGURABLE);
+    bool accessor = present && (ta_descriptor_has(state, descriptor, TA_FIELD_GET) || ta_descriptor_has(state, descriptor, TA_FIELD_SET));
+    bool read_only = present && !accessor && !ta_field_true(state, descriptor, TA_FIELD_WRITABLE);
+    if (trap == TA_TRAP_GET || trap == TA_TRAP_SET) {
+        ta_binary64 compared = trap == TA_TRAP_GET ? value : saved;
+        if (fixed && read_only) {
+            if (!ta_same_value(state, compared, ta_descriptor_field(state, descriptor, TA_FIELD_VALUE))) return false;
+            if (ta_pop_slot(state).bits != ta_pack_value(TA_BOOLEAN, 1).bits) return ta_language_error(state, TA_ERROR_TYPEERROR, trap == TA_TRAP_GET ?
+                "'get' on proxy: the trap's value differs from the target's non-writable, non-configurable property" :
+                "'set' on proxy: the target's non-writable, non-configurable property cannot change");
+        }
+        int32_t function = trap == TA_TRAP_GET ? TA_FIELD_GET : TA_FIELD_SET;
+        if (fixed && accessor && ta_tag_kind(ta_descriptor_field(state, descriptor, function).bits) == TA_VOID &&
+            (trap == TA_TRAP_SET || ta_tag_kind(value.bits) != TA_VOID))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, trap == TA_TRAP_GET ?
+                "'get' on proxy: the target's non-configurable accessor has no getter, so the trap must answer undefined" :
+                "'set' on proxy: the target's non-configurable accessor has no setter");
+        return trap == TA_TRAP_GET ? ta_push_slot(state, value) : ta_push_slot(state, saved);
+    }
+    /* has answering false, and deleteProperty answering true, may not hide a property the target keeps. */
+    if ((trap == TA_TRAP_HAS && !truth) || trap == TA_TRAP_DELETE) {
+        bool extensible = true;
+        if (present) {
+            ta_binary64 object = target;
+            if (ta_callable(object) && !ta_function_properties(state, &object)) return false;
+            bool array = ta_tag_kind(object.bits) == TA_ARRAY;
+            const ta_object *held = ta_object_at(state, ta_unpack_scalar(object), array ? TA_OBJECT_ARRAY : TA_OBJECT_RECORD);
+            extensible = !held || !(held->nonextensible || (array ? held->value.array->nonextensible : held->value.ordinary.record->nonextensible));
+        }
+        if (fixed || (present && !extensible))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, trap == TA_TRAP_HAS ?
+                "'has' on proxy: the trap hid a property of the target that is not configurable, or of a target that is not extensible" :
+                "'deleteProperty' on proxy: the trap deleted a property of the target that is not configurable, or of a target that is not extensible");
+    }
+    return trap == TA_TRAP_HAS ? ta_push(state, truth) : ta_push(state, 1);
+}
+
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
+    if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
     if (mode == TA_RETURN_ITERATION) /* An index getter that an array iterator's next() called. */
         return ta_iteration_result(state, value, false) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
     if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */

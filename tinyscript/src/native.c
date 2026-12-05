@@ -777,6 +777,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     ta_native_arguments args = {frame + 2, count};
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct)) {
+        if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+            ta_proxy_object(state, args.values[0]) && (count < 3 || args.values[2].bits == args.values[0].bits)) {
+            /* Reflect.get(proxy, key) with the proxy as its receiver: the property read, whose get trap runs on
+             * a guest frame (chord's tracker reads its node marker through its proxies this way). */
+            ta_binary64 target = args.values[0], key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
+            state->hot.value_count = base;
+            return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
+        }
         int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started;

@@ -714,8 +714,6 @@ built-ins/BigInt/tostring-throws.js
 built-ins/BigInt/valueof-throws.js
 built-ins/BigInt/wrapper-object-ordinary-toprimitive.js
 
-# built-ins/Boolean: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
-
 # built-ins/DataView: 114 failing (runtime-error 114); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/DataView/custom-proto-access-detaches-buffer.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-length.js
@@ -1922,7 +1920,7 @@ built-ins/Object/values/order-after-define-property.js
 # built-ins/Promise: 2 failing (runtime-error 2); most often uncaught exception: TypeError: Value is not callable
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 181 failing (runtime-error 181); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 135 failing (runtime-error 135); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
@@ -1958,17 +1956,11 @@ built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-false.js
 built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-true.js
 built-ins/Proxy/deleteProperty/return-false-strict.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
-built-ins/Proxy/deleteProperty/targetdesc-is-not-configurable.js
 built-ins/Proxy/deleteProperty/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-strict.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/enumerate/removed-does-not-trigger.js
-built-ins/Proxy/get/accessor-get-is-undefined-throws.js
-built-ins/Proxy/get/not-same-value-configurable-false-writable-false-throws.js
-built-ins/Proxy/get/return-trap-result-accessor-property.js
-built-ins/Proxy/get/return-trap-result-configurable-false-writable-true.js
-built-ins/Proxy/get/return-trap-result-same-value-configurable-false-writable-false.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js
@@ -1998,8 +1990,6 @@ built-ins/Proxy/getPrototypeOf/trap-result-neither-object-nor-null-throws-undefi
 built-ins/Proxy/has/call-in-prototype-index.js
 built-ins/Proxy/has/call-in-prototype.js
 built-ins/Proxy/has/call-object-create.js
-built-ins/Proxy/has/return-false-target-not-extensible.js
-built-ins/Proxy/has/return-false-targetdesc-not-configurable.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
@@ -2044,8 +2034,6 @@ built-ins/Proxy/set/return-true-target-property-accessor-is-configurable-set-is-
 built-ins/Proxy/set/return-true-target-property-accessor-is-not-configurable.js
 built-ins/Proxy/set/return-true-target-property-is-not-configurable.js
 built-ins/Proxy/set/return-true-target-property-is-not-writable.js
-built-ins/Proxy/set/target-property-is-accessor-not-configurable-set-is-undefined.js
-built-ins/Proxy/set/target-property-is-not-configurable-not-writable-not-equal-to-v.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls-index.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls.js
 built-ins/Proxy/set/trap-is-missing-target-is-proxy.js
