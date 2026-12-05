@@ -317,7 +317,8 @@ typedef struct {
     uint32_t argument_count;
 } ta_tinyscript_call_request;
 /* Call by slot index, then drive run/reply/resume normally. A rejected
- * call preserves the preceding result. Job boundaries are explicit. */
+ * call preserves the preceding result, but a run its fuel stopped is
+ * abandoned first (ta_tinyscript_run). Job boundaries are explicit. */
 ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request);
 /* Read a DONE result or an uncaught THROWN payload. For byte-valued results, storage.length reports the
  * required size on LIMIT. Retry with a larger buffer without rerunning. */
@@ -355,6 +356,13 @@ ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *invocation,
  * returns or throws. Releases WeakRef keep-alives. Collection is separate.
  * A fuel pause or a pending synchronous host call is still inside the job. */
 ta_tinyscript_status ta_tinyscript_end_job(ta_tinyscript_invocation *invocation);
+/* Run the call for at most fuel instructions. YIELD means the fuel ran out: run again to continue
+ * where it stopped, or abandon the stopped run with a new call, or with any other call that needs
+ * the realm between calls (write_slot, bind_global, write_cbor_slot, read_cbor_slot, read_globals,
+ * write_globals). An abandoned run is unwound as an uncaught exception would be, but no guest code
+ * runs: no finally block, no iterator's return; a native it paused is dropped, and a generator whose
+ * body was running reads as completed. Writes the stopped run made to the heap stay, as with a
+ * script that threw. A stopped module start leaves the start failed (TRAP). */
 ta_tinyscript_status ta_tinyscript_run(ta_tinyscript_invocation *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome);
 typedef enum {

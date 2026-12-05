@@ -318,8 +318,11 @@ deadline. The embedding test also retains a closure that reads the session
 after slot 0 has been cleared and the heap compacted.
 
 Calls use the usual fuel, yield, and CBOR reply APIs. One call must finish
-before the next starts. A failed argument check preserves the preceding
-result. Clearing a slot sets it to `undefined`; ending a JavaScript job
+before the next starts, except a call its fuel stopped (`YIELD`): the next
+`ta_tinyscript_run` continues it, and a new call abandons it, unwinding its
+frames as an uncaught exception would but running no guest code (no
+`finally` block, no iterator's `return`). What the stopped call wrote stays.
+A failed argument check preserves the preceding result. Clearing a slot sets it to `undefined`; ending a JavaScript job
 releases WeakRef keep-alives independently. All slot indices refer to the
 realm supplied on that call.
 

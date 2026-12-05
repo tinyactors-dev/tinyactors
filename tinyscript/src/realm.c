@@ -749,9 +749,29 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_executor *state, uint8
 }
 
 /* A terminal call has no resumable stack. Its result and the realm's
- * slots remain observable until the next successful call. */
-static bool ta_between_calls(const ta_tinyscript_executor *realm)
+ * slots remain observable until the next successful call. A run its fuel
+ * stopped (YIELD) is abandoned here, before anything else touches the
+ * realm: its frames and values go as a thrown exception unwinds them, but
+ * no guest code runs (no finally block, no iterator's return), a native it
+ * paused is dropped, and a generator whose body was on the stack reads as
+ * completed (ta_generator_resume). What the run wrote stays. A stopped
+ * module start leaves the start failed (TRAP), as a trap in it does. */
+static bool ta_between_calls(ta_tinyscript_executor *realm)
 {
+    if (realm && realm->hot.status == TA_TINYSCRIPT_YIELD) {
+        realm->frame_count = 0;
+        realm->hot.value_count = 0;
+        realm->hot.pending = 0;
+        realm->hot.pending_error = 0;
+        ta_native_journal_end(realm);
+        realm->promise_draining = false;
+        realm->module = ta_linked_program(realm->module);
+        realm->effect = (ta_tinyscript_outcome){0};
+        realm->effect_truth_result = realm->effect_undefined_result = false;
+        realm->effect_date_result = 0;
+        realm->resume_kind = TA_TINYSCRIPT_NEXT;
+        realm->hot.status = realm->initializing ? TA_TINYSCRIPT_TRAP : TA_TINYSCRIPT_OK;
+    }
     return realm && (realm->hot.status == TA_TINYSCRIPT_OK || realm->hot.status == TA_TINYSCRIPT_DONE ||
                      realm->hot.status == TA_TINYSCRIPT_THROWN || realm->hot.status == TA_TINYSCRIPT_TRAP);
 }

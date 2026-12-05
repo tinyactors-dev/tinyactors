@@ -1017,6 +1017,55 @@ static int growing_heap(regions memory)
     return parsed && limited;
 }
 
+/* A run its fuel stopped is abandoned by the next call (d-fuel-abandon): inside a visitor's loop
+ * over a large array (the library image's bridge frame on the stack), inside a try whose finally
+ * then never runs, inside a generator's body, and inside a paused regular expression. Each next
+ * call runs on a consistent realm: the writes the stopped run made stay, the generator reads as
+ * completed, and a collection and fresh allocations after it keep every value. */
+static int abandoned_runs(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("abandon.js"), ta_text(
+        "let visited=0,cleaned=false,orders=[],steps;"
+        "function* ticker(){while(true){visited++;}}"
+        "export function visit(){orders.push({id:'A-17'});"
+        "return Array.from({length:20000},(_,i)=>i).map(function(i){visited++;if(i===10000)while(true){}return i*2;}).length;}"
+        "export function guarded(){try{while(true){visited++;}}finally{cleaned=true;}}"
+        "export function start(){steps=ticker();steps.next();}"
+        "export function match(){return /^(a+)+$/.test('a'.repeat(28)+'b');}"
+        "export function check(){if(visited<10001)return 1;if(cleaned)return 2;"
+        "if(orders.length!==1||orders[0].id!=='A-17')return 3;"
+        "const after=steps?steps.next():{done:true};if(!after.done)return 4;"
+        "const doubled=[1,2,3].map(x=>x*2);if(doubled.join()!=='2,4,6')return 5;"
+        "const made=[];for(let i=0;i<500;i++)made.push({total:i});"
+        "if(made[499].total!==499||orders[0].id!=='A-17')return 6;"
+        "return /^[a-z]+-\\d+$/.test('order-17')?0:7;}")});
+    if (!module) return 0;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK,
+            "open a realm for abandoned runs")) return 0;
+    static const char *const stopped[] = {"visit", "guarded", "start", "match"};
+    int passed = 1;
+    for (unsigned i = 0; i < sizeof stopped / sizeof *stopped && passed; ++i) {
+        ta_tinyscript_call_request call = {ta_text(stopped[i]), NULL, 0};
+        ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
+        if (status == TA_TINYSCRIPT_OK) status = ta_tinyscript_run(realm, 5000000, &out);
+        passed = check(status == TA_TINYSCRIPT_YIELD && out.instructions == 5000000, "a runaway export stops on its fuel");
+        ta_tinyscript_collection gc;
+        passed = passed && check(ta_tinyscript_collect(realm, (ta_buffer){memory.other_frames, RUN_BYTES, 0}, &gc) ==
+            TA_TINYSCRIPT_OK, "a stopped run can be collected");
+        passed = passed && check(run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+            "the next call abandons the stopped run: its writes stay, no finally runs, the heap and realm work");
+    }
+    ta_tinyscript_collection gc;
+    passed = passed && check(ta_tinyscript_collect(realm, (ta_buffer){memory.other_frames, RUN_BYTES, 0}, &gc) ==
+        TA_TINYSCRIPT_OK && run_export(realm, "check", NULL, 0, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
+        "after a collection the realm still checks out");
+    ta_tinyscript_close_realm(realm);
+    return passed;
+}
+
 /* A compile costs more fuel than a run of 1000 has: the first run pauses before the compile takes
  * its operands, taking no workspace, and ends spent; the next compiles anyway and ends spent too;
  * the program then finishes. A cache hit costs its key and pauses nothing. */
@@ -2848,7 +2897,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
