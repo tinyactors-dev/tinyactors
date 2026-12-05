@@ -336,7 +336,7 @@ and `spec/validate.xq` checks each declaration first.
 | the grammar's symbol and field enums | the grammar | being built (`p1-tree`) |
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| the drivers (`ta_driver_*` in `build/ir.inc`; the descriptor driver so far, the others moving one by one in `p1-drivers`) | the specification, as IR written in XML | `spec/ir.xsl` |
+| the drivers (`ta_driver_*` in `build/ir.inc`; the descriptor and own-value drivers so far, the others moving one by one in `p1-drivers`) | the specification, as IR written in XML | `spec/ir.xsl` |
 | operator-to-instruction tables | the specification | being built (`p1-tables`) |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
 
