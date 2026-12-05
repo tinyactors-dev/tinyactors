@@ -8,6 +8,7 @@ export const demos = [
     id: 'orders',
     name: 'Order book',
     kind: 'Kitchen sink',
+    runs: 20,
     summary: 'RegExp wire parsing, generators, async generators, Proxy/Reflect ledger, and new Function pricing rules.',
     source: `/* The execution profiles' program (bench/profiles/orders.js): an order book and
  * trading desk. Events arrive as JSON text carrying compact wire strings parsed
@@ -264,6 +265,7 @@ export async function main() {
     id: 'raytracer',
     name: 'Ant raytracer',
     kind: 'Numerical',
+    runs: 1,
     summary: 'Raytraces the precompiled 3D tinyscript ant with shadows, specular highlights, and reflections, displayed live.',
     source: `/* Raytraces the tinyscript ant on its #F0DB4F studio floor using precompiled
  * 3D sphere and capsule geometry: primary rays, hard/soft shadow rays, glossy
@@ -689,6 +691,7 @@ export function main() {
     id: 'ledger',
     name: 'Invoice index',
     kind: 'Data & memory',
+    runs: 20,
     summary: 'Allocates 400 billing records per run, builds inverted Map/Set indices, evicts settled entries, and compacts.',
     source: `/* Data- and allocation-heavy subscription billing indexer: creates hundreds of
  * structured invoice records with nested line items and tag strings, deduplicates

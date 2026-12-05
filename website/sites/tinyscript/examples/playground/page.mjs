@@ -8,7 +8,7 @@ import { engines } from './engines.mjs';
 import { demos } from './demos.mjs';
 import { median } from './bench.mjs';
 
-const RUNS = 20;
+const DEFAULT_RUNS = 20;
 const DEADLINE = 10000;
 const CACHE_NAME = 'tinyscript-playground-wasm-v1';
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
@@ -422,7 +422,7 @@ export async function mount(root) {
     }));
 
   const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '16' });
-  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, `Run all ${engines.length} engines (${RUNS} runs)`);
+  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' });
   const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
   const note = element('span', { class: 'bench__note' });
   const results = element('tbody');
@@ -431,10 +431,15 @@ export async function mount(root) {
   const preview = element('div', { class: 'bench__preview' });
   const live = element('div', { class: 'bench__live' });
 
+  const demoRuns = () => current().runs ?? DEFAULT_RUNS;
+  const runLabel = (count) => `${count} ${count === 1 ? 'run' : 'runs'}`;
+
   function updateNote() {
+    const count = demoRuns();
+    run.textContent = `Run all ${engines.length} engines (${runLabel(count)})`;
     note.textContent = made.size === engines.length
-      ? `All ${engines.length} engines loaded in memory · ${RUNS} runs each`
-      : `${engines.map((spec) => spec.name).join(' · ')} · ${RUNS} runs each`;
+      ? `All ${engines.length} engines loaded in memory · ${runLabel(count)} each`
+      : `${engines.map((spec) => spec.name).join(' · ')} · ${runLabel(count)} each`;
   }
 
   function row(spec, outcome) {
@@ -469,6 +474,7 @@ export async function mount(root) {
 
   run.addEventListener('click', async () => {
     const source = editor.value;
+    const runs = demoRuns();
     run.disabled = true;
     for (const button of tileButtons.values()) button.disabled = true;
     reset.disabled = true;
@@ -501,7 +507,7 @@ export async function mount(root) {
     let imageAgreement = 0;
 
     for (const spec of engines) {
-      status.textContent = `Running ${RUNS}× in ${spec.name}…`;
+      status.textContent = `Running ${runs}× in ${spec.name}…`;
       await nextFrame();
       let outcome;
       if (loadErrors.has(spec.id)) {
@@ -509,7 +515,7 @@ export async function mount(root) {
         outcome = { error: error instanceof Error ? error.message : String(error) };
       } else {
         try {
-          outcome = await (await loadEngine(spec)).run(source, { runs: RUNS, deadline: DEADLINE });
+          outcome = await (await loadEngine(spec)).run(source, { runs, deadline: DEADLINE });
         } catch (error) {
           outcome = { error: error.message };
         }
@@ -534,8 +540,9 @@ export async function mount(root) {
       const names = done.map(({ spec }) => spec.name);
       const medians = done.map(({ outcome }) => median(outcome.times));
       const label = edited() ? 'Edited program' : current().name;
+      const metric = runs === 1 ? 'single run' : 'median warm call';
       live.append(
-        element('p', { class: 'bench__counted-head' }, `Measured right now in this browser (${RUNS} runs each): median warm call, shorter is better.`),
+        element('p', { class: 'bench__counted-head' }, `Measured right now in this browser (${runLabel(runs)} each): ${metric}, shorter is better.`),
         legend(names),
         bars(names, medians, label));
     }
@@ -552,9 +559,9 @@ export async function mount(root) {
       const wasi = done.find(({ spec }) => spec.id === 'quickjs-wasi');
       if (ts && wasi) {
         const ratio = median(wasi.outcome.times) / median(ts.outcome.times);
-        status.textContent = `All ${done.length} engines returned the same result across ${RUNS} runs. tinyscript was ${(ratio >= 1 ? ratio : 1 / ratio).toFixed(1)}× ${ratio >= 1 ? 'faster' : 'slower'} than quickjs-wasi (medians).`;
+        status.textContent = `All ${done.length} engines returned the same result (${runLabel(runs)}). tinyscript was ${(ratio >= 1 ? ratio : 1 / ratio).toFixed(1)}× ${ratio >= 1 ? 'faster' : 'slower'} than quickjs-wasi.`;
       } else {
-        status.textContent = `All ${done.length} engines returned the same result across ${RUNS} runs.`;
+        status.textContent = `All ${done.length} engines returned the same result (${runLabel(runs)}).`;
       }
     }
 
