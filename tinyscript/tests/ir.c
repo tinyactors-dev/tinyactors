@@ -36,7 +36,7 @@ static void ta_test_reset(ta_test_side *side)
     side->arena = (ta_arena){side->scratch, sizeof side->scratch, 0, NULL};
     side->code = (ta_buffer){side->code_bytes, sizeof side->code_bytes, 0};
     for (uint32_t i = 0; i < TA_TEST_TOKENS; ++i) side->token_array[i].offset = 10 * i;
-    side->tokens = (ta_tokens){side->token_array, TA_TEST_TOKENS, NULL};
+    side->tokens = (ta_tokens){.tokens = side->token_array, .count = TA_TEST_TOKENS};
     side->reader = (ta_reader){NULL, &side->tokens, 0, TA_TEST_SITE};
     side->program.scratch = &side->arena;
     side->program.arity = 3;

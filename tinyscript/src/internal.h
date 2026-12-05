@@ -153,6 +153,7 @@ typedef struct {
     bool widened; /* Unannotated local requires a tagged representation. */
     bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */
+    bool tree_covered; /* First token of a top-level function the tree lowering covers (ta_tree_scan). */
 } ta_token;
 
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
@@ -198,6 +199,7 @@ typedef struct {
     ta_token *tokens;
     uint32_t count;
     ta_ts_declaration *type_names;
+    struct ta_tree_facts *tree_facts; /* The resolve pass's tables, when a function lowers from the tree (lower-tree.h). */
 } ta_tokens;
 
 /* Each record operand is one parsed object body or one possibly
