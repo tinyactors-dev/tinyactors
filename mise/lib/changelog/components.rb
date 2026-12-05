@@ -52,6 +52,10 @@ module Changelog
                   api_files: %w[index.d.ts], api_ignore: nil),
     Component.new(name: 'tinyxml', dir: 'tinyxml', scopes: %w[tinyxml txml],
                   api_json: 'include/txml.api.json', api_ignore: VERSION_MACROS),
+    # Tinyscript, JavaScript and TypeScript compiled to WebAssembly: its C
+    # library and CLI. Its API is its header.
+    Component.new(name: 'tinyscript', dir: 'tinyscript', scopes: %w[tinyscript],
+                  api_files: %w[include/tinyscript.h], api_ignore: nil),
     # The website, https://www.tinyactors.dev: its content and the pages
     # built from it. It has no API; a release is what readers see change.
     Component.new(name: 'website', dir: 'website', scopes: %w[website],

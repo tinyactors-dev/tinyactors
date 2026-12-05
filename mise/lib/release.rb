@@ -497,13 +497,60 @@ module Release
   def push_snapshot!(tag, source: nil, assets: [])
     directory, version = split_tag(tag)
     source ||= directory
-    repository = release_repository(directory)
-    release_tag = "v#{version}"
     commit = git('rev-parse', '--verify', '--quiet', "#{tag}^{commit}").to_s.strip
     fail!("there is no tag #{tag}") if commit.empty?
     tree = git('rev-parse', '--verify', '--quiet', "#{commit}:#{source}").to_s.strip
     fail!("#{tag} has no directory #{source}/ (where was the project then? --directory)") if tree.empty?
 
+    publish_snapshot!(directory: directory, version: version, commit: commit, tree: tree, assets: assets,
+                      message: "#{directory} #{version}\n\n#{source}/ at #{tag} in #{MONOREPO} (#{commit}).\n")
+  end
+
+  # Pushes a development build of `directory` at HEAD, `version` (a
+  # dev_version), to the directory's release repository: the snapshot of
+  # the directory with `notes_file` as its RELEASE_NOTES.md, on the release
+  # repository's main, as push_snapshot! pushes a release's. Nothing is
+  # committed or tagged here: a development build has no release commit.
+  # Where tags can be pushed, the release repository gets the tag
+  # v<version> and a GitHub prerelease with `assets`; in a cloud session
+  # (branches_only?) its workflow makes both from the branch
+  # release-assets/v<version>. Answers the repository and that tag.
+  def push_dev_snapshot!(directory:, version:, notes_file:, assets:)
+    fail!("#{version} is not a development version") unless parse_version(version)[3]
+    commit = git('rev-parse', 'HEAD').to_s.strip
+    tree = git('rev-parse', '--verify', '--quiet', "#{commit}:#{directory}").to_s.strip
+    fail!("HEAD has no directory #{directory}/") if tree.empty?
+    notes = git('hash-object', '-w', '--', notes_file.to_s).to_s.strip
+    fail!("git hash-object #{notes_file} failed") if notes.empty?
+    tree = with_entry(tree, 'RELEASE_NOTES.md', "100644 blob #{notes}")
+    repository, release_tag = publish_snapshot!(
+      directory: directory, version: version, commit: commit, tree: tree, assets: assets,
+      message: "#{directory} #{version}\n\n#{directory}/ at #{commit} in #{MONOREPO}, a development build.\n"
+    )
+    if branches_only?
+      puts "release: #{repository}'s workflow tags #{release_tag} and makes its GitHub prerelease " \
+           "(https://github.com/#{repository}/actions)"
+    elsif released?(repository, release_tag)
+      puts "release: #{repository} has the release #{release_tag} already; left as it is"
+    else
+      run('gh', 'release', 'create', release_tag, '--repo', repository, '--verify-tag', '--prerelease',
+          '--title', File.foreach(notes_file.to_s).first.to_s.delete_prefix('# ').strip,
+          '--notes-file', notes_file.to_s, *assets.map(&:to_s))
+    end
+    [repository, release_tag]
+  end
+
+  # Pushes the commit of `tree` (with the shared release workflow when the
+  # directory has none, snapshot_tree), whose parent is the release
+  # repository's main and whose author is `commit`'s, to the release
+  # repository of `directory` as main, and, where tags can be pushed, as the
+  # tag v<version>. A repository that has the tag with the same tree takes
+  # nothing; with another tree, or a version not above its latest, the
+  # release fails. In a cloud session, `assets` go to the branch
+  # release-assets/v<version> first, for the shared workflow to release them.
+  def publish_snapshot!(directory:, version:, commit:, tree:, assets:, message:)
+    repository = release_repository(directory)
+    release_tag = "v#{version}"
     tree, shared = snapshot_tree(tree, commit)
 
     ensure_release_repository!(repository, directory)
@@ -512,9 +559,9 @@ module Release
     if (existing = tags[release_tag])
       run('git', 'fetch', '--quiet', '--no-tags', url, "refs/tags/#{release_tag}")
       unless git('rev-parse', "#{existing}^{tree}").to_s.strip == tree
-        fail!("#{repository} has #{release_tag} with a tree other than #{source}/ at #{tag}")
+        fail!("#{repository} has #{release_tag} with a tree other than this snapshot's (#{commit})")
       end
-      puts "release: #{repository} has #{release_tag} already, with #{source}/ at #{tag}"
+      puts "release: #{repository} has #{release_tag} already, with this snapshot's tree"
       return [repository, release_tag]
     end
     released = tags.keys.filter_map { |name| name[1..] if name.start_with?('v') && VERSION.match?(name[1..]) }
@@ -531,8 +578,7 @@ module Release
     snapshot = if parent && git('rev-parse', "#{parent}^{tree}").to_s.strip == tree
                  parent
                else
-                 commit_tree!(tree: tree, parent: parent, from: commit,
-                              message: "#{directory} #{version}\n\n#{source}/ at #{tag} in #{MONOREPO} (#{commit}).\n")
+                 commit_tree!(tree: tree, parent: parent, from: commit, message: message)
                end
     if branches_only?
       push_assets!(url, release_tag, assets) if shared && !assets.empty?
