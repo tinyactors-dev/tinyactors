@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 9110be47 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 0d78ff8e of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1555,6 +1555,20 @@
       <ref label="After" card="p4-temporal"/>
       <field label="Gates">g-test262, g-memory</field>
       <field label="Decisions">d-test262-scope, d-intrinsic-families</field>
+    </card>
+    <card id="p4-realms" status="later">
+      <title>Several realms over one heap: test262's createRealm</title>
+      <field label="Now">A realm is a session with its own heap, and a built-in such as Array is a realm-independent value (TA_NATIVE(id)), so a second realm would share this realm's intrinsics; test262's $262.createRealm (284 tests: 77 staging/sm, 37 Proxy, 24 TypedArray, 17 Symbol; 225 of them compare or mix other.global's built-ins with this realm's) is not provided and its tests are skipped as planned:p4-realms.</field>
+      <field label="Then">Several realms' intrinsics over one heap, each with its own built-in identities, prototypes from new.target's realm, and cross-realm Symbol.for, at no cost to a session with one realm; built when a real program needs a second realm.</field>
+      <list label="Work">
+        <item>Design note: intrinsics per realm over one heap, what a native's identity becomes, the cost per session with one realm; refuted by a fresh agent.</item>
+        <item>Build it and provide $262.createRealm; unskip the tests.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: test262's createRealm tests run; every failure listed; a one-realm session pays no bytes.</item>
+      </list>
+      <ref label="After" card="p2-complete"/>
+      <field label="Gates">g-test262, g-memory</field>
     </card>
   </group>
 </board>
