@@ -43,6 +43,33 @@ static uint32_t ta_tree_tail_key(ta_tree_lowering *lowering, const tinyparse_tre
     return ta_tree_reference_value(lowering, &field);
 }
 
+/* A target whose earlier tails are not all keys (a call, f().p): the expression walk lowers the chain
+ * itself and leaves its last tail's object and key (ta_tree_chain_leave). */
+static bool ta_tree_chain_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *target,
+                                    ta_tree_reference *reference)
+{
+    uint32_t height = lowering->value_count, saved_end = lowering->reference_end, saved_frame = lowering->reference_frame;
+    lowering->reference_end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)target);
+    lowering->reference_frame = lowering->frame_count;
+    bool lowered = ta_tree_lower(lowering, target);
+    lowering->reference_end = saved_end;
+    lowering->reference_frame = saved_frame;
+    if (!lowered || lowering->value_count != height + 2) return false;
+    lowering->value_count = height;
+    *reference = (ta_tree_reference){.object = lowering->values[height], .key = lowering->values[height + 1]};
+    return reference->object != 0 && reference->key != 0;
+}
+
+/* Whether a tail is a call (its first child the arguments, past type arguments). */
+static bool ta_tree_call_tail_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
+{
+    tinyparse_tree_cursor_storage first = *tail;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_type_arguments &&
+        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first)) return false;
+    return ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_arguments;
+}
+
 /* The slot the receiver's shape predicts for a tail's `.name` (the resolve pass's members table), or -1. */
 static int32_t ta_tree_tail_slot(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
 {
@@ -58,6 +85,18 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
                               ta_tree_reference *reference)
 {
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)target) != TA_GRAMMAR_member_or_call) return false;
+    {
+        tinyparse_tree_cursor_storage scan = *target;
+        bool called = false, last_called = false;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&scan)) return false;
+        do {
+            if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&scan) != TA_GRAMMAR_call_tail) continue;
+            last_called = ta_tree_call_tail_is(lowering, &scan);
+            called = called || last_called;
+        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&scan));
+        if (last_called) return false; /* f() = v: not a reference. */
+        if (called) return ta_tree_chain_reference(lowering, target, reference);
+    }
     tinyparse_tree_cursor_storage head = *target, tail = *target;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     uint32_t object = ta_tree_reference_value(lowering, &head), key = 0;

@@ -2,6 +2,7 @@
  * operators, assignment and update of the function's locals, and direct calls of top-level functions.
  * What a case does not know how to lower it refuses, and the function is a compile error. */
 #include "lower-tree.h"
+#include "regexp.h"
 #include "number.h"
 
 /* A member_or_call frame's state[1]: a direct call of a top-level function, a chain of a value, or
@@ -88,6 +89,22 @@ static bool ta_tree_number(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (ta_bigint_token(token)) return ta_tree_bigint(lowering, token.text);
     if (!ta_parse_number(token.text, TA_NUMBER_SOURCE, &value)) return false;
     return ta_tree_push(lowering, ta_ir_f64_const(&lowering->ir, (ta_ir_f64_const_fields){.f64 = value}));
+}
+
+/* A regular expression literal (ECMA-262, 13.2.7.3): a new RegExp object each evaluation, of the
+ * pattern ta_collect_regexes compiled before lowering, found by its source and flags. */
+static bool ta_tree_regex(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_token token;
+    ta_regex_request request;
+    if (!ta_tree_literal(lowering, frame, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request))
+        return false;
+    ta_compiled_pattern *pattern = ta_pattern_at(lowering->program, request);
+    if (pattern == NULL) return false;
+    ta_ir *ir = &lowering->ir;
+    uint32_t descriptor = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)pattern->descriptor, .type = TA_BOOLEAN});
+    return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_NEW,
+        .type = TA_RECORD, .arguments = {(uint32_t[]){descriptor}, 1}}));
 }
 
 static bool ta_tree_string(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -614,19 +631,109 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = type, .body = {body, values.count}}));
 }
 
-/* A prefix operator: its argument walked; typeof of a name the function does not hold is not
- * lowered yet (it must not throw for an undeclared global), but a session variable's read never
- * throws. */
+/* typeof of a name no binding declares (13.5.1.2 step 2 and 3): "undefined" when the global object
+ * has no such property, else the type of its value; never a ReferenceError. A built-in the realm
+ * starts with is read as any global; a planned or session global, an escaped name and a script's
+ * environment are not lowered yet. 0 when the name is not such a global. */
+static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
+    if (reference == TA_RESOLVE_NONE || resolved->references[reference].binding != TA_RESOLVE_NONE) return 0;
+    ta_bytes name = ta_tree_text(lowering, node);
+    ta_binding session;
+    for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return 0;
+    if (lowering->program->script_entries || ta_session_binding(lowering->reader, name, &session) ||
+        ta_callable(lowering->program, lowering->reader->source_index, name) != UINT32_MAX ||
+        ta_module_name(lowering->program, lowering->reader->source_index, name)) return 0;
+    for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
+        if (ta_equal(name, ta_text(ta_planned_globals[i]))) return 0;
+    for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
+        if (ta_equal(name, ta_text(ta_native_methods[ta_initial_globals[i]].name))) return 0;
+    if (ta_equal(name, ta_text("undefined")) || ta_equal(name, ta_text("NaN")) || ta_equal(name, ta_text("Infinity")) ||
+        ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) || ta_equal(name, ta_text("String")) ||
+        ta_equal(name, ta_text("Object"))) return 0;
+    uint32_t key;
+    if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body}, (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = name}}, &key)) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = ta_tree_site(lowering, node);
+    uint32_t has = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_HAS, .type = TA_BOOLEAN,
+        .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_STRING}),
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = site})}, 2}});
+    uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
+        .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = site}), ta_tree_word(ir, (int32_t)key)}, 2}});
+    uint32_t value = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site, .condition = has,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){read}, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){ta_tree_undefined(ir)}, 1}})});
+    return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
+        .site = site, .arguments = {(uint32_t[]){value}, 1}});
+}
+
+/* delete (13.5.1.2): of a member, its object and key evaluated and the property deleted
+ * (property_delete, strict: a property that cannot be deleted throws); of any other expression but a
+ * name, the expression evaluated and true. delete of a name is refused: a SyntaxError in strict code. */
+static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *operand)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = ta_tree_site(lowering, operand);
+    tinyparse_tree_cursor_storage argument[1] = {*operand};
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)argument);
+    /* delete (o.p) deletes o.p: the parentheses around a name or a member are looked through. */
+    while (symbol == TA_GRAMMAR_parenthesized_expression) {
+        tinyparse_tree_cursor_storage inner = *argument;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner)) return 0;
+        while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
+            if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return 0;
+        ta_grammar_symbol within = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner);
+        if (within != TA_GRAMMAR_identifier && within != TA_GRAMMAR_member_or_call && within != TA_GRAMMAR_parenthesized_expression) break;
+        *argument = inner;
+        symbol = within;
+    }
+    if (symbol == TA_GRAMMAR_identifier) return 0;
+    ta_tree_reference member;
+    if (symbol == TA_GRAMMAR_member_or_call && ta_tree_member_reference(lowering, argument, &member)) {
+        uint32_t sides[3] = {member.object, member.key, ta_tree_word(ir, 1)};
+        for (unsigned i = 0; i < 2; ++i) {
+            uint8_t type = ir->nodes[sides[i]].type;
+            if (!ta_tree_operand(type) || (type != TA_DYNAMIC && (sides[i] = ta_ir_box(ir, sides[i], site)) == 0)) return 0;
+        }
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_DELETE, .type = TA_BOOLEAN,
+            .site = site, .arguments = {sides, 3}});
+    }
+    if (symbol == TA_GRAMMAR_member_or_call) return 0;
+    uint32_t height = lowering->value_count;
+    if (!ta_tree_lower(lowering, argument) || lowering->value_count != height + 1) return 0;
+    uint32_t value = lowering->values[--lowering->value_count];
+    if (value == 0) return 0;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .body = {(uint32_t[]){
+        ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}), ta_tree_word(ir, 1)}, 2}});
+}
+
+/* A prefix operator: its argument walked. typeof of a global no binding declares is made here
+ * (ta_tree_typeof_global), its frame's state[1] set so the leave keeps it. */
 static bool ta_tree_unary_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage operator = frame->node, argument = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator) ||
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument)) return false;
     frame->state[0] = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&operator);
+    if (frame->state[0] == TA_GRAMMAR_kw_delete) {
+        frame->state[1] = 1;
+        frame->visit = TA_TREE_NONE;
+        uint32_t deleted = ta_tree_delete(lowering, &argument);
+        return deleted != 0 && ta_tree_push(lowering, deleted);
+    }
     if (frame->state[0] == TA_GRAMMAR_kw_typeof &&
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_identifier &&
-        ta_tree_resolve(lowering, &argument).kind != TA_TREE_NAME_LOCAL &&
-        ta_tree_session_name(lowering, ta_tree_text(lowering, &argument)).kind != TA_TREE_NAME_SESSION) return false;
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_identifier) {
+        uint32_t global = ta_tree_typeof_global(lowering, &argument);
+        if (global != 0) {
+            frame->state[1] = 1;
+            frame->visit = TA_TREE_NONE;
+            return ta_tree_push(lowering, global);
+        }
+    }
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_argument;
     return true;
@@ -690,6 +797,7 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
 static bool ta_tree_unary_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
+    if (values.count == 1 && frame->state[1] != 0) return ta_tree_push(lowering, values.nodes[0]);
     return values.count == 1 && ta_tree_push(lowering, ta_tree_unary(lowering, frame, values.nodes[0]));
 }
 
@@ -794,20 +902,59 @@ static int32_t ta_tree_target_slot(const ta_tree_lowering *lowering, const tinyp
     return ta_tree_predicted_slot(lowering, &last);
 }
 
+/* o.p ||= v, o.p &&= v and o.p ??= v (13.15.2): the object and the key evaluated once and kept,
+ * the property read and tested, and written, by property_write, only in the arm that assigns
+ * (input->left is unused). */
+static bool ta_tree_member_logical(ta_tree_lowering *lowering, const ta_tree_logical_input *input, const ta_tree_reference *member)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = input->site;
+    uint32_t kept_object = ta_tree_temporary(lowering, TA_DYNAMIC), kept_key = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (kept_object == UINT32_MAX || kept_key == UINT32_MAX) return false;
+    uint32_t object = ta_ir_box(ir, member->object, site), key = ta_ir_box(ir, member->key, site);
+    uint32_t value = ta_ir_box(ir, input->right, site);
+    if (object == 0 || key == 0 || value == 0) return false;
+    uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
+        .site = site, .arguments = {(uint32_t[]){
+            ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_object, .variable = TA_DYNAMIC, .value = object}),
+            ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_key, .variable = TA_DYNAMIC, .value = key})}, 2}});
+    ta_tree_kept kept;
+    uint32_t first = ta_tree_keep(lowering, read, &kept);
+    if (first == 0) return false;
+    uint32_t write = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE,
+        .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_object, .type = TA_DYNAMIC}),
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_key, .type = TA_DYNAMIC}), value}, 3}});
+    uint32_t choice;
+    if (input->symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION_EQUALS)
+        choice = ta_tree_choose(ir, &(ta_tree_choice){ta_tree_nullish(ir, first, &kept), write, ta_tree_kept_value(ir, &kept), site});
+    else {
+        uint32_t test = ta_tree_truth(lowering, first, site);
+        choice = input->symbol == TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND_EQUALS ?
+            ta_tree_choose(ir, &(ta_tree_choice){test, write, ta_tree_kept_value(ir, &kept), site}) :
+            ta_tree_choose(ir, &(ta_tree_choice){test, ta_tree_kept_value(ir, &kept), write, site});
+    }
+    if (choice != 0 && ta_tree_discarded(lowering)) choice = ta_ir_drop(ir, (ta_ir_drop_fields){.value = choice});
+    return choice != 0 && ta_tree_push(lowering, choice);
+}
+
 /* o.p = v and o.p op= v (13.15.2): the object and the key are evaluated before the value, and
  * PROPERTY_WRITE gives the value written. A compound one keeps both in temporaries for its read.
  * A property the receiver's shape lists is read with shape_read and written with shape_write at its
- * predicted slot, its key the interned name. A logical assignment to a member is not lowered yet. */
+ * predicted slot, its key the interned name. A logical one is ta_tree_member_logical's. */
 static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_frame *frame, const tinyparse_tree_cursor_storage *left)
 {
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
-    if (values.count != 1 || ta_logical_opcode(opcode) || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
+    if (values.count != 1 || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node), value = values.nodes[0];
     ta_tree_reference member;
     if (!ta_tree_member_reference(lowering, left, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
         !ta_tree_operand(ir->nodes[member.key].type)) return false;
+    if (ta_logical_opcode(opcode))
+        return ta_tree_member_logical(lowering, &(ta_tree_logical_input){ta_assignment_operators[frame->state[0]].symbol, 0, value, site},
+            &member);
     int32_t slot = ir->nodes[member.key].type == TA_STRING && ir->nodes[member.key].kind == TA_IR_I32_CONST ?
         ta_tree_target_slot(lowering, left) : -1;
     if (slot >= 0) {
@@ -872,14 +1019,74 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
     return ta_tree_write(lowering, &name, value);
 }
 
+/* ++ and -- of a member, o.p++ and --o[k] (13.4.2.1, 13.4.4.1): the object and the key evaluated
+ * once and kept, the old value read and made numeric (value_update by 0), the new one written; the
+ * expression's value is the new one before, the old one after. */
+/* An update's place and direction, and its throw site. */
+typedef struct { bool prefix, increment; uint32_t site; } ta_tree_update_form;
+
+static bool ta_tree_member_update(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *argument, ta_tree_update_form form)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_reference member;
+    if (!ta_tree_member_reference(lowering, argument, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
+        !ta_tree_operand(ir->nodes[member.key].type)) return false;
+    uint32_t kept_object = ta_tree_temporary(lowering, TA_DYNAMIC), kept_key = ta_tree_temporary(lowering, TA_DYNAMIC);
+    uint32_t saved = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (kept_object == UINT32_MAX || kept_key == UINT32_MAX || saved == UINT32_MAX) return false;
+    uint32_t object = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_object, .variable = TA_DYNAMIC,
+        .value = ta_ir_box(ir, member.object, form.site)});
+    uint32_t key = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_key, .variable = TA_DYNAMIC,
+        .value = ta_ir_box(ir, member.key, form.site)});
+    uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
+        .site = form.site, .arguments = {(uint32_t[]){object, key}, 2}});
+    /* The old value is kept first: the write's object and key are read back after it. */
+    uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = saved, .variable = TA_DYNAMIC,
+        .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
+            .site = form.site, .arguments = {(uint32_t[]){read, ta_tree_word(ir, 0)}, 2}})});
+    uint32_t value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
+        .site = form.site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = TA_DYNAMIC}),
+            ta_tree_word(ir, form.increment ? 1 : -1)}, 2}});
+    uint32_t written = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE,
+        .type = TA_DYNAMIC, .site = form.site, .arguments = {(uint32_t[]){
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_object, .type = TA_DYNAMIC}),
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_key, .type = TA_DYNAMIC}), value}, 3}});
+    if (ta_tree_discarded(lowering))
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+            kept, ta_ir_drop(ir, (ta_ir_drop_fields){.value = written})}, 2}}));
+    if (form.prefix)
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){kept, written}, 2}}));
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
+        kept, ta_ir_drop(ir, (ta_ir_drop_fields){.value = written}),
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = TA_DYNAMIC})}, 3}}));
+}
+
 /* ++ and -- of a local, a cell or a module binding of number or dynamic type: prefix or postfix by the operator's place. */
 static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage argument = frame->node, child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     ta_tree_name name;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument) || !ta_tree_writable(lowering, &argument, &name) ||
-        (name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    /* x as T, x as const and x satisfies T: TypeScript's assertions erase to their operand. */
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &child)) {
+        frame->visit = TA_TREE_FIELD;
+        frame->field = TA_GRAMMAR_FIELD_argument;
+        return ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument);
+    }
+    child = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_argument, &argument)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_member_or_call) {
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        bool before = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
+        child = frame->node;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &child)) return false;
+        frame->visit = TA_TREE_NONE;
+        return ta_tree_member_update(lowering, &argument, (ta_tree_update_form){before,
+            ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_PLUS_PLUS, ta_tree_site(lowering, &frame->node)});
+    }
+    if (!ta_tree_writable(lowering, &argument, &name)) return false;
+    if (name.kind == TA_TREE_NAME_CELL) name.type = TA_DYNAMIC; /* A captured binding's cell holds it tagged. */
+    if ((name.type != TA_NUMBER && name.type != TA_DYNAMIC) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     frame->visit = TA_TREE_NONE;
     bool prefix = ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator;
     child = frame->node;
@@ -910,6 +1117,13 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = name.type, .body = {(uint32_t[]){write, result}, 2}}));
 }
 
+/* A tail's first child, past TypeScript's type arguments, f<T>(x), which erase. */
+static bool ta_tree_tail_first(const ta_tree_lowering *lowering, tinyparse_tree_cursor *cursor)
+{
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    return ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_type_arguments || tinyparse_tree_cursor_goto_next_sibling(cursor);
+}
+
 /* A direct call of a top-level function: f(arguments), the first tail after the name. The callee is
  * settled on entering, the call made when its tail is left (ta_tree_tail_leave). */
 static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -924,7 +1138,7 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
         if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
     tinyparse_tree_cursor_storage first = tail;
-    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) ||
+    if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
     ta_tree_name name = ta_tree_resolve(lowering, &head);
     if (name.kind != TA_TREE_NAME_FUNCTION) return false;
@@ -1030,10 +1244,34 @@ static bool ta_tree_called(const ta_tree_lowering *lowering, const tinyparse_tre
 {
     tinyparse_tree_cursor_storage next = *node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&next;
-    do {
-        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
-    } while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
-    return tinyparse_tree_cursor_goto_first_child(cursor) && ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arguments;
+    /* The next tail but TypeScript's x!, which erases. */
+    for (;;) {
+        do {
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+        } while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
+        tinyparse_tree_cursor_storage first = next;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) ||
+            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_non_null_bang) break;
+    }
+    if (!ta_tree_tail_first(lowering, cursor)) return false;
+    if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_QUESTION_DOT && !tinyparse_tree_cursor_goto_next_sibling(cursor))
+        return false;
+    if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_type_arguments && !tinyparse_tree_cursor_goto_next_sibling(cursor))
+        return false;
+    return ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arguments;
+}
+
+/* Whether node is the last tail of the member target ta_tree_member_reference asked the walk for:
+ * its key is kept, not read (ta_tree_chain_leave leaves the object and the key). */
+static bool ta_tree_reference_tail(const ta_tree_lowering *lowering, const ta_tree_frame *chain,
+                                   const tinyparse_tree_cursor_storage *node)
+{
+    if (lowering->reference_end == 0 || lowering->reference_frame >= lowering->frame_count ||
+        chain != &lowering->frames[lowering->reference_frame]) return false;
+    tinyparse_tree_cursor_storage next = *node;
+    while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&next))
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&next) == TA_GRAMMAR_call_tail) return false;
+    return true;
 }
 
 /* A read of key from a tagged receiver: by name (an interned string) or by a computed key. */
@@ -1065,13 +1303,44 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
-    if (ta_tree_called(lowering, &frame->node)) return true;
+    if (ta_tree_called(lowering, &frame->node) || ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     lowering->values[chain->values] = slot < 0 ? ta_tree_member_read(lowering, chain, site) :
         ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
             .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){receiver, key, ta_tree_word(&lowering->ir, slot)}, 3}});
     chain->state[0] = 0;
     return lowering->values[chain->values] != 0;
+}
+
+/* An optional tail's guard (13.3.9.1): the chain's value so far, kept and tested; when it is undefined
+ * or null the whole chain is undefined, a branch out of the chain's block (state[2], made at its first
+ * ?.). A method called optionally, a.b?.(), is not lowered yet: its receiver would have to be kept
+ * while its callee is tested. */
+static bool ta_tree_optional(ta_tree_lowering *lowering, ta_tree_frame *chain, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t value = lowering->values[chain->values];
+    if (chain->state[0] != 0 || value == 0 || !ta_tree_operand(ir->nodes[value].type)) return false;
+    if (ir->nodes[value].type != TA_DYNAMIC && (value = ta_ir_box(ir, value, site)) == 0) return false;
+    if (chain->state[2] == 0) chain->state[2] = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC, .site = site});
+    ta_tree_kept kept;
+    uint32_t test = ta_tree_nullish(ir, ta_tree_keep(lowering, value, &kept), &kept);
+    if (test == 0 || chain->state[2] == 0) return false;
+    uint32_t leave = ta_ir_br(ir, (ta_ir_br_fields){.label = chain->state[2], .site = site, .value = ta_tree_undefined(ir)});
+    uint32_t guard = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = test,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){leave}, 1}})});
+    lowering->values[chain->values] = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC,
+        .body = {(uint32_t[]){guard, ta_tree_kept_value(ir, &kept)}, 2}});
+    return true;
+}
+
+/* TypeScript's <T>x: erased to its expression. */
+static bool ta_tree_type_assertion(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    (void)lowering;
+    frame->visit = TA_TREE_FIELD;
+    frame->field = TA_GRAMMAR_FIELD_expression;
+    return true;
 }
 
 /* Math.m(arguments) (21.3.2), where Math is the global and m one of ta_math_methods but fround: its
@@ -1324,8 +1593,18 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (ta_tree_chain(lowering) == NULL) return false;
     tinyparse_tree_cursor_storage first = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&first;
-    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-    switch (ta_symbol(lowering->syntax, cursor)) {
+    if (!ta_tree_tail_first(lowering, cursor)) return false;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+    if (symbol == TA_GRAMMAR_TOKEN_QUESTION_DOT) {
+        /* ?.name, ?.[key] and ?.(arguments): the guard, then the tail as it reads without ?.. */
+        if (!ta_tree_optional(lowering, ta_tree_chain(lowering), ta_tree_site(lowering, &frame->node)) ||
+            !tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+        if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_type_arguments && !tinyparse_tree_cursor_goto_next_sibling(cursor))
+            return false;
+        symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_identifier_name || symbol == TA_GRAMMAR_private_property_identifier) symbol = TA_GRAMMAR_TOKEN_DOT;
+    }
+    switch (symbol) {
     case TA_GRAMMAR_TOKEN_DOT: {
         tinyparse_tree_cursor_storage property = frame->node;
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return false;
@@ -1362,7 +1641,11 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         frame->field = TA_GRAMMAR_FIELD_arguments;
         frame->state[0] = 2;
         return true;
-    default: return false; /* ?. and a tagged template are not lowered yet. */
+    case TA_GRAMMAR_non_null_bang:
+        /* TypeScript's x!: erased, the chain's value as it is. */
+        frame->visit = TA_TREE_NONE;
+        return true;
+    default: return false; /* A tagged template is not lowered yet. */
     }
 }
 
@@ -1431,6 +1714,122 @@ static bool ta_tree_reflect_construct(const ta_tree_lowering *lowering, const ti
         ta_tree_name_is(lowering, &property, ta_text("construct")) && !ta_tree_called(lowering, &tail);
 }
 
+/* A temporary's word: a count or an address the lowering keeps. */
+static uint32_t ta_tree_word_local(ta_ir *ir, uint32_t slot)
+{
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_BOOLEAN});
+}
+
+/* The next sibling of the node at cursor, and its first child: false when either is missing. */
+static bool ta_tree_next_tail(tinyparse_tree_cursor_storage *tail, tinyparse_tree_cursor_storage *first)
+{
+    if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)tail)) return false;
+    *first = *tail;
+    return tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)first);
+}
+
+/* Whether the node is input[0], input an arguments main's parameter: the command line's first argument. */
+static bool ta_tree_input_argument(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_function *function = lowering->body->function;
+    tinyparse_tree_cursor_storage head = *node, tail, first;
+    if (!function->arguments_main || ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_member_or_call ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        !ta_tree_name_is(lowering, &head, function->parameters[0]) || ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE)
+        return false;
+    tail = head;
+    if (!ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_LEFT_BRACKET ||
+        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first) ||
+        !ta_equal(ta_tree_text(lowering, &first), ta_text("0")) ||
+        tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+    return true;
+}
+
+/* A literal's test of the command line's first argument, /re/.test(input[0]) in an arguments main:
+ * the pattern's DFA (ta_compile_regex) run over the input's bytes in memory, as a boolean, with no
+ * RegExp object. The input is its length at TA_INPUT_ADDRESS, then its bytes; the automaton's
+ * classes, transitions and accepting states are tables in the image's data. ta_collect_regexes
+ * leaves such a literal out of the RegExp objects, so any other shape is refused. */
+static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage head = frame->node, tail, first, argument;
+    ta_token token;
+    ta_regex_request request;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
+    tail = head;
+    /* .test, then (input[0]) as the chain's last tail. */
+    if (!ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT ||
+        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first) || !ta_tree_name_is(lowering, &first, ta_text("test")) ||
+        !ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments)
+        return false;
+    argument = first;
+    if (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail) ||
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&argument) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
+        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&argument) || !ta_tree_input_argument(lowering, &argument))
+        return false;
+    tinyparse_tree_cursor_storage close = argument;
+    if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&close) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&close) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) return false;
+    ta_tree_frame literal = {.node = head};
+    if (!ta_tree_literal(lowering, &literal, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request) ||
+        (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
+    ta_regex_table table;
+    if (!ta_compile_regex((ta_regex_request){request.pattern, request.ignore_case, false, 0}, &lowering->program->data, &table) ||
+        table.width == 0) return false;
+    lowering->program->export_memory = true;
+    lowering->program->input_memory = true;
+    uint32_t position = ta_tree_temporary(lowering, TA_BOOLEAN), state = ta_tree_temporary(lowering, TA_BOOLEAN);
+    uint32_t length = ta_tree_temporary(lowering, TA_BOOLEAN);
+    if (position == UINT32_MAX || state == UINT32_MAX || length == UINT32_MAX) return false;
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    uint32_t accepted = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+            .left = ta_tree_word(ir, (int32_t)table.accepting), .right = ta_tree_word_local(ir, state)})});
+    uint32_t unit = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+            .left = ta_tree_word(ir, (int32_t)(TA_INPUT_ADDRESS + 4)), .right = ta_tree_word_local(ir, position)})});
+    uint32_t column = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+            .left = ta_tree_word(ir, (int32_t)table.classes), .right = unit})});
+    uint32_t row = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_MUL, .type = TA_BOOLEAN,
+        .left = ta_tree_word_local(ir, state), .right = ta_tree_word(ir, (int32_t)table.width)});
+    uint32_t cell = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+        .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN, .left = row, .right = column}),
+        .right = ta_tree_word(ir, (int32_t)table.transitions)});
+    uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID, .site = site});
+    uint32_t again = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID, .site = site});
+    uint32_t body[5], count = 0;
+    /* A pattern that can end anywhere accepts as soon as it reaches an accepting state. */
+    if (!table.end_only) body[count++] = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = accepted});
+    body[count++] = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_OP_I32_GE_U, .type = TA_BOOLEAN, .left = ta_tree_word_local(ir, position), .right = ta_tree_word_local(ir, length)})});
+    body[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN,
+        .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN, .address = cell})});
+    body[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN,
+        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+            .left = ta_tree_word_local(ir, position), .right = ta_tree_word(ir, 1)})});
+    body[count++] = ta_ir_br(ir, (ta_ir_br_fields){.label = again});
+    ta_ir_attach_all(ir, again, (ta_ir_children){body, count});
+    ta_ir_attach(ir, done, again);
+    uint32_t steps[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = length, .variable = TA_BOOLEAN,
+            .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD, .type = TA_BOOLEAN,
+                .address = ta_tree_word(ir, (int32_t)TA_INPUT_ADDRESS)})}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN, .value = ta_tree_word(ir, 0)}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN, .value = ta_tree_word(ir, 0)}),
+        done,
+        ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+            .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+                .left = ta_tree_word(ir, (int32_t)table.accepting), .right = ta_tree_word_local(ir, state)})}),
+    };
+    frame->visit = TA_TREE_NONE;
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .site = site,
+        .body = {steps, sizeof steps / sizeof steps[0]}}));
+}
+
 static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     uint32_t logged = ta_tree_arguments_log(lowering, &frame->node);
@@ -1454,6 +1853,8 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     frame->state[1] = TA_TREE_CHAIN_VALUE;
     tinyparse_tree_cursor_storage head = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_regex && lowering->body->function->arguments_main &&
+        ta_tree_input_match(lowering, frame)) return true;
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier) return true;
     /* A global or a module binding (Math.max, console.log, Number(x)) is read as ta_tree_read reads
      * it, and its members and calls are the generic ones. A top-level function as a value is not. */
@@ -1468,15 +1869,22 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
 /* A chain of a value leaves one value, its last tail's. */
 static bool ta_tree_chain_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    return frame->state[0] == 0 && lowering->value_count == frame->values + 1 && lowering->values[frame->values] != 0 &&
-        ta_tree_push(lowering, lowering->values[frame->values]);
-}
-
-static bool ta_tree_literal_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
-{
-    (void)lowering;
-    (void)frame;
-    return false;
+    /* A member target's chain (ta_tree_reference_tail): its object and its last key, both left. */
+    if (frame->state[0] != 0 && frame->state[2] == 0 && lowering->reference_end != 0 &&
+        frame == &lowering->frames[lowering->reference_frame] && lowering->value_count == frame->values + 1) {
+        uint32_t object = lowering->values[frame->values], key = frame->state[0];
+        frame->state[0] = 0;
+        return object != 0 && ta_tree_push(lowering, object) && ta_tree_push(lowering, key);
+    }
+    if (frame->state[0] != 0 || lowering->value_count != frame->values + 1 || lowering->values[frame->values] == 0) return false;
+    uint32_t value = lowering->values[frame->values];
+    if (frame->state[2] == 0) return ta_tree_push(lowering, value);
+    /* An optional chain: its block, which its guards leave with undefined, ends with the value. */
+    ta_ir *ir = &lowering->ir;
+    if (!ta_tree_operand(ir->nodes[value].type) || (value = ta_ir_box(ir, value, ta_tree_site(lowering, &frame->node))) == 0)
+        return false;
+    ta_ir_attach(ir, frame->state[2], value);
+    return ta_tree_push(lowering, frame->state[2]);
 }
 
 /* new C and new C(arguments) (13.3.5): the collections' constructors with no arguments are their
@@ -1611,14 +2019,200 @@ static bool ta_tree_template(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return result != 0 && ta_tree_push(lowering, result);
 }
 
+/* An object literal (ECMA-262, 13.2.5): a new ordinary object, then each member defined on it in
+ * order (13.2.5.5). The object is kept in the frame (state[2]) and each member's case replaces it. */
+static bool ta_tree_object_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    frame->state[2] = ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_LITERAL,
+        .type = TA_RECORD, .site = ta_tree_site(lowering, &frame->node), .arguments = {NULL, 0}});
+    return frame->state[2] != 0;
+}
+
+static bool ta_tree_object_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    return ta_tree_push(lowering, frame->state[2]);
+}
+
+/* Whether a member's value is an anonymous function, arrow or class, which takes the key as its
+ * name (named evaluation, 13.2.5.5 and 8.4.5). */
+static bool ta_tree_anonymous(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *pair)
+{
+    tinyparse_tree_cursor_storage value = *pair, name;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return false;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&value);
+    if (symbol == TA_GRAMMAR_arrow_function) return true;
+    if (symbol != TA_GRAMMAR_function_expression && symbol != TA_GRAMMAR_class_expression && symbol != TA_GRAMMAR_class) return false;
+    name = value;
+    return !ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name);
+}
+
+/* Whether a literal key is __proto__, written as a name or a string, which sets the prototype
+ * (B.3.1) when its value is given with a colon. */
+static bool ta_tree_proto_key(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *key, ta_grammar_symbol symbol)
+{
+    if (symbol == TA_GRAMMAR_identifier_name) return ta_tree_name_is(lowering, key, ta_text("__proto__"));
+    ta_bytes text = ta_tree_text(lowering, key);
+    return symbol == TA_GRAMMAR_string && text.length == 11 && ta_equal((ta_bytes){text.data + 1, 9}, ta_text("__proto__"));
+}
+
+/* A method's key (13.2.5.4): a name, a keyword used as one, a string's or a number's value, or a
+ * computed name's value made a property key (property_name). 0 refuses. */
+static uint32_t ta_tree_method_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *key)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)key);
+    tinyparse_tree_cursor_storage child = *key;
+    if (symbol != TA_GRAMMAR_string && symbol != TA_GRAMMAR_number && symbol != TA_GRAMMAR_computed_property_name)
+        return ta_tree_name_string(lowering, key);
+    if (symbol == TA_GRAMMAR_computed_property_name && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_expression, &child)) return 0;
+    uint32_t height = lowering->value_count;
+    if (!ta_tree_lower(lowering, &child) || lowering->value_count != height + 1) return 0;
+    uint32_t value = lowering->values[--lowering->value_count], site = ta_tree_site(lowering, key);
+    uint8_t type = ir->nodes[value].type;
+    if (!ta_tree_operand(type) || (value = ta_ir_box(ir, value, site)) == 0) return 0;
+    if (symbol != TA_GRAMMAR_computed_property_name || type == TA_STRING || type == TA_NUMBER) return value;
+    return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_NAME, .type = TA_DYNAMIC,
+        .site = site, .arguments = {(uint32_t[]){value}, 1}});
+}
+
+/* A method, a getter or a setter of an object literal (15.4.4, 15.4.5): its closure
+ * (ta_tree_member_closure, the nested function the scan made for it) defined under its key by
+ * class_method with TA_METHOD_LITERAL: enumerable, named by its key, the object its home. */
+static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *object, const tinyparse_tree_cursor_storage *method)
+{
+    ta_ir *ir = &lowering->ir;
+    tinyparse_tree_cursor_storage parameters = *method, part = *method, key = {0};
+    bool keyed = false;
+    uint32_t flags = TA_METHOD_LITERAL;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters) ||
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&part)) return false;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&part) != TA_GRAMMAR_method_head) continue;
+        tinyparse_tree_cursor_storage head = part;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&head)) return false;
+        do {
+            ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head);
+            if (symbol == TA_GRAMMAR_kw_get) flags |= TA_METHOD_GET;
+            else if (symbol == TA_GRAMMAR_kw_set) flags |= TA_METHOD_SET;
+            else if (symbol == TA_GRAMMAR_property_key) {
+                key = head;
+                keyed = true;
+            }
+        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&head));
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
+    if (!keyed || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&key)) return false;
+    /* A getter takes no parameters and a setter exactly one, not a rest (15.4.1). */
+    if (flags & (TA_METHOD_GET | TA_METHOD_SET)) {
+        uint32_t count = 0;
+        bool rest = false;
+        tinyparse_tree_cursor_storage child = parameters;
+        if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) do {
+            if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_formal_parameter) continue;
+            ta_bytes text = ta_tree_text(lowering, &child);
+            rest = rest || (text.length >= 3 && ta_equal((ta_bytes){text.data, 3}, ta_text("...")));
+            ++count;
+        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&child));
+        if ((flags & TA_METHOD_GET) && count != 0)
+            return ta_tree_early_error(lowering, &parameters, "A getter takes no parameters"), false;
+        if ((flags & TA_METHOD_SET) && (count != 1 || rest))
+            return ta_tree_early_error(lowering, &parameters, "A setter takes exactly one parameter"), false;
+    }
+    uint32_t site = ta_tree_site(lowering, method), name = ta_tree_method_key(lowering, &key);
+    uint32_t at = ta_tree_site(lowering, &parameters);
+    uint32_t id = at == 0 ? 0 : lowering->reader->source->tokens[at - 1].closure;
+    if (name == 0 || id == 0) return false;
+    uint32_t closure = ta_tree_member_closure(lowering, &(ta_tree_member_site){method, id});
+    if (closure == 0) return false;
+    object->state[2] = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLASS_METHOD,
+        .type = TA_RECORD, .site = site, .arguments = {(uint32_t[]){object->state[2], ta_ir_box(ir, name, site), closure,
+        ta_tree_word(ir, (int32_t)flags)}, 4}});
+    return object->state[2] != 0;
+}
+
+/* A member that is a method is defined on entering, its subtree the nested function's. */
+static bool ta_tree_object_member_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage member = frame->node;
+    frame->state[0] = 0;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&member) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member) != TA_GRAMMAR_method_definition) return true;
+    ta_tree_frame *object = &lowering->frames[lowering->frame_count - 2];
+    frame->state[0] = 1;
+    frame->visit = TA_TREE_NONE;
+    return object->symbol == TA_GRAMMAR_object && ta_tree_object_method(lowering, &lowering->frames[lowering->frame_count - 2], &member);
+}
+
+/* One member of an object literal, defined on the object its literal's frame keeps. */
+static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_frame *object = &lowering->frames[lowering->frame_count - 2];
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (frame->state[0] == 1) return values.count == 0; /* A method, defined on entering. */
+    uint32_t site = ta_tree_site(lowering, &frame->node), key = 0, value;
+    tinyparse_tree_cursor_storage member = frame->node;
+    if (object->symbol != TA_GRAMMAR_object || values.count == 0 ||
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&member)) return false;
+    ta_grammar_symbol kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member);
+    uint8_t intrinsic = TA_INTRINSIC_OBJECT_DEFINE;
+    value = values.nodes[values.count - 1];
+    if (!ta_tree_operand(ir->nodes[value].type) || (value = ta_ir_box(ir, value, site)) == 0) return false;
+    if (kind == TA_GRAMMAR_spread_element) {
+        /* ...value copies its own enumerable properties (CopyDataProperties, 13.2.5.5). */
+        object->state[2] = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_SPREAD,
+            .type = TA_RECORD, .site = site, .arguments = {(uint32_t[]){object->state[2], value}, 2}});
+        return values.count == 1 && object->state[2] != 0;
+    }
+    if (kind == TA_GRAMMAR_identifier) {
+        if (values.count != 1) return false;
+        key = ta_tree_name_string(lowering, &member);
+    } else if (kind == TA_GRAMMAR_pair) {
+        tinyparse_tree_cursor_storage name = member;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_key, &name) ||
+            !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&name)) return false;
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name);
+        if (ta_tree_anonymous(lowering, &member)) intrinsic = TA_INTRINSIC_OBJECT_DEFINE_NAMED;
+        if (ta_tree_proto_key(lowering, &name, symbol)) intrinsic = TA_INTRINSIC_OBJECT_LITERAL_PROTO;
+        if (symbol == TA_GRAMMAR_identifier_name) {
+            if (values.count != 1) return false;
+            key = ta_tree_name_string(lowering, &name);
+        } else {
+            /* A string's or a number's value, or a computed name's (ToPropertyKey, 13.2.5.4). */
+            if (values.count != 2) return false;
+            key = values.nodes[0];
+            if (!ta_tree_operand(ir->nodes[key].type)) return false;
+            uint8_t type = ir->nodes[key].type;
+            key = ta_ir_box(ir, key, site);
+            if (symbol == TA_GRAMMAR_computed_property_name && type != TA_STRING && type != TA_NUMBER)
+                key = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_NAME,
+                    .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){key}, 1}});
+        }
+    } else return false;
+    if (key == 0) return false;
+    if (ir->nodes[key].type != TA_DYNAMIC) key = ta_ir_box(ir, key, site);
+    object->state[2] = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = intrinsic,
+        .type = TA_RECORD, .site = site, .arguments = {(uint32_t[]){object->state[2], key, value}, 3}});
+    return object->state[2] != 0;
+}
+
+/* A spread element: its value, which the array or object literal around it spreads. In arguments it
+ * is not lowered yet. */
+static bool ta_tree_spread_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    (void)frame;
+    if (lowering->frame_count < 2) return false;
+    uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    return parent == TA_GRAMMAR_array_element || parent == TA_GRAMMAR_object_member;
+}
+
 /* An array literal (ECMA-262, 13.2.4): a new array, then each element appended in order, boxed, and
- * each elision a hole (a comma after [ or after another comma). A spread element stays the token
- * compiler's for now. */
+ * each elision a hole (a comma after [ or after another comma). A spread element (13.2.4.1) keeps
+ * the array in a local and appends what its value's iterator gives (ta_tree_spread). */
 static bool ta_tree_array(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
-    uint32_t site = ta_tree_site(lowering, &frame->node), next = 0;
+    uint32_t site = ta_tree_site(lowering, &frame->node), next = 0, kept = UINT32_MAX;
     uint32_t array = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY,
         .site = site, .arguments = {NULL, 0}});
     tinyparse_tree_cursor_storage child = frame->node;
@@ -1629,11 +2223,21 @@ static bool ta_tree_array(ta_tree_lowering *lowering, ta_tree_frame *frame)
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_array_element) {
             tinyparse_tree_cursor_storage inner = child;
-            if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner) &&
-                ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_spread_element) return false;
+            bool spread = tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner) &&
+                ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_spread_element;
             if (next == values.count) return false;
             uint32_t value = values.nodes[next++];
             uint8_t type = ir->nodes[value].type;
+            if (spread) {
+                if (kept == UINT32_MAX && (kept = ta_tree_temporary(lowering, TA_ARRAY)) == UINT32_MAX) return false;
+                uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept, .variable = TA_ARRAY, .value = array});
+                uint32_t appended = ta_tree_spread(lowering, &(ta_tree_spread_request){kept, value, site});
+                if (appended == 0) return false;
+                array = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_ARRAY, .body = {(uint32_t[]){set, appended,
+                    ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_ARRAY})}, 3}});
+                element = true;
+                continue;
+            }
             if (!ta_tree_operand(type)) return false;
             array = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_APPEND, .type = TA_ARRAY,
                 .site = site, .arguments = {(uint32_t[]){array, type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site)}, 2}});
@@ -1666,6 +2270,7 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_new_expression, TA_TREE_WALKED, ta_tree_new_enter, ta_tree_new_leave},
     {TA_GRAMMAR_kw_new, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_number, TA_TREE_OPAQUE, NULL, ta_tree_number},
+    {TA_GRAMMAR_regex, TA_TREE_OPAQUE, NULL, ta_tree_regex},
     {TA_GRAMMAR_string, TA_TREE_OPAQUE, NULL, ta_tree_string},
     {TA_GRAMMAR_identifier, TA_TREE_WALKED, NULL, ta_tree_identifier},
     {TA_GRAMMAR_parenthesized_expression, TA_TREE_WALKED, NULL, NULL},
@@ -1688,15 +2293,16 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_ternary_expression, TA_TREE_WALKED, NULL, ta_tree_conditional},
     {TA_GRAMMAR_expression_sequence, TA_TREE_WALKED, NULL, ta_tree_comma},
     {TA_GRAMMAR_assignment_expression, TA_TREE_WALKED, ta_tree_assignment_enter, ta_tree_assignment_leave},
-    /* Object literals are not lowered yet: refused where the walk meets one. As the left side of =
-     * an object or an array is a pattern, which the walk does not enter (ta_tree_assignment_enter). */
-    {TA_GRAMMAR_object, TA_TREE_WALKED, ta_tree_literal_enter, NULL},
-    {TA_GRAMMAR_object_member, TA_TREE_WALKED, NULL, NULL},
-    {TA_GRAMMAR_pair, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_update_expression, TA_TREE_WALKED, ta_tree_update, NULL},
+    {TA_GRAMMAR_assertion_suffix, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_non_null_bang, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_type_arguments, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_type_assertion, TA_TREE_WALKED, ta_tree_type_assertion, NULL},
+    {TA_GRAMMAR_type_parameters, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_member_or_call, TA_TREE_WALKED, ta_tree_chain_enter, ta_tree_chain_leave},
     {TA_GRAMMAR_call_tail, TA_TREE_WALKED, ta_tree_tail_enter, ta_tree_tail_leave},
     {TA_GRAMMAR_TOKEN_DOT, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_TOKEN_QUESTION_DOT, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_LEFT_BRACKET, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_RIGHT_BRACKET, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_identifier_name, TA_TREE_WALKED, NULL, NULL},
@@ -1741,6 +2347,7 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_TOKEN_TILDE, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_typeof, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_void, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_delete, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_BAR_BAR, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_QUESTION_QUESTION, TA_TREE_WALKED, NULL, NULL},
@@ -1761,6 +2368,10 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_TOKEN_DOLLAR_LEFT_BRACE, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_array, TA_TREE_WALKED, NULL, ta_tree_array},
     {TA_GRAMMAR_array_element, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_spread_element, TA_TREE_WALKED, ta_tree_spread_enter, NULL},
+    {TA_GRAMMAR_object, TA_TREE_WALKED, ta_tree_object_enter, ta_tree_object_leave},
+    {TA_GRAMMAR_object_member, TA_TREE_WALKED, ta_tree_object_member_enter, ta_tree_object_member},
+    {TA_GRAMMAR_pair, TA_TREE_WALKED, NULL, NULL},
 };
 const ta_tree_cases ta_tree_expression_cases = {ta_tree_expression_rows,
                                                 sizeof ta_tree_expression_rows / sizeof ta_tree_expression_rows[0]};

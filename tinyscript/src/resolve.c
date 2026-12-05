@@ -86,8 +86,7 @@ static bool ta_erased_symbol(ta_grammar_symbol symbol)
            symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration ||
            symbol == TA_GRAMMAR_type_arguments || symbol == TA_GRAMMAR_type_parameters ||
            symbol == TA_GRAMMAR_ambient_declaration || symbol == TA_GRAMMAR_function_signature ||
-           symbol == TA_GRAMMAR_type_arguments_instantiation || symbol == TA_GRAMMAR_assertion_suffix ||
-           symbol == TA_GRAMMAR_type_assertion;
+           symbol == TA_GRAMMAR_type_arguments_instantiation || symbol == TA_GRAMMAR_assertion_suffix;
 }
 
 /* A field initializer or a static block runs as a function of its own (the token compiler's

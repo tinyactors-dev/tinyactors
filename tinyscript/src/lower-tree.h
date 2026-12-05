@@ -125,6 +125,10 @@ struct ta_tree_lowering {
     bool has_refused;
     const char *early; /* A message a case refused with (ta_tree_early_error, ta_tree_unsupported), reported at refused, */
     ta_tinyscript_status early_status; /* with this status. */
+    /* A member target whose tails before its last include a call (f().p = v, o.m()[k]++): the chain at
+     * frames[reference_frame] is lowered to its object and key, its last tail not read, while
+     * reference_end, its end byte, is not 0 (ta_tree_member_reference). */
+    uint32_t reference_end, reference_frame;
     uint32_t this_cell; /* A derived constructor's this: its cell's local + 1, or 0 (lower-tree-class.c). */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by

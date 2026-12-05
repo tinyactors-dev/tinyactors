@@ -396,6 +396,18 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
     return true;
 }
 
+/* Whether the tokens at position are an arguments main's first argument and the call's end, input[0]),
+ * which a literal's .test matches with its DFA over the command line's input (lower-tree-expression.c). */
+static bool ta_input_argument(const ta_program *program, const ta_tokens *source, unsigned position)
+{
+    if (position + 5 > source->count || !ta_is(source->tokens[position + 1], "[") || !ta_is(source->tokens[position + 2], "0") ||
+        !ta_is(source->tokens[position + 3], "]") || !ta_is(source->tokens[position + 4], ")")) return false;
+    for (uint32_t i = 0; i < program->function_count; ++i)
+        if (program->functions[i].arguments_main && ta_equal(program->functions[i].parameters[0], source->tokens[position].text))
+            return true;
+    return false;
+}
+
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
 {
     bool search = false;
@@ -406,7 +418,8 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
             if (ta_is(token, "search") || ta_is(token, "'search'") || ta_is(token, "\"search\"")) search = true;
             if (ta_is(token, "RegExp")) program->regex_objects = true;
             if (token.kind == TA_LITERAL_REGEX && !(j + 3 < source->count && ta_is(source->tokens[j + 1], ".") &&
-                    ta_is(source->tokens[j + 2], "test") && ta_is(source->tokens[j + 3], "(") && ta_dfa_literal(program, token)))
+                    ta_is(source->tokens[j + 2], "test") && ta_is(source->tokens[j + 3], "(") &&
+                    ta_input_argument(program, source, j + 4) && ta_dfa_literal(program, token)))
                 program->regex_objects = true;
         }
     }
