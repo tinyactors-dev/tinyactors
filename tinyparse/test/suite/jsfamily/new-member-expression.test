@@ -1,0 +1,19 @@
+# `new MemberExpression Arguments?`: the member chain binds tighter than
+# `new`, and the first arguments are the `new`'s.
+<<<grammar
+std.javascript
+<<<input
+new c.B();
+new c.B;
+new a[0]();
+new new X()();
+new f().g();
+new (f())();
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 constructor: member_or_call
+out-count 1 constructor: new_expression
+out-count 1 head: new_expression
+out-count 1 constructor: parenthesized_expression
+out-count 8 arguments: arguments

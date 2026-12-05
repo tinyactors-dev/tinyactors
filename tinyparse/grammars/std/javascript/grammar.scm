@@ -911,8 +911,32 @@
     (seq (field function: primary_expression)
          (repeat (not chain_stop call_tail)) (field arguments: arguments)))
 
+  ; `new MemberExpression Arguments?` (13.3): properties, subscripts and tagged
+  ; templates bind tighter than `new`, and the first arguments are the `new`'s.
+  ; So `new c.B()` constructs `c.B`, `new f().g()` calls `g` on the new object,
+  ; and `new new X()()` constructs what `new X()` returns. The constructor has
+  ; the shape of a call chain with no calls in it (member_or_call).
   (rule new_expression
-    (seq kw_new (field constructor: call_head) (optional (field arguments: arguments))))
+    (seq kw_new (field constructor: new_constructor) (optional (field arguments: arguments))))
+
+  ; With members, the constructor is a member_or_call whose links are all
+  ; members; without, it is its head alone.
+  (hidden
+    (rule new_constructor
+      (choice
+        (alias member_or_call: new_member_chain)
+        call_head)))
+
+  (rule new_member_chain
+    (seq (field head: call_head)
+         (not chain_stop (alias call_tail: member_tail))
+         (repeat (not chain_stop (alias call_tail: member_tail)))))
+
+  (rule member_tail
+    (choice
+      (seq "." (field property: member_property))
+      (seq "[" (field index: expression_sequence) "]")
+      (field template: template_string)))
 
   (rule arguments
     (seq "(" (optional (seq argument (repeat (seq "," (optional argument))))) ")"))

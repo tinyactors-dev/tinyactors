@@ -218,7 +218,7 @@
 
   ; new with optional type arguments: `new C<T>(...)`.
   (override (rule new_expression
-    (seq kw_new (field constructor: call_head)
+    (seq kw_new (field constructor: new_constructor)
          (optional (field type_arguments: type_arguments))
          (optional (field arguments: arguments)))))
 
