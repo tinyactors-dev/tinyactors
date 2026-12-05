@@ -102,5 +102,8 @@ export const transitions = Object.freeze([
   { from: "THROWN", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
   { from: "YIELD", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
   { from: "NOTIFY", call: "ta_tinyscript_call", returns: "OK", to: "OK", case: "none" },
+  { from: "DONE", call: "ta_tinyscript_run", returns: "DONE", to: "DONE", case: "none" },
+  { from: "THROWN", call: "ta_tinyscript_run", returns: "THROWN", to: "THROWN", case: "none" },
+  { from: "NOTIFY", call: "ta_tinyscript_collect", returns: "OK", to: "NOTIFY", case: "none" },
 ]);
 

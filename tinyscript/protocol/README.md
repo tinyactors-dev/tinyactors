@@ -68,35 +68,48 @@ node protocol/harness.mjs --side=engine \
 
 Reference C11 engine adapter (against `libtinyscript.a`): [`engine-adapter.c`](engine-adapter.c).
 
-## Target redesign (`spec/host-protocol-v2.xml` — packet `p2-host-protocol`)
+## Version 2 (`spec/host-protocol-v2.xml` — packet `p2-host-protocol`)
 
-[`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml) defines the
-redesigned host protocol to be implemented in packet `p2-host-protocol` before
-`fetch` lands, then reversioned back to version 1 as the sole public wire
-format:
+[`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml) is version 2,
+which a realm asks for with `ta_tinyscript_realm_request.host_protocol = 2`
+(every other realm speaks version 1, unchanged); `ta_tinyscript_host_protocol_version()`
+returns the newest version the engine speaks. Frames start with their kind:
 
-- **API-level versioning**: `ta_tinyscript_host_protocol_version()` replaces
-  the overloaded slot-0 version/thrown field.
-- **Five pure positional frame kinds**:
-  - `[0, id, method, args]` — blocking sync request (`TA_TINYSCRIPT_EFFECT`)
-  - `[1, id, method, args]` — pipelined async request (`TA_TINYSCRIPT_NOTIFY`, returns `Promise`)
-  - `[2, id, result]` — value reply (sync return or async fulfillment)
-  - `[3, id, error]` — thrown/rejected reply (including branded `DOMException`)
-  - `[4, method, args]` — one-way notification (`TA_TINYSCRIPT_NOTIFY`, no `id`, no reply: `console.write`, `timer.cancel`, `request.cancel`, `notify()`)
-- **Binary payloads**: `Uint8Array` maps bidirectionally to CBOR major-2 bytes.
-- **Additional engine adapter ops for v2**:
-  - `{"op":"run", ...}` may return `{"status":"NOTIFY","requestID":0|<id>,"instructions":...,"messageHex":"<hex>"}`
-  - `{"op":"startJobs"}` -> calls `ta_tinyscript_run_jobs(realm)` and returns `{"status":"OK"|"DONE"|"INVALID"|"LIMIT"}`
-  - `{"op":"bufferCheck","id":"protocol-version-api"|"collect-clears-effect-message"|"at-rest-with-host-buffers"|...}`
+- `[0, id, method, args]` — sync request (`TA_TINYSCRIPT_EFFECT`)
+- `[1, id, method, args]` — async request from `requestAsync` (`TA_TINYSCRIPT_NOTIFY`, a `Promise`)
+- `[2, id, result]` — value reply; `[3, id, error]` — thrown reply (a branded `DOMException` for its names)
+- `[4, method, args]` — one-way notification (`TA_TINYSCRIPT_NOTIFY`, no id, no reply)
 
-Run the v2 harness:
+`Uint8Array` maps to CBOR byte strings both ways.
+
+### Generated from the specification
+
+`mise run protocol-generate` writes, with `spec/host-protocol-generate.xq`:
+
+- `src/host-protocol.inc` — frame kinds, each frame's validation rules (read by
+  `ta_wire_read_frame`), the built-in methods, the status values;
+- `protocol/host-protocol-states.inc` — the transition table the engine adapter
+  checks after every call it makes (a call with no row is reported as `"violation"`,
+  which fails the harness);
+- `protocol/generated.mjs` — the same tables for the harness, `cbor.mjs`'s
+  `decodeV2Frame` and the host adapter.
+
+`make spec` fails when a checked-in one is stale. `spec/host-protocol-vectors.xq`
+adds negative vectors mutated from each frame's example (wrong and unknown kinds,
+non-minimal heads, id 0, arity, indefinite lengths, trailing bytes, truncation).
+
+### Engine adapter operations for version 2
+
+- `start` and `bufferCheck` take `"protocol": 2`;
+- `run` may answer `NOTIFY` with `requestID` (0 for a notification) and `messageHex`;
+- `{"op":"startJobs"}` calls `ta_tinyscript_run_jobs`; `{"op":"collect"}` collects;
+  `{"op":"park"}` opens and closes another realm on the executor, parking this one.
+
+Engine vector steps beyond request/notification: `run` (expect a status, message,
+id, result), `reply` (expect OK or a refusal), `start-jobs`, `collect`, `park`,
+`async-requests` (many in flight) and `replies` (answered ascending, descending
+or odd ids first).
 
 ```sh
-# Reference host adapter (passes today)
-node protocol/harness.mjs --side=host \
-  --vectors=build/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
-
-# Engine acceptance suite (target for packet p2-host-protocol)
-node protocol/harness.mjs --side=engine \
-  --vectors=build/host-protocol-v2-vectors.json -- ./build/protocol-engine-adapter
+make protocol-test   # v1 and v2, host and engine sides
 ```

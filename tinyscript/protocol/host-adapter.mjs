@@ -6,6 +6,7 @@
 
 import readline from "node:readline";
 import { bytesToHex, decodeRequestFrame, decodeV2EngineFrame, encodeCBOR, hexToBytes } from "./cbor.mjs";
+import { KIND, methods } from "./generated.mjs";
 
 const V2 = process.argv.includes("--v2");
 
@@ -40,6 +41,9 @@ function handleV1(requestHex) {
   };
 }
 
+// The host's own notifications beside the built-in ones; any other is refused.
+const HOST_NOTIFICATIONS = new Set(["timer.cancel", "request.cancel"]);
+
 function handleV2(requestHex) {
   let frame;
   try {
@@ -49,35 +53,30 @@ function handleV2(requestHex) {
   }
 
   const { kind, requestID, method, args } = frame;
-  if (kind === 4) {
-    if (method === "console.write") {
-      if (args.length !== 1) return { accepted: false, reason: "console.write takes 1 argument" };
-      return { accepted: true, noReply: true };
+  // A built-in method is sent in its frame kind with its argument count (generated.mjs).
+  const builtIn = methods.find((candidate) => candidate.wire === method);
+  if (builtIn) {
+    if (kind !== builtIn.kind) return { accepted: false, reason: `${method} is sent in frame kind ${builtIn.kind}` };
+    if (args.length < builtIn.argumentsMin || args.length > builtIn.argumentsMax) {
+      return { accepted: false, reason: `${method} takes ${builtIn.argumentsMin} to ${builtIn.argumentsMax} arguments` };
     }
-    if (method === "timer.cancel" || method === "request.cancel") {
-      if (args.length !== 1) return { accepted: false, reason: `${method} takes 1 argument` };
+  }
+  if (kind === KIND.NOTIFICATION) {
+    if (builtIn || HOST_NOTIFICATIONS.has(method)) {
+      if (!builtIn && args.length !== 1) return { accepted: false, reason: `${method} takes 1 argument` };
       return { accepted: true, noReply: true };
     }
     return { accepted: false, reason: `unknown notification method: ${method}` };
   }
-
-  if (method === "clock.now") {
-    if (kind !== 0) return { accepted: false, reason: "clock.now must be a sync request (kind 0)" };
-    if (args.length !== 0) return { accepted: false, reason: "clock.now takes no arguments" };
-    return { accepted: true, replyHex: bytesToHex(encodeCBOR([2, requestID, 1700000000000])) };
-  }
-  if (method === "random.next") {
-    if (kind !== 0) return { accepted: false, reason: "random.next must be a sync request (kind 0)" };
-    if (args.length !== 0) return { accepted: false, reason: "random.next takes no arguments" };
-    return { accepted: true, replyHex: bytesToHex(encodeCBOR([2, requestID, 0.5])) };
-  }
+  if (method === "clock.now") return { accepted: true, replyHex: bytesToHex(encodeCBOR([KIND.REPLY, requestID, 1700000000000])) };
+  if (method === "random.next") return { accepted: true, replyHex: bytesToHex(encodeCBOR([KIND.REPLY, requestID, 0.5])) };
   if (method === "echo") {
     if (args.length !== 1) return { accepted: false, reason: "echo takes 1 argument" };
-    return { accepted: true, replyHex: bytesToHex(encodeCBOR([2, requestID, args[0]])) };
+    return { accepted: true, replyHex: bytesToHex(encodeCBOR([KIND.REPLY, requestID, args[0]])) };
   }
   return {
     accepted: true,
-    replyHex: bytesToHex(encodeCBOR([3, requestID, { name: "Error", message: `unauthorized method: ${method}` }])),
+    replyHex: bytesToHex(encodeCBOR([KIND.THROWN_REPLY, requestID, { name: "Error", message: `unauthorized method: ${method}` }])),
   };
 }
 

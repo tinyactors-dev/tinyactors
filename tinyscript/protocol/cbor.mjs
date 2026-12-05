@@ -1,6 +1,8 @@
 // Strict definite-length minimal CBOR codec for tinyscript's host protocol v1.
 // Zero dependencies; implements every framing and value rule in spec/host-protocol.xml.
 
+import { frames } from "./generated.mjs";
+
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 const UTF8_ENCODER = new TextEncoder();
 
@@ -323,41 +325,42 @@ export function decodeRequestFrame(bytes) {
   return { version, requestID, method, args };
 }
 
-// Frame kinds for host protocol v2 (reversioned to v1 on landing p2-host-protocol):
-//   0 = sync request       [0, id, method, args]
-//   1 = async request      [1, id, method, args]
-//   2 = value reply        [2, id, result]
-//   3 = thrown/error reply [3, id, error]
-//   4 = notification       [4, method, args]
-export function decodeV2EngineFrame(bytes) {
+// A version 2 frame, checked against the frame rules generated from spec/host-protocol-v2.xml
+// (generated.mjs): its kind, its arity and each field's item and least value. direction is
+// "engine-to-host" or "host-to-engine". Gives { kind, requestID (0 for a notification), method,
+// args, value }.
+export function decodeV2Frame(bytes, direction) {
   const frame = decodeCBOR(bytes, { allowBytes: true });
-  if (!Array.isArray(frame) || frame.length < 3 || frame.length > 4) {
-    throw new CBORError("v2 engine frame must be a 3- or 4-element array");
-  }
-  const kind = frame[0];
-  if (kind === 0 || kind === 1) {
-    if (frame.length !== 4) throw new CBORError(`request frame kind ${kind} must have 4 elements`);
-    const [, requestID, method, args] = frame;
-    if (typeof requestID !== "number" && typeof requestID !== "bigint") {
-      throw new CBORError("the request ID must be an unsigned integer");
+  if (!Array.isArray(frame) || frame.length === 0) throw new CBORError("a frame is a non-empty array");
+  const rule = frames.find((candidate) => candidate.kind === frame[0]);
+  if (!rule) throw new CBORError(`unknown frame kind: ${String(frame[0])}`);
+  if (rule.direction !== direction) throw new CBORError(`frame kind ${rule.kind} is not ${direction}`);
+  if (frame.length !== rule.arity) throw new CBORError(`${rule.id} frame must have ${rule.arity} elements`);
+  const out = { kind: rule.kind, requestID: 0 };
+  rule.fields.forEach((field, index) => {
+    if (index === 0) return;
+    const item = frame[index];
+    if (field.cbor === "unsigned") {
+      if ((typeof item !== "number" || !Number.isInteger(item) || item < 0) && typeof item !== "bigint") {
+        throw new CBORError(`${field.name} must be an unsigned integer`);
+      }
+      if (BigInt(item) < BigInt(field.least)) throw new CBORError(`${field.name} must be >= ${field.least}`);
+      out.requestID = item;
+    } else if (field.cbor === "text") {
+      if (typeof item !== "string" || item.length < field.least) throw new CBORError(`${field.name} must be non-empty UTF-8 text`);
+      out.method = item;
+    } else if (field.cbor === "array") {
+      if (!Array.isArray(item)) throw new CBORError(`${field.name} must be an array`);
+      out.args = item;
+    } else {
+      out.value = item;
     }
-    if (BigInt(requestID) < 1n) throw new CBORError("the request ID must be >= 1");
-    if (typeof method !== "string" || method.length === 0) {
-      throw new CBORError("method must be a non-empty UTF-8 text string");
-    }
-    if (!Array.isArray(args)) throw new CBORError("arguments must be an array");
-    return { kind, requestID, method, args };
-  }
-  if (kind === 4) {
-    if (frame.length !== 3) throw new CBORError("notification frame must have 3 elements (no request ID)");
-    const [, method, args] = frame;
-    if (typeof method !== "string" || method.length === 0) {
-      throw new CBORError("method must be a non-empty UTF-8 text string");
-    }
-    if (!Array.isArray(args)) throw new CBORError("arguments must be an array");
-    return { kind, requestID: 0, method, args };
-  }
-  throw new CBORError(`unsupported engine-to-host frame kind: ${kind}`);
+  });
+  return out;
+}
+
+export function decodeV2EngineFrame(bytes) {
+  return decodeV2Frame(bytes, "engine-to-host");
 }
 
 function assertNoRawBytes(value) {

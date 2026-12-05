@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
-import { decodeCBOR, decodeRequestFrame, decodeV2EngineFrame, hexToBytes } from "./cbor.mjs";
+import { bytesToHex, decodeCBOR, decodeRequestFrame, decodeV2EngineFrame, encodeCBOR, hexToBytes } from "./cbor.mjs";
 
 function parseArgs(argv) {
   let side = null;
@@ -234,6 +234,47 @@ async function runEngineSuite(vectors, client) {
           } else {
             assertEqual(startedJobs.status, "DONE", `[${vector.id} step ${i + 1}] startJobs status`);
           }
+        }
+      } else if (kind === "run") {
+        const res = await client.send({ op: "run", fuel: 10_000_000 });
+        assertEqual(res.status, step.expect, `[${vector.id} step ${i + 1}] run status`);
+        if (step.hex !== undefined) {
+          assertEqual(res.messageHex, step.hex, `[${vector.id} step ${i + 1}] message hex`);
+          decodeV2EngineFrame(hexToBytes(res.messageHex));
+        }
+        if (step.requestID !== undefined) {
+          assertEqual(Number(res.requestID || 0), step.requestID, `[${vector.id} step ${i + 1}] outcome.request`);
+        }
+        if (step.result !== undefined) assertEqual(res.result, step.result, `[${vector.id} step ${i + 1}] result`);
+      } else if (kind === "reply") {
+        const res = await client.send({ op: "reply", replyHex: step.hex });
+        assertEqual(res.status, step.expect, `[${vector.id} step ${i + 1}] reply (${step.reason || "accepted"})`);
+      } else if (kind === "start-jobs") {
+        const res = await client.send({ op: "startJobs" });
+        assertEqual(res.status, step.expect, `[${vector.id} step ${i + 1}] startJobs`);
+      } else if (kind === "collect" || kind === "park") {
+        const res = await client.send({ op: kind });
+        assertEqual(res.status, "OK", `[${vector.id} step ${i + 1}] ${kind}`);
+      } else if (kind === "async-requests") {
+        for (let n = 0; n < step.count; n += 1) {
+          const id = step.firstID + n;
+          const res = await client.send({ op: "run", fuel: 10_000_000 });
+          assertEqual(res.status, "NOTIFY", `[${vector.id} step ${i + 1}] async request ${id} status`);
+          const frame = decodeV2EngineFrame(hexToBytes(res.messageHex));
+          assertEqual(frame.kind, 1, `[${vector.id} step ${i + 1}] async request ${id} kind`);
+          assertEqual(Number(frame.requestID), id, `[${vector.id} step ${i + 1}] async request ${id} wire id`);
+          assertEqual(Number(res.requestID), id, `[${vector.id} step ${i + 1}] async request ${id} outcome.request`);
+          assertEqual(frame.method, step.method, `[${vector.id} step ${i + 1}] async request ${id} method`);
+          assertEqual(JSON.stringify(frame.args), JSON.stringify([id]), `[${vector.id} step ${i + 1}] async request ${id} args`);
+        }
+      } else if (kind === "replies") {
+        const ids = Array.from({ length: step.count }, (_, n) => step.firstID + n);
+        const order = step.order === "descending" ? ids.reverse()
+          : step.order === "odd-even" ? [...ids.filter((id) => id % 2 === 1), ...ids.filter((id) => id % 2 === 0)]
+          : ids;
+        for (const id of order) {
+          const res = await client.send({ op: "reply", replyHex: bytesToHex(encodeCBOR([2, id, id])) });
+          assertEqual(res.status, "OK", `[${vector.id} step ${i + 1}] reply to ${id}`);
         }
       } else {
         throw new Error(`unknown step kind: ${kind}`);

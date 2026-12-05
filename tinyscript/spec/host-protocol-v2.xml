@@ -436,6 +436,9 @@
         <transition from="THROWN" call="ta_tinyscript_call" returns="OK" to="OK">A new call starts.</transition>
         <transition from="YIELD" call="ta_tinyscript_call" returns="OK" to="OK">A new call starts; the run its fuel stopped, or the one paused on a notification, is abandoned first.</transition>
         <transition from="NOTIFY" call="ta_tinyscript_call" returns="OK" to="OK">A new call starts; the run its fuel stopped, or the one paused on a notification, is abandoned first.</transition>
+        <transition from="DONE" call="ta_tinyscript_run" returns="DONE" to="DONE">Nothing runs: zero instructions, and the call's result stays.</transition>
+        <transition from="THROWN" call="ta_tinyscript_run" returns="THROWN" to="THROWN">Nothing runs: zero instructions, and the call's result stays.</transition>
+        <transition from="NOTIFY" call="ta_tinyscript_collect" returns="OK" to="NOTIFY">A collection keeps the pause; it empties the borrowed message, and the next run resumes past it.</transition>
       </transitions>
   </states>
 
@@ -580,6 +583,182 @@ export function main(): void {
         </step>
         <expect-outcome status="DONE"/>
       </vector>
+      <vector id="v2-pipelining-interleaved" category="pipelining">
+        <description>Three async requests in flight with a notification between them; the host settles the third, then rejects the second with a DOMException name, then the first, out of order and between calls. A reply for a settled id and one for an id never sent are refused without effect. Each settlement's reaction runs as a job and notifies in the order the jobs ran.</description>
+        <script>import { requestAsync, notify } from "tinyscript:host";
+export function main(): void {
+  const a = requestAsync("load", ["a"]);
+  notify("log", ["between"]);
+  const b = requestAsync("load", ["b"]);
+  const c = requestAsync("load", ["c"]);
+  a.then((v) =&gt; notify("settled", ["a", v]));
+  b.then((v) =&gt; notify("settled", ["b", v]), (e) =&gt; notify("rejected", ["b", e.name]));
+  c.then((v) =&gt; notify("settled", ["c", v]));
+}</script>
+        <step>
+          <run expect="NOTIFY" hex="840101646c6f6164816161" request-id="1"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="8304636c6f6781676265747765656e" request-id="0"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="840102646c6f6164816162" request-id="2"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="840103646c6f6164816163" request-id="3"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <step>
+          <reply hex="8302036143"/>
+        </step>
+        <step>
+          <reply hex="830302a2646e616d656c54696d656f75744572726f72676d65737361676564736c6f77"/>
+        </step>
+        <step>
+          <reply hex="8302036143" expect="INVALID" reason="request 3 is settled already"/>
+        </step>
+        <step>
+          <reply hex="830209615a" expect="INVALID" reason="request 9 was never sent"/>
+        </step>
+        <step>
+          <start-jobs expect="OK"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="830467736574746c65648261636143" request-id="0"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="83046872656a65637465648261626c54696d656f75744572726f72" request-id="0"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <step>
+          <reply hex="8302016141"/>
+        </step>
+        <step>
+          <start-jobs expect="OK"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="830467736574746c65648261616141" request-id="0"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <step>
+          <start-jobs expect="DONE"/>
+        </step>
+        <expect-outcome status="DONE"/>
+      </vector>
+      <vector id="v2-pipelining-hundred" category="pipelining">
+        <description>Promise.all over 100 async requests in flight at once; the host answers the odd ids, then the even ones, with each id as its value, and the reaction sums them.</description>
+        <script>import { requestAsync, notify } from "tinyscript:host";
+export function main(): void {
+  const all: unknown[] = [];
+  for (let i = 1; i &lt;= 100; i++) all.push(requestAsync("echo", [i]));
+  Promise.all(all).then((values) =&gt; notify("sum", [values.reduce((s: number, v) =&gt; s + (v as number), 0)]));
+}</script>
+        <step>
+          <async-requests first-id="1" count="100" method="echo"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <step>
+          <replies first-id="1" count="100" order="odd-even"/>
+        </step>
+        <step>
+          <start-jobs expect="OK"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="83046373756d811913ba" request-id="0"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <expect-outcome status="DONE"/>
+      </vector>
+      <vector id="v2-pipelining-parked-collected" category="pipelining">
+        <description>Two async requests in flight while the realm is collected at every pause and parked by another realm opening on its executor; the replies, an object and a byte string, arrive in reverse order and the joined reaction sees both.</description>
+        <script>import { requestAsync, notify } from "tinyscript:host";
+export function main(): void {
+  const a = requestAsync("load", [1]);
+  const b = requestAsync("load", [2]);
+  Promise.all([a, b]).then(([x, y]) =&gt; notify("pair", [x, y]));
+}</script>
+        <step>
+          <run expect="NOTIFY" hex="840101646c6f61648101" request-id="1"/>
+        </step>
+        <step>
+          <collect/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="840102646c6f61648102" request-id="2"/>
+        </step>
+        <step>
+          <park/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <step>
+          <collect/>
+        </step>
+        <step>
+          <reply hex="830202a1616b6176"/>
+        </step>
+        <step>
+          <park/>
+        </step>
+        <step>
+          <collect/>
+        </step>
+        <step>
+          <reply hex="830201420102"/>
+        </step>
+        <step>
+          <start-jobs expect="OK"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="8304647061697282420102a1616b6176" request-id="0"/>
+        </step>
+        <step>
+          <run expect="DONE"/>
+        </step>
+        <expect-outcome status="DONE"/>
+      </vector>
+      <vector id="v2-pipelining-while-parked" category="pipelining">
+        <description>An async request in flight while a sync request is parked: its reply settles the promise without unparking the sync request, a second reply for it is refused, and its reaction runs among the jobs the call drains at its end, after the sync reply resumes the call.</description>
+        <script>import { request, requestAsync, notify } from "tinyscript:host";
+export function main(): string {
+  const a = requestAsync("slow", []);
+  a.then((v) =&gt; notify("late", [v]));
+  return String(request("fast", []));
+}</script>
+        <step>
+          <run expect="NOTIFY" hex="84010164736c6f7780" request-id="1"/>
+        </step>
+        <step>
+          <run expect="EFFECT" hex="840002646661737480" request-id="2"/>
+        </step>
+        <step>
+          <reply hex="8302016153"/>
+        </step>
+        <step>
+          <reply hex="8302016153" expect="INVALID" reason="request 1 is settled already"/>
+        </step>
+        <step>
+          <run expect="EFFECT" hex="840002646661737480" request-id="2"/>
+        </step>
+        <step>
+          <reply hex="8302026146"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="8304646c617465816153" request-id="0"/>
+        </step>
+        <expect-outcome status="DONE" result="F"/>
+      </vector>
     </engine>
 
     <buffer-checks>
@@ -589,6 +768,8 @@ export function main(): void {
       <check id="replace-while-effect" expect="INVALID">ta_tinyscript_set_host_buffers rejects buffer replacement while status is TA_TINYSCRIPT_EFFECT.</check>
       <check id="collect-clears-effect-message" expect="OK">ta_tinyscript_collect during TA_TINYSCRIPT_EFFECT clears state-&gt;effect.message so a subsequent run never returns a dangling pointer.</check>
       <check id="at-rest-with-host-buffers" expect="OK">An idle realm with host buffers attached (and zero pending requests/jobs) still takes the compact ta_at_rest park path.</check>
+      <check id="hibernation-refused-in-flight" expect="INVALID">ta_tinyscript_read_globals refuses a realm with an async request in flight: its promise is no state a snapshot can carry.</check>
+      <check id="v1-refuses-async" expect="UNSUPPORTED">A realm speaking version 1 refuses requestAsync with UNSUPPORTED before emitting anything.</check>
     </buffer-checks>
 
     <host>

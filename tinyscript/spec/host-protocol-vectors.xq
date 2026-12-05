@@ -130,6 +130,33 @@ map {
               "requestID": xs:integer($s/expect-async-request/@request-id)
             }
           }
+          else if (exists($s/run)) then map:merge((
+            map { "kind": "run", "expect": string($s/run/@expect) },
+            if (exists($s/run/@hex)) then map { "hex": string($s/run/@hex) } else (),
+            if (exists($s/run/@request-id)) then map { "requestID": xs:integer($s/run/@request-id) } else (),
+            if (exists($s/run/@result)) then map { "result": string($s/run/@result) } else ()
+          ))
+          else if (exists($s/reply)) then map {
+            "kind": "reply",
+            "hex": string($s/reply/@hex),
+            "expect": string(($s/reply/@expect, "OK")[1]),
+            "reason": string($s/reply/@reason)
+          }
+          else if (exists($s/start-jobs)) then map { "kind": "start-jobs", "expect": string($s/start-jobs/@expect) }
+          else if (exists($s/collect)) then map { "kind": "collect" }
+          else if (exists($s/park)) then map { "kind": "park" }
+          else if (exists($s/async-requests)) then map {
+            "kind": "async-requests",
+            "firstID": xs:integer($s/async-requests/@first-id),
+            "count": xs:integer($s/async-requests/@count),
+            "method": string($s/async-requests/@method)
+          }
+          else if (exists($s/replies)) then map {
+            "kind": "replies",
+            "firstID": xs:integer($s/replies/@first-id),
+            "count": xs:integer($s/replies/@count),
+            "order": string($s/replies/@order)
+          }
           else map {
             "kind": "deliver-reply",
             "deliverReply": map {

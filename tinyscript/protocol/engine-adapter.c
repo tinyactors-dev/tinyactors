@@ -455,6 +455,20 @@ static void handle_start_jobs(adapter_state *state)
     end_reply(state);
 }
 
+/* Another realm opens on the executor and closes again: the session is parked meanwhile, and swapped
+ * back in by its next call. */
+static void handle_park(adapter_state *state)
+{
+    uint8_t *memory = malloc(REALM_BYTES);
+    ta_tinyscript_invocation *other = NULL;
+    ta_tinyscript_status status = memory ? ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
+        .module = state->module, .workspace = {memory, REALM_BYTES, 0}, .slot_count = 4,
+        .executor = state->executor, .host_protocol = state->protocol}, &other) : TA_TINYSCRIPT_LIMIT;
+    if (other) ta_tinyscript_close_realm(other);
+    free(memory);
+    printf("{\"status\":\"%s\"}\n", status_name(status));
+}
+
 static void handle_collect(adapter_state *state)
 {
     if (!state->realm) {
@@ -476,8 +490,11 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
         puts("{\"status\":\"INVALID\"}");
         return;
     }
+    /* This check is of a version 1 realm whatever the vectors' version. */
+    if (strcmp((const char *)scratch->data, "v1-refuses-async") == 0) protocol = 1;
     static const char probe_script[] =
-        "import { request } from \"tinyscript:host\"; export function main(): number { return request(\"echo\", [1]); }";
+        "import { request, requestAsync } from \"tinyscript:host\"; export function main(): number { return request(\"echo\", [1]); }"
+        " export function later(): void { requestAsync(\"echo\", [1]); }";
 
     reset_session(state);
     static const char source_name[] = "probe.ts";
@@ -547,6 +564,23 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             ta_tinyscript_run(state->realm, 5, &after) == TA_TINYSCRIPT_EFFECT && after.message.length == 0 &&
             after.request == outcome.request)
             result = TA_TINYSCRIPT_OK;
+    } else if (strcmp(check_id, "hibernation-refused-in-flight") == 0 || strcmp(check_id, "v1-refuses-async") == 0) {
+        /* With an async request in flight, read_globals refuses; a version 1 realm refuses the request. */
+        static const char entry_name[] = "later";
+        ta_tinyscript_outcome outcome = {0};
+        ta_tinyscript_status ran = TA_TINYSCRIPT_TRAP;
+        if (ta_tinyscript_set_host_buffers(state->realm, (ta_tinyscript_buffer){state->host_packet, HOST_PACKET_BYTES, 0},
+                (ta_tinyscript_buffer){state->host_scratch, HOST_SCRATCH_BYTES, 0}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_call(state->realm, &(ta_tinyscript_call_request){
+                .name = {(const uint8_t *)entry_name, sizeof entry_name - 1}}) == TA_TINYSCRIPT_OK)
+            ran = ta_tinyscript_run(state->realm, 10000000, &outcome);
+        if (strcmp(check_id, "v1-refuses-async") == 0) {
+            result = ran;
+        } else if (ran == TA_TINYSCRIPT_NOTIFY && ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_DONE) {
+            ta_tinyscript_buffer output = {state->result_storage, RESULT_BYTES, 0};
+            result = ta_tinyscript_read_globals(state->realm, &(ta_tinyscript_globals_read){
+                .scratch = {state->utf8_storage, RESULT_BYTES, 0}}, &output);
+        }
     } else if (strcmp(check_id, "at-rest-with-host-buffers") == 0) {
         /* An idle realm with host buffers, parked by another realm's opening, keeps only its compact
          * record (parked is 0), and its buffers serve its next request. */
@@ -661,6 +695,8 @@ int main(void)
             handle_reply(&state, line, &reply_buffer);
         } else if (strcmp((const char *)op_buffer.data, "startJobs") == 0) {
             handle_start_jobs(&state);
+        } else if (strcmp((const char *)op_buffer.data, "park") == 0) {
+            handle_park(&state);
         } else if (strcmp((const char *)op_buffer.data, "collect") == 0) {
             handle_collect(&state);
         } else if (strcmp((const char *)op_buffer.data, "bufferCheck") == 0) {
