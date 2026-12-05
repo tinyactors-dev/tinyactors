@@ -175,6 +175,8 @@ uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value);
 /* A return of value from where the lowering is, through the finally blocks it crosses
  * (lower-tree-statement.c); 0 when it cannot be made. */
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+/* A block's function declarations, made as the block is entered (14.2.3); false when one fails. */
+bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame);
 
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */

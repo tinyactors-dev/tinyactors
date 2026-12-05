@@ -353,6 +353,8 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
         if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
         if (ta_tree_var_conflicts(resolved, binding))
             return ta_tree_early_error(lowering, &lowering->frames[0].node, "a var redeclares a lexical name of an enclosing block");
+        /* A captured var's cell is made by the prologue, holding undefined: that is its declaration. */
+        if (resolved->bindings[binding].captured) continue;
         uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
         if (slot == UINT32_MAX || !ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = ta_tree_undefined(ir)}))) return false;
     }
@@ -361,10 +363,12 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
 
 static bool ta_tree_block_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    (void)frame;
-    /* A function's body hoists its vars; a module's top-level block has none of its own (they are
-     * module bindings). */
-    return lowering->frame_count != 1 || lowering->function == TA_RESOLVE_NONE || ta_tree_hoist(lowering);
+    /* A function's body hoists its vars, and the prologue made its function declarations; a
+     * module's top-level block has no vars of its own (they are module bindings). Any other block,
+     * a script's top-level ones included, makes its function declarations as it is entered
+     * (ta_tree_block_functions, lower-tree-function.c). */
+    if (lowering->frame_count != 1 || lowering->function == TA_RESOLVE_NONE) return ta_tree_block_functions(lowering, frame);
+    return ta_tree_hoist(lowering);
 }
 
 /* A block: its statements in order, as one statement. */

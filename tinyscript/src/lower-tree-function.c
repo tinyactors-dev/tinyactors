@@ -279,11 +279,30 @@ static bool ta_tree_closure(ta_tree_lowering *lowering, ta_tree_frame *frame)
 }
 
 /* A function declaration nested in the function's body: its closure was made by the prologue,
- * hoisted, so here it is nothing. One in an inner block (hoisted to that block) is refused. */
+ * hoisted, so here it is nothing; one in an inner block is made as that block is entered. */
 static bool ta_tree_nested_declaration(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     (void)frame;
-    return lowering->frame_count == 2;
+    /* Made where its block begins: the function's body by the prologue, any other block by
+     * ta_tree_block_functions. */
+    return lowering->frame_count >= 2 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_statement_block;
+}
+
+bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration) continue;
+        /* BlockDeclarationInstantiation (ECMA-262 14.2.3): each made as its block is entered, in the
+         * order they are declared. */
+        tinyparse_tree_cursor_storage name = child;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
+        uint32_t made = ta_tree_initialize(lowering, &name, ta_tree_make_closure(lowering, &child));
+        if (made == 0 || !ta_tree_push(lowering, made)) return false;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return !lowering->ir.failed;
 }
 
 /* The binding of an enclosing function named name that this function's body refers to, or
@@ -628,6 +647,8 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_kw_function, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_type_annotation, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_return_type_annotation, TA_TREE_OPAQUE, NULL, NULL},
+    /* TypeScript's type parameters (f<T>(x: T)) erase. */
+    {TA_GRAMMAR_type_parameters, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_function_expression, TA_TREE_OPAQUE, ta_tree_closure, NULL},
     {TA_GRAMMAR_arrow_function, TA_TREE_OPAQUE, ta_tree_closure, NULL},
     {TA_GRAMMAR_arrow_body, TA_TREE_WALKED, NULL, NULL},
