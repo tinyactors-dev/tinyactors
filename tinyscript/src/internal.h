@@ -22,8 +22,7 @@ enum {
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
-    TA_BREAK_LOOP = TA_TINYSCRIPT_THROW + 2, /* Cleanup kinds after NEXT, RETURN and THROW. */
-    TA_CONTINUE_LOOP,
+    TA_BREAK_LOOP = TA_TINYSCRIPT_THROW + 2, /* Cleanup kinds after NEXT, RETURN and THROW: a loop exit's, plus its index. */
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */

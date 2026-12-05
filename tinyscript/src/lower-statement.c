@@ -483,32 +483,40 @@ ta_loop *ta_unlabelled_target(ta_body *body, bool stop)
     return loop;
 }
 
-void ta_exit_loop(ta_body *body, const ta_loop *target, bool stop)
+bool ta_exit_loop(ta_reader *reader, ta_body *body, ta_loop_exit exit)
 {
-    if (stop) {
+    if (exit.stop) {
         for (ta_loop *loop = body->loop; loop; loop = loop->parent)
-            if (loop == target) { loop->breaks = true; break; }
+            if (loop == exit.target) { loop->breaks = true; break; }
     }
-    uint32_t label = stop ? target->stop : target->next;
+    uint32_t label = exit.stop ? exit.target->stop : exit.target->next;
     ta_cleanup *cleanup = body->cleanup;
     if (cleanup != NULL && cleanup->label > label) {
-        if (stop) cleanup->breaks = true;
-        else cleanup->continues = true;
-        ta_integer(&body->writer, stop ? TA_BREAK_LOOP : TA_CONTINUE_LOOP);
+        /* A finally or an iterator's close runs first; its end goes on to the target. */
+        uint32_t index = 0;
+        while (index < cleanup->exit_count &&
+               (cleanup->exits[index].target != exit.target || cleanup->exits[index].stop != exit.stop)) ++index;
+        if (index == TA_CLEANUP_EXITS) return ta_error(reader, "more than four loop exits through one finally or iterator loop");
+        if (index == cleanup->exit_count) cleanup->exits[cleanup->exit_count++] = exit;
+        ta_integer(&body->writer, TA_BREAK_LOOP + index);
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
         label = cleanup->label;
     }
     ta_index_instruction(&body->writer, TA_OP_BR, body->labels - label);
+    return true;
 }
 
-void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop)
+bool ta_forward_loop_exits(ta_reader *reader, ta_body *body, const ta_cleanup *cleanup)
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
-    ta_integer(&body->writer, stop ? TA_BREAK_LOOP : TA_CONTINUE_LOOP);
-    ta_write_byte(&body->writer, TA_OP_I32_EQ);
-    ta_open_label(body, TA_OP_IF);
-    ta_exit_loop(body, ta_unlabelled_target(body, stop), stop);
-    ta_close_label(body);
+    for (uint32_t index = 0; index < cleanup->exit_count; ++index) {
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, cleanup->kind);
+        ta_integer(&body->writer, TA_BREAK_LOOP + index);
+        ta_write_byte(&body->writer, TA_OP_I32_EQ);
+        ta_open_label(body, TA_OP_IF);
+        if (!ta_exit_loop(reader, body, cleanup->exits[index])) return false;
+        ta_close_label(body);
+    }
+    return true;
 }
 
 bool ta_condition(ta_reader *reader, ta_body *body)

@@ -244,6 +244,14 @@ typedef struct {
     const ta_tinyscript_record_layout *host_layout;
 } ta_binding;
 
+/* A break or continue and the loop, switch or labelled block it reaches. */
+typedef struct {
+    const struct ta_loop *target;
+    bool stop;
+} ta_loop_exit;
+
+enum { TA_CLEANUP_EXITS = 4 };
+
 typedef struct ta_cleanup {
     struct ta_cleanup *parent;
     uint32_t label;
@@ -251,8 +259,10 @@ typedef struct ta_cleanup {
     uint32_t kind;
     uint32_t return_slot; /* One-based, allocated only for a value returned through finally. */
     bool returns;
-    bool breaks;
-    bool continues;
+    /* The branches that leave through it: exit i sets its kind to TA_BREAK_LOOP + i, and its end
+     * goes on to the exit's target. */
+    ta_loop_exit exits[TA_CLEANUP_EXITS];
+    uint32_t exit_count;
 } ta_cleanup;
 
 /* A target of break and continue: a loop, a switch, or a labelled block (label_only). The labels
@@ -675,11 +685,11 @@ bool ta_module_statement(ta_reader *reader, ta_body *body);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 void ta_open_label(ta_body *body, uint8_t opcode);
 void ta_close_label(ta_body *body);
-void ta_exit_loop(ta_body *body, const ta_loop *target, bool stop);
+bool ta_exit_loop(ta_reader *reader, ta_body *body, ta_loop_exit exit);
 ta_loop *ta_unlabelled_target(ta_body *body, bool stop);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
-void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop);
+bool ta_forward_loop_exits(ta_reader *reader, ta_body *body, const ta_cleanup *cleanup);
 bool ta_condition(ta_reader *reader, ta_body *body);
 
 /* lower-control.c */

@@ -950,9 +950,7 @@ static bool ta_finish_native_cleanup(ta_reader *reader, ta_body *body, const ta_
         if (!ta_ordinary_return(reader, body, body->function->result_type)) return false;
         ta_close_label(body);
     }
-    if (cleanup->breaks) ta_forward_loop_exit(body, cleanup, true);
-    if (cleanup->continues) ta_forward_loop_exit(body, cleanup, false);
-    return true;
+    return ta_forward_loop_exits(reader, body, cleanup);
 }
 
 /* Whether the body of a for-of that follows the protocol is running, so
@@ -1100,31 +1098,23 @@ static bool ta_names_label(const ta_reader *reader, const ta_loop *loop, ta_toke
 }
 
 /* break or continue, with the reader after the keyword (14.8, 14.9). A label names the
- * enclosing statement it reaches; continue reaches only a loop. A labelled branch that leaves a
- * finally or a for-of that closes its iterator on its way is refused: their cleanup forwards a
- * branch to the innermost loop only. */
+ * enclosing statement it reaches; continue reaches only a loop. A finally or a for-of's
+ * IteratorClose on the way runs first (ta_exit_loop). */
 static bool ta_branch(ta_reader *reader, ta_body *body, bool stop)
 {
     ta_loop *target = NULL;
     ta_token name = ta_peek(reader);
     if (!ta_line_break(reader) && name.identifier && !ta_is(name, ";") && !ta_is(name, "}")) {
         ++reader->position;
-        bool crosses = false;
-        for (ta_loop *loop = body->loop; loop && !target; loop = loop->parent) {
+        for (ta_loop *loop = body->loop; loop && !target; loop = loop->parent)
             if (ta_names_label(reader, loop, name)) target = loop;
-            else crosses = crosses || loop->closes;
-        }
         if (!target) return ta_early_error(reader, "the label is not an enclosing statement's");
         if (!stop && !target->iterates) return ta_early_error(reader, "continue names a label that is not a loop's");
-        if (target != ta_unlabelled_target(body, stop) &&
-            (crosses || (body->cleanup && body->cleanup->label > (stop ? target->stop : target->next))))
-            return ta_error(reader, "a labelled branch out of a finally or an iterator loop");
     } else {
         target = ta_unlabelled_target(body, stop);
         if (!target) return ta_early_error(reader, "branch has no enclosing target");
     }
-    ta_exit_loop(body, target, stop);
-    return ta_end_statement(reader);
+    return ta_exit_loop(reader, body, (ta_loop_exit){target, stop}) && ta_end_statement(reader);
 }
 
 /* The labels before a statement (14.13): identifier-colon pairs; a label an enclosing statement

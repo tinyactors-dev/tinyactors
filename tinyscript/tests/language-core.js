@@ -342,4 +342,18 @@ function destructures() {
   return s;
 }
 if (locals() !== 11175 || destructures() !== 420) failures += 131072;
+// A labelled break or continue closes the iterators and runs the finally blocks it leaves.
+function closingLabels() {
+  let out = "", closed = "";
+  function rows(list) { return { [Symbol.iterator]() { let n = 0; return { next: () => ({ value: list[n++], done: n > list.length }), return() { closed += "c"; return {}; } }; } }; }
+  const grid = [rows([1, 2]), rows([3, 4]), rows([5, 6])];
+  scan: for (const row of grid) { for (const cell of row) { if (cell % 2 === 0) continue scan; out += cell; } }
+  outer: for (let i = 0; i < 3; i++) { for (const cell of rows([7, 8, 9])) { if (cell === 8) break outer; out += cell; } }
+  nested: for (const a of rows([1])) { for (const b of rows([2])) { for (const c of rows([3])) { break nested; } } }
+  let f = "";
+  out2: for (let i = 0; i < 2; i++) { try { for (const v of rows([1, 2])) { try { if (i === 0) continue out2; break out2; } finally { f += "i" + i; } } } finally { f += "o" + i; } }
+  blk: { for (const v of rows([1])) { break blk; } out += "!"; }
+  return out + " " + closed + " " + f;
+}
+if (closingLabels() !== "1357 cccccccccc i0o0i1o1") failures += 262144;
 console.log(failures);
