@@ -307,6 +307,9 @@ test "$("$binary" run tests/dataview.js)" = 0
 test "$("$binary" run tests/proxy.js)" = 0
 # Patched Date.now, JSON and Reflect statics are read live, called and as values (d-patched-builtins).
 test "$("$binary" run tests/patched-builtins.js)" = 0
+# JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.
+"$binary" compile --out "$scratch/build/" tests/patched-builtins.js
+"$binary" disassemble "$scratch/build/patched-builtins.wasm" | grep -q 'json_parse'
 test "$("$binary" run tests/web.js)" = 0
 test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).

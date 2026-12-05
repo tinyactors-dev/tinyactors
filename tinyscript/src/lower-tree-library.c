@@ -127,11 +127,101 @@ static bool ta_library_json(const ta_tree_lowering *lowering, const tinyparse_tr
     return false;
 }
 
+/* Whether evaluating the expression at node can run no code of the program's: a name, a literal,
+ * this, a function, or an array or object literal of them (no computed key, no spread). A program's
+ * JSON call checks its member after its arguments (TA_INTRINSIC_JSON_*), which is the same as before
+ * them only when the arguments cannot replace the member. */
+static bool ta_library_pure(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t depth)
+{
+    const ta_syntax *syntax = lowering->syntax;
+    ta_grammar_symbol symbol = ta_symbol(syntax, (const tinyparse_tree_cursor *)node);
+    switch (symbol) {
+    case TA_GRAMMAR_identifier: case TA_GRAMMAR_number: case TA_GRAMMAR_string: case TA_GRAMMAR_kw_null: case TA_GRAMMAR_null:
+    case TA_GRAMMAR_kw_true: case TA_GRAMMAR_kw_false: case TA_GRAMMAR_true: case TA_GRAMMAR_false: case TA_GRAMMAR_kw_this:
+    case TA_GRAMMAR_arrow_function: case TA_GRAMMAR_function_expression:
+        return true;
+    case TA_GRAMMAR_template_string: {
+        tinyparse_tree_cursor_storage part = *node;
+        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&part)) return true;
+        do if (ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_template_substitution) return false;
+        while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
+        return true;
+    }
+    case TA_GRAMMAR_array: case TA_GRAMMAR_object: {
+        if (depth > 8) return false;
+        tinyparse_tree_cursor_storage element = *node;
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&element;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+        do {
+            ta_grammar_symbol part = ta_symbol(syntax, cursor);
+            if (part != TA_GRAMMAR_array_element && part != TA_GRAMMAR_object_member) continue;
+            tinyparse_tree_cursor_storage inner = element;
+            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&inner)) continue;
+            ta_grammar_symbol kind = ta_symbol(syntax, (tinyparse_tree_cursor *)&inner);
+            if (part == TA_GRAMMAR_object_member && ta_field(syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_FIELD_shorthand) {
+                tinyparse_tree_cursor_storage rest = inner; /* { a } but not { a = 1 } */
+                if (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&rest)) return false;
+                continue;
+            }
+            if (kind == TA_GRAMMAR_pair) {
+                tinyparse_tree_cursor_storage key = inner, value = inner, computed;
+                if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_key, &key) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return false;
+                computed = key;
+                if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&computed) &&
+                    ta_symbol(syntax, (tinyparse_tree_cursor *)&computed) == TA_GRAMMAR_computed_property_name) return false;
+                if (!ta_library_pure(lowering, &value, depth + 1)) return false;
+                continue;
+            }
+            if (part == TA_GRAMMAR_object_member || !ta_library_pure(lowering, &inner, depth + 1)) return false;
+        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+/* A program's JSON.parse(text), JSON the realm's (no binding of the source names it), its argument
+ * one that runs no code: the row of its JSON call, lowered to the intrinsic that parses while the
+ * member is the original and calls the live member once it is replaced (d-patched-builtins). */
+static bool ta_library_program_json(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t *found)
+{
+    if (ta_library_body(lowering) || ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)head) != TA_GRAMMAR_identifier ||
+        !ta_equal(ta_tree_text(lowering, head), ta_text("JSON")) || ta_tree_resolve(lowering, head).kind != TA_TREE_NAME_NONE ||
+        ta_tree_session_name(lowering, ta_text("JSON")).kind == TA_TREE_NAME_SESSION || !ta_library_json(lowering, head, found))
+        return false;
+    tinyparse_tree_cursor_storage tail = *head, arguments;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    for (uint32_t tails = 0; tails < 2;) {
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+        tails += ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_call_tail;
+    }
+    arguments = tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments) ||
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&arguments)) return false;
+    uint32_t count = 0;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&arguments);
+        if (symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS ||
+            symbol == TA_GRAMMAR_TOKEN_COMMA || symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment ||
+            symbol == TA_GRAMMAR_block_comment) continue;
+        if (!ta_library_pure(lowering, &arguments, 0)) return false;
+        ++count;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&arguments));
+    /* Only JSON.parse(text): the native finishes every such call (a text whose conversion is guest
+     * code stops as the generic call does). A reviver, a replacer, a toJSON or an accessor is guest
+     * code the native routes to the library's body (ta_call_native), which the intrinsics do not:
+     * those calls stay generic. */
+    return ta_library_calls[*found].kind == TA_LIBRARY_JSON_PARSE && count == 1;
+}
+
 bool ta_tree_library_callee(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = frame->node;
     ta_bytes name;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || !ta_library_name(lowering, &head, &name)) return false;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
+    if (ta_library_program_json(lowering, &head, &frame->state[0])) return true;
+    if (!ta_library_name(lowering, &head, &name)) return false;
     if (ta_equal(name, ta_text("JSON"))) return ta_library_json(lowering, &head, &frame->state[0]);
     /* The first tail after the name is its call. */
     tinyparse_tree_cursor_storage tail = head;
@@ -266,11 +356,16 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         break;
     case TA_LIBRARY_JSON_PARSE:
     case TA_LIBRARY_JSON_STRINGIFY: { /* The native's arguments, as written, padded with undefined. */
-        uint32_t count = kind == TA_LIBRARY_JSON_PARSE ? 2u : 3u;
-        if (values.count > count) return false;
+        bool parse = kind == TA_LIBRARY_JSON_PARSE;
+        uint32_t count = parse ? 2u : 3u;
+        if (values.count > count || values.count == 0) return false;
         for (uint32_t index = values.count; index < count; ++index) tagged[index] = ta_library_undefined(ir);
-        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = kind == TA_LIBRARY_JSON_PARSE ?
-            TA_INTRINSIC_JSON_PARSE_LIBRARY : TA_INTRINSIC_JSON_STRINGIFY_LIBRARY, .type = TA_DYNAMIC, .site = site,
+        /* A library body's never redirects; a program's names how many arguments were written. */
+        uint32_t intrinsic = ta_library_body(lowering) ? (parse ? TA_INTRINSIC_JSON_PARSE_LIBRARY : TA_INTRINSIC_JSON_STRINGIFY_LIBRARY) :
+            parse ? (values.count == 1 ? TA_INTRINSIC_JSON_PARSE : TA_INTRINSIC_JSON_PARSE_TWO) :
+            values.count == 1 ? TA_INTRINSIC_JSON_STRINGIFY : values.count == 2 ? TA_INTRINSIC_JSON_STRINGIFY_TWO :
+            TA_INTRINSIC_JSON_STRINGIFY_THREE;
+        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = intrinsic, .type = TA_DYNAMIC, .site = site,
             .arguments = {tagged, count}});
         break;
     }
