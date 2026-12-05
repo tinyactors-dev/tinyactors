@@ -2237,11 +2237,98 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 /* A call of the chain's value: a method with its receiver, or a function with undefined, through the
  * dispatch driver. */
+/* Whether the call tail is Reflect.construct's: the chain's second tail, after .construct on the
+ * global Reflect no binding shadows. */
+static bool ta_tree_reflect_construct_call(ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage head = chain->node, tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        !ta_tree_name_is(lowering, &head, ta_text("Reflect")) || ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE)
+        return false;
+    tail = head;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail);
+    tinyparse_tree_cursor_storage property = tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) || !ta_tree_name_is(lowering, &property, ta_text("construct")))
+        return false;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail);
+    return tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail) ==
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+}
+
+/* Reflect.construct(target, argumentsList[, newTarget]) (28.1.2): the arguments evaluated in order,
+ * target and newTarget (target when absent) required to be constructors, the list's length read as
+ * CreateListFromArrayLike does (a TypeError for no object; a list longer than the frame's width
+ * refuses at run time), then the construct driver called with newTarget and the list's elements. */
+static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    uint32_t arity = lowering->program->arity, site = ta_tree_site(lowering, &frame->node);
+    enum { TA_REFLECT_EXTRA = 8 }; /* Arguments after newTarget: evaluated, then ignored. */
+    if (ta_tree_spreads(lowering, &frame->node) || values.count > 3 + TA_REFLECT_EXTRA || arity + 3 > TA_MAX_LOCALS) return 0;
+    uint32_t steps[8 + TA_REFLECT_EXTRA], count = 0, kept[3];
+    for (uint32_t index = 0; index < 3; ++index) {
+        if (index == 2 && values.count < 3) { kept[2] = kept[0]; break; }
+        uint32_t value = index < values.count ? values.nodes[index] : ta_tree_undefined(ir);
+        if (!ta_tree_operand(ir->nodes[value].type)) return 0;
+        kept[index] = ta_tree_temporary(lowering, TA_DYNAMIC);
+        if (kept[index] == UINT32_MAX) return 0;
+        steps[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept[index], .variable = TA_DYNAMIC,
+            .value = ir->nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site)});
+    }
+    for (uint32_t index = 3; index < values.count; ++index) {
+        uint32_t value = values.nodes[index];
+        if (!ta_tree_operand(ir->nodes[value].type)) return 0;
+        steps[count++] = ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+    }
+    for (uint32_t index = 0; index < 3; index += 2) {
+        if (index == 2 && kept[2] == kept[0]) break;
+        uint32_t checked = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REQUIRE_CONSTRUCTOR,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                .local = kept[index], .type = TA_DYNAMIC})}, 1}});
+        steps[count++] = ta_ir_drop(ir, (ta_ir_drop_fields){.value = checked});
+    }
+    uint32_t length = ta_tree_temporary(lowering, TA_BOOLEAN);
+    if (length == UINT32_MAX) return 0;
+    steps[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = length, .variable = TA_BOOLEAN,
+        .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH,
+            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                .local = kept[1], .type = TA_DYNAMIC}), ta_tree_word(ir, (int32_t)arity)}, 2}})});
+    uint32_t lanes[TA_MAX_LOCALS + 3];
+    lanes[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[2], .type = TA_DYNAMIC});
+    lanes[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[0], .type = TA_DYNAMIC});
+    for (uint32_t lane = 0; lane < arity; ++lane) {
+        uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
+            .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[1], .type = TA_DYNAMIC}),
+                ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)lane}), site)}, 2}});
+        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+            .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length, .type = TA_BOOLEAN}), .right = ta_tree_word(ir, (int32_t)lane)});
+        uint32_t absent = ta_tree_undefined(ir);
+        lanes[2 + lane] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = supplied,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&read, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&absent, 1}})});
+    }
+    lanes[2 + arity] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length, .type = TA_BOOLEAN});
+    steps[count++] = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = UINT32_MAX, .type = TA_DYNAMIC,
+        .site = site, .arguments = {lanes, arity + 3}});
+    return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {steps, count}});
+}
+
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     ta_tree_dispatch_target target;
+    if (chain->state[0] != 0 && (chain->state[0] & TA_TREE_KEPT_RECEIVER) == 0 && ta_tree_reflect_construct_call(lowering, chain, frame)) {
+        /* The receiver, the global Reflect, is read for nothing: Reflect.construct is no value here. */
+        chain->state[0] = 0;
+        return ta_tree_reflect_construction(lowering, frame);
+    }
     if ((chain->state[0] & TA_TREE_KEPT_RECEIVER) != 0) {
         /* o.m?.(arguments): the method read and tested, which keeps the receiver, before the receiver
          * is read: the dispatch evaluates the receiver first. */
