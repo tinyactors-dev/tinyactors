@@ -99,6 +99,33 @@ static bool ta_module_class(const ta_module_reader *reader, const ta_syntax_node
         .name = ta_text("default"), .local = binding->name});
 }
 
+/* A TypeScript enum at the top level: a var-like binding its declarations share, set when the first
+ * runs (lower-tree-enum.c); each declaration is a step. A const enum binds nothing and is no step. */
+static bool ta_module_enum(const ta_module_reader *reader, const ta_syntax_node *node, ta_module_export kind)
+{
+    ta_program *program = reader->program;
+    uint32_t source = reader->tree->source;
+    ta_syntax_node name = *node, first = *node;
+    ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(node));
+    if (ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_const) return true;
+    if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
+    ta_bytes text = ta_node_text(reader->tree, &name);
+    ta_module_binding *binding = (ta_module_binding *)ta_own_binding(program, source, text);
+    if (binding == NULL) {
+        if (ta_find_function(program, source, text) != UINT32_MAX) {
+            place.offset = ta_node_start(&name);
+            return ta_early_error(&place, "duplicate module enum");
+        }
+        binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
+        if (!binding) return ta_error(&place, "enum binding exceeds workspace");
+        *binding = (ta_module_binding){.name = text, .writable = true, .exported = kind.exported, .source = source,
+            .index = program->binding_count++, .type = TA_DYNAMIC, .begin = ta_node_start(node), .end = ta_node_end(node)};
+        ta_append_binding(program, binding);
+    } else if (kind.exported) binding->exported = true;
+    program->evaluate_modules = true;
+    return ta_add_module_step(reader, (ta_module_step){.binding = binding, .begin = ta_node_start(node), .end = ta_node_end(node)});
+}
+
 /* export default's expression: the binding "default", whose value it is (ECMA-262 16.2.3.7). */
 /* Whether a node is trivia: a space or a comment between tokens. */
 static bool ta_trivia(ta_grammar_symbol symbol)
@@ -195,6 +222,7 @@ static bool ta_export_statement(const ta_module_reader *reader, const ta_syntax_
         ta_module_export kind = {!default_export, default_export};
         if (symbol == TA_GRAMMAR_function_declaration) return ta_module_function(reader, &child, kind);
         if (ta_class_declaration(symbol)) return ta_module_class(reader, &child, kind);
+        if (symbol == TA_GRAMMAR_enum_declaration && !default_export) return ta_module_enum(reader, &child, kind);
         if (default_export) return ta_default_value(reader, &child, scan);
         if (ta_variable_statement(symbol)) return ta_module_variables(reader, &child, true);
         break;
@@ -216,6 +244,7 @@ static bool ta_module_statements(const ta_source_tree *tree, ta_source_scan *sca
         if (symbol == TA_GRAMMAR_import_statement) good = ta_imports(&reader, &statement);
         else if (symbol == TA_GRAMMAR_export_statement) good = ta_export_statement(&reader, &statement, scan);
         else if (ta_class_declaration(symbol)) good = ta_module_class(&reader, &statement, (ta_module_export){0});
+        else if (symbol == TA_GRAMMAR_enum_declaration) good = ta_module_enum(&reader, &statement, (ta_module_export){0});
         else if (ta_variable_statement(symbol)) good = ta_module_variables(&reader, &statement, false);
         else if (symbol == TA_GRAMMAR_function_declaration) good = ta_module_function(&reader, &statement, (ta_module_export){0});
         else {

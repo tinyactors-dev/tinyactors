@@ -77,6 +77,7 @@ extern const ta_tree_cases ta_tree_function_cases;
 extern const ta_tree_cases ta_tree_class_cases;
 extern const ta_tree_cases ta_tree_frame_cases;
 extern const ta_tree_cases ta_tree_module_cases; /* import() (lower-tree-module.c). */
+extern const ta_tree_cases ta_tree_enum_cases; /* TypeScript enums (lower-tree-enum.c). */
 
 /* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
  * of the function being lowered, or a top-level function it calls directly. */
@@ -433,9 +434,48 @@ void ta_tree_case_table(const ta_tree_case **cases);
 /* At the scan (source.c, while the tree is alive): runs the resolve pass over the source into
  * facts->tree_facts; false when it fails (its status set). The tables are made then, before any
  * function is compiled, at the arena's bottom, and live for the compilation. */
+/* TypeScript enums (lower-tree-enum.c): each enum declaration of a source and its members, in
+ * document order, scanned with the resolve pass. A member's value is a constant when its
+ * initializer is a constant enum expression (a number or string literal, unary + - ~, the binary
+ * arithmetic and bitwise operators, parentheses, and earlier members of its enum or of another
+ * enum by name); TA_ENUM_RUNTIME otherwise. */
+typedef enum { TA_ENUM_NUMBER, TA_ENUM_STRING, TA_ENUM_RUNTIME } ta_enum_value;
+typedef struct {
+    uint32_t start; /* The member's node. */
+    ta_literal name; /* Its name: a word, or a string literal as written. */
+    ta_literal text; /* A string member's literal as written. */
+    double number;
+    uint8_t kind; /* ta_enum_value */
+} ta_tree_enum_member;
+typedef struct {
+    uint32_t start, name_start, scope;
+    ta_bytes name;
+    uint32_t first, count; /* Its members, in the table's members. */
+    uint32_t merged; /* The first declaration of the same enum in its scope: its index, its own when it is the first. */
+    bool constant, ambient; /* const enum; declare enum: they bind nothing. */
+    const char *refused; /* Why its object is not built yet, at refused_at; NULL when it is. */
+    uint32_t refused_at;
+} ta_tree_enum;
+typedef struct {
+    ta_tree_enum *enums;
+    ta_tree_enum_member *members;
+    uint32_t count, member_count;
+} ta_tree_enums;
+
 struct ta_tree_facts {
     ta_resolved_source resolved;
+    ta_tree_enums enums;
 };
+/* Scans the source's enums into facts->enums, after its resolve pass; false when the workspace is
+ * too small (its status set). */
+bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *facts);
+/* A member read of a const enum (declared or not), the chain at node being head.Name or head["Name"]: true
+ * when the head names one, *value then the member's constant (0 with the lowering refused: an
+ * early error for a member that is missing or not a constant, a refusal for a longer chain). */
+bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *value);
+/* Whether the identifier at node names a const enum, which binds nothing: read on its
+ * own it is an early error. */
+bool ta_tree_enum_bare(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *facts);
 
 /* The tree a source's functions lower from, parsed again when a function of it is compiled

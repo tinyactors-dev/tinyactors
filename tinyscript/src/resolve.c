@@ -132,6 +132,21 @@ static uint32_t ta_variable_scope(const ta_resolve_walk *walk, uint32_t scope)
     return scope;
 }
 
+/* Whether the identifier under the cursor names a const enum: its declaration starts with const. */
+static bool ta_const_enum_name(const ta_resolve_walk *walk)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol != TA_GRAMMAR_Space && symbol != TA_GRAMMAR_line_comment && symbol != TA_GRAMMAR_block_comment)
+            return symbol == TA_GRAMMAR_kw_const;
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    }
+}
+
 /* What the identifier under the cursor declares: 1 + a ta_binding_kind, or TA_CONTEXT_NONE for a
  * reference. Its scope goes to *scope. Both walks ask, so they agree on which identifiers refer. */
 static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint32_t *scope)
@@ -161,6 +176,13 @@ static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint
         (view->parent == TA_GRAMMAR_function_expression || view->parent == TA_GRAMMAR_class_expression))
         return 1 + TA_BIND_SELF;
     if (view->parent == TA_GRAMMAR_import_clause) return 1 + TA_BIND_IMPORT;
+    /* A TypeScript enum's name, as tsc's emit binds it: a var in a function's body or at the top
+     * level, a let in a block (lower-tree-enum.c); a const enum's binds nothing. */
+    if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_enum_declaration) {
+        if (ta_const_enum_name(walk)) return TA_CONTEXT_NONE;
+        uint8_t kind = walk->out->scopes[walk->scope].kind;
+        return kind == TA_SCOPE_FUNCTION || kind == TA_SCOPE_MODULE ? 1 + TA_BIND_VAR : 1 + TA_BIND_LET;
+    }
     return TA_CONTEXT_NONE;
 }
 
@@ -766,10 +788,14 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
     uint32_t scope = declared.scope;
     ta_resolved_source *out = walk->out;
     const ta_resolve_frame *frame = &walk->frames[walk->depth];
+    /* Declarations of one enum in one scope merge: the first's binding is the enum's. */
+    bool enumeration = view->parent == TA_GRAMMAR_enum_declaration;
+    for (uint32_t other = out->scopes[scope].first_binding; enumeration && other != TA_RESOLVE_NONE; other = out->bindings[other].next)
+        if (out->bindings[other].enumeration && ta_equal(out->bindings[other].name, ta_node_text(walk, view))) return;
     uint32_t index = out->binding_count++;
     out->bindings[index] = (ta_resolved_binding){.name = ta_node_text(walk, view), .start = view->start,
         .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
-        .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern};
+        .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration};
     if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
     out->scopes[scope].first_binding = index;
 }
@@ -1014,6 +1040,14 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
             ta_add_binding(walk, view, (ta_declared){TA_BIND_SELF, walk->scope});
             ++walk->out->bindings[walk->out->binding_count - 1].start;
         }
+        return;
+    }
+    /* A later declaration of an enum refers to the first's binding; a const enum's name to nothing. */
+    if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_enum_declaration) {
+        if (declared == TA_CONTEXT_NONE) return;
+        uint32_t first = ta_lookup(walk, ta_node_text(walk, view));
+        if (first != TA_RESOLVE_NONE && out->bindings[first].start != view->start)
+            out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = first, .function = walk->function};
         return;
     }
     /* A var a catch clause's parameter shadows (Annex B.3.4, catch (e) { var e = 1; }): the

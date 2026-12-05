@@ -75,6 +75,7 @@ typedef struct {
     bool pattern; /* Declared inside a destructuring pattern. */
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */
+    bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the

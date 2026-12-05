@@ -459,6 +459,21 @@ early_error 'export function main() { const { static: rate, yield } = {}; return
 early_error 'export function main() { ({ let } = {}); return 0; }' '.'
 test "$("$binary" run --script tests/script-pattern-const.js)" = ok
 test "$("$binary" run tests/pattern-generator-return.js)" = 0
+# TypeScript enums: the output tsc's emit gives under Node (tests/enums.expected).
+"$binary" run tests/enums.ts > "$scratch/enums.out"
+cmp "$scratch/enums.out" tests/enums.expected
+test "$("$binary" run tests/enum-module/main.ts)" = 'Paid 9 8'
+printf '%s\n' 'enum Tier { Gold = 1, Silver }' 'console.log(Tier.Silver, Tier[1], (globalThis as any).Tier === Tier);' > "$scratch/script-enum.ts"
+test "$("$binary" run --script "$scratch/script-enum.ts")" = '2 Gold true'
+printf '%s\n' 'const enum Priority { Low = 1 }' 'console.log(Priority);' > "$scratch/const-enum.ts"
+if "$binary" run "$scratch/const-enum.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: a const enum can only be read through its members' "$scratch/error"
+printf '%s\n' 'const enum Priority { Low = 1 }' 'console.log(Priority.High);' > "$scratch/const-enum.ts"
+if "$binary" run "$scratch/const-enum.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: a const enum has no member of that name' "$scratch/error"
+printf '%s\n' 'enum Fee { Base = Math.floor(2.5) }' 'console.log(Fee.Base);' > "$scratch/enum-runtime.ts"
+if "$binary" run "$scratch/enum-runtime.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'outside the supported profile: an enum member initializer that is not a constant' "$scratch/error"
 early_error 'export function main() { let total; ({ total = yield } = {}); return total; }' 'yield is a reserved word outside a generator'
 early_error 'export function* lines() { const each = () => yield; return each; }' 'yield is a reserved word outside a generator'
 early_error 'export function main() { for (const [sku] = [1] of []) {} return 0; }' 'a for-in or for-of head may not have an initializer'

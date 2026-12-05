@@ -397,6 +397,9 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t site = ta_tree_site(lowering, node);
     ta_bytes text = ta_tree_text(lowering, node);
     uint32_t binding = resolved->references[reference].binding;
+    /* A const or declare enum binds nothing: only its members are read (lower-tree-enum.c). */
+    if (binding == TA_RESOLVE_NONE && ta_tree_enum_bare(lowering, node))
+        return (void)ta_tree_early_error(lowering, node, "a const enum can only be read through its members"), 0;
     if (binding != TA_RESOLVE_NONE) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
@@ -2591,6 +2594,14 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     if (ta_tree_math_enter(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_MATH;
         return true;
+    }
+    /* A const or declare enum's member: its constant (lower-tree-enum.c). */
+    uint32_t folded;
+    if (ta_tree_enum_fold(lowering, &frame->node, &folded)) {
+        frame->visit = TA_TREE_NONE;
+        frame->state[0] = 0;
+        frame->state[1] = 0;
+        return folded != 0 && ta_tree_push(lowering, folded);
     }
     frame->state[0] = 0;
     frame->state[1] = TA_TREE_CHAIN_VALUE;

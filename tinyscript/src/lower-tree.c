@@ -27,7 +27,7 @@ void ta_tree_case_table(const ta_tree_case **cases)
 {
     const ta_tree_cases *families[] = {&ta_tree_frame_cases, &ta_tree_expression_cases, &ta_tree_statement_cases,
                                        &ta_tree_pattern_cases, &ta_tree_function_cases, &ta_tree_class_cases,
-                                       &ta_tree_module_cases};
+                                       &ta_tree_module_cases, &ta_tree_enum_cases};
     for (uint32_t symbol = 0; symbol < TA_GRAMMAR_SYMBOL_COUNT; ++symbol) cases[symbol] = NULL;
     for (size_t family = 0; family < sizeof families / sizeof families[0]; ++family)
         for (uint32_t row = 0; row < families[family]->count; ++row) {
@@ -115,7 +115,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
         ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
         return false;
     }
-    if (!ta_resolve(request, &facts->resolved)) return false;
+    if (!ta_resolve(request, &facts->resolved) || !ta_tree_enum_scan(request, facts)) return false;
     const char *message;
     uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);
     if (start != TA_RESOLVE_NONE) {
