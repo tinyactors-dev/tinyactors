@@ -944,6 +944,29 @@ static int growing_heap(regions memory)
     return parsed && limited;
 }
 
+/* A compile costs more fuel than a run of 1000 has: the first run pauses before the compile takes
+ * its operands, taking no workspace, and ends spent; the next compiles anyway and ends spent too;
+ * the program then finishes. A cache hit costs its key and pauses nothing. */
+static int paced_compile(ta_tinyscript_invocation *realm, const heap_count *count)
+{
+    uint32_t slot = 0;
+    ta_tinyscript_outcome out;
+    ta_tinyscript_call_request call = {ta_text("paced"), &slot, 1};
+    size_t before = count->taken;
+    int passed = check(ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1000 && count->taken == before,
+        "a compile that costs more than the fuel left pauses before it starts");
+    passed = passed && check(ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1000 &&
+        count->taken - before > (1u << 20), "the next run compiles whatever its fuel, and ends spent");
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(realm, 1000, &out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    passed = passed && check(status == TA_TINYSCRIPT_DONE && out.number == 12, "the paused compile's function is called");
+    passed = passed && check(ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_DONE && out.number == 12, "a hit runs within a small run's fuel");
+    return passed;
+}
+
 /* A function compiled at run time (tinyscript:compiler) is called, held while the session can reach
  * it, collected after its last reference, and compiled again from the executor's cache: a hit takes
  * no compile workspace from the allocator. With a ceiling below one entry, the collection that
@@ -987,8 +1010,12 @@ static int runtime_compiler(regions memory)
             "compiled code reads built-ins, makes literal keys and strings, throws and calls the program");
         passed = passed && check(run_to_end(realm, "invalid", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a body that does not parse throws a SyntaxError");
-        passed = passed && check(run_to_end(realm, "generator", 0, &out) == TA_TINYSCRIPT_UNSUPPORTED,
-            "a body a linked image cannot hold is UNSUPPORTED");
+        if (!round) passed = passed && paced_compile(realm, &count);
+        /* UNSUPPORTED ends the realm: one such case a round. */
+        static const char cap[] = "compiling at run time a source above 256 KiB";
+        passed = passed && check(run_to_end(realm, round ? "huge" : "generator", 0, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
+            (!round || (out.message.length == sizeof cap - 1 && memcmp(out.message.data, cap, sizeof cap - 1) == 0)),
+            round ? "a source above the cap is UNSUPPORTED" : "a body a linked image cannot hold is UNSUPPORTED");
         ta_tinyscript_close_realm(realm);
     }
     /* Without compile_cache_bytes an executor compiles nothing at run time. */

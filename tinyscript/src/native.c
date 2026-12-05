@@ -516,6 +516,7 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
  * would have been. */
 bool ta_native_resume(ta_tinyscript_executor *state)
 {
+    if (!state->hot.pending) return ta_linked_resume(state); /* Only a compile pauses without one. */
     ta_pending_call pending;
     uint32_t paused = state->hot.pending, base = state->hot.value_count;
     if (!ta_pending_replay(state, &pending) || !ta_push_slot(state, pending.call.receiver) ||

@@ -54,3 +54,16 @@ export function generator(seed: number): number {
     compile("", "function* steps() { yield 1; } return steps;");
     return seed;
 }
+
+// A compile is charged before it starts: with less fuel than it costs it pauses before taking its
+// operands, and the next run compiles it, spent when the cost is above that run's fuel too.
+export function paced(seed: number): number {
+    const triple = compile("x", "return x * 3;") as (x: number) => number;
+    return triple(seed);
+}
+
+// A source above the cap (256 KiB of UTF-16) is not compiled.
+export function huge(seed: number): number {
+    compile("", " ".repeat(140000));
+    return seed;
+}
