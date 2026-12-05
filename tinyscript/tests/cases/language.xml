@@ -730,6 +730,18 @@ console.log(new Order.Line().total(), new (new Order().Refund)().amount());
 </file>
     <command args="run --script nested-private.js"><stdout>line 3</stdout></command>
   </case>
+  <case id="nested-class-name">
+    <description>A named class that is a field's value sees its own name inside its body, the class; a named function as a field's value sees itself.</description>
+    <file name="nested-class-name.js">
+class Order {
+    static Line = class Item { static kind = typeof Item; same() { return Item; } };
+    Refund = class Credit { static label = Credit.name; label() { return Credit.label; } };
+    static total = function sum() { return sum; };
+}
+console.log(new Order.Line().same() === Order.Line, Order.Line.kind, new (new Order().Refund)().label(), Order.total() === Order.total);
+</file>
+    <command args="run --script nested-class-name.js"><stdout>true function Credit true</stdout></command>
+  </case>
   <case id="conversions">
   <description>tests/conversions.js runs and prints what it should.</description>
   <command args="run tests/conversions.js"><stdout>0</stdout></command>

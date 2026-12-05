@@ -868,10 +868,11 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
             .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
                 .type = TA_BOOLEAN, .arguments = {arguments, 2}})}));
     }
-    /* A function expression's own name is its function object (ECMA-262 15.2.5). */
+    /* A function expression's own name is its function object (ECMA-262 15.2.5). A class that is a field's
+     * value opens its initializer with the class's scope (resolve.c): its name is the class's. */
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
-        if (resolved->bindings[binding].kind != TA_BIND_SELF) continue;
+        if (resolved->bindings[binding].kind != TA_BIND_SELF || resolved->scopes[scope].kind == TA_SCOPE_CLASS) continue;
         if (!body_of->generic_source || lowering->local_count >= TA_MAX_LOCALS) return false;
         lowering->locals[lowering->local_count++] = (ta_tree_local){binding, callee, TA_DYNAMIC, false};
     }
