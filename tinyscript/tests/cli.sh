@@ -489,6 +489,10 @@ test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/function-invocation.js)" = 0
 test "$("$binary" run tests/array-visitor-identities.js)" = 0
 test "$("$binary" run tests/array-species.js)" = 0
+# A function after a comment, with another between async and function (the parser attaches the
+# second before the function among its parent's children).
+printf 'let f = /* b */async /* a */ function F() { };\nconsole.log(String(f));\n' > "$scratch/async-comments.js"
+test "$("$binary" run "$scratch/async-comments.js")" = 'async /* a */ function F() { }'
 # Source text in every image (d-tostring-sources), from source and from an image compiled with -g.
 test "$("$binary" run tests/function-source.js)" = 0
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js

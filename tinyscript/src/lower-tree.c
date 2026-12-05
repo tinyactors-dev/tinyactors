@@ -462,10 +462,11 @@ static bool ta_tree_find(const ta_syntax *syntax, uint32_t offset, tinyparse_tre
                 outermost = true;
             }
         }
+        /* The child that holds offset; not the first that ends after it, since a comment the parser
+         * attaches may come before the node it follows (async, a comment, function). */
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-        while (tinyparse_tree_cursor_end_byte(cursor) <= offset)
+        while (tinyparse_tree_cursor_end_byte(cursor) <= offset || tinyparse_tree_cursor_start_byte(cursor) > offset)
             if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
-        if (tinyparse_tree_cursor_start_byte(cursor) > offset) return false;
     }
 }
 
