@@ -346,12 +346,13 @@ To regenerate the data, download `DerivedCoreProperties.txt`,
 `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedNormalizationProps.txt`,
 `PropList.txt`, `emoji/emoji-data.txt`, `DerivedBinaryProperties.txt`,
 `extracted/DerivedGeneralCategory.txt`, `Scripts.txt`, `ScriptExtensions.txt`,
-`PropertyAliases.txt` and `PropertyValueAliases.txt` from the [Unicode 17.0 character database](https://www.unicode.org/Public/17.0.0/ucd/).
+`PropertyAliases.txt` and `PropertyValueAliases.txt` from the [Unicode 17.0 character database](https://www.unicode.org/Public/17.0.0/ucd/),
+and `emoji-sequences.txt` and `emoji-zwj-sequences.txt` from its [emoji data](https://www.unicode.org/Public/17.0.0/emoji/).
 From `tinyscript/`, verify each file against the SHA-256 digests in
 [grammar/unicode.xml](grammar/unicode.xml), then run:
 
 ```sh
-sxml xquery --param=derived=/path/to/DerivedCoreProperties.txt --param=characters=/path/to/UnicodeData.txt --param=special=/path/to/SpecialCasing.txt --param=normalization=/path/to/DerivedNormalizationProps.txt --param=proplist=/path/to/PropList.txt --param=emoji=/path/to/emoji-data.txt --param=mirrored=/path/to/DerivedBinaryProperties.txt --param=categories=/path/to/DerivedGeneralCategory.txt --param=scripts=/path/to/Scripts.txt --param=extensions=/path/to/ScriptExtensions.txt --param=names=/path/to/PropertyAliases.txt --param=values=/path/to/PropertyValueAliases.txt --output=grammar/unicode.xml --force spec/import-unicode.xq
+sxml xquery --param=derived=/path/to/DerivedCoreProperties.txt --param=characters=/path/to/UnicodeData.txt --param=special=/path/to/SpecialCasing.txt --param=normalization=/path/to/DerivedNormalizationProps.txt --param=proplist=/path/to/PropList.txt --param=emoji=/path/to/emoji-data.txt --param=mirrored=/path/to/DerivedBinaryProperties.txt --param=categories=/path/to/DerivedGeneralCategory.txt --param=scripts=/path/to/Scripts.txt --param=extensions=/path/to/ScriptExtensions.txt --param=names=/path/to/PropertyAliases.txt --param=values=/path/to/PropertyValueAliases.txt --param=sequences=/path/to/emoji-sequences.txt --param=zwj=/path/to/emoji-zwj-sequences.txt --output=grammar/unicode.xml --force spec/import-unicode.xq
 ```
 
 The regular build reads the checked-in XML and generates its C tables locally.
