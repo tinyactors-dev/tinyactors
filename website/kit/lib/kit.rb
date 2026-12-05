@@ -52,7 +52,7 @@ module Kit
       'moved': array { $site/s:build/s:redirects/s:moved ! array { string(@from), string(@to) } },
       'copywriter': exists($site/s:build/s:copywriter),
       'design': array { $site/s:build/s:design/s:token ! map { 'name': string(@name), 'value': string(@value), 'theme': string((@theme, 'light')[1]) } },
-      'source': string($site/s:packages/@source),
+      'source': string(($site/s:packages/@source, $site/@source)[1]),
       'changelogs': array { distinct-values($site/s:packages/s:package/@changelog ! string()) }
     }
   XQUERY

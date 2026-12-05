@@ -74,8 +74,8 @@
             </xs:sequence>
           </xs:complexType>
         </xs:element>
-        <xs:element ref="packages"/>
-        <xs:element ref="namespaces"/>
+        <xs:element ref="packages" minOccurs="0"/>
+        <xs:element ref="namespaces" minOccurs="0"/>
         <xs:element name="footer">
           <xs:complexType>
             <xs:sequence>
@@ -94,6 +94,16 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="source">
+        <xs:annotation><xs:documentation>
+          The repository the site's project is in, where a vulnerability
+          is reported (/.well-known/security.txt), for a site with no
+          `packages` (whose `source` says it otherwise).
+        </xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:anyURI"><xs:pattern value="https://\S+"/></xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
       <xs:attribute name="alias">
         <xs:annotation><xs:documentation>
           Another origin of the site, which redirects to `origin` with the
@@ -108,6 +118,9 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:assert test="exists(packages/@source) or exists(@source)">
+        <xs:annotation><xs:documentation>A site names its repository: its packages' `source`, or its own.</xs:documentation></xs:annotation>
+      </xs:assert>
     </xs:complexType>
     <xs:key name="voice-ids">
       <xs:selector xpath="voices/voice"/>

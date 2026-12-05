@@ -36,6 +36,17 @@
        kit/schema/build.xsd: each is read through it, so one that breaks it
        stops the build with the rule it broke, and its values are typed. -->
   <xsl:import-schema schema-location="../schema/build.xsd"/>
+  <xsl:import-schema namespace="https://www.tinyactors.dev/ns/site" schema-location="../schema/site.xsd"/>
+
+  <!-- A page a site's stylesheet made, valid against the content's schema,
+       or the build stops with the rule it broke. -->
+  <xsl:function name="f:valid-page" as="element(s:page)">
+    <xsl:param name="page" as="element(s:page)"/>
+    <xsl:variable name="document" as="document-node()">
+      <xsl:document validation="strict"><xsl:sequence select="$page"/></xsl:document>
+    </xsl:variable>
+    <xsl:sequence select="$document/s:page"/>
+  </xsl:function>
 
   <xsl:function name="f:validated" as="document-node()">
     <xsl:param name="uri" as="xs:string"/>
@@ -80,7 +91,11 @@
        <dates site="date"><page path="/x/" date="date"/></dates>. -->
   <xsl:param name="dates" as="xs:string" select="''"/>
   <xsl:variable name="dates-doc" as="element(dates)?" select="if ($dates != '') then f:validated($dates)/dates else ()"/>
-  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, f:command-pages(), f:namespace-pages()"/>
+  <xsl:variable name="pages" as="element(s:page)*" select="$content-pages, f:command-pages(), f:namespace-pages(), $site-pages"/>
+  <!-- The pages a site's own stylesheet makes from data of its own
+       (f:site-pages), each valid against the content's schema, as a page
+       written by hand is (mise run validate). -->
+  <xsl:variable name="site-pages" as="element(s:page)*" select="f:site-pages() ! f:valid-page(.)"/>
 
   <!-- ===================================================== the site -->
 
@@ -337,6 +352,13 @@
 
   <!-- At the end of a page's body, after its footer. -->
   <xsl:template match="s:page" mode="body-end"/>
+
+  <!-- Pages a site makes from data of its own (tinyscript.tinyactors.dev's
+       reference, from tinyscript's specification), in its own stylesheet;
+       the kit validates each against the content's schema. -->
+  <xsl:function name="f:site-pages" as="element(s:page)*">
+    <xsl:sequence select="()"/>
+  </xsl:function>
 
   <!-- The action of a hero that the hero shows as an exhibit of its own,
        not among its actions, and how it shows it (mode hero-exhibit). -->
