@@ -2442,20 +2442,17 @@ static uint32_t ta_tree_number_literal(ta_tree_lowering *lowering, uint32_t oper
 static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number_call_input *input)
 {
     ta_ir *ir = &lowering->ir;
-    uint32_t site = input->site, arity = lowering->program->arity, key;
+    uint32_t site = input->site, arity = lowering->program->arity;
     tinyparse_tree_cursor_storage head = input->chain->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || input->count > arity || arity + 3 > TA_MAX_LOCALS) return false;
     ta_tree_name name = ta_tree_global_name(lowering, &head);
-    if (name.kind != TA_TREE_NAME_GLOBAL ||
-        !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
-            (ta_literal){.kind = TA_WORD, .text = ta_text("Number")}}, &key)) return false;
+    if (name.kind != TA_TREE_NAME_GLOBAL) return false;
     uint32_t original = ta_tree_temporary(lowering, TA_BOOLEAN), callee = ta_tree_temporary(lowering, TA_DYNAMIC);
     if (original == UINT32_MAX || callee == UINT32_MAX) return false;
     uint32_t statements[TA_MAX_LOCALS + 4], count = 0;
     statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = original, .variable = TA_BOOLEAN,
         .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CONSTRUCTOR_ORIGINAL,
-            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
-            .i32 = (int32_t)key, .type = TA_STRING})}, 1}})});
+            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, TA_NATIVE_GLOBAL_NUMBER)}, 1}})});
     uint32_t is_original = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = original, .type = TA_BOOLEAN});
     uint32_t read = ta_tree_name_read(lowering, &name);
     if (read == 0) return false;
