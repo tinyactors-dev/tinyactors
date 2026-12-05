@@ -32,7 +32,11 @@ typedef struct {
     uint32_t count;
     bool asked; /* A case asked for a widening the last lowering did not have. */
     bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
+    bool generic_math; /* The function is no kernel: Math's methods are read and called as properties. */
 } ta_tree_widening;
+
+/* The most Math methods a kernel calls by their operations, each guarded once (ta_tree_math_guard). */
+enum { TA_TREE_MATH_NAMES = 8 };
 
 /* What the walk does after a node's enter: its children, one field's child, or none. */
 typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE } ta_tree_visit;
@@ -122,6 +126,13 @@ struct ta_tree_lowering {
     ta_tinyscript_status early_status; /* with this status. */
     uint32_t this_cell; /* A derived constructor's this: its cell's local + 1, or 0 (lower-tree-class.c). */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
+    /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
+     * their operations and once reading them as properties, the first taken when every method it
+     * calls is still the original. generic is the second body's widening (NULL: no kernel here). */
+    ta_tree_widening *generic;
+    bool math_generic; /* This body reads Math's methods as properties. */
+    uint32_t math_names[TA_TREE_MATH_NAMES]; /* The methods the first body calls: their interned names. */
+    uint32_t math_name_count;
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */

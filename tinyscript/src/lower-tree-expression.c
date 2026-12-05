@@ -5,8 +5,9 @@
 #include "number.h"
 
 /* A member_or_call frame's state[1]: a direct call of a top-level function, a chain of a value, or
- * a call of one of the library's names (lower-tree-library.c). */
-enum { TA_TREE_CHAIN_DIRECT = 1, TA_TREE_CHAIN_VALUE = 2, TA_TREE_CHAIN_LIBRARY = 3 };
+ * a call of one of the library's names (lower-tree-library.c), or a call of a Math method or of Number. */
+enum { TA_TREE_CHAIN_DIRECT = 1, TA_TREE_CHAIN_VALUE = 2, TA_TREE_CHAIN_LIBRARY = 3,
+    TA_TREE_CHAIN_MATH = 4 };
 
 /* Whether the frame below the walk's top is a chain whose first call is settled on entering. */
 static bool ta_tree_settled_call(const ta_tree_lowering *lowering)
@@ -15,6 +16,13 @@ static bool ta_tree_settled_call(const ta_tree_lowering *lowering)
     const ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
     return chain->symbol == TA_GRAMMAR_member_or_call &&
         (chain->state[1] == TA_TREE_CHAIN_DIRECT || chain->state[1] == TA_TREE_CHAIN_LIBRARY);
+}
+
+/* Whether the frame below the walk's top is a chain of a Math method or of Number. */
+static bool ta_tree_math_chain(const ta_tree_lowering *lowering)
+{
+    return lowering->frame_count >= 2 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_member_or_call &&
+        lowering->frames[lowering->frame_count - 2].state[1] == TA_TREE_CHAIN_MATH;
 }
 
 /* A literal's token: the scanner's, at the node's first byte. */
@@ -322,7 +330,7 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
 /* A name read. The callee of a call is its call's (ta_tree_call). */
 static bool ta_tree_identifier(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (ta_tree_settled_call(lowering)) return true;
+    if (ta_tree_settled_call(lowering) || ta_tree_math_chain(lowering)) return true;
     uint32_t library = ta_tree_library_value(lowering, &frame->node);
     return ta_tree_push(lowering, library != 0 ? library : ta_tree_read(lowering, &frame->node));
 }
@@ -1052,9 +1060,176 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     return lowering->values[chain->values] != 0;
 }
 
+/* Math.m(arguments) (21.3.2), where Math is the global and m one of ta_math_methods but fround: its
+ * operation on the operands' numbers; and Number(value) (21.1.1.1): its value as a number. The
+ * callee is settled on entering, and Math, m and Number are never read. A Math method so called is
+ * the first body's of a kernel, which runs only while every method it calls is the original
+ * (ta_tree_math_guard, d-patched-builtins); Number is not guarded, as the token compiler did not. */
+enum { TA_TREE_MATH_NUMBER = 0xffff };
+static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage head = frame->node, tail = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE) return false;
+    bool number = ta_tree_name_is(lowering, &head, ta_text("Number"));
+    if (!number && !ta_tree_name_is(lowering, &head, ta_text("Math"))) return false;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    tinyparse_tree_cursor_storage property = tail, first = tail;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
+    if (number) { /* Number(value): its first tail is the call. */
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
+        frame->state[0] = TA_TREE_MATH_NUMBER;
+        return true;
+    }
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name ||
+        !ta_tree_called(lowering, &tail)) return false;
+    if (lowering->math_generic || lowering->generic == NULL) return false;
+    for (size_t row = 0; row < sizeof ta_math_methods / sizeof ta_math_methods[0]; ++row) {
+        if (ta_math_methods[row].opcode == TA_OP_F32_DEMOTE_F64 ||
+            !ta_tree_name_is(lowering, &property, ta_text(ta_math_methods[row].name))) continue;
+        uint32_t offset;
+        if (!ta_intern_string((ta_emitter){lowering->reader, lowering->body},
+                (ta_string_request){.literal = (ta_token){.kind = TA_WORD, .text = ta_tree_text(lowering, &property)}}, &offset))
+            return false;
+        uint32_t known = 0;
+        while (known < lowering->math_name_count && lowering->math_names[known] != offset) ++known;
+        if (known == TA_TREE_MATH_NAMES) return false;
+        if (known == lowering->math_name_count) lowering->math_names[lowering->math_name_count++] = offset;
+        frame->state[0] = (uint32_t)row;
+        return true;
+    }
+    return false;
+}
+
+/* A Math chain's tails: .m reads nothing, the call walks its arguments. */
+static bool ta_tree_math_tail(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage first = frame->node;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_TOKEN_DOT) {
+        frame->visit = TA_TREE_NONE;
+        frame->state[0] = 0;
+        return true;
+    }
+    frame->state[0] = 2;
+    return ta_tree_call_tail(lowering, frame);
+}
+
+/* An operand as a number: a primitive of a known type converted in place, anything else by
+ * ToNumber (value_numeric_plus), which may run guest code. */
+static uint32_t ta_tree_math_number(ta_ir *ir, uint32_t value, uint32_t site)
+{
+    switch (ir->nodes[value].type) {
+    case TA_NUMBER: return value;
+    case TA_BOOLEAN: case TA_NULL:
+        return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = value});
+    case TA_STRING:
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_TO_NUMBER,
+            .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){value}, 1}});
+    default:
+        if (!ta_tree_operand(ir->nodes[value].type)) return 0;
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NUMERIC_PLUS,
+            .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, value, site)}, 1}});
+    }
+}
+
+/* Number(value): ToNumeric, a BigInt's number (21.1.1.1). */
+static uint32_t ta_tree_number_value(ta_ir *ir, uint32_t value, uint32_t site)
+{
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_NUMBER || type == TA_BOOLEAN || type == TA_NULL || type == TA_STRING) return ta_tree_math_number(ir, value, site);
+    if (type == TA_BIGINT)
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_BIGINT_TO_NUMBER,
+            .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){value}, 1}});
+    if (!ta_tree_operand(type)) return 0;
+    return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TO_NUMBER,
+        .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, value, site)}, 1}});
+}
+
+static bool ta_tree_math_primitive(uint8_t type)
+{
+    return type == TA_NUMBER || type == TA_BOOLEAN || type == TA_NULL || type == TA_STRING;
+}
+
+/* The call: every argument evaluated in order, then the ones the method reads converted to numbers
+ * in order (7.1.4), then the operation. When a conversion may run guest code or an argument is not
+ * read, the arguments go to temporaries first, so no conversion runs before a later argument. */
+static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    if (frame->state[0] == 0) return ta_tree_values(lowering, frame).count == 0;
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    bool conversion = chain->state[0] == TA_TREE_MATH_NUMBER;
+    uint8_t kind = conversion ? TA_MATH_UNARY : ta_math_methods[chain->state[0]].kind;
+    uint8_t opcode = conversion ? 0 : ta_math_methods[chain->state[0]].opcode;
+    uint32_t site = ta_tree_site(lowering, &frame->node), count = values.count;
+    uint32_t read = kind == TA_MATH_HOST ? 0 : kind == TA_MATH_FOLD ? count :
+        kind == TA_MATH_UNARY || opcode != TA_OP_I32_MUL ? 1 : 2;
+    if (read > count) read = count;
+    bool spill = count > read;
+    for (uint32_t index = 0; index < count; ++index)
+        if (!ta_tree_math_primitive(ir->nodes[values.nodes[index]].type) && count > 1) spill = true;
+    if (count > TA_MAX_LOCALS) return false;
+    uint32_t operands[TA_MAX_LOCALS], body[TA_MAX_LOCALS + 1], statements = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t value = values.nodes[index];
+        uint8_t type = ir->nodes[value].type;
+        if (!spill) { operands[index] = value; continue; }
+        uint32_t local = ta_tree_temporary(lowering, type);
+        if (local == UINT32_MAX) return false;
+        body[statements++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = local, .variable = type, .value = value});
+        operands[index] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = type});
+    }
+    uint32_t result = 0;
+    if (kind == TA_MATH_HOST) {
+        result = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_RANDOM_NEXT, .type = TA_NUMBER, .site = site});
+    } else if (kind == TA_MATH_WORD) {
+        uint32_t words[2];
+        uint32_t arity = opcode == TA_OP_I32_MUL ? 2 : 1;
+        for (uint32_t index = 0; index < arity; ++index) {
+            uint32_t number = index < read ? ta_tree_math_number(ir, operands[index], site) : 0;
+            if (index < read && number == 0) return false;
+            words[index] = index < read ? ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_INT32,
+                .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){number}, 1}}) :
+                ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN});
+        }
+        uint32_t word = arity == 2 ?
+            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = TA_BOOLEAN, .left = words[0], .right = words[1]}) :
+            ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = opcode, .type = TA_BOOLEAN, .operand = words[0]});
+        result = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
+    } else if (read == 0) {
+        result = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = conversion ? 0.0 : opcode == TA_OP_F64_MIN ? 1.0 / 0.0 :
+            opcode == TA_OP_F64_MAX ? -1.0 / 0.0 : ta_binary64_nan()});
+    } else if (conversion) {
+        if ((result = ta_tree_number_value(ir, operands[0], site)) == 0) return false;
+    } else {
+        for (uint32_t index = 0; index < read; ++index) {
+            uint32_t number = ta_tree_math_number(ir, operands[index], site);
+            if (number == 0) return false;
+            result = kind == TA_MATH_UNARY ?
+                ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = opcode, .type = TA_NUMBER, .operand = number}) :
+                index == 0 ? number :
+                ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = TA_NUMBER, .left = result, .right = number});
+        }
+    }
+    chain->state[0] = 0;
+    chain->state[1] = TA_TREE_CHAIN_VALUE;
+    if (!spill) return ta_tree_push(lowering, result);
+    body[statements++] = result;
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {body, statements}}));
+}
+
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     if (ta_tree_settled_call(lowering)) return ta_tree_call_tail(lowering, frame);
+    if (ta_tree_math_chain(lowering)) return ta_tree_math_tail(lowering, frame);
     if (ta_tree_chain(lowering) == NULL) return false;
     tinyparse_tree_cursor_storage first = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&first;
@@ -1116,6 +1291,8 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_tree_frame *chain = ta_tree_chain(lowering);
+    if (chain == NULL && lowering->frames[lowering->frame_count - 2].state[1] == TA_TREE_CHAIN_MATH)
+        return ta_tree_math_leave(lowering, frame);
     if (chain == NULL) {
         /* A direct call's tail: the call, made here; the chain reads its value from now on. */
         ta_tree_frame *direct = &lowering->frames[lowering->frame_count - 2];
@@ -1164,6 +1341,10 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     }
     if (ta_tree_library_callee(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_LIBRARY;
+        return true;
+    }
+    if (ta_tree_math_enter(lowering, frame)) {
+        frame->state[1] = TA_TREE_CHAIN_MATH;
         return true;
     }
     frame->state[0] = 0;

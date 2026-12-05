@@ -463,6 +463,79 @@ bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_c
 }
 
 /* One lowering of the function from its tree into its code: true when its code is written. */
+/* The intrinsics a kernel may call: none runs guest code or asks the host, so nothing between its
+ * guard and its end can replace a Math method (d-patched-builtins). */
+static bool ta_tree_kernel_intrinsic(uint32_t intrinsic)
+{
+    static const uint16_t kernel[] = {
+        TA_INTRINSIC_NUMBER_INT32, TA_INTRINSIC_NUMBER_REMAINDER, TA_INTRINSIC_NUMBER_POWER, TA_INTRINSIC_VALUE_NUMBER,
+        TA_INTRINSIC_STRING_TO_NUMBER, TA_INTRINSIC_BIGINT_TO_NUMBER, TA_INTRINSIC_MAP_NEW, TA_INTRINSIC_MAP_GET,
+        TA_INTRINSIC_MAP_SET, TA_INTRINSIC_MAP_HAS, TA_INTRINSIC_MAP_DELETE, TA_INTRINSIC_MAP_CLEAR, TA_INTRINSIC_MAP_SIZE,
+        TA_INTRINSIC_SET_NEW, TA_INTRINSIC_SET_ADD_VALUE, TA_INTRINSIC_SET_HAS_VALUE, TA_INTRINSIC_SET_DELETE_VALUE,
+        TA_INTRINSIC_SET_CLEAR, TA_INTRINSIC_SET_SIZE,
+    };
+    for (size_t row = 0; row < sizeof kernel / sizeof kernel[0]; ++row)
+        if (kernel[row] == intrinsic) return true;
+    return false;
+}
+
+/* What ta_tree_math_guard takes: the lowering as it was before the first body, and that body. */
+typedef struct {
+    const ta_tree_lowering *start;
+    const tinyparse_tree_cursor_storage *declaration;
+    uint32_t fast;
+} ta_tree_math_bodies;
+
+/* A body that calls Math methods by their operations (lower-tree-expression.c, ta_tree_math_enter)
+ * runs only while each is still the original: math_original, asked once on entering, before the
+ * body; otherwise the same function lowered again, reading them as properties. Only a kernel, a
+ * body that calls no function and no intrinsic that may run guest code, is guarded so: nothing in
+ * it can replace a method once the guard has passed. Any other body is lowered again with Math
+ * generic throughout (widening->generic_math). Returns the function's root, or 0 to lower again. */
+static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodies bodies)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_tree_widening *widening = lowering->widening;
+    bool kernel = lowering->generic != NULL;
+    for (uint32_t node = 0; kernel && node < ir->count; ++node) {
+        uint8_t kind = ir->nodes[node].kind;
+        kernel = kind != TA_IR_CALL_DEFINITION && kind != TA_IR_CALL_INDIRECT &&
+            (kind != TA_IR_CALL_INTRINSIC || ta_tree_kernel_intrinsic(ir->nodes[node].index));
+    }
+    if (!kernel) {
+        widening->generic_math = true;
+        widening->asked = true;
+        return 0;
+    }
+    uint32_t names[TA_TREE_MATH_NAMES], count = lowering->math_name_count;
+    for (uint32_t index = 0; index < count; ++index) names[index] = lowering->math_names[index];
+    ta_ir kept = *ir;
+    *lowering = *bodies.start;
+    lowering->ir = kept;
+    lowering->widening = lowering->generic;
+    lowering->math_generic = true;
+    uint32_t generic = ta_tree_build(lowering, bodies.declaration);
+    lowering->widening = widening;
+    if (generic == 0) {
+        /* A widening the second body asked is taken in the next lowering of both. */
+        if (!lowering->generic->asked) widening->generic_math = true;
+        widening->asked = true;
+        return 0;
+    }
+    ir = &lowering->ir;
+    uint32_t guard = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t name = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)names[index], .type = TA_STRING});
+        uint32_t original = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MATH_ORIGINAL,
+            .type = TA_BOOLEAN, .arguments = {&name, 1}});
+        guard = guard == 0 ? original :
+            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
+    }
+    uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&bodies.fast, 1}});
+    uint32_t body[2] = {ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = guard, .consequent = then}), generic};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[generic].type, .body = {body, 2}});
+}
+
 static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *declaration)
 {
     ta_body *body = lowering->body;
@@ -476,7 +549,11 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     ta_ir_begin(&lowering->ir, arena);
     const ta_reader *saved = body->reader;
     body->reader = lowering->reader;
+    lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;
+    const ta_tree_lowering start = *lowering;
     uint32_t root = ta_tree_build(lowering, declaration);
+    if (root != 0 && lowering->math_name_count != 0)
+        root = ta_tree_math_guard(lowering, (ta_tree_math_bodies){&start, declaration, root});
     bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);
     if (written) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
@@ -518,7 +595,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     ta_compilation *compilation = unit->compilation;
     ta_emission_mark mark = ta_mark_emission(body);
     uint8_t result = function->result_type;
-    ta_tree_widening widening = {0};
+    ta_tree_widening widening = {0}, generic = {0};
     ta_tree_lowering lowering;
     const ta_reader entered = *reader;
     for (bool widened_all = false;;) {
@@ -526,8 +603,9 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .reader = reader,
             .syntax = &held->syntax, .resolved = &tokens->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
             compilation->sources[source->source].text.length}, .cases = cases, .frame_capacity = TA_TREE_FRAMES,
-            .value_capacity = TA_TREE_VALUES, .widening = &widening};
+            .value_capacity = TA_TREE_VALUES, .widening = &widening, .generic = &generic};
         widening.asked = false;
+        generic.asked = false;
         if (ta_tree_attempt(&lowering, &declaration)) return true;
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
@@ -537,7 +615,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
             reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
             return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
         }
-        function->result_type = widening.result ? TA_DYNAMIC : result;
+        function->result_type = widening.result || generic.result ? TA_DYNAMIC : result;
         function->local_count = 0;
         compilation->status = TA_TINYSCRIPT_OK;
         *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
