@@ -14670,7 +14670,6 @@ language/expressions/dynamic-import/catch/top-level-import-catch-import-source-s
 language/expressions/dynamic-import/catch/top-level-import-catch-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/eval-self-once-script.js
-language/expressions/dynamic-import/for-await-resolution-and-error.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-evaluation-sequence.js
 language/expressions/dynamic-import/import-attributes/2nd-param-trailing-comma-reject.js
@@ -14685,7 +14684,6 @@ language/expressions/dynamic-import/import-defer/import-defer-transitive-async-m
 language/expressions/dynamic-import/import-defer/sync-dependency-of-deferred-async-module/main.js
 language/expressions/dynamic-import/import-defer/sync/main.js
 language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
-language/expressions/dynamic-import/returns-promise.js
 language/expressions/dynamic-import/syntax/valid/nested-arrow-assignment-expression-import-defer-empty-str-is-valid-assign-expr.js
 language/expressions/dynamic-import/syntax/valid/nested-arrow-assignment-expression-import-defer-script-code-valid.js
 language/expressions/dynamic-import/syntax/valid/nested-arrow-assignment-expression-import-source-empty-str-is-valid-assign-expr.js
