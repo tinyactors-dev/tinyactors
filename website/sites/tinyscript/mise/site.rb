@@ -267,11 +267,34 @@ module Tinyscript
       source = build.join('wip-spec.xml')
       source.write(text)
       out, ok = capture('sxml', 'xquery', '--allow-file-access', "--param=spec=#{source.expand_path}", "--param=commit=#{commit}",
-                        "--param=date=#{date.strip}", "--param=repository=#{spec['repository']}", 'render/wip.xq')
+                        "--param=date=#{date.strip}", "--param=repository=#{spec['repository']}",
+                        "--param=active=#{active_packets(commit).join(' ')}", 'render/wip.xq')
       fail!("render/wip.xq failed:\n#{out}") unless ok
       wip_file.dirname.mkpath
       wip_file.write(%(<?xml version="1.0" encoding="UTF-8"?>\n<!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*\?>\s*/, '')}))
       puts "tinyscript: the work packets at #{commit[0, 8]} in #{wip_file.relative_path_from(root)}"
+    end
+
+    # The packets the work names: every packet id in the subject or body of
+    # a commit to tinyscript or tinyparse in the day before `commit`, but
+    # the plan's own commits (spec, chore), which route work rather
+    # than do it, and a commit naming more than two packets, which only
+    # mentions them. The window ends at the commit, so the board of a commit
+    # is the same whenever it is made.
+    ACTIVE_WINDOW = 24 * 60 * 60
+
+    def active_packets(commit)
+      time, = capture('git', 'show', '-s', '--format=%ct', commit, chdir: Kit::REPO)
+      log, ok = capture('git', 'log', "--since=@#{time.to_i - ACTIVE_WINDOW}", '--format=%s%x01%b%x00', commit,
+                        '--', 'tinyscript', 'tinyparse', chdir: Kit::REPO)
+      fail!("git log of #{commit} failed:\n#{log}") unless ok
+      log.split("\0").flat_map do |entry|
+        subject, body = entry.strip.split("\x01", 2)
+        next [] if subject.nil? || subject.match?(/\A(spec|chore)\b/)
+
+        ids = "#{subject} #{body}".scan(/\bp\d-[a-z0-9-]+\b/).uniq
+        ids.size > 2 ? [] : ids
+      end.uniq.sort
     end
 
     # A data file of the kit's bars.xsd: what it is, then its rows, with

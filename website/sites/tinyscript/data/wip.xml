@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 3db5bf0e of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
+  <about>tinyscript's work packets at commit b1a70c51 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -545,7 +545,7 @@
       <field label="Decisions">d-generate-first, d-operator-tables, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/d05191d9">d05191d9</link>
     </card>
-    <card id="p1-lower-frame" status="todo">
+    <card id="p1-lower-frame" status="doing">
       <title>The frame the lowering families share</title>
       <field label="Now">Every function is lowered from tokens; nothing chooses between two lowerings, and nothing compares their outputs.</field>
       <field label="Then">A function whose constructs the new lowering covers is lowered from its tree through the IR, any other by the token compiler; a registry of covered grammar symbols decides, which each family extends; an oracle mode compiles every gate source both ways and compares what it prints and throws; the simplest functions (parameters and locals, numeric and string literals, arithmetic, comparison, return, calls of other functions) lower the new way end to end.</field>
@@ -754,7 +754,7 @@
       <field label="Decisions">d-ir-generated</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/8cb62966">8cb62966</link>
     </card>
-    <card id="p1-baseline" status="todo">
+    <card id="p1-baseline" status="doing">
       <title>The new baseline: instructions and memory against QuickJS-ng</title>
       <field label="Now">Callgrind's baseline is the token compiler's; the compiler packets record their numbers but are not held to it (d-compiler-first).</field>
       <field label="Then">Every Callgrind workload retires fewer instructions than QuickJS-ng (g-instructions) and every session holds at most QuickJS-ng's bytes (g-memory); the counts become callgrind:compare's new baseline, with the 0.1 % rule from then on.</field>
@@ -824,7 +824,7 @@
       <field label="Gates">g-real-code, g-test262</field>
       <field label="Decisions">d-real-code-probe</field>
     </card>
-    <card id="p2-compiler-scale" status="todo">
+    <card id="p2-compiler-scale" status="doing">
       <title>The compiler takes real files</title>
       <field label="Now">The parser takes about 400 to 800 bytes per source byte, so the CLI's 16 MB workspace refuses 20 KB of dense code and every real entry ends with LIMIT; the replay driver's 64 MB refuses xstate's createActor (279 KB) and acorn (234 KB); a graph that includes zod ends with LIMIT and no diagnostic; whole-graph diagnostics name the wrong module or line.</field>
       <field label="Then">The compiler compiles a library's published files in memory proportional to their size and well below a CLI's default workspace, and every refusal names its module, line and column.</field>
@@ -905,7 +905,7 @@
       <field label="Decisions">d-corpus-erasable</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/7363b1db">7363b1db</link>
     </card>
-    <card id="p2-typescript" status="todo">
+    <card id="p2-typescript" status="doing">
       <title>Erasable TypeScript as libraries write it</title>
       <field label="Now">Optional parameters (a?: number), contextual keywords as type members ({ override?: number }), class type-parameter defaults (class C&lt;T = unknown&gt;), infer A extends string, and value imports of type-only names when the import map points at published JavaScript are refused; 11 zod3 programs, about 20 xstate programs and pi-schema-index stop on them.</field>
       <field label="Then">Every erasable TypeScript construct the corpus's sources use is erased; type-only names imported from published JavaScript are dropped as types.</field>
@@ -1103,7 +1103,7 @@
       <field label="Gates">g-test262, g-instructions, g-corpus</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/1affed2c">1affed2c</link>
     </card>
-    <card id="p2-control" status="todo">
+    <card id="p2-control" status="doing">
       <title>Iteration and exceptions complete</title>
       <field label="Now">for...of over user iterables closes its iterator on break, return, throw and outer exits outside generators (p2-bindings); for...in heads take patterns; labels, chained assignment (a = b = 3) and spread into native calls are refused.</field>
       <field label="Then">for...of over any iterable with IteratorClose, for...in with the specified enumeration order, finally with every completion kind.</field>
@@ -1213,7 +1213,7 @@
       <field label="Gates">g-instructions, g-corpus</field>
       <field label="Decisions">d-web-platform</field>
     </card>
-    <card id="p2-dynamic-code" status="todo">
+    <card id="p2-dynamic-code" status="doing">
       <title>eval, new Function, import() and tinyscript:compiler</title>
       <field label="Now">eval is planned; the compiler cannot be reached from guest code.</field>
       <field label="Then">Direct and indirect eval in strict mode, new Function, dynamic import through the resolver, and a tinyscript:compiler module that compiles source and returns ESTree syntax trees, diagnostics, declarations and imports.</field>
@@ -1319,7 +1319,7 @@
       <field label="Decisions">d-datamodel-library, d-jobs-between-events, d-fuel-abandon, d-session-globals, d-eval-session-variables</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/043887c8">043887c8</link>
     </card>
-    <card id="p3-sessions" status="todo">
+    <card id="p3-sessions" status="doing">
       <title>Sessions after the datamodel: what p3-datamodel measured and left</title>
       <field label="Now">The datamodel runs as a library (p3-datamodel, 043887c8): 10 of tinyactors-test's scenarios and W3C 191/191 pass, and g-memory holds, by 13 B idle for counter at 10,000 sessions. A session holding an XML document in a variable, _event or its init parameters is refused at hibernation and stays resident (d-session-xml-refused); one held only by a script's global is still woken as plain objects. bench/memory has no hibernated column and fails on nothing; the session record keeps its size_t fields.</field>
       <field label="Then">A woken session answers as it did before it slept, for every value the datamodel holds; bench/memory measures hibernated sessions too and fails a landing that puts a chart above QuickJS.</field>
@@ -1340,7 +1340,7 @@
     </card>
   </group>
   <group id="p4" title="Release">
-    <card id="p4-compiler-refactor" status="todo">
+    <card id="p4-compiler-refactor" status="doing">
       <title>Ruthless compiler refactor for optimization and typehint-driven speed</title>
       <field label="Now">Audited at d1169c6c (docs/audits/compiler-d1169c6c.xml): the compiler has strong freestanding arena discipline, a clean unboxed-scalar plus NaN-boxed-dynamic value ABI, and spec-generated tables, but ta_ir is a WASM-shaped tree over mutable locals with no dataflow or liveness, forcing prepare.c to reverse-engineer 8-operation register windows out of stack bytecode. TypeScript annotations specialize only direct top-level scalar calls; shapes predict slot ordinals without field types and drop out of register blocks on SHAPE_READ; closures, methods, and indirect calls flatten into fixed-width dynamic frames; and legacy ta_token[] machinery still causes double-parsing, global arity inflation, retry-by-relowering, leaked temporary locals, and unchecked raw unbox conversions in ta_ir_represent.</field>
       <field label="Then">Once strict test262 coverage has crossed 99% and every in-scope language feature works, the compiler is refactored end-to-end against that test net: ta_token[] and double-parsing are gone, a compact freestanding SSA/register mid-level IR runs real optimizations (SCCP, GVN, LICM, box/unbox elimination, inlining, linear-scan register allocation), typehints drive guarded unboxed shape/array/return/local specialization, closures and methods have typed fast entries with slice varargs, and Tinyscript widens its speed lead significantly over quickjs-wasi and native QuickJS-ng while holding g-memory and strict conformance.</field>
