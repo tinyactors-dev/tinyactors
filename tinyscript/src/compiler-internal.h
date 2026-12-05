@@ -197,7 +197,9 @@ typedef struct {
     uint32_t async_generator_source; /* One-based: the async generator driver's module, when the program has an async generator. */
     ta_tinyscript_diagnostic promise_cause; /* Where the program linked the promise driver (Promise, async; else the entry), where a refusal inside a driver is reported. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
-    uint64_t wide_named; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
+    uint64_t wide_named[2]; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
+    uint64_t proxy_named[2]; /* The same, for the names whose bodies only a Proxy reaches: they join wide_named when
+                              * the program can reach Proxy (d-intrinsic-families, ta_note_proxy_names). */
     bool names_string; /* The program names the String global. */
     bool names_number; /* The program names the Number global. */
     bool dynamic_visitors;
@@ -495,6 +497,7 @@ void ta_open_label(ta_body *body, uint8_t opcode);
 void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
+void ta_note_proxy_names(ta_program *p);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry);
 uint32_t ta_frame_local(ta_function *fn, uint8_t type);

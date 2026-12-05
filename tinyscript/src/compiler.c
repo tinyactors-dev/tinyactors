@@ -639,6 +639,8 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
         program->families |= source->families;
         if (source->this_value && (program->script_entries || ta_script_source(program, i))) program->families = TA_FAMILY_ALL;
     }
+    ta_note_proxy_names(program);
+    if ((program->dynamic_visitors || program->extended_visitors) && program->arity < 4) program->arity = 4;
     if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {

@@ -191,6 +191,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_PROXY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Proxy requires 'new'");
+        case TA_NATIVE_PROXY_SLOTS: return ta_proxy_slots(state, arg);
         case TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor FinalizationRegistry requires 'new'");
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
         case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
@@ -412,7 +413,7 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(proxy->value.proxy.target.bits) == TA_ARRAY));
     }
     static const uint16_t keepers[] = {
-        TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
+        TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_PROXY_SLOTS, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
         TA_NATIVE_ARRAY_LAST_INDEX_OF,
     };
     /* The collections' keyed methods (Set add to WeakSet delete, 26 to 41) keep or compare by identity. */
@@ -718,6 +719,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     if (!ta_push_slot(state, result)) return false;
     if (!truth_result) return true;
     return ta_boolean_result(state);
+}
+
+bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
+{
+    ta_binary64 proxy = ta_pop_slot(state);
+    uint32_t native = op == TA_INTRINSIC_OBJECT_KEYS ? TA_NATIVE_STATIC_OBJECT_KEYS : TA_NATIVE_STATIC_REFLECT_OWNKEYS;
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_push_slot(state, ta_pack_value(TA_NATIVE, native)) &&
+        ta_push_slot(state, proxy) && ta_push(state, 1) && ta_call_native(state, (ta_native_frame){.width = 1, .counted = true});
 }
 
 /* A program's JSON.parse or JSON.stringify call: the live member once it is replaced

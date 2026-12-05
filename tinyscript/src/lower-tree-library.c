@@ -401,6 +401,8 @@ uint32_t ta_tree_library_value(ta_tree_lowering *lowering, const tinyparse_tree_
     ta_ir *ir = &lowering->ir;
     if (ta_equal(name, ta_text("speciesKey")))
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_WELL_KNOWN_SPECIES, .type = TA_SYMBOL});
+    if (ta_equal(name, ta_text("proxySlots"))) /* A Proxy's target and handler, for its internal methods' bodies. */
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROXY_SLOTS, .type = TA_DYNAMIC});
     if (ta_equal(name, ta_text("regexpExec"))) /* %RegExp.prototype.exec%, which no program can replace. */
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC,
             .type = TA_DYNAMIC});

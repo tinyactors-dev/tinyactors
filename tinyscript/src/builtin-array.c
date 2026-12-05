@@ -1428,6 +1428,12 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->callback = undefined;
             call->option = undefined;
             return true;
+        case TA_NATIVE_STATIC_OBJECT_KEYS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS: /* Guest code only for a Proxy's traps. */
+            call->list = first;
+            call->callback = undefined;
+            call->option = undefined;
+            call->route = ta_proxy_object(state, first) != NULL;
+            return true;
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
             call->list = first;
             call->callback = second;

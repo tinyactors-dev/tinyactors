@@ -1391,6 +1391,11 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 }
                 if (intrinsic == TA_INTRINSIC_COLLECT_OWN_VALUE) return ta_collect_own_value(invocation);
                 if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) {
+                    ta_binary64 listed = invocation->hot.values[invocation->hot.value_count - 1];
+                    uint8_t kind = ta_tag_kind(listed.bits); /* A Proxy, or a callable one (a negative function reference). */
+                    if (__builtin_expect((kind == TA_PROXY || kind == TA_FUNCTION) && (intrinsic == TA_INTRINSIC_OBJECT_KEYS ||
+                        intrinsic == TA_INTRINSIC_REFLECT_KEYS) && ta_proxy_object(invocation, listed), 0))
+                        return ta_proxy_listing(invocation, intrinsic);
                     if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
                         ta_needs_own_visits(invocation, invocation->hot.values[invocation->hot.value_count - 1])) {
                         ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];

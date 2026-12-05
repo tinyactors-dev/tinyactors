@@ -104,6 +104,14 @@ static bool ta_proxy_parts(ta_tinyscript_executor *state, ta_binary64 proxy, ta_
         ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
 }
 
+bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (!ta_proxy_object(state, value)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    ta_binary64 parts[2];
+    return ta_proxy_parts(state, value, parts) && ta_iterator_pair(state, parts[0].bits, parts[1].bits) &&
+        ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call)
 {
     ta_binary64 parts[2];

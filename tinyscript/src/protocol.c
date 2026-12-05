@@ -608,11 +608,13 @@ static bool ta_member_prefix(const char *member, const char *name)
  * visitor's names that starts with the body's member (replaceAll reaches @@replace), or the String or Number global. */
 static bool ta_lowered_named(const ta_program *p, const char *member)
 {
-    _Static_assert(TA_WIDE_VISITOR_NAMES <= 64, "one bit per name of the wider visitor");
+    _Static_assert(TA_WIDE_VISITOR_NAMES <= 128, "one bit per name of the wider visitor");
+    /* The Proxy internal methods (Proxy.handler.ownKeys, ...) go with the proxy family (d-intrinsic-families). */
+    if (ta_member_prefix("handler.", member)) return (p->families & TA_FAMILY_PROXY) != 0;
     if (p->names_string && ta_member_prefix(member, "String")) return true;
     if (p->names_number && ta_member_prefix(member, "Number")) return true;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
-        if ((p->wide_named >> k & 1u) && ta_member_prefix(member, ta_wide_visitor_names[k])) return true;
+        if ((p->wide_named[k / 64] >> k % 64 & 1u) && ta_member_prefix(member, ta_wide_visitor_names[k])) return true;
     return false;
 }
 
@@ -629,9 +631,23 @@ void ta_note_wide_names(ta_program *p, const ta_name_use *use)
         (ta_equal(name, ta_text("parse")) ? "jsonParse" : ta_equal(name, ta_text("stringify")) ? "jsonStringify" : NULL) : NULL;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
         if (ta_equal(name, ta_text(ta_wide_visitor_names[k])) || (json && ta_equal(ta_text(json), ta_text(ta_wide_visitor_names[k])))) {
+            /* Object.keys and Reflect.ownKeys have bodies only for a Proxy: their names link the visitor only
+             * in a program that can reach one, so map.keys() alone links nothing (ta_note_proxy_names). */
+            if (ta_equal(name, ta_text("keys")) || ta_equal(name, ta_text("ownKeys"))) {
+                p->proxy_named[k / 64] |= UINT64_C(1) << k % 64;
+                continue;
+            }
             p->extended_visitors = true;
-            p->wide_named |= UINT64_C(1) << k;
+            p->wide_named[k / 64] |= UINT64_C(1) << k % 64;
         }
+}
+
+void ta_note_proxy_names(ta_program *p)
+{
+    if (!(p->families & TA_FAMILY_PROXY) || !(p->proxy_named[0] | p->proxy_named[1])) return;
+    p->wide_named[0] |= p->proxy_named[0];
+    p->wide_named[1] |= p->proxy_named[1];
+    p->extended_visitors = true;
 }
 
 static void ta_library_text(ta_buffer *units, const char *text)

@@ -665,6 +665,12 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
 /* The frame of a planned trap (ta_complete_access), whose arguments are on the value stack. */
+/* proxySlots(value) in the Proxy internal methods' bodies: [target, handler] of a proxy, undefined for
+ * any other value, a TypeError once the proxy is revoked. */
+bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value);
+/* Object.keys or Reflect.ownKeys (op, the listing intrinsic) given a proxy: the native's generic call,
+ * which runs their guest body (d-native-reentry). */
+bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op);
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);
 /* The return of a trap's frame (ta_leave_frame): its result converted by its mode and pushed, or a
  * set's saved value; false when the conversion threw. */

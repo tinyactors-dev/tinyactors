@@ -87,5 +87,24 @@ export function main() {
   try { new (new Proxy(Point, { construct: () => 1 }))(); } catch (error) { thrown += error.name; }
   try { new (new Proxy(() => {}, {}))(); } catch (error) { thrown += error.name; }
   if (thrown !== "TypeErrorTypeError") return 14;
+  // Keys through the traps: zod's transparent proxy lists its target's keys; an ownKeys trap that
+  // answers its own keys, filtered by getOwnPropertyDescriptor for Object.keys; and the invariants.
+  const lazy = new Proxy({}, {
+    ownKeys: () => Reflect.ownKeys({ kind: "object", shape: 1 }),
+    getOwnPropertyDescriptor: (_, key) => ({ value: key, enumerable: key !== "shape", configurable: true, writable: true }),
+  });
+  if (Object.keys(lazy).join() !== "kind" || Reflect.ownKeys(lazy).join() !== "kind,shape") return 15;
+  const plain = new Proxy({ b: 1, a: 2, [Symbol.iterator]: 3 }, {});
+  if (Object.keys(plain).join() !== "b,a" || Reflect.ownKeys(plain).length !== 3) return 16;
+  const keysOf = Object.keys;
+  if (keysOf(plain).join() !== "b,a") return 17;
+  const sealed = Object.preventExtensions({ fixed: 1 });
+  thrown = "";
+  try { Reflect.ownKeys(new Proxy(sealed, { ownKeys: () => [] })); } catch (error) { thrown += error.name; }
+  try { Reflect.ownKeys(new Proxy({}, { ownKeys: () => ["a", "a"] })); } catch (error) { thrown += error.name; }
+  try { Reflect.ownKeys(new Proxy({}, { ownKeys: () => [1] })); } catch (error) { thrown += error.name; }
+  try { Object.keys(new Proxy(Object.freeze({ id: 1 }), { getOwnPropertyDescriptor: () => undefined })); } catch (error) { thrown += error.name; }
+  try { Object.keys(new Proxy({ id: 1 }, { getOwnPropertyDescriptor: () => ({ value: 1, configurable: false }) })); } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeError".repeat(5)) return 18;
   return 0;
 }
