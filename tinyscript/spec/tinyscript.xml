@@ -3572,6 +3572,84 @@ return -1;</body></method>
         <local_get local="3"/>
       </call_intrinsic>
     </driver>
+    <driver name="own_value" parameters="dynamic boolean boolean boolean" result="void" replaces="ta_build_own_value_driver">
+      <about>EnumerableOwnProperties and CopyDataProperties (ECMA-262, 7.3.23 and 7.3.25) over a private snapshot of keys (local 2) of the source (local 0) into the destination handle (local 1), by mode (local 3): 0 collects normalized descriptors and applies them staged, TA_VISIT_ASSIGN_SOURCES assigns each source of Object.assign's list (its target in slot zero, so the loop starts at one), TA_VISIT_ASSIGN_KEYS writes each value into the target the list holds, and any other mode collects the values. Each enumerability test and read is live: a getter runs as an ordinary call.</about>
+      <parameter name="descriptor" kind="index"/>
+      <local name="i" type="number"/>
+      <local name="length" type="number"/>
+      <local name="key" type="dynamic"/>
+      <local name="value" type="dynamic"/>
+      <local_set local="i">
+        <unary opcode="f64.convert_i32_u"><binary opcode="i32.eq"><local_get local="3"/><i32_const i32="TA_VISIT_ASSIGN_SOURCES"/></binary></unary>
+      </local_set>
+      <local_set local="length"><call_intrinsic intrinsic="array_length"><local_get local="2"/></call_intrinsic></local_set>
+      <block label="done" type="void">
+        <loop label="next" type="void">
+          <br_if label="done"><binary opcode="f64.ge"><local_get local="i"/><local_get local="length"/></binary></br_if>
+          <if type="void">
+            <binary opcode="i32.eq"><local_get local="3"/><i32_const i32="TA_VISIT_ASSIGN_SOURCES"/></binary>
+            <then>
+              <call_intrinsic intrinsic="assign_source">
+                <local_get local="1"/>
+                <call_intrinsic intrinsic="array_read"><local_get local="2"/><local_get local="i"/></call_intrinsic>
+              </call_intrinsic>
+            </then>
+            <else>
+              <if type="void">
+                <call_intrinsic intrinsic="own_enumerable">
+                  <local_get local="0"/>
+                  <local_tee local="key"><call_intrinsic intrinsic="array_read"><local_get local="2"/><local_get local="i"/></call_intrinsic></local_tee>
+                </call_intrinsic>
+                <then>
+                  <local_set local="value"><call_intrinsic intrinsic="property_read"><local_get local="0"/><local_get local="key"/></call_intrinsic></local_set>
+                  <if type="void">
+                    <unary opcode="i32.eqz"><local_get local="3"/></unary>
+                    <then>
+                      <drop>
+                        <call_definition definition="$descriptor" type="dynamic">
+                          <box><local_get local="1" type="array"/></box>
+                          <local_get local="key"/>
+                          <local_get local="value"/>
+                          <i32_const i32="TA_DEFINE_STAGE"/>
+                        </call_definition>
+                      </drop>
+                    </then>
+                    <else>
+                      <if type="void">
+                        <binary opcode="i32.eq"><local_get local="3"/><i32_const i32="TA_VISIT_ASSIGN_KEYS"/></binary>
+                        <then>
+                          <drop>
+                            <call_intrinsic intrinsic="property_write">
+                              <call_intrinsic intrinsic="array_read"><local_get local="1"/><f64_const f64="0"/></call_intrinsic>
+                              <local_get local="key"/>
+                              <local_get local="value"/>
+                            </call_intrinsic>
+                          </drop>
+                        </then>
+                        <else>
+                          <call_intrinsic intrinsic="collect_own_value">
+                            <local_get local="1"/>
+                            <local_get local="3"/>
+                            <local_get local="key"/>
+                            <local_get local="value"/>
+                          </call_intrinsic>
+                        </else>
+                      </if>
+                    </else>
+                  </if>
+                </then>
+              </if>
+            </else>
+          </if>
+          <local_set local="i"><binary opcode="f64.add"><local_get local="i"/><f64_const f64="1"/></binary></local_set>
+          <br label="next"/>
+        </loop>
+      </block>
+      <if type="void">
+        <unary opcode="i32.eqz"><local_get local="3"/></unary>
+        <then><call_intrinsic intrinsic="apply_staged_properties"><local_get local="1"/></call_intrinsic></then>
+      </if>
+    </driver>
   </ir>
   <plan>
     <goal>Run the everyday JavaScript and erasable TypeScript that people and language models write today, in strict mode, with fewer retired instructions than the vendored QuickJS-ng on every workload of the corpus.</goal>
