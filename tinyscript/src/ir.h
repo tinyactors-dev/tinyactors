@@ -25,7 +25,6 @@ typedef struct {
     uint32_t count, capacity;
     size_t top, saved; /* The arena's capacity after the array's last growth, and before its first. */
     uint8_t result; /* The function's result type: what a return expects. */
-    uint32_t paused; /* The pause node ta_ir_emit returned at, where the next call goes on; 0 for none. */
     bool failed;
 } ta_ir;
 
@@ -70,7 +69,6 @@ enum {
     TA_IR_STEP_MARK,
     TA_IR_STEP_OPEN,
     TA_IR_STEP_CLOSE,
-    TA_IR_STEP_PAUSE, /* the emitter returns; the token compiler writes the node's code (d-ir-token-bridge) */
     TA_IR_STEP_CHILD,
     TA_IR_STEP_CHILDREN,
 };
@@ -118,9 +116,7 @@ uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);
-/* Writes the tree at root into the body, as the token compiler would write the same code. At a
- * pause node it returns true with ir->paused set; the next call goes on after the pause
- * (d-ir-token-bridge). */
+/* Writes the tree at root into the body. */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
 /* The tree at root as text, a node a line, its children indented (docs/compiler.md). */
 void ta_ir_print(const ta_ir *ir, uint32_t root, ta_writer *writer);

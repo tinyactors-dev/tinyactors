@@ -683,41 +683,6 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
     return UINT32_MAX;
 }
 
-ta_binding *ta_local(ta_body *body, ta_bytes name)
-{
-    uint32_t count = body->binding_count;
-    while (count != 0)
-        if (ta_equal(body->bindings[--count].name, name)) return &body->bindings[count];
-    return NULL;
-}
-
-ta_binding *ta_resolve_value(ta_reader *r, ta_body *body, ta_bytes name, ta_binding *location)
-{
-    ta_binding *local = ta_local(body, name);
-    if (local) return local;
-    const ta_module_binding *b = ta_module_name(body->program, r->source_index, name);
-    if (!b) return ta_session_binding(r, name, location);
-    bool imported = b->source != r->source_index || !ta_equal(b->name, name);
-    *location = (ta_binding){.name = name, .slot = b->index, .type = b->type,
-        .writable = b->writable && !imported, .module = true, .flag = b->flag, .imported = imported};
-    return location;
-}
-
-/* A session variable of the request (d-session-variables): its realm slot, between the module's
- * scope and the global environment. */
-ta_binding *ta_session_binding(const ta_reader *r, ta_bytes name, ta_binding *location)
-{
-    const ta_tinyscript_compile_request *request = r->compilation->request;
-    for (uint32_t i = 0; i < request->session_variable_count; ++i) {
-        const ta_tinyscript_session_variable *variable = &request->session_variables[i];
-        if (!ta_equal(variable->name, name)) continue;
-        *location = (ta_binding){.name = name, .slot = variable->slot, .type = TA_DYNAMIC,
-            .writable = !variable->read_only, .declaration = UINT32_MAX, .session = true};
-        return location;
-    }
-    return NULL;
-}
-
 bool ta_is_new_target(const ta_token *tokens, uint32_t i, uint32_t end)
 {
     return i + 2 < end && ta_is(tokens[i], "new") && ta_is(tokens[i + 1], ".") && ta_is(tokens[i + 2], "target");
@@ -741,6 +706,23 @@ bool ta_uses_frame_binding(const ta_program *program, const ta_function *source,
     }
     return false;
 }
+
+
+/* A session variable of the request (d-session-variables): its realm slot, between the module's
+ * scope and the global environment. */
+ta_binding *ta_session_binding(const ta_reader *r, ta_bytes name, ta_binding *location)
+{
+    const ta_tinyscript_compile_request *request = r->compilation->request;
+    for (uint32_t i = 0; i < request->session_variable_count; ++i) {
+        const ta_tinyscript_session_variable *variable = &request->session_variables[i];
+        if (!ta_equal(variable->name, name)) continue;
+        *location = (ta_binding){.name = name, .slot = variable->slot, .type = TA_DYNAMIC,
+            .writable = !variable->read_only, .declaration = UINT32_MAX, .session = true};
+        return location;
+    }
+    return NULL;
+}
+
 
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name)
 {
@@ -776,11 +758,3 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
     return false;
 }
 
-bool ta_captured(const ta_body *body, ta_bytes name)
-{
-    const ta_program *program = body->program;
-    for (uint32_t i = 0; i < program->closure_count; ++i)
-        if (program->closures[i]->owner == body->owner && ta_lexical_uses(program, program->closures[i], name))
-            return true;
-    return false;
-}

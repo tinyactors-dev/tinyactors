@@ -483,18 +483,6 @@ const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta
     return NULL;
 }
 
-const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta_bytes name)
-{
-    if (!p->bindings) return NULL;
-    const ta_module_binding *b = ta_own_binding(p, source, name);
-    if (b) return b;
-    for (uint32_t i = 0; i < p->import_count; ++i) {
-        const ta_import *item = &p->imports[i];
-        if (item->source == source && ta_equal(item->name, name)) return ta_resolve_import(p, item).binding;
-    }
-    return NULL;
-}
-
 bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
                                uint32_t begin, uint32_t end)
 {
@@ -917,13 +905,6 @@ static void ta_write_namespace(ta_buffer *text, const ta_name_list *names, ta_by
     ta_put(text, ta_text("\";\nexport const namespace = __namespace__();\n"));
 }
 
-const ta_namespace_plan *ta_namespace_plan_of(const ta_program *program, uint32_t module)
-{
-    for (const ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next)
-        if (plan->module == module) return plan;
-    return NULL;
-}
-
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module)
 {
     uint32_t target = program->namespace_target[module] - 1;
@@ -982,3 +963,16 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
     program->last_namespace = plan;
     return true;
 }
+
+const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta_bytes name)
+{
+    if (!p->bindings) return NULL;
+    const ta_module_binding *b = ta_own_binding(p, source, name);
+    if (b) return b;
+    for (uint32_t i = 0; i < p->import_count; ++i) {
+        const ta_import *item = &p->imports[i];
+        if (item->source == source && ta_equal(item->name, name)) return ta_resolve_import(p, item).binding;
+    }
+    return NULL;
+}
+

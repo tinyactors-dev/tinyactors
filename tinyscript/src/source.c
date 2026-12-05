@@ -813,8 +813,8 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
         return false;
     }
     bool good = ta_scan_one((ta_scan_operation){compilation, request.output, index, parser});
-    /* The functions the lowering from the tree covers, marked while the tree is alive (lower-tree.c). */
-    if (good) ta_tree_scan(&(ta_resolve_request){compilation, &(ta_syntax){tinyparse_parser_tree(parser),
+    /* The resolve pass's tables, made while the tree is alive (lower-tree.c). */
+    good = good && ta_tree_scan(&(ta_resolve_request){compilation, &(ta_syntax){tinyparse_parser_tree(parser),
         ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar}, index}, request.output);
 #ifdef TA_RESOLVE_CHECK
     const ta_syntax syntax = {tinyparse_parser_tree(parser),

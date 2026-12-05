@@ -24,7 +24,6 @@ typedef enum { TA_BIGINT_MAGNITUDE, TA_BIGINT_CBOR_NEGATIVE } ta_bigint_encoding
 ta_tinyscript_status ta_bigint_from_number(ta_arena *arena, double number, ta_bigint **out);
 ta_tinyscript_status ta_bigint_from_string(ta_arena *arena, ta_bytes utf16, ta_bigint **out);
 double ta_bigint_to_number(const ta_bigint *value);
-ta_bigint *ta_bigint_literal(ta_arena *arena, ta_bytes literal);
 ta_bigint *ta_bigint_decode(ta_arena *arena, ta_bytes bytes, ta_bigint_encoding encoding);
 bool ta_bigint_encode(const ta_bigint *value, ta_buffer *output, ta_bigint_encoding encoding);
 ta_bigint *ta_bigint_calculate(ta_arena *arena, ta_bigint_operation operation);

@@ -158,39 +158,6 @@ static bool ta_bigint_append_digit(ta_bigint *value, uint32_t radix, uint32_t di
     return true;
 }
 
-ta_bigint *ta_bigint_literal(ta_arena *arena, ta_bytes literal)
-{
-    if (literal.length < 2 || literal.data[literal.length - 1] != 'n') return NULL;
-    uint32_t radix = 10;
-    size_t start = 0;
-    size_t end = literal.length - 1;
-    if (literal.data[0] == '0' && end > 1) {
-        switch (literal.data[1]) {
-            case 'x': case 'X': radix = 16; break;
-            case 'o': case 'O': radix = 8; break;
-            case 'b': case 'B': radix = 2; break;
-            default: return NULL;
-        }
-        start = 2;
-    }
-    if (start == end) return NULL;
-    ta_bigint *value = ta_bigint_allocate(arena, TA_BIGINT_LIMBS);
-    if (value == NULL) return NULL;
-    bool previous_digit = false;
-    for (size_t index = start; index < end; ++index) {
-        uint8_t letter = literal.data[index];
-        if (letter == '_') {
-            if (!previous_digit) return NULL;
-            previous_digit = false;
-            continue;
-        }
-        uint32_t digit = ta_digit(letter);
-        if (digit >= radix || !ta_bigint_append_digit(value, radix, digit)) return NULL;
-        previous_digit = true;
-    }
-    return previous_digit ? value : NULL;
-}
-
 ta_bigint *ta_bigint_decode(ta_arena *arena, ta_bytes bytes, ta_bigint_encoding encoding)
 {
     if (bytes.length > TA_BIGINT_BYTES) return NULL;

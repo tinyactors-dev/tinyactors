@@ -150,10 +150,8 @@ typedef struct {
     bool identifier; /* Identifier token distinguished from keywords by tinyparse. */
     bool escaped_identifier;
     bool property_name; /* An IdentifierName or a private name: a key or a member, never a keyword or a reference. */
-    bool widened; /* Unannotated local requires a tagged representation. */
     bool for_separator; /* Direct comma in a classic for header. */
     bool function_var; /* First token of a var binding in the generated grammar. */
-    bool tree_covered; /* First token of a top-level function the tree lowering covers (ta_tree_scan). */
 } ta_token;
 
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
