@@ -159,7 +159,8 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
     if (!pending || !active) return false;
     ta_zero(active, count);
     for (uint32_t root = 0; root < program->function_count; ++root) {
-        if (program->functions[root].code.data != NULL || root + 1 == program->start_function) continue;
+        if (program->functions[root].code.data != NULL || root + 1 == program->start_function ||
+            root + 1 == program->module_body) continue;
         pending[0] = (ta_pending_body){root, program->functions[root].body};
         active[root] = true;
         uint32_t depth = 1;
@@ -251,15 +252,34 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
     return true;
 }
 
+/* promise_operation's codes the start uses (promise.c): the body's settlement, the driver's run mode. */
+enum { TA_PROMISE_SETTLED = 10, TA_PROMISE_RUN_JOBS = 16 };
+
+static void ta_promise_code(ta_body *body, unsigned operation)
+{
+    ta_write_byte(&body->writer, TA_OP_F64_CONST);
+    ta_write_double(&body->writer, operation);
+    ta_box_value(body, TA_NUMBER);
+}
+
 /* Evaluate dependencies in source import order. Visiting an active module
  * closes a cycle without executing its declarations twice. All expressions
  * share a single start frame, irrespective of how many modules are linked. */
 static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
 {
     if (!p->start_function) return true;
-    ta_function *fn = &p->functions[p->start_function - 1];
-    ta_body body = {.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, false}};
+    ta_function *fn = &p->functions[ta_module_steps(p) - 1];
+    ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .writer = {&p->code, false}};
     size_t start = p->code.length;
+    if (p->module_body) {
+        /* An async function's start (27.7.5.1), whose callee operand async_start drops. */
+        uint32_t self = ta_frame_local(fn, TA_BOOLEAN);
+        if (ta_frame_local(fn, TA_DYNAMIC) != self + 1 || ta_frame_local(fn, TA_BOOLEAN) != self + 2) return false;
+        body.generator = self + 1;
+        ta_box_value(&body, TA_VOID);
+        ta_call_intrinsic(&body, TA_INTRINSIC_ASYNC_START);
+        ta_index_instruction(&body.writer, TA_OP_LOCAL_SET, self);
+    }
     uint32_t root = compilation->request->entry_source, sources = compilation->source_count;
     struct ta_visit { uint32_t source; const ta_dependency *next; };
     bool *visited = ta_allocate(&compilation->arena, sources, _Alignof(bool));
@@ -307,13 +327,29 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
         }
         --depth;
     }
+    if (p->module_body) {
+        ta_box_value(&body, TA_VOID);
+        ta_generator_completion(&body);
+        ta_write_byte(&body.writer, TA_OP_END);
+        fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+        fn = &p->functions[p->start_function - 1];
+        body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, body.writer.failed}};
+        start = p->code.length;
+        /* The start calls the body, runs the jobs, then settles on the body's promise (d-tla-settle). */
+        ta_promise_code(&body, TA_PROMISE_SETTLED);
+        ta_call_definition(&body, p->module_body - 1);
+        p->exception_tag = true;
+    }
     if (p->uses_promise) {
         /* The module's evaluation ends with the jobs it queued run (9.5, HostEnqueuePromiseJob: the
          * queue empties once no code runs), before the export the host called: the driver's run mode. */
-        ta_write_byte(&body.writer, TA_OP_F64_CONST);
-        ta_write_double(&body.writer, 16);
-        ta_box_value(&body, TA_NUMBER);
+        ta_promise_code(&body, TA_PROMISE_RUN_JOBS);
         ta_dynamic_constant(&body.writer, TA_VOID);
+        ta_dynamic_constant(&body.writer, TA_VOID);
+        ta_call_intrinsic(&body, TA_INTRINSIC_PROMISE_OPERATION);
+        ta_write_byte(&body.writer, TA_OP_DROP);
+    }
+    if (p->module_body) {
         ta_dynamic_constant(&body.writer, TA_VOID);
         ta_call_intrinsic(&body, TA_INTRINSIC_PROMISE_OPERATION);
         ta_write_byte(&body.writer, TA_OP_DROP);

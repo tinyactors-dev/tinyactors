@@ -10,7 +10,7 @@
 
 enum ta_promise_operation {
     TA_PROMISE_TAKE = 1, TA_PROMISE_QUEUE, TA_PROMISE_SLOTS, TA_PROMISE_NEW, TA_PROMISE_INTRINSIC, TA_PROMISE_IS_CONSTRUCTOR,
-    TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD,
+    TA_PROMISE_RESUMER, TA_PROMISE_REQUESTS, TA_PROMISE_IS_YIELD, TA_PROMISE_SETTLED,
     TA_PROMISE_DRIVER = 16, /* 16 + mode: the promise driver in that mode, as a call. */
     TA_PROMISE_GENERATOR_DRIVER = 32 /* 32 + mode: the async generator driver in that mode, as a call. */
 };
@@ -155,6 +155,23 @@ static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
+/* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
+ * goes on; rejected, it throws the reason; still pending, nothing is left that could settle it. */
+static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body)
+{
+    const ta_promise_record *promise = ta_promise_at(state, body);
+    const ta_array *slots = promise ? ta_array_at(state, (int32_t)promise->slots) : NULL;
+    if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double settled = ((ta_binary64){.bits = ta_array_element(state, slots, 0)}).number;
+    if (settled == 1) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    if (settled == 2) return ta_throw_value(state, (ta_binary64){.bits = ta_array_element(state, slots, 1)});
+    if (!ta_ascii_value(state, ta_text("top-level await did not settle"))) return false;
+    ta_binary64 message = ta_pop_slot(state);
+    if (!ta_push(state, TA_ERROR_ERROR) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
+    return ta_throw_value(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
 /* promise_operation(operation, a, b): the driver's view of the engine. */
 bool ta_promise_operation(ta_tinyscript_executor *state)
 {
@@ -183,6 +200,7 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
                 ((const ta_generator_record *)object->value.ordinary.record)->requests : 0;
             return ta_push_slot(state, requests ? ta_pack_value(TA_ARRAY, (int32_t)requests) : ta_pack_value(TA_VOID, 0));
         }
+        case TA_PROMISE_SETTLED: return ta_promise_settled(state, first);
         case TA_PROMISE_IS_YIELD: /* An async generator's body gives its driver a yield as [value], an await as a result object. */
             return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(first.bits) == TA_ARRAY));
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

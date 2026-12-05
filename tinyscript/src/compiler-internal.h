@@ -153,6 +153,7 @@ typedef struct {
     ta_export_entry *exports, *last_export;
     ta_module_plan *plans;
     uint32_t binding_count, flag_count, start_function;
+    uint32_t module_body; /* One-based: the async body a top-level await runs the module steps in, or 0. */
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
     ta_compiled_pattern *patterns;
     uint32_t pattern_count;
@@ -625,6 +626,7 @@ bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type);
 bool ta_return_value(ta_reader *reader, ta_body *body, uint8_t type);
 bool ta_simple_statement(ta_reader *reader, ta_body *body);
 bool ta_module_start(const ta_body *body);
+uint32_t ta_module_steps(const ta_program *program);
 ta_binding *ta_var_target(ta_reader *reader, ta_body *body, ta_binding *location);
 bool ta_module_statement(ta_reader *reader, ta_body *body);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);

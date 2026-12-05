@@ -315,6 +315,16 @@ printf 'throw new RangeError("startup");\nexport function main(){ console.log(17
 if "$binary" run "$scratch/rejected.js" > "$scratch/out" 2> "$scratch/error"; then exit 1; fi
 test ! -s "$scratch/out"
 grep -q "uncaught exception" "$scratch/error"
+# Top-level await (p2-async): the start runs the jobs, then a fulfilled body goes on, a rejected one
+# throws its reason, and one still waiting throws (d-tla-settle).
+"$binary" compile --out "$scratch/build/" tests/top-level-await
+for program in tests/top-level-await "$scratch/build/index.wasm"; do
+    test "$("$binary" run "$program")" = "$(printf 'rates loaded\norders 420 840\n2')"
+done
+if "$binary" run tests/top-level-await/declined.js 2> "$scratch/error"; then exit 1; fi
+test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: RangeError: payment declined'
+if "$binary" run tests/top-level-await/stalled.js 2> "$scratch/error"; then exit 1; fi
+test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: Error: top-level await did not settle'
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0

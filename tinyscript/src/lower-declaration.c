@@ -200,12 +200,18 @@ bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base)
     return true;
 }
 
-/* Whether the body is the module start function, which runs the
- * statements of every module's top level. */
+/* One-based: the function that runs the statements of every module's top level, the start or, with
+ * a top-level await, the async body the start calls (d-tla-settle); 0 without modules. */
+uint32_t ta_module_steps(const ta_program *program)
+{
+    return program->module_body ? program->module_body : program->start_function;
+}
+
+/* Whether the body runs the module steps. */
 bool ta_module_start(const ta_body *body)
 {
     const ta_program *program = body->program;
-    return program->start_function && body->function == &program->functions[program->start_function - 1];
+    return program->start_function && body->function == &program->functions[ta_module_steps(program) - 1];
 }
 
 /* The binding a var declaration of location->name assigns: the function's hoisted var, or in

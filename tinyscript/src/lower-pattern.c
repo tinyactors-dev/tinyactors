@@ -785,7 +785,7 @@ bool ta_mark_arguments(ta_program *program)
 {
     for (uint32_t i = 0; i < program->definitions; ++i) {
         ta_function *function = &program->functions[i];
-        if (i + 1 != program->start_function && !function->script)
+        if (i + 1 != program->start_function && i + 1 != program->module_body && !function->script)
             function->names_arguments = ta_names_arguments(program, function);
     }
     for (uint32_t i = 0; i < program->closure_count; ++i) {
