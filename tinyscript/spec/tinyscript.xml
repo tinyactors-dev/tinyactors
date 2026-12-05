@@ -491,9 +491,9 @@
     <member path="Error.toString" status="partial" evidence="tests/errors.ts">Read name and message through the receiver and omit the separator when either string is empty.</member>
     <member path="BigInt.asIntN" static-length="2" static-intrinsic="bigint_as_int_n" status="partial" evidence="tests/bigint-width.ts">Retain the low bits and interpret them as a signed two’s-complement integer. Invalid widths throw RangeError or TypeError.</member>
     <member path="BigInt.asUintN" static-length="2" static-intrinsic="bigint_as_uint_n" status="partial" evidence="tests/bigint-width.ts">Retain the low bits as an unsigned integer. A negative input can require storage proportional to the requested width.</member>
-    <member path="JSON.stringify" status="partial" evidence="tests/json-replacer.js">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. A guest toJSON, an accessor, a callable replacer or a BigInt runs the whole call on a resumable guest loop instead, which calls toJSON and the replacer in order and unwraps Number, String, Boolean and BigInt objects.</member>
+    <member path="JSON.stringify" status="partial" evidence="tests/json-replacer.js" static-length="3">Serialize data graphs with string and numeric property lists, cycle detection and indentation. Cycles and BigInts throw TypeError. A guest toJSON, an accessor, a callable replacer or a BigInt runs the whole call on a resumable guest loop instead, which calls toJSON and the replacer in order and unwraps Number, String, Boolean and BigInt objects.</member>
     <member path="JSON.stringify.well_formed_stringify" status="implemented" evidence="tests/json.ts">Escape unpaired surrogates and preserve paired UTF-16 code units.</member>
-    <member path="JSON.parse" status="partial" evidence="tests/json-reviver.js">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. A reviver visits the parsed values depth first on a resumable guest loop, deleting a property whose revived value is undefined and defining the rest.</member>
+    <member path="JSON.parse" status="partial" evidence="tests/json-reviver.js" static-length="2">Decode strict JSON into JavaScript values with binary64 rounding and own data properties. Invalid syntax throws a catchable SyntaxError. A reviver visits the parsed values depth first on a resumable guest loop, deleting a property whose revived value is undefined and defining the rest.</member>
     <member path="JSON.rawJSON" static-length="1" status="partial" evidence="tests/json-raw.js">Makes a frozen object of null prototype whose rawJSON is the text of a JSON primitive, which JSON.stringify writes unquoted; text with surrounding whitespace, an object, an array or invalid JSON throws SyntaxError. An argument whose string needs a guest toString is unsupported.</member>
     <member path="JSON.isRawJSON" static-length="1" status="implemented" evidence="tests/json-raw.js">True only for an object JSON.rawJSON made: the mark is an internal slot, not a property.</member>
     <member path="RegExp.source" getter-name="get source" status="partial" evidence="tests/regexp-search.js">RegExp instances inherit a source getter that reads the pattern as EscapeRegExpPattern spells it, from their image or from the program made at run time. The prototype returns (?:).</member>
@@ -946,7 +946,7 @@ while (true) {
   defineResult(group, group.length, item); at++;
 }</body></method>
     <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
-    <method name="jsonParse" path="JSON.parse" lowered="true" result="dynamic" direct="false"><body>const root = JSON.parse(list);
+    <method name="jsonParse" path="JSON.parse" result="dynamic" direct="false" native="STATIC_JSON_PARSE"><body>const root = JSON.parse(list);
 if (typeof callback !== "function") return root;
 const top:any = {}; top[""] = root;
 const frames:any = [{holder: top, name: "", node: undefined, keys: null, extent: 0, position: -1}];
@@ -973,7 +973,7 @@ while (true) {
   if (revived === undefined) Reflect.deleteProperty(frame.holder, frame.name);
   else Reflect.defineProperty(frame.holder, frame.name, {value: revived, writable: true, enumerable: true, configurable: true});
 }</body></method>
-    <method name="jsonStringify" path="JSON.stringify" lowered="true" result="dynamic" direct="false"><body>let replacerFunction:any = undefined; let properties:any = undefined; let tag:any = undefined; let item:any = undefined; let k = 0;
+    <method name="jsonStringify" path="JSON.stringify" result="dynamic" direct="false" native="STATIC_JSON_STRINGIFY"><body>let replacerFunction:any = undefined; let properties:any = undefined; let tag:any = undefined; let item:any = undefined; let k = 0;
 if (typeof callback === "function") replacerFunction = callback;
 else if (Array.isArray(callback)) {
   properties = [];
@@ -2682,6 +2682,8 @@ return -1;</body></method>
     <entry id="825" name="GET_TYPEDARRAY_BYTELENGTH"/>
     <entry id="826" name="GET_TYPEDARRAY_BYTEOFFSET"/>
     <entry id="827" name="GET_TYPEDARRAY_LENGTH"/>
+    <entry id="961" name="STATIC_JSON_PARSE"/>
+    <entry id="962" name="STATIC_JSON_STRINGIFY"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

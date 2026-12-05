@@ -155,13 +155,12 @@ printf '%s\n' 'export function main() { const log = console.log, now = Date.now;
     '  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);' \
     '  return typeof now() === "number" && log(0) === undefined ? 0 : 1; }' > "$scratch/effect-natives.js"
 test "$("$binary" run "$scratch/effect-natives.js")" = "$(printf 'order 7\norder 7\n7\n1\n8 0 8\n0\n0')"
-# JSON.parse and JSON.stringify read as values are refused at compile time, by name.
-for member in parse stringify; do
-    echo "export function main() { const f = JSON.$member; return 0; }" > "$scratch/json-value.js"
-    if "$binary" compile --out "$scratch/build/" "$scratch/json-value.js" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q "JSON.$member as a value waits for the library image (d-effect-natives)" "$scratch/error"
-done
-# So is Reflect.construct, whose call through a value needs a construct path of its own.
+# JSON.parse and JSON.stringify read as values are functions, by name or by key, in a compiled image too.
+echo 'export function main() { const p = JSON.parse, s = JSON["stringify"];
+  return p("[2]", (k, v) => k === "0" ? v + 1 : v)[0] + s([1], (k, v) => v).length; }' > "$scratch/json-value.js"
+"$binary" compile --out "$scratch/build/" "$scratch/json-value.js"
+test "$("$binary" run "$scratch/build/json-value.wasm")" = 6
+# Reflect.construct read as a value is refused, by name: its call needs a construct path of its own.
 echo 'export function main() { const make = Reflect.construct; return 0; }' > "$scratch/construct-value.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/construct-value.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q "Reflect.construct as a value waits for the library image (d-effect-natives)" "$scratch/error"

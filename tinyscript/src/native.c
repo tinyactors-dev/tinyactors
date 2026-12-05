@@ -149,6 +149,19 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_STATIC_ARRAY_FROM: return ta_array_from(state, &(ta_array_call){id, receiver, args});
         case TA_NATIVE_STATIC_OBJECT_FROMENTRIES: return ta_object_from_entries(state, arg);
         case TA_NATIVE_STATIC_JSON_RAWJSON: case TA_NATIVE_STATIC_JSON_ISRAWJSON: return ta_json_raw(state, id, arg);
+        case TA_NATIVE_STATIC_JSON_PARSE: /* A reviver is guest code: ta_call_native routes such a call where it can run. */
+            if (ta_callable(second))
+                return ta_language_error(state, TA_ERROR_TYPEERROR,
+                    "JSON.parse: a reviver runs only in a program that names JSON.parse, or where code compiles at run time");
+            return ta_push_slot(state, arg) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_parse_json(state);
+        case TA_NATIVE_STATIC_JSON_STRINGIFY: {
+            ta_binary64 third = args.count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0);
+            if (!ta_push_slot(state, arg) || !ta_push_slot(state, second) || !ta_push_slot(state, third) || !ta_stringify_json(state))
+                return false;
+            if (ta_tag_kind(state->hot.values[state->hot.value_count - 1].bits) != TA_NULL) return true;
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "JSON.stringify: a replacer, a toJSON or an accessor runs only "
+                "in a program that names JSON.stringify, or where code compiles at run time");
+        }
         case TA_NATIVE_GLOBAL_MAP: case TA_NATIVE_GLOBAL_SET: case TA_NATIVE_GLOBAL_WEAKMAP:
         case TA_NATIVE_GLOBAL_WEAKSET: case TA_NATIVE_GLOBAL_WEAKREF: case TA_NATIVE_GLOBAL_ITERATOR:
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor requires 'new'");
@@ -383,6 +396,18 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
         return true;
     }
     unsigned id = (uint32_t)frame[1].bits;
+    if (!construct && id == TA_NATIVE_STATIC_JSON_STRINGIFY && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        /* The native serializer answers unless a replacer, a toJSON or an accessor needs guest code: it
+         * answers null then, having run none, and the wider visitor's body serializes instead. */
+        ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+        if (!ta_push_slot(state, count ? frame[2] : undefined) || !ta_push_slot(state, count > 1 ? frame[3] : undefined) ||
+            !ta_push_slot(state, count > 2 ? frame[4] : undefined) || !ta_stringify_json(state)) return false;
+        ta_binary64 text = ta_pop_slot(state);
+        if (ta_tag_kind(text.bits) != TA_NULL) {
+            state->hot.value_count = base;
+            return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
+        }
+    }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
         /* A member that needs guest code runs in the wider visitor, which a program links
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */

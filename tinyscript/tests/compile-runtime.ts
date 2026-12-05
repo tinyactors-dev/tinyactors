@@ -96,8 +96,9 @@ export function stringify(seed: number): number {
     return text({total: seed}, null, 0) === '{"total":' + seed + '}' ? seed : 0;
 }
 
-// A run that ends with what compiled code threw, uncaught (linked code has no trap a guest reaches
-// since p2-linked-parity; its frames past the limit end the realm with LIMIT).
+// A run that ends with what compiled code threw, uncaught. It stands where a trap stood: no trap
+// remains that compiled code can reach, and LIMIT (frames past the limit) ends the realm by design,
+// so it cannot show that the realm goes on.
 export function throwing(seed: number): number {
     const thrower = compile("", "null.boom;") as () => unknown;
     thrower();
