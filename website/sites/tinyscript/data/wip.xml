@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 2614c1ca of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit e12c239c of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1149,6 +1149,7 @@
       <list label="Work">
         <item>Inventory every guest library body: the built-ins it serves, its compile cost, its run cost on the bench and corpus workloads; the order follows the cost. The inventory also lists the built-ins that would call guest code from a native and wait for the driver mechanism, not for guest bodies: %TypedArray%.prototype.slice reading the receiver's constructor and its species (TypedArraySpeciesCreate), whose getter may detach the buffer (test262 slice/detached-buffer-*: 4 tests); and Uint8Array.prototype.toBase64 and setFromBase64 reading their options' alphabet (and lastChunkHandling) through a getter (detached-buffer: 2 tests).</item>
         <item>The native driver mechanism: the driver's record on the guest frame, the call-and-resume protocol with the interpreter, suspension and hibernation between callbacks; refuted by a fresh agent before code. Built in src/driver.c (a8e88773), described in docs/native-drivers.md; its first kind is the promise job loop.</item>
+        <item>Conversions on the driver: a native that converts an object whose Symbol.toPrimitive, valueOf or toString is guest code (ToPrimitive in %TypedArray%.prototype.at and the other natives that take an index or a number, which refuse it by name today: tests/cases/errors.xml to-primitive-guest-native) calls the method through the driver and goes on with its result.</item>
         <item>Array's callback methods on it, the number-array fast path first (reduction, p1-baseline's cause 5).</item>
         <item>%TypedArray%.prototype's callback methods (every, filter, find, findIndex, findLast, findLastIndex, forEach, map, reduce, reduceRight, some) are missing: `new Float64Array(2).every(function(){return true})` throws "Value is not callable" (p2-test262-scope, 4fe39fa4b); %TypedArray%.prototype.slice reads no constructor or species (4 tests); Uint8Array's toBase64 and setFromBase64 never read their options' alphabet getter (2 tests). All three call guest code: native drivers.</item>
         <item>JSON's reviver, replacer and toJSON path; String's replace and replaceAll with a function; iterator helpers. The promise and async generator drivers are p2-async-memory's.</item>
