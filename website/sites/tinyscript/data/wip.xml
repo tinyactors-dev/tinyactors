@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 75f9213d of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit e248d177 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1007,7 +1007,7 @@
       <field label="Decisions">d-cli-cases</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc9fdb2f">fc9fdb2f</link>
     </card>
-    <card id="p2-test262-scope" status="todo">
+    <card id="p2-test262-scope" status="doing">
       <title>test262 skips what is out of scope or not yet planned by feature, and reports skips apart from failures</title>
       <field label="Now">test262/run-one.sh skips noStrict, raw, CanBlockIsTrue and IsHTMLDDA; every other test that fails, Temporal's 5,196 and Intl's 1,079 included, is a line of the 15,612 in expected-failures.txt.</field>
       <field label="Then">A skip table (feature or path, reason: out of scope, planned in a named packet, stage 3) drives the runner; the summary counts pass, fail, expected failure and skipped by reason; expected-failures.txt holds only tests that run.</field>
