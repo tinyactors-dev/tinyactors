@@ -754,8 +754,9 @@ bool ta_function_parameter_list(ta_tinyscript_executor *state, ta_binary64 list)
 bool ta_generic_array_iterator(ta_tinyscript_executor *state, ta_binary64 receiver, uint32_t mode);
 bool ta_array_from_arguments(ta_tinyscript_executor *state, ta_native_arguments args, bool constructor);
 bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length);
-/* An integer index of an array-like receiver. */
-typedef struct { ta_binary64 receiver; uint64_t index; } ta_index_read;
+/* An integer index of an array-like receiver. An index getter is refused (d-native-reentry) unless
+ * getter is set: its accessor then comes back as is, for a caller that calls it on a guest frame. */
+typedef struct { ta_binary64 receiver; uint64_t index; bool getter; } ta_index_read;
 bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint64_t *out);
 /* The two operands of a binary operator; a unary one's left, again as its right. */
 typedef struct { ta_binary64 left, right; } ta_operands;

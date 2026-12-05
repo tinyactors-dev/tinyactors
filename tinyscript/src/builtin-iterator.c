@@ -86,7 +86,7 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
         else {
             key = ta_index_key((double)it->index).bits;
             if (it->mode != TA_ITER_KEYS &&
-                !ta_array_like_index(state, (ta_index_read){.receiver = ta_pack_value(it->source, it->receiver), .index = it->index}, &value)) return false;
+                !ta_array_like_index(state, (ta_index_read){.receiver = ta_pack_value(it->source, it->receiver), .index = it->index, .getter = true}, &value)) return false;
             ++it->index;
         }
     } else if (it->source == TA_ARRAY) {
@@ -121,6 +121,8 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
     }
     if (it->done) it->current = ta_tag_prefix(TA_VOID);
     else if (it->mode == TA_ITER_ENTRIES) {
+        /* An index getter's value would be a guest call inside the pair (unbuilt). */
+        if (ta_tag_kind(value) == TA_ACCESSOR) return ta_unsupported(state, "an entries iterator over an index getter");
         if (!ta_iterator_pair(state, key, value)) return false;
         it->current = ta_pack_value(TA_ARRAY, ta_pop(state)).bits;
     } else it->current = it->mode == TA_ITER_KEYS ? key : value;
@@ -168,7 +170,15 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
     if (!ta_iterator_advance(state, it)) return false;
-    if (intrinsic == TA_INTRINSIC_ITER_STEP) return ta_push_slot(state, (ta_binary64){.bits = it->done ? ta_tag_prefix(0) : it->current});
+    bool getter = !it->done && ta_tag_kind(it->current) == TA_ACCESSOR;
+    if (intrinsic == TA_INTRINSIC_ITER_STEP) {
+        if (!ta_push_slot(state, (ta_binary64){.bits = it->done ? ta_tag_prefix(0) : it->current})) return false;
+        if (!getter) return true;
+        /* An index getter (CreateArrayIterator's Get): the step's value is its result. */
+        ta_accessor_call call = {0};
+        return ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) && ta_complete_access(state, &call);
+    }
+    if (getter) return ta_unsupported(state, "an iterator's next() over an index getter");
     return ta_iteration_record(state, it);
 }
 

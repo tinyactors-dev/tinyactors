@@ -199,6 +199,7 @@ bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint
         *out = ta_tag_prefix(TA_VOID);
         ta_record_lookup(state, (ta_record_key){record, &key}, out);
     }
+    if (!read.getter && ta_tag_kind(*out) == TA_ACCESSOR) return ta_unsupported(state, "a built-in reading an index getter");
     return true;
 }
 
@@ -334,6 +335,7 @@ static bool ta_array_search(ta_tinyscript_executor *state, const ta_array_call *
             double key = item.key.value;
             if (item.key.type != TA_NUMBER || !(key >= (double)first && key < (double)end) || (double)(uint64_t)key != key) continue;
             if (ta_shadowed_index(state, (ta_chain_walk){.receiver = receiver, .owner = owner}, &item.key)) continue;
+            if (ta_tag_kind(item.value) == TA_ACCESSOR) return ta_unsupported(state, "an array search over an index getter");
             ++present;
             ta_search_match match = {.target = target, .element = {.bits = item.value}, .includes = includes};
             if (!ta_array_search_equal(state, &match)) return false;
@@ -444,7 +446,7 @@ bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
         if (array->elements.dense && item->index < array->elements.size) {
             item->present = true;
             item->value.bits = array->elements.values[(uint32_t)item->index];
-            return true;
+            return ta_tag_kind(item->value.bits) != TA_ACCESSOR || ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         }
     } else if (kind != TA_RECORD) return true;
     ta_key key = ta_index_key(item->index);
@@ -1309,10 +1311,14 @@ bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_
 /* IteratorStepValue on an iterator ta_native_iterator made: false in *more once it is done. */
 bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step)
 {
-    if (!ta_push(state, ta_unpack_scalar(iterator)) || !ta_iter_instruction(state, TA_INTRINSIC_ITER_STEP)) return false;
-    step->value = ta_pop_slot(state);
-    step->more = step->value.bits != ta_tag_prefix(0);
-    return true;
+    const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(iterator));
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_iterator *it = object->value.iterator;
+    if (!ta_iterator_advance(state, it)) return false;
+    step->more = !it->done;
+    step->value.bits = it->done ? ta_tag_prefix(0) : it->current;
+    /* An index getter is a guest call: only a guest frame's step makes it (d-native-reentry). */
+    return !step->more || ta_tag_kind(step->value.bits) != TA_ACCESSOR || ta_unsupported(state, "a built-in stepping over an index getter");
 }
 
 /* Array.from (23.1.2.1) with %Array% as the constructor and no mapping function: either would
@@ -1373,7 +1379,8 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_ARRAY_INDEX_OF: case TA_NATIVE_ARRAY_LAST_INDEX_OF:
             /* An array-like receiver's length, or an object fromIndex, converts with ToNumber, which can
              * call a guest valueOf: the guest body searches; an array with a primitive fromIndex stays native. */
-            call->route = ta_tag_kind(receiver.bits) == TA_RECORD || (call->count > 1 && ta_object_type(ta_tag_kind(second.bits)));
+            call->route = ta_tag_kind(receiver.bits) == TA_RECORD || (call->count > 1 && ta_object_type(ta_tag_kind(second.bits))) ||
+                (ta_tag_kind(receiver.bits) == TA_ARRAY && ta_has_guest_accessors(state)); /* an element may be a getter */
             if (!call->route) return true;
             if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 3, call->count ? call->count - 1 : 0}, false))
                 return false;
@@ -1480,7 +1487,8 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             return true;
         case TA_NATIVE_STATIC_ARRAY_FROM:
             call->route = ta_from_makes_array(receiver) &&
-                (ta_tag_kind(second.bits) != TA_VOID || ta_tag_kind(first.bits) == TA_RECORD);
+                (ta_tag_kind(second.bits) != TA_VOID || ta_tag_kind(first.bits) == TA_RECORD ||
+                 (ta_tag_kind(first.bits) == TA_ARRAY && ta_has_guest_accessors(state))); /* an element may be a getter */
             call->list = first;
             call->callback = second;
             call->option = third;

@@ -1761,6 +1761,8 @@ static uint32_t ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *r
                 const ta_object *obj = ta_iterator_object(state, left);
                 if (!obj || obj->value.iterator->mode == TA_ITER_ENTRIES || obj->value.iterator->source == TA_STRING) return i;
                 ta_iterator *it = obj->value.iterator;
+                /* An element may be a getter: the slow step calls it. */
+                if (state->hot.has_guest_accessors && (it->array_like || it->source == TA_ARRAY)) return i;
                 if (!ta_iterator_advance(state, it)) return i;
                 registers[op.destination].bits = it->done ? ta_tag_prefix(0) : it->current;
                 continue;

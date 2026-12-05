@@ -141,7 +141,7 @@ built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 built-ins/AggregateError/proto-from-ctor-realm.js
 
-# built-ins/Array: 409 failing (wrong-output 88, unsupported 3, runtime-error 318); most often unsupported runtime operation
+# built-ins/Array: 379 failing (40 run now: unsupported 1, runtime-error 39; 339 not run); most often unsupported runtime operation: BigInt64Array
 built-ins/Array/S15.4.1_A2.2_T1.js
 built-ins/Array/S15.4.2.1_A2.2_T1.js
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
@@ -370,21 +370,6 @@ built-ins/Array/prototype/includes/tolength-length.js
 built-ins/Array/prototype/includes/values-are-not-cached.js
 built-ins/Array/prototype/indexOf/15.4.4.14-1-3.js
 built-ins/Array/prototype/indexOf/15.4.4.14-1-5.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-10.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-14.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-16.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-17.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-18.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-a-8.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-11.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-13.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-15.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-17.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-19.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-21.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-28.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-30.js
-built-ins/Array/prototype/indexOf/15.4.4.14-9-b-i-9.js
 built-ins/Array/prototype/indexOf/calls-only-has-on-prototype-after-length-zeroed.js
 built-ins/Array/prototype/indexOf/coerced-searchelement-fromindex-grow.js
 built-ins/Array/prototype/indexOf/coerced-searchelement-fromindex-shrink.js
@@ -402,21 +387,6 @@ built-ins/Array/prototype/keys/resizable-buffer.js
 built-ins/Array/prototype/lastIndexOf/15.4.4.15-1-3.js
 built-ins/Array/prototype/lastIndexOf/15.4.4.15-1-5.js
 built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-6.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-10.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-14.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-16.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-17.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-18.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-a-8.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-11.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-13.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-15.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-17.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-20.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-21.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-28.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-30.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-b-i-9.js
 built-ins/Array/prototype/lastIndexOf/calls-only-has-on-prototype-after-length-zeroed.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-grow.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-shrink.js
@@ -5232,7 +5202,6 @@ language/statements/for-in/resizable-buffer.js
 language/statements/for-in/scope-body-lex-open.js
 language/statements/for-in/scope-head-lex-close.js
 language/statements/for-in/scope-head-lex-open.js
-language/statements/for-of/array-key-get-error.js
 language/statements/for-of/head-lhs-async-invalid.js
 language/statements/for-of/scope-body-lex-open.js
 language/statements/for-of/scope-head-lex-close.js

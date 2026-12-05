@@ -12,6 +12,8 @@ static bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *k
 bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element)
 {
     ta_map_pair pair = {0};
+    /* An index getter is a guest call (d-native-reentry). */
+    if (ta_tag_kind(element.bits) == TA_ACCESSOR) return ta_unsupported(state, "a collection built from an index getter");
     if (table->mapped) {
         uint8_t kind = ta_tag_kind(element.bits);
         if (!ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -21,6 +23,8 @@ bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta
             if (!entry) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             element.bits = ta_array_element(state, entry, 0);
             pair.value = ta_array_element(state, entry, 1);
+            if (ta_tag_kind(element.bits) == TA_ACCESSOR || ta_tag_kind(pair.value) == TA_ACCESSOR)
+                return ta_unsupported(state, "a Map entry with an index getter");
         } else if (kind == TA_RECORD) {
             const ta_record *record = ta_record_at(state, ref);
             if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -28,6 +32,8 @@ bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta
             element.bits = pair.value = ta_tag_prefix(TA_VOID);
             ta_record_lookup(state, (ta_record_key){record, &zero}, &element.bits);
             ta_record_lookup(state, (ta_record_key){record, &one}, &pair.value);
+            if (ta_tag_kind(element.bits) == TA_ACCESSOR || ta_tag_kind(pair.value) == TA_ACCESSOR)
+                return ta_unsupported(state, "a Map entry with an index getter");
         } else {
             ta_key identity = {.type = kind, .value = ref};
             if (!ta_make_key(state, &identity))
