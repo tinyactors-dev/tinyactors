@@ -184,6 +184,108 @@ The resolve pass also records:
 Its results go into side tables keyed by tree node. The tree itself is
 not changed.
 
+### Object shapes
+
+A *shape* is the order of an object's fields, as far as the compiler can
+see it. Shapes make property access fast. When the compiler knows that
+`order.total` is the third field of every order, it writes a read of slot
+2 instead of a search by name. The prediction is only a hint: the run time
+checks that slot 2 of this object really holds `total`, and when it does
+not, it falls back to an ordinary property lookup. A wrong shape costs
+time, never a wrong answer.
+
+#### What a shape fact is
+
+A shape fact is an ordered list of at most 32 field names, and for each
+field, the shape of its own value when that is known. The compiler gets
+these lists from three places:
+
+- **TypeScript types.** An object type `{ id: string; total: number }`, a
+  `type` alias or an `interface` that names one, an intersection `A & B`
+  (the fields of `A`, then the new fields of `B`), an interface's
+  `extends` list, `Record<"a" | "b", T>`, `Partial<T>`, `Required<T>`
+  and `Readonly<T>`, and a type parameter's constraint (`T extends
+  {...}`). Method signatures and index signatures add no field. A field
+  whose type is itself one of these has a nested shape.
+- **Object literals.** `{ id, total: 0 }` lists its fields in order, up
+  to the first computed key, spread or `__proto__`. A field whose value is
+  another literal has a nested shape. The same list decides the literal's
+  construction: a literal of one to 32 named fields is built by one
+  `shape_literal` call.
+- **The host.** An application can supply a layout for a top-level
+  function's parameter or for a realm binding (the request's
+  `layouts`). SCXML describes `_event` this way. A host layout has no
+  nested shapes, and it wins over a TypeScript type for the same read.
+
+Constructors are not a source yet. A class whose constructor assigns
+`this.id` and then `this.total` has an obvious shape, and `new Order()`
+could carry it. This is a new prediction, and so a new image, which waits
+for `p1-baseline` (decision `d-shapes-timing`). The table of shape
+sources keeps a place for it.
+
+A shape attaches to:
+
+- **a binding**: a `let`, `const` or `var` declared in a function, with a
+  type annotation that is one of the types above, or with an object
+  literal as its whole initializer. A closure that captures the binding
+  sees the same shape, because it refers to the same binding.
+- **a parameter**: by its annotation, or by the host's layout for a
+  top-level function.
+- **a member chain**: in `order.customer.name`, the read of `customer`
+  gets the nested shape of that field, so `name` is predicted too. Each
+  step is checked on its own receiver at run time.
+
+A shape is used where a field is read or written by a plain name:
+`order.total`, `order.total = 1` and `order.total += 1`. A call
+(`order.total()`) and a logical assignment (`order.total ??= 1`) look the
+field up by name.
+
+#### Where the resolve pass keeps it
+
+The resolve pass already finds every binding and every member access, so
+it computes the shapes as well. Three side tables hold them:
+
+| Table | One entry per | Holds |
+|---|---|---|
+| shapes | shape source | its kind (type, literal, host, and later constructor), its tree node, and the host's layout for a host shape |
+| bindings | binding | among the binding's facts, its shape, or none |
+| members | member expression whose receiver has a shape | the field's ordinal, and the nested shape for the next step of the chain |
+
+An ordinal is the index of a name in the shape's field list. The pass
+computes it by walking the shape's source: the members of an object type,
+then the types it intersects or extends, in source order, with an explicit
+stack of at most 32 entries and a step budget, so a cyclic or
+diamond-shaped type ends. A field the list does not reach (past 32, or
+after a spread) has no ordinal.
+
+Lowering reads the members table at a member expression and writes the
+prediction. It does not compute shapes itself.
+
+#### Field access in the IR
+
+The IR keeps the intrinsic calls. A predicted read is a `call_intrinsic`
+of `shape_read` whose children are the receiver, the field's name (an
+interned string) and the slot, both `i32_const`. A predicted write is
+`shape_write` with the value as a fourth child, and a literal is
+`shape_literal` with one child per field. The representation pass boxes
+the receiver and the value from the intrinsic's signature, as for any
+intrinsic.
+
+The alternative was a node kind per access, `field_read` and
+`field_write`, with its own emitter steps. It would write the same call:
+the check and the fallback live in the intrinsic, and the interpreter
+already recognizes these intrinsics and caches their lookups. New node
+kinds earn their place only when a shape is trusted without the check
+and a field read becomes a plain load from the object. That changes the
+image, so it is decided at `p1-baseline`, with the measurements that
+justify it.
+
+While the token compiler still writes the images, these facts must agree
+with it. The resolve pass's differential check compares the ordinal it
+predicts for each member expression with the slot the token compiler
+writes there (`ta_shape_slot` in src/hints.c, called from
+src/lower-expression.c).
+
 ## The intermediate representation
 
 The compiler does not write WebAssembly while it reads the tree. It first
@@ -584,6 +686,7 @@ The decisions behind each choice are recorded in `spec/tinyscript.xml`:
 - `d-summaries`;
 - `d-ir-generated`;
 - `d-old-compiler-oracle`;
+- `d-shapes-timing` and `d-shape-facts`;
 - `d-staticjs-precedent`.
 
 ## Words used here
@@ -603,6 +706,8 @@ The decisions behind each choice are recorded in `spec/tinyscript.xml`:
 - **summary**: what a function's callers need from it: its parameters'
   and result's representations.
 - **cell**: a heap object holding a variable that a closure captures.
+- **shape**: the order of an object's fields as the compiler predicts it; the
+  run time checks each prediction.
 - **realm**: a session's globals and heap.
 - **register block**: a stretch of numeric code that preparation turns
   into a faster form.
