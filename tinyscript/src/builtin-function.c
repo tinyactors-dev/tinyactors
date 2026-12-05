@@ -418,6 +418,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
             if (!ta_encoding_prototype(state, native)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_DATAVIEW) {
+            if (!ta_dataview_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_ARRAYBUFFER) {
             if (!ta_arraybuffer_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -569,6 +572,8 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
     *prototype = ta_pack_value(TA_VOID, 0);
     ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &prototype->bits);
+    /* A getter would run guest code, which a native does not: refused rather than read as no prototype. */
+    if (ta_tag_kind(prototype->bits) == TA_ACCESSOR) return ta_unsupported(state, "a new target whose prototype is an accessor (a native calls no guest code)");
     ta_binary64 backing = *prototype;
     return ta_function_properties(state, &backing);
 }
@@ -671,6 +676,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
     if (ta_typedarray_type(id) >= 0) return ta_typedarray_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
         return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});

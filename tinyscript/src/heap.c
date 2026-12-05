@@ -106,6 +106,10 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         if (box->buffer) ta_mark_id(trace, box->buffer);
         return;
     }
+    if (object->value.ordinary.brand == TA_BRAND_DATAVIEW) {
+        ta_mark_id(trace, ((const ta_data_view_box *)object->value.ordinary.record)->buffer);
+        return;
+    }
     if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) {
         uint32_t store = ((const ta_buffer_box *)object->value.ordinary.record)->store;
         if (store) ta_mark_id(trace, store);

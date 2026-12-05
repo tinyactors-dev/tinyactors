@@ -403,13 +403,14 @@ bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_
     if (type < 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_native_arguments args = call->args;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), prototype = ta_pack_value(TA_VOID, 0);
+    bool object = ta_object_type(ta_tag_kind(first.bits));
+    /* A length is converted by ToIndex (7.1.22) before the new target's prototype is read (23.2.5.1 step 6). */
+    double length = 0;
+    if (!object && ta_tag_kind(first.bits) != TA_VOID && !ta_integer_of(state, first, &length)) return false;
     if (call->receiver.bits != ta_pack_value(TA_NATIVE, call->id).bits &&
         !ta_constructor_prototype(state, call->receiver, &prototype)) return false;
     if (ta_buffer_at(state, first)) return ta_bytes_of_buffer(state, &(ta_buffer_view){first, prototype, args, (uint8_t)type});
-    if (ta_object_type(ta_tag_kind(first.bits)))
-        return ta_bytes_from_object(state, &(ta_byte_fill){.source = first, .prototype = prototype, .type = (uint8_t)type});
-    double length = 0; /* ToIndex (7.1.22). */
-    if (ta_tag_kind(first.bits) != TA_VOID && !ta_integer_of(state, first, &length)) return false;
+    if (object) return ta_bytes_from_object(state, &(ta_byte_fill){.source = first, .prototype = prototype, .type = (uint8_t)type});
     return ta_new_typed(state, (ta_array_shape){length, (uint8_t)type, prototype}) != NULL;
 }
 
@@ -805,6 +806,14 @@ bool ta_typedarray_prototype(ta_tinyscript_executor *state, uint32_t native)
     return ta_push(state, handle);
 }
 
+/* The DataView a value is, or NULL. */
+static ta_data_view_box *ta_data_view_at(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    return object && object->value.ordinary.brand == TA_BRAND_DATAVIEW ? (ta_data_view_box *)object->value.ordinary.record : NULL;
+}
+
 /* new ArrayBuffer(length, options) (25.1.4.1): length zero bytes. A maxByteLength option, which asks
  * for a resizable buffer, is refused, as is an option that is an accessor (a native calls no guest code). */
 bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
@@ -889,7 +898,8 @@ bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_ca
 {
     if (call->id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor ArrayBuffer requires 'new'");
     if (call->id == TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW)
-        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->args.count && ta_byte_array_at(state, call->args.values[0])));
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->args.count && (ta_byte_array_at(state, call->args.values[0]) ||
+            ta_data_view_at(state, call->args.values[0]))));
     const ta_buffer_box *buffer = ta_buffer_at(state, call->receiver);
     if (!buffer) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not an ArrayBuffer");
     switch (call->id) {
@@ -934,6 +944,141 @@ bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_ascii_value(state, ta_text("ArrayBuffer")) ||
+        !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    return ta_push(state, handle);
+}
+
+/* new DataView(buffer, byteOffset, byteLength) (25.3.2.1): a view of the buffer from the offset, to
+ * its end when no length is given. The prototype is read from the new target after the checks. */
+bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_native_arguments args = call->args;
+    ta_binary64 buffer = args.count ? args.values[0] : undefined;
+    if (!ta_buffer_at(state, buffer)) return ta_language_error(state, TA_ERROR_TYPEERROR, "First argument to DataView constructor must be an ArrayBuffer");
+    double offset, length = 0;
+    if (!ta_index_of(state, args.count > 1 ? args.values[1] : undefined, &offset)) return false;
+    double size = ta_buffer_at(state, buffer)->length;
+    if (offset > size) return ta_language_error(state, TA_ERROR_RANGEERROR, "Start offset is outside the bounds of the buffer");
+    bool rest = args.count < 3 || ta_tag_kind(args.values[2].bits) == TA_VOID;
+    if (rest) length = size - offset;
+    else {
+        if (!ta_index_of(state, args.values[2], &length)) return false;
+        if (offset + length > size) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid DataView length");
+    }
+    ta_binary64 prototype = undefined;
+    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATAVIEW), &prototype)) return false;
+    ta_data_view_box *box = ta_allocate(ta_heap_arena(state), sizeof *box, _Alignof(ta_data_view_box));
+    if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *box = (ta_data_view_box){.ordinary = {.prototype = prototype, .indices = TA_INDICES_NONE},
+        .buffer = (uint32_t)ta_unpack_scalar(buffer), .offset = (uint32_t)offset, .length = (uint32_t)length};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
+            .value.ordinary = {.record = &box->ordinary, .brand = TA_BRAND_DATAVIEW}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+/* Each get and set method's element type, and whether it stores; the BigInt and Float16 accessors
+ * are not built (-1). */
+static int ta_view_access(uint32_t id, bool *store)
+{
+    static const struct { uint16_t id; int8_t type; } access[] = {
+        {TA_NATIVE_PROTO_DATAVIEW_GETINT8, TA_ELEMENT_INT8}, {TA_NATIVE_PROTO_DATAVIEW_GETUINT8, TA_ELEMENT_UINT8},
+        {TA_NATIVE_PROTO_DATAVIEW_GETINT16, TA_ELEMENT_INT16}, {TA_NATIVE_PROTO_DATAVIEW_GETUINT16, TA_ELEMENT_UINT16},
+        {TA_NATIVE_PROTO_DATAVIEW_GETINT32, TA_ELEMENT_INT32}, {TA_NATIVE_PROTO_DATAVIEW_GETUINT32, TA_ELEMENT_UINT32},
+        {TA_NATIVE_PROTO_DATAVIEW_GETFLOAT32, TA_ELEMENT_FLOAT32}, {TA_NATIVE_PROTO_DATAVIEW_GETFLOAT64, TA_ELEMENT_FLOAT64},
+        {TA_NATIVE_PROTO_DATAVIEW_SETINT8, TA_ELEMENT_INT8}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT8, TA_ELEMENT_UINT8},
+        {TA_NATIVE_PROTO_DATAVIEW_SETINT16, TA_ELEMENT_INT16}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT16, TA_ELEMENT_UINT16},
+        {TA_NATIVE_PROTO_DATAVIEW_SETINT32, TA_ELEMENT_INT32}, {TA_NATIVE_PROTO_DATAVIEW_SETUINT32, TA_ELEMENT_UINT32},
+        {TA_NATIVE_PROTO_DATAVIEW_SETFLOAT32, TA_ELEMENT_FLOAT32}, {TA_NATIVE_PROTO_DATAVIEW_SETFLOAT64, TA_ELEMENT_FLOAT64},
+    };
+    *store = id >= TA_NATIVE_PROTO_DATAVIEW_SETINT8;
+    for (size_t index = 0; index < sizeof access / sizeof access[0]; ++index)
+        if (access[index].id == id) return access[index].type;
+    return -1;
+}
+
+/* ToBoolean of a value. */
+static bool ta_truth_of(ta_tinyscript_executor *state, ta_binary64 value, bool *truth)
+{
+    if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+    *truth = ta_pop(state) != 0;
+    return true;
+}
+
+/* GetViewValue and SetViewValue (25.3.1.5, 25.3.1.6): the index by ToIndex, the value by ToNumber,
+ * the byte order by ToBoolean, then the bounds; the bytes in the order asked. */
+static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    bool store;
+    int type = ta_view_access(call->id, &store);
+    if (type < 0) return ta_unsupported(state, "DataView's BigInt and Float16 accessors (not built yet)");
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_native_arguments args = call->args;
+    double index, number = 0;
+    bool little;
+    if (!ta_index_of(state, args.count ? args.values[0] : undefined, &index)) return false;
+    if (store && !ta_number_of(state, args.count > 1 ? args.values[1] : undefined, &number)) return false;
+    unsigned order = store ? 2 : 1;
+    if (!ta_truth_of(state, args.count > order ? args.values[order] : undefined, &little)) return false;
+    const ta_data_view_box *view = ta_data_view_at(state, call->receiver);
+    size_t size = ta_element_size((uint8_t)type);
+    if (index + (double)size > view->length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Offset is outside the bounds of the DataView");
+    const ta_buffer_box *buffer = (const ta_buffer_box *)ta_record_at(state, view->buffer); /* Its store is not 0: the view has bytes. */
+    uint8_t *at = (uint8_t *)(uintptr_t)((const ta_object *)ta_handle_slot(state, buffer->store))->value.string.storage->data +
+        view->offset + (size_t)index;
+    uint8_t element[8];
+    if (store) {
+        ta_element_store(element, (uint8_t)type, number);
+        for (size_t byte = 0; byte < size; ++byte) at[byte] = element[little ? byte : size - 1 - byte];
+        return ta_push_slot(state, undefined);
+    }
+    for (size_t byte = 0; byte < size; ++byte) element[byte] = at[little ? byte : size - 1 - byte];
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_element_number(element, (uint8_t)type)));
+}
+
+bool ta_dataview_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    if (call->id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DataView requires 'new'");
+    const ta_data_view_box *view = ta_data_view_at(state, call->receiver);
+    if (!view) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a DataView");
+    switch (call->id) {
+        case TA_NATIVE_GET_DATAVIEW_BUFFER: return ta_push_slot(state, ta_pack_value(TA_RECORD, view->buffer));
+        case TA_NATIVE_GET_DATAVIEW_BYTELENGTH: return ta_push_slot(state, ta_pack_value(TA_NUMBER, view->length));
+        case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET: return ta_push_slot(state, ta_pack_value(TA_NUMBER, view->offset));
+        default: return ta_view_value(state, call);
+    }
+}
+
+/* DataView.prototype (25.3.4), over Object.prototype: the constructor, the methods, the getters and
+ * @@toStringTag; its handle pushed. */
+bool ta_dataview_prototype(ta_tinyscript_executor *state)
+{
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double handle = ta_pop(state);
+    if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
+            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATAVIEW)})) return false;
+    for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
+        if (ta_native_methods[id].owner == TA_DATAVIEW &&
+            !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
+            return false;
+    static const struct { const char *name; uint32_t getter; } getters[] = {
+        {"buffer", TA_NATIVE_GET_DATAVIEW_BUFFER}, {"byteLength", TA_NATIVE_GET_DATAVIEW_BYTELENGTH},
+        {"byteOffset", TA_NATIVE_GET_DATAVIEW_BYTEOFFSET},
+    };
+    for (size_t index = 0; index < sizeof getters / sizeof getters[0]; ++index) {
+        ta_key key;
+        ta_accessor_descriptor accessor = {ta_pack_value(TA_NATIVE, getters[index].getter), ta_pack_value(TA_VOID, 0)};
+        if (!ta_ascii_value(state, ta_text(getters[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        key.read_only = true;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = accessor}) ||
+            !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
+            return false;
+    }
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_ascii_value(state, ta_text("DataView")) ||
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     return ta_push(state, handle);
 }

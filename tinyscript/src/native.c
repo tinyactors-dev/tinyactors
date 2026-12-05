@@ -178,6 +178,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_ARRAYBUFFER: case TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW: case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH:
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
+        case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
+            return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
                 case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, &(ta_date_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION:
         case TA_NATIVE_GET_DOMEXCEPTION_NAME: case TA_NATIVE_GET_DOMEXCEPTION_MESSAGE: case TA_NATIVE_GET_DOMEXCEPTION_CODE:
@@ -275,6 +278,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_DATE) return ta_date_method(state, &(ta_date_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TYPEDARRAY) return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_DATAVIEW) return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TEXTENCODER || ta_native_methods[id].owner == TA_TEXTDECODER)
         return ta_encoding_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {

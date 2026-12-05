@@ -371,7 +371,7 @@ return
     then error((), 'Invalid callable static member or alias')
   (: A prototype member's owner is a feature with a prototype and a constructor, or TypedArray, the
      abstract %TypedArray% whose prototype Uint8Array's inherits and which has no feature of its own. :)
-  else if (exists($claims[@prototype-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.](@@)?[A-Za-z]+$')) or
+  else if (exists($claims[@prototype-length][not(matches(@path, '^[A-Za-z][A-Za-z0-9]*[.](@@)?[A-Za-z][A-Za-z0-9]*$')) or
            not(substring-before(@path, '.') = ($features[@prototype-kind][@constructible]/@name, 'TypedArray')) or
            xs:integer(@prototype-length) gt 255 or @static-length]))
     then error((), 'Invalid callable prototype member')

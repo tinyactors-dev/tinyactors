@@ -10,6 +10,6 @@ export function main() {
     check(Object.getOwnPropertyNames(globalThis).indexOf("BigInt64Array") < 0);
     const lengthOf = typeof Float16Array !== "undefined" && Float16Array.prototype;
     check(lengthOf === false);
-    if (typeof DataView === "function") return new DataView(new ArrayBuffer(1)).byteLength;
+    if (typeof Temporal === "object") return Temporal.Now ? 1 : 2;
     return 0;
 }
