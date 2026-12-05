@@ -39,7 +39,8 @@
     <xs:annotation><xs:documentation>
       Competitors measured on the same tasks: the `competitor`s in order,
       the first the subject; each `row` a task (`label`) with one `value`
-      per competitor, in the same order. `better` says which way wins.
+      per competitor, in the same order. `better` says which way wins,
+      `measure` what the values are.
     </xs:documentation></xs:annotation>
     <xs:complexType>
       <xs:sequence>
@@ -67,6 +68,20 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="measure" default="count">
+        <xs:annotation><xs:documentation>
+          What the values are: a `count` (instructions, bytes), compared as a
+          share fewer or more, or a `time`, compared as how many times faster
+          or slower.
+        </xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="count"/>
+            <xs:enumeration value="time"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: a time is better lower :) not(@measure = 'time') or @better = 'lower'"/>
       <xs:assert test="(: one value per competitor :) every $r in row satisfies count($r/value) = count(competitor)"/>
       <xs:assert test="(: ids are unique :) count(row) = count(distinct-values(row/@id))"/>
     </xs:complexType>

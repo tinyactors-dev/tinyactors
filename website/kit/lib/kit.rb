@@ -33,7 +33,10 @@ module Kit
   DESIGN_STYLES = %w[tokens/base.css components/components.css].freeze
   # The kit's own styles (kit/style/), one file per part of a page, in the
   # order they cascade: the responsive rules after the layout they adapt.
-  STYLES = %w[layout hero sections code playground live bars responsive news outputs api pitch].freeze
+  STYLES = %w[layout hero sections code playground live bars memory responsive news outputs api pitch].freeze
+  # The schema of a site's data/*.xml, by the namespace of its root: what
+  # a page's <progress> and <comparison> draw, and what its <layout> does.
+  DATA_SCHEMAS = { 'https://www.tinyactors.dev/ns/bars' => 'bars.xsd', 'https://www.tinyactors.dev/ns/layout' => 'layout.xsd' }.freeze
   # The copywriter (copywriter/, an application of its own).
   COPYWRITER = REPO.join('copywriter')
 
@@ -154,9 +157,11 @@ module Kit
     # makes (the dates, the captures) are validated by the stylesheet as it
     # reads them (kit/schema/build.xsd).
     def sources
-      data = root.glob('data/*.xml').sort
-      { schema => documents, ROOT.join('schema/tokens.xsd') => [TOKENS] }
-        .merge(data.empty? ? {} : { ROOT.join('schema/bars.xsd') => data })
+      data = root.glob('data/*.xml').sort.group_by do |file|
+        namespace = file.read[/<[\w:]+\s[^>]*?xmlns="([^"]+)"/, 1]
+        DATA_SCHEMAS.fetch(namespace) { fail!("#{file.relative_path_from(root)}: no kit schema for its namespace #{namespace.inspect}") }
+      end
+      { schema => documents, ROOT.join('schema/tokens.xsd') => [TOKENS] }.merge(data.transform_keys { |name| ROOT.join('schema', name) })
     end
 
     # Validates every source document against its schema (mise run

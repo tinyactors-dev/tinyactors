@@ -23,9 +23,10 @@
                 xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:s="https://www.tinyactors.dev/ns/site"
                 xmlns:b="https://www.tinyactors.dev/ns/bars"
+                xmlns:l="https://www.tinyactors.dev/ns/layout"
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
                 xmlns:map="http://www.w3.org/2005/xpath-functions/map"
-                exclude-result-prefixes="xs s f map b"
+                exclude-result-prefixes="xs s f map b l"
                 expand-text="yes">
 
   <xsl:include href="markdown.xsl"/>
@@ -794,7 +795,10 @@
           <xsl:variable name="max" select="max($values)"/>
           <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
           <xsl:variable name="wins" select="if ($lower) then $values[1] le $values[2] else $values[1] ge $values[2]"/>
-          <xsl:variable name="verdict" select="if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')
+          <xsl:variable name="times" select="$values[2] div $values[1]"/>
+          <xsl:variable name="verdict" select="if ($data/@measure = 'time') then (if ($times ge 1) then format-number($times, '0.0') || '× faster'
+                                                                                 else format-number(1 div $times, '0.0') || '× slower')
+                                               else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')
                                                else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
           <li class="comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
             <span class="comparison__label">{@label}</span>
@@ -810,6 +814,61 @@
         </xsl:for-each>
       </ul>
       <figcaption class="comparison__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+    </figure>
+  </xsl:template>
+
+  <!-- A layout (style/memory.css): the regions as one band of cells in
+       their kinds' tones, as the design system's MemoryLayout draws a
+       struct, the legend, then a row per region, numbered as the band is. -->
+  <xsl:template match="s:layout">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:variable name="tone" select="map:merge($data/l:kind ! map { string(@id): string(@tone) })"/>
+    <figure class="ta-mem layout">
+      <ol class="layout__band" role="list" aria-hidden="true">
+        <xsl:for-each select="$data/l:region">
+          <li class="layout__cell layout__cell--{$tone(@kind)}" title="{@name}"><span>{position()}</span></li>
+        </xsl:for-each>
+      </ol>
+      <ul class="layout__legend" role="list">
+        <xsl:for-each select="$data/l:kind">
+          <li class="layout__key layout__key--{@tone}">{.}</li>
+        </xsl:for-each>
+      </ul>
+      <ol class="layout__regions" role="list">
+        <xsl:for-each select="$data/l:region">
+          <li class="layout__region layout__region--{$tone(@kind)}">
+            <span class="layout__index">{position()}</span>
+            <span class="layout__name"><code>{@name}</code></span>
+            <span class="layout__detail">{@detail}{if (@when) then ', when ' else ''}<xsl:if test="@when"><code>{@when}</code></xsl:if></span>
+            <span class="layout__holds">{.}</span>
+          </li>
+        </xsl:for-each>
+      </ol>
+      <figcaption class="layout__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+    </figure>
+  </xsl:template>
+
+  <!-- An exchange (style/memory.css): two lanes, and each message a card
+       in its sender's lane, as the design system's MailboxStack draws a
+       message (ta-mbox__msg, __row, __note), numbered in the order sent. -->
+  <xsl:template match="s:exchange">
+    <figure class="exchange">
+      <div class="exchange__lanes" aria-hidden="true">
+        <span class="exchange__lane">{@from}</span>
+        <span class="exchange__lane">{@to}</span>
+      </div>
+      <ol class="exchange__messages" role="list">
+        <xsl:for-each select="s:message">
+          <li class="exchange__message exchange__message--{@by}">
+            <div class="ta-mbox__msg exchange__card">
+              <span class="ta-mbox__row"><span>{@label}</span><span class="exchange__who">{if (@by = 'from') then ../@from else ../@to} · {position()}</span></span>
+              <pre class="exchange__code"><code data-language="{s:code/@language}">{normalize-space(s:code)}</code></pre>
+              <span class="exchange__note"><xsl:apply-templates select="s:note/node()"/></span>
+            </div>
+          </li>
+        </xsl:for-each>
+      </ol>
+      <figcaption class="exchange__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
     </figure>
   </xsl:template>
 

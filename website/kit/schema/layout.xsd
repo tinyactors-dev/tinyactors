@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The data a page's <layout> draws (website/kit/schema/site.xsd): the
+  regions of a file, a message or a block of memory, in the order they
+  come, as the design system's MemoryLayout draws a struct. A site's
+  data/*.xml, which its tasks write from their sources; mise run validate
+  checks every data/*.xml of a site against the kit's schemas.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/layout"
+           targetNamespace="https://www.tinyactors.dev/ns/layout"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="layout">
+    <xs:annotation><xs:documentation>
+      `about` says what is laid out, from which source and at which
+      version. Each `kind` is a legend entry, drawn in one of the design
+      system's field tones (`tone`). Each `region`, in order: its `name`, as
+      the format spells it; `detail`, what identifies it in the format (an
+      id, a size); `when`, the condition under which it is present, as the
+      source writes it, absent when it always is; and what it holds.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="text"/>
+        <xs:element name="kind" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="id" type="xs:ID" use="required"/>
+                <xs:attribute name="tone" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:token">
+                      <xs:enumeration value="data"/>
+                      <xs:enumeration value="hot"/>
+                      <xs:enumeration value="warm"/>
+                      <xs:enumeration value="cold"/>
+                      <xs:enumeration value="pointer"/>
+                      <xs:enumeration value="atomic"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="region" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="kind" type="xs:IDREF" use="required"/>
+                <xs:attribute name="name" type="text" use="required"/>
+                <xs:attribute name="detail" type="text"/>
+                <xs:attribute name="when" type="text"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: every kind is used :) every $k in kind satisfies $k/@id = region/@kind"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

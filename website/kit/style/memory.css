@@ -1,0 +1,73 @@
+/* Layouts and exchanges: the regions of a file or a block of memory, and messages between
+   two parties. (the site kit; kit/README.md, "Styles")
+   Drawn as the design system draws memory (.agents/skills/tinyactors-design/components/memory):
+   MemoryLayout's band of cells outlined in ink, in its field tones (hot, warm, cold), and
+   MailboxStack's message cards (ta-mbox__msg), laid flat in two lanes for reading. */
+
+/* ---------------------------------------------------- layout */
+
+.layout { margin: 0; display: grid; gap: var(--space-4); }
+.layout__band {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  margin: 0; padding: 0; list-style: none; height: 44px;
+  border: 1.25px solid var(--fg-1); background: var(--surface-1);
+}
+.layout__cell { min-width: 0; border-right: 1px solid var(--border-1); background: var(--cell-bg); display: flex; align-items: flex-end; padding: 4px; }
+.layout__cell:last-child { border-right: 0; }
+.layout__cell span { font: 500 10px/1 var(--font-mono); color: var(--cell-fg); }
+.layout__cell--hot, .layout__key--hot, .layout__region--hot { --cell-bg: var(--state-running-bg); --cell-fg: var(--state-running); }
+.layout__cell--warm, .layout__key--warm, .layout__region--warm { --cell-bg: var(--state-waiting-bg); --cell-fg: var(--state-waiting); }
+.layout__cell--cold, .layout__key--cold, .layout__region--cold { --cell-bg: var(--surface-2); --cell-fg: var(--fg-2); }
+.layout__cell--data, .layout__key--data, .layout__region--data { --cell-bg: var(--surface-1); --cell-fg: var(--fg-1); }
+.layout__cell--pointer, .layout__key--pointer, .layout__region--pointer { --cell-bg: color-mix(in srgb, var(--data-4) 26%, var(--surface-1)); --cell-fg: var(--fg-1); }
+.layout__cell--atomic, .layout__key--atomic, .layout__region--atomic { --cell-bg: var(--state-done-bg); --cell-fg: var(--state-done); }
+.layout__legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; font: var(--type-body-sm); color: var(--fg-2); }
+.layout__key { display: inline-flex; align-items: center; gap: var(--space-2); }
+.layout__key::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 1px solid var(--fg-1); background: var(--cell-bg); }
+.layout__regions { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-1); }
+.layout__region {
+  display: grid; grid-template-columns: 3ch minmax(0, 1fr); gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0; border-bottom: 1px solid var(--border-1); align-items: baseline;
+}
+.layout__index {
+  grid-row: span 3; align-self: start; font: 500 11px/1 var(--font-mono); text-align: center;
+  padding: 4px 0; border: 1px solid var(--fg-1); background: var(--cell-bg); color: var(--cell-fg);
+}
+.layout__name code { font: 500 13px/1.3 var(--font-mono); color: var(--fg-1); background: none; padding: 0; border: 0; }
+.layout__detail { font: var(--type-label); letter-spacing: var(--tracking-label); line-height: 1.6; color: var(--fg-3); }
+.layout__detail code { font: inherit; letter-spacing: 0; text-transform: none; background: none; padding: 0; border: 0; color: var(--fg-2); }
+.layout__holds { font: var(--type-body-sm); color: var(--fg-2); }
+.layout__caption { font: var(--type-body-sm); color: var(--fg-3); margin: 0; }
+
+@media (min-width: 900px) {
+  .layout__region { grid-template-columns: 3ch minmax(0, 2fr) minmax(0, 3fr); }
+  .layout__index { grid-row: span 2; }
+  .layout__name { grid-column: 2; }
+  .layout__detail { grid-column: 2; }
+  .layout__holds { grid-column: 3; grid-row: 1 / span 2; }
+}
+
+/* ---------------------------------------------------- exchange */
+
+.exchange { margin: 0; display: grid; gap: var(--space-3); }
+.exchange__lanes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); border-bottom: 1.25px solid var(--fg-1); padding-bottom: var(--space-2); }
+.exchange__lane { font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-2); }
+.exchange__lane:last-child { text-align: right; }
+.exchange__messages { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.exchange__message { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
+.exchange__message--from .exchange__card { grid-column: 1 / span 2; margin-right: 18%; }
+.exchange__message--to .exchange__card { grid-column: 1 / span 2; margin-left: 18%; }
+/* MailboxStack's card, flat: no perspective, no transition. */
+.exchange__card.ta-mbox__msg { position: static; transform: none; height: auto; opacity: 1; gap: var(--space-2); }
+.exchange__message--to .exchange__card { background: var(--surface-2); }
+.exchange__who { color: var(--fg-3); font-weight: 400; }
+.exchange__code { margin: 0; padding: var(--space-2); background: var(--surface-2); border: 1px solid var(--border-1); overflow-x: auto; }
+.exchange__message--to .exchange__code { background: var(--surface-1); }
+.exchange__code code { font: 400 12px/1.4 var(--font-mono); white-space: pre; background: none; padding: 0; border: 0; }
+.exchange__note { font: var(--type-body-sm); color: var(--fg-2); }
+.exchange__caption { font: var(--type-body-sm); color: var(--fg-3); margin: 0; }
+
+@media (max-width: 640px) {
+  .exchange__message--from .exchange__card { margin-right: 0; }
+  .exchange__message--to .exchange__card { margin-left: 0; }
+}

@@ -105,3 +105,4 @@
 /blog/feed.xml
 /news/toward-a-standard-environment/
 /ns/bars
+/ns/layout

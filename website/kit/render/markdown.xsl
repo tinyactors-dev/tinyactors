@@ -22,8 +22,9 @@
                 xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:s="https://www.tinyactors.dev/ns/site"
                 xmlns:b="https://www.tinyactors.dev/ns/bars"
+                xmlns:l="https://www.tinyactors.dev/ns/layout"
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
-                exclude-result-prefixes="xs s f b"
+                exclude-result-prefixes="xs s f b l"
                 expand-text="yes">
 
   <xsl:variable name="nl" as="xs:string" select="'&#10;'"/>
@@ -230,7 +231,22 @@
     <xsl:variable name="data" select="f:bar-data(.)"/>
     <xsl:variable name="names" select="$data/b:competitor ! string()"/>
     <xsl:sequence select="string-join((f:bar-rows(.) ! (let $v := b:value ! xs:double(.), $c := 1 - $v[1] div $v[2]
-                            return '- **' || @label || '**: ' || $names[1] || ', ' || f:percent(abs($c)) || (if ($data/@better = 'lower') then (if ($c ge 0) then ' fewer' else ' more') else (if ($c le 0) then ' higher' else ' lower')) || ' than ' || $names[2]), '', f:md-inline(s:caption)), $nl)"/>
+                            return '- **' || @label || '**: ' || $names[1] || ', '
+                              || (if ($data/@measure = 'time') then (if ($v[2] ge $v[1]) then format-number($v[2] div $v[1], '0.0') || '× faster' else format-number($v[1] div $v[2], '0.0') || '× slower')
+                                  else f:percent(abs($c)) || (if ($data/@better = 'lower') then (if ($c ge 0) then ' fewer' else ' more') else (if ($c le 0) then ' higher' else ' lower')))
+                              || ' than ' || $names[2]), '', f:md-inline(s:caption)), $nl)"/>
+  </xsl:template>
+
+  <!-- A layout: each region in order, what identifies it, when it is present and what it holds, then the caption. -->
+  <xsl:template match="s:layout" mode="md" as="xs:string">
+    <xsl:sequence select="string-join((f:bar-data(.)/l:region ! (position() || '. `' || @name || '` (' || @detail || (if (@when) then ', when `' || @when || '`' else '') || '): ' || string(.)), '', f:md-inline(s:caption)), $nl)"/>
+  </xsl:template>
+
+  <!-- An exchange: each message in order, its sender, label and code, then what it does. -->
+  <xsl:template match="s:exchange" mode="md" as="xs:string">
+    <xsl:variable name="exchange" select="."/>
+    <xsl:sequence select="string-join((s:message ! (position() || '. **' || (if (@by = 'from') then $exchange/@from else $exchange/@to) || ', ' || @label || '**: ' || f:md-inline(s:note)
+                            || $blank || '```' || s:code/@language || $nl || normalize-space(s:code) || $nl || '```'), f:md-inline(s:caption)), $blank)"/>
   </xsl:template>
 
   <!-- A glossary: each term's name, bold, then what it is. -->

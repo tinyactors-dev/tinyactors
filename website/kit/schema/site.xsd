@@ -923,6 +923,71 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="layout">
+    <xs:annotation><xs:documentation>
+      The regions of a file, a message or a block of memory, in order, as
+      the design system's MemoryLayout draws a struct: a band of cells, one
+      per region, each in its kind's tone, then a row per region with its
+      name, what identifies it, when it is present and what it holds. The
+      regions are data: `src` names an XML file, relative to this document,
+      that a site's task writes from its sources (a `layout` of
+      kit/schema/layout.xsd). The `caption` says what is laid out and links
+      the source.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caption" type="inline"/>
+      </xs:sequence>
+      <xs:attribute name="src" type="path" use="required"/>
+      <xs:assert test="ends-with(@src, '.xml')"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="exchange">
+    <xs:annotation><xs:documentation>
+      Messages between two parties, in the order they are sent, as the
+      design system's MailboxStack draws messages: two lanes, named by
+      `from` and `to` (the first message's sender is `from`), and each
+      `message` a card in its sender's lane with its `label` (what it is,
+      in a word or two), its bytes or call (`code`, a line in its
+      `language`) and a `note` on what it does. The `caption` says what the
+      exchange shows and where it is specified.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="message" minOccurs="2" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="code">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="language" type="xs:NCName" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="note" type="inline"/>
+            </xs:sequence>
+            <xs:attribute name="by" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="from"/>
+                  <xs:enumeration value="to"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="label" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="caption" type="inline"/>
+      </xs:sequence>
+      <xs:attribute name="from" type="xs:string" use="required"/>
+      <xs:attribute name="to" type="xs:string" use="required"/>
+      <xs:assert test="(: the first message is the sender's :) *:message[1]/@by = 'from'"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="comparison">
     <xs:annotation><xs:documentation>
       Competitors measured on the same tasks, as bars side by side: per
@@ -1069,6 +1134,8 @@
       <xs:element ref="features"/>
       <xs:element ref="progress"/>
       <xs:element ref="comparison"/>
+      <xs:element ref="layout"/>
+      <xs:element ref="exchange"/>
       <xs:element ref="glossary"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>

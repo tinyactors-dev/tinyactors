@@ -304,6 +304,12 @@
       <p><code>https://www.tinyactors.dev/ns/bars</code> names the elements of a site's data files: how far parts of a whole have come, and competitors measured on the same tasks.</p>
       <p>A site's tasks write these files from its sources, so no number on a page is typed by hand. Their schema is <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/kit/schema/bars.xsd">bars.xsd</link>.</p>
     </namespace>
+    <namespace uri="https://www.tinyactors.dev/ns/layout">
+      <title>Layout data namespace</title>
+      <description>The XML namespace of the data a page's layout draws: the regions of a file or a block of memory, in order.</description>
+      <p><code>https://www.tinyactors.dev/ns/layout</code> names the elements of a site's layout files: each region of a file, a message or a block of memory, when it is present and what it holds.</p>
+      <p>A site's tasks write these files from its sources, such as the C that writes a format. Their schema is <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/kit/schema/layout.xsd">layout.xsd</link>.</p>
+    </namespace>
     <namespace uri="https://www.tinyactors.dev/ns/audience">
       <title>Audience namespace</title>
       <description>The XML namespace of an audience file: who reads a page, and what they need from it.</description>
