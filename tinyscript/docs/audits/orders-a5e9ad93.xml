@@ -1,0 +1,452 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<audit xmlns="https://www.tinyactors.dev/ns/tinyscript/audit"
+       id="orders-a5e9ad93"
+       subject="orders-profile"
+       commit="a5e9ad93"
+       date="2026-12-05"
+       status="draft">
+  <title>bench/profiles/orders.js: where Tinyscript's instructions go against QuickJS-ng</title>
+
+  <summary>
+    <p>On the execution-profile program bench/profiles/orders.js, Tinyscript takes 53x QuickJS-ng's wall time on the once profile (99.3 ms against 1.87 ms, median of five), 34x on repeated (1,797 against 53.1 ms) and 23x on sessions (2,866 against 125.6 ms). In Callgrind instructions, one run of each profile with its load: once 710 M against 18.8 M (38x), repeated 12,956 M against 609 M (21x), sessions 20,544 M against 1,083 M (19x). The 42x is the once profile, where compiling the program is 44 % of Tinyscript's instructions; repeated and sessions, where a host spends its time, are about 20x.</p>
+    <p>The async settlement path (an async generator raced against a timeout and read with for await) is 10.35 G of repeated's 12.35 G gap, 4.52 G of it collection: promises and async generators are guest library code; a pending settle keeps about 62 objects and 4.7 KB live and runs thousands of interpreted steps. That live set meets a collector that traces all of it after every live/4 to live/2 bytes allocated (40 % of repeated, 32 % of sessions). Compiling the program costs 312 M, about 210 M of it the guest library bodies the program reaches, parsed and lowered from source in every compile that links them; each new Function costs about 20 M. Sessions also pay a collection at every park (1.25 G).</p>
+    <p>Three experiments in a private copy, each with unchanged results, measure the quick wins: hoisting the promise driver's helpers saves 7.5 % of repeated; collecting only when the gap is nearly spent saves a further 35 % (collections 3,408 to 354) but raises the peak heap from 411 KB to 1.29 MB; not packing at park saves 6 % of sessions, though collections under pressure rise. Together they take repeated from 21x to 12.8x. Beating QuickJS-ng needs promises and async drivers in native code (most of what remains), library bodies lowered ahead of time (the once profile, whose whole QuickJS-ng run is 18.8 M), and a collector whose trigger costs no memory peak (a young collection, or a threshold on bytes allocated). A fresh review checked every total against the Callgrind files and corrected four mechanisms; its corrections are in the findings.</p>
+  </summary>
+
+  <scope>
+    <question>Which profiles give the 42x, and how much of the gap is load, collection and execution?</question>
+    <question>Which functions and which features of orders.js account for the gap?</question>
+    <question>What, in what order, takes Tinyscript below QuickJS-ng on every profile without breaking g-memory?</question>
+    <context>
+      <p>Measured on main at a5e9ad93 (the stock build, build/prof), and on a private copy of ef218dee (mise run workspace) for the experiments, in a cloud container with 4 CPUs, clang 22, QuickJS-ng from tinyactors-core/third_party and Callgrind 3.22. Wall times are bench/profiles.c's medians of five; instruction counts come from a copy of bench/profiles.c with MEASUREMENTS = 1 under valgrind --tool=callgrind, read with callgrind_annotate --threshold=100 --inclusive=yes.</p>
+      <p>Features are attributed with variants of orders.js that take one feature out (the async settlement path, the JSON round trip in main, the Proxy, new Function, the generator), run on both engines, and with micro programs that export main(seed) and summary() and loop over one operation 0 and 200 times: the cost of an operation is the difference divided by 200. A collection's live set is read with a gdb breakpoint on ta_collect_place.</p>
+    </context>
+    <files>
+      <file>tinyscript/bench/profiles/orders.js</file>
+      <file>tinyscript/bench/profiles.c</file>
+      <file>tinyscript/src/realm.c</file>
+      <file>tinyscript/src/heap.c</file>
+      <file>tinyscript/src/interpreter.c</file>
+      <file>tinyscript/src/binding.c</file>
+      <file>tinyscript/src/protocol.c</file>
+      <file>tinyscript/src/compiler.c</file>
+      <file>tinyscript/src/linked.c</file>
+      <file>tinyscript/spec/tinyscript.xml</file>
+    </files>
+  </scope>
+
+  <goals>
+    <goal id="g-speed" title="Fewer instructions than QuickJS-ng on every workload" ref="g-instructions d-executor-cost">
+      Retire fewer Callgrind instructions than vendored QuickJS-ng on every workload and execution profile, orders.js's once, repeated and sessions included.
+    </goal>
+    <goal id="g-memory" title="Session memory at or below QuickJS" ref="g-memory d-heap-sizing-small">
+      Keep resident bytes per session, running and at rest, at or below QuickJS-ng's, with sessions at rest giving their heap's gap back.
+    </goal>
+    <goal id="g-conformance" title="Promise and async semantics unchanged" ref="g-test262 g-corpus">
+      Keep the observable order of promise jobs (tests/promises.js's V8 order), thenables, species and async generators exactly as they are, with test262's Promise and async slices not moving.
+    </goal>
+    <goal id="g-ahead" title="Work done ahead of time, not per instance" ref="d-ahead-of-time d-linked-images">
+      Move work into the build or the shared image when that makes a compile, a load or an instance cheaper.
+    </goal>
+  </goals>
+
+  <sections>
+    <section id="s-numbers">
+      <title>The numbers, per profile and per feature</title>
+      <summary>Wall time and instructions on both engines, the split into load, collection and execution, and what each feature of orders.js costs.</summary>
+    </section>
+    <section id="s-collection">
+      <title>Collection</title>
+      <summary>The trigger that traces the whole live set after every live/4 bytes, and the collection at every park.</summary>
+    </section>
+    <section id="s-async">
+      <title>Promises and async generators</title>
+      <summary>Guest library drivers heavy in objects and interpreted steps, and helpers made again on every call.</summary>
+    </section>
+    <section id="s-load">
+      <title>Load and run-time compiles</title>
+      <summary>Library bodies parsed and lowered from source in every compile and every new Function.</summary>
+    </section>
+    <section id="s-rest">
+      <title>Proxy, RegExp, Reflect.apply and the interpreter</title>
+      <summary>The smaller per-operation gaps, and the interpretation left once the others are fixed.</summary>
+    </section>
+  </sections>
+
+  <findings>
+    <finding id="f-profiles" section="s-numbers" kind="ceiling" severity="high" area="runtime" verdict="confirmed" status="open">
+      <title>The gap per profile, and its split into load, collection and execution</title>
+      <summary>once is 38x in instructions and mostly load; repeated (21x) and sessions (19x) are mostly collection and interpretation.</summary>
+      <claim>
+        <p>Instructions, Tinyscript against QuickJS-ng: once 710 M against 18.8 M, repeated 12,956 M against 609 M, sessions 20,544 M against 1,083 M. Wall time: once 99.3 against 1.87 ms, repeated 1,797 against 53.1 ms, sessions 2,866 against 125.6 ms.</p>
+        <p>Tinyscript's inclusive instructions by bucket. Compiling the program (ta_tinyscript_compile): 312 M on every profile (44 % of once). Prepare: 14 M. The four new Function compiles (ta_compile_source): 95 M (13 % of once). Collection (ta_collect_paused): 140 M on once (20 %), 5,187 M on repeated (40 %), 6,658 M on sessions (32 %), of which packing a session at park is 1,258 M. Interpretation and natives, the rest of ta_tinyscript_run: about 150 M, 7,300 M and 11,000 M.</p>
+      </claim>
+      <scenario>A host that loads orders.js once and runs it for many events (the repeated and sessions profiles) spends 20x QuickJS-ng's instructions, 40 % of them in the collector; a host that loads it for one call (once) spends most of its 38x compiling.</scenario>
+      <evidence>
+        <ref path="tinyscript/bench/profiles.c" lines="1-17">The three profiles, each run including its load.</ref>
+        <ref path="tinyscript/bench/profiles/README.md">What one run of each profile does.</ref>
+        <ref path="tinyscript/src/realm.c" lines="2072-2158">ta_collect_paused, the collection every bucket above is counted under.</ref>
+      </evidence>
+      <impact>Sets the targets: on once, the compile (S3) and on repeated and sessions, collection and the async path (Q2, S1) decide whether g-speed holds.</impact>
+    </finding>
+
+    <finding id="f-features" section="s-numbers" kind="ceiling" severity="high" area="runtime" verdict="confirmed" status="open">
+      <title>The async settlement path is 84 % of the repeated gap</title>
+      <summary>Taking out the async generator and for await removes 10.35 G of Tinyscript's 12.35 G gap, against 210 M on QuickJS-ng; JSON, Proxy and new Function follow far behind.</summary>
+      <claim>
+        <p>Repeated profile, the variant against orders.js, Tinyscript then QuickJS-ng instructions saved: no async settlement (settle applies its two steps synchronously) 10,351 M and 210 M; no JSON round trip in main 1,023 M and 131 M; no Proxy 595 M and 12 M; no new Function 204 M and 0; no generator −133 M and −1 M (the array the variant builds costs more than the generator).</p>
+        <p>The no-async variant takes out the async generator, for await and Promise.race, not plain promises. Of its 10.35 G, collection is 4.52 G (the average live set per collection is 1,693 objects with the async path, 130 without; about 1 K instructions per live object in both) and everything else 5.83 G.</p>
+        <p>Taking a feature out also shrinks the live set the collector traces, so the savings overlap and do not add. In isolation, a JSON.stringify and JSON.parse of an event costs about 36 K instructions on both engines; the JSON variant's 1.02 G is 0.84 G of collection and 0.18 G of other work, which includes deliver's Object.keys on every event that the variant also drops.</p>
+        <p>What is left without the async path is still 6.5x: 2.605 G against 0.399 G, of which collection 0.668 G (4,793 collections, more than with the async path, since a small live set keeps collect_below at its 512-byte floor), the compile 0.316 G, and about 1.6 G of interpretation, about 4x QuickJS-ng.</p>
+        <p>Per operation in isolation (Tinyscript against QuickJS-ng): new Promise with then and its job 613 K against 15 K (41x); an async function with one await 473 K against 12 K; await Promise.race of two promises 2,578 K against 44 K (59x); for await over an async generator of two values 2,892 K against 54 K (53x); orders.js's whole settle() 4,783 K against 107 K (45x); the event's three RegExps 107 K against 29 K (3.7x); a Proxy set, has, get and deleteProperty through Reflect 71 K against 10 K (7.3x); a Reflect.apply of a new Function result 51.8 K against 6.4 K (8x) once each engine's one compile (19.8 M and 0.27 M) is taken out. The micro costs include the collections the 200 pending operations cause: in the promise program 82 M of the run's 123 M (67 %) is collection.</p>
+      </claim>
+      <scenario>Each paid event of orders.js starts settle(), whose async generator, Promise.race and for await keep about 60 objects live until main returns and the jobs run; with 50 paid events per main, the live set grows to 2,918 objects (222 KB) within one call.</scenario>
+      <evidence>
+        <ref path="tinyscript/bench/profiles/orders.js" lines="122-146">settlementSteps and settle: the async generator, Promise.race and for await.</ref>
+        <ref path="tinyscript/bench/profiles/orders.js" lines="182-188">deliver and main: the JSON round trip and the event loop.</ref>
+      </evidence>
+      <impact>Directs the work: the async path (S1, Q1) and the collector (Q2) are the gap on the profiles a host runs; JSON needs nothing of its own.</impact>
+    </finding>
+
+    <finding id="f-collect-trigger" section="s-collection" kind="weakness" severity="high" area="runtime" verdict="confirmed" status="open" decisions="d-heap-sizing-small">
+      <title>A running heap collects after allocating a quarter to a half of its live set</title>
+      <summary>ta_collect_place resizes a heap to live + live/2 when its gap falls below live/4, and the next collection comes after live/4 to live/2 more bytes, so a growing live set is traced again and again: 3,325 full collections on repeated, 40 % of its instructions.</summary>
+      <claim>
+        <p>A collection resizes the main block only when its gap is below max(live/4, 512); a resize sets it to live + max(live/2, 512) rounded to 256, and collect_below to max(live/4, 512). So the next collection comes after live/4 to live/2 bytes of allocation, usually live/2 just after a resize. Live counts the payloads, the handle table and any writable linear memory; a heap found oversized at two collections in a row shrinks. Every collection traces and compacts the whole live set.</p>
+        <p>When the live set grows, every step traces all of it again. One main(1) of orders.js makes 146 collections while its live set grows from 6 to 2,918 objects (222 KB); across repeated it peaks at about 3,300 objects and 259 KB inside each main and drops after its jobs run. Repeated makes 3,325 collections, about 1.56 M instructions each, 5.19 G in all; 200 pending promises make 121.</p>
+        <p>Experiment, on top of f-promise-helpers' hoist: collecting only when the gap is under 512 bytes and sizing a resized heap to twice its live set (least = TA_HEAP_MINIMUM_FREE, spare = live) takes repeated from 11.98 G to 7.82 G (−4.17 G, −35 %; collections 3,408 to 354), once from 698 M to 623 M, and sessions from 20.54 G to 15.31 G together with the hoist. Every profile returns the same result. Its cost: the peak heap capacity rises from 411 KB to 1.29 MB (3.1x), not 2x, because a heap that is resized only when nearly full stays sized for the end of main's peak through the phases where little is live.</p>
+      </claim>
+      <scenario>Fifty settlements left pending in one call of main: each quarter-step of growth traces every pending promise, generator and frame again, so the collector's work grows with the square of the live set.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/realm.c" lines="2010-2039">least = max(live/4, 512), spare = max(live/2, 512), collect_below set from them.</ref>
+        <ref path="tinyscript/src/interpreter.c" lines="961-973,1338-1341">ta_collect_under_pressure, called when the gap is below collect_below.</ref>
+        <ref path="tinyscript/src/runtime.h" lines="518-523">TA_HEAP_INITIAL 1 KiB, TA_HEAP_MINIMUM_FREE 512.</ref>
+      </evidence>
+      <impact>The largest single cost on repeated and sessions (g-speed). The experiment's fix trades a running heap's peak (3.1x on repeated) for instructions, which d-heap-sizing-small weighed for small sessions (g-memory); a trigger that costs no peak is the proposal's question.</impact>
+    </finding>
+
+    <finding id="f-park-pack" section="s-collection" kind="weakness" severity="medium" area="runtime" verdict="confirmed" status="open" decisions="d-heap-sizing-small">
+      <title>A session pays a collection at every park</title>
+      <summary>ta_pack_parked packs a parked session whose gap is above max(held/4, 256); a host that switches sessions at every event pays a collection per event, 1.26 G on sessions.</summary>
+      <claim>
+        <p>ta_park calls ta_pack_parked, which collects the session's heap down to its live bytes when its gap is above max(held/4, 256) B, so a session at rest gives memory back. After an event the gap is almost always above that, so each of the sessions profile's 9,901 parks pays a collection: 1,258 M, about 127 K instructions per event, more than QuickJS-ng's whole cost per event (108 K).</p>
+        <p>Experiment: no pack at park takes sessions from 15.31 G to 14.47 G (−0.84 G), on top of the hoist and the 2x-live policy. Part of the cost moves rather than goes: collections under pressure rise from 0.77 G to 1.73 G, since an unpacked heap meets its trigger sooner in its next run.</p>
+      </claim>
+      <scenario>A host with 100 sessions delivering events in random order: every event parks the session it ran, and the next event usually goes to another.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/realm.c" lines="276-296">ta_pack_parked and its bound.</ref>
+        <ref path="tinyscript/src/realm.c" lines="300-310">ta_park calls it on every park.</ref>
+      </evidence>
+      <impact>6 % of sessions (g-speed); the memory it saves at rest is what d-heap-sizing-small measured at 10,000 sessions (g-memory).</impact>
+    </finding>
+
+    <finding id="f-async-drivers" section="s-async" kind="ceiling" severity="high" area="runtime" verdict="confirmed" status="open" decisions="d-library-bodies">
+      <title>Promises and async generators are guest library code, heavy in objects and steps</title>
+      <summary>A pending settle keeps about 62 objects and 4.7 KB live, a pending promise with one then 14 objects and 850 B, and each promise operation runs about 1,665 interpreted steps, mostly in step mode.</summary>
+      <claim>
+        <p>Promises, async functions and async generators run in the guest library bodies promiseJob and asyncGeneratorJob, linked into every program that names Promise or async. A promise's state is a guest array grown with Object.defineProperty, each reaction a record array, each resolving pair two closures and a done array.</p>
+        <p>The unit that drives collection in orders.js is a pending settle: 200 of them peak at 12,472 objects and 944 KB, about 62 objects and 4.7 KB each, so 50 paid events per main explain the peak of about 3,300 objects. One pending new Promise(...).then(cb) alone keeps about 14 objects and 850 B (9.8 objects and 782 B with f-promise-helpers' hoist); QuickJS-ng keeps a promise and a reaction record. A promise with then and its job runs 1,665 interpreter steps (333 K ta_step calls for 200); with the collection taken out it still costs about 145 K instructions against QuickJS-ng's 15 K. ta_run_blocks, the block mode, is under 2 % of the run.</p>
+      </claim>
+      <scenario>orders.js's settle(): an async generator, two promises, Promise.race, two awaits and a for await, 4.8 M instructions per call against QuickJS-ng's 107 K.</scenario>
+      <evidence>
+        <ref path="tinyscript/spec/tinyscript.xml" lines="1729">promiseJob, the promise driver's body.</ref>
+        <ref path="tinyscript/spec/tinyscript.xml" lines="1983">asyncGeneratorJob, the async generator driver's body.</ref>
+        <ref path="tinyscript/src/binding.c" lines="1260-1331">ta_link_promise links both drivers into a program that names Promise or async.</ref>
+      </evidence>
+      <impact>Most of what remains of the async path once the collector is fixed (g-speed), and the live set the collector traces (g-memory).</impact>
+    </finding>
+
+    <finding id="f-promise-helpers" section="s-async" kind="weakness" severity="medium" area="runtime" verdict="confirmed" status="open">
+      <title>The promise driver makes its ten helpers again on every call</title>
+      <summary>promiseJob declares intrinsic, append, settle, resolveWith, resolving, capability, species, perform, coerce and requireObject as arrows inside its body, so every Promise operation allocates them and every pending promise keeps them live.</summary>
+      <claim>
+        <p>The helpers capture nothing of the call but each other, yet as arrow functions inside promiseJob they are made at every call, and the resolving functions a pending promise keeps hold that whole environment. asyncGeneratorJob does the same with nine helpers, some of which capture the generator's state and must stay.</p>
+        <p>Experiment: the ten helpers as module-level functions of the library module (ta_promise_header and the driver's body, nothing else) take repeated from 12.96 G to 11.98 G (−0.98 G, −7.5 %: 0.46 G of collection and 0.52 G of other work) and the live set of 200 pending promises from 2,800 to 1,950 objects, though only 8 % fewer bytes: the helpers are a minority of what a pending settle keeps. tests/promises.js, async.js, async-checkout.js, promise-iterables.js, for-await.js and async-generators.js print the same.</p>
+      </claim>
+      <scenario>Every new Promise, then, resolve and job allocates ten closures that die at once, except where a resolving function keeps them for as long as its promise is pending.</scenario>
+      <evidence>
+        <ref path="tinyscript/spec/tinyscript.xml" lines="1729">promiseJob's body: the helpers follow the option 14 and 13 branches.</ref>
+        <ref path="tinyscript/src/binding.c" lines="1265-1266">ta_promise_header, the first line of the linked driver.</ref>
+      </evidence>
+      <impact>7.5 % of repeated (g-speed) and a third fewer objects per pending promise (g-memory), for a change of where the helpers are declared.</impact>
+    </finding>
+
+    <finding id="f-library-source" section="s-load" kind="weakness" severity="high" area="frontend" verdict="confirmed" status="open" decisions="d-library-bodies d-linked-images">
+      <title>Every compile parses and lowers the guest library bodies from source</title>
+      <summary>Compiling orders.js costs 312 M instructions, about 210 M of it the library bodies it reaches, parsed and lowered again in every compile that links them; each new Function costs about 20 M.</summary>
+      <claim>
+        <p>ta_link_library links a library body as source text: the promise and async-generator drivers, the dispatch drivers and the visitors are parsed, inventoried and lowered in every compile of a program that reaches them (a program that reaches none pays nothing: a one-line program compiles in 0.44 M). Compiling orders.js, 312 M: inventory with ta_link_library 93 M, ta_build_dispatch 100 M (51 function lowerings), ta_build_visitors 17 M, about 210 M in all; the program's own ta_compile_functions 57 M and ta_collect_positions 31 M.</p>
+        <p>A new Function compile (ta_compile_linked) costs 19.8 to 20.7 M for bodies of one to six lines: 21,480 shift expressions parsed in 20 compiles. The executor's compile cache keeps the results, so a load pays four of them, 95 M, 13 % of once. QuickJS-ng's whole once run, its compile included, is 18.8 M.</p>
+      </claim>
+      <scenario>A host that compiles a program per tenant, or a program that compiles a rule with new Function, pays the library's parse each time, though the library is the same text in every compile.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/binding.c" lines="1276-1302">ta_link_library: the generated text, its header, then ta_inventory_module.</ref>
+        <ref path="tinyscript/src/protocol.c" lines="439">ta_build_dispatch.</ref>
+        <ref path="tinyscript/src/protocol.c" lines="693">ta_build_visitors.</ref>
+        <ref path="tinyscript/src/compiler.c" lines="755">ta_compile_linked, the run-time compile of a new Function body.</ref>
+      </evidence>
+      <impact>44 % of once and 13 % more for its new Functions (g-speed); per d-ahead-of-time, work that is the same in every compile belongs in the build (g-ahead).</impact>
+    </finding>
+
+    <finding id="f-other-gaps" section="s-rest" kind="weakness" severity="medium" area="runtime" verdict="confirmed" status="open">
+      <title>Proxy traps, RegExp, Reflect.apply and step-mode interpretation</title>
+      <summary>Proxy through Reflect is 7.3x QuickJS-ng per operation, the event's RegExps 3.7x, a Reflect.apply of a linked function 8x; after Q1 and Q2, interpretation is 5.7 G of repeated's 7.82 G.</summary>
+      <claim>
+        <p>In orders.js, Proxy is 0.6 G of the repeated gap. After the hoist and the 2x-live policy, repeated is 7.82 G against 0.61 G (12.8x): ta_step 2.28 G exclusive, ta_executor_run 1.64 G, property access plans 0.35 G, ta_map_get 0.12 G. The async path is still most of it: the no-async variant runs in 2.6 G before any fix.</p>
+      </claim>
+      <scenario>Every event reads the ledger through the Proxy's traps, parses a wire string with RegExps, and every shipped order calls a rule through Reflect.apply.</scenario>
+      <evidence>
+        <ref path="tinyscript/src/proxy.c">The Proxy natives and their traps.</ref>
+        <ref path="tinyscript/src/linked.c">Linked functions, called through the bridge frame.</ref>
+        <ref path="tinyscript/src/interpreter.c" lines="961-973">The interpreter's step and block loops around it.</ref>
+      </evidence>
+      <impact>The work left after the async path and the collector (g-speed).</impact>
+    </finding>
+  </findings>
+
+  <proposals>
+    <proposal id="p-promise-helpers" section="s-async" status="proposed" addresses="f-promise-helpers f-async-drivers" recommended="a-hoist">
+      <title>Q1: hoist the promise driver's helpers out of its body</title>
+      <summary>Declare promiseJob's ten helpers, and asyncGeneratorJob's helpers that capture no generator state, as module-level functions of the library module.</summary>
+      <problem>
+        <p>Every Promise operation allocates ten closures, and every pending promise keeps them live (f-promise-helpers).</p>
+      </problem>
+      <alternative id="a-hoist">
+        <title>Module-level helpers</title>
+        <summary>Move the helpers before the driver's function in the library module; intrinsic becomes promiseOperation(5) where it is read.</summary>
+        <approach>
+          <p>Change spec/tinyscript.xml's promiseJob body (with spec:update) and ta_promise_header in src/binding.c:1265 so the helpers are function declarations of the library module; do the same for asyncGeneratorJob's stateless helpers. Measured: −0.98 G (−7.5 %) on repeated, live set per pending promise 14 to 10 objects.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">7.5 % of repeated, measured, for hours of work.</point>
+          <point goal="g-memory">A third fewer objects per pending promise.</point>
+        </pros>
+        <cons>
+          <point goal="g-conformance">The Promise and async slices of test262 must be run to show nothing moved; the experiment checked only the repository's six promise programs.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-wait-native">
+        <title>Leave the driver until native promises</title>
+        <summary>Spend nothing here and let p-native-promises replace the driver.</summary>
+        <approach>
+          <p>Keep promiseJob as it is until S1 lands.</p>
+        </approach>
+        <pros>
+          <point goal="g-ahead">No work on code S1 replaces.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Every measurement until S1 keeps 7.5 % of noise from the helpers.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>Hours of work, measured, and no decision changed; S1 is weeks away and every later measurement is cleaner with it.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="p-heap-growth" section="s-collection" status="proposed" addresses="f-collect-trigger" recommended="a-twice-live">
+      <title>Q2: let a running heap grow to twice its live set before it collects</title>
+      <summary>Collect when the gap is nearly spent and size a resized heap to 2x live, so the collector's work is linear in what is allocated.</summary>
+      <problem>
+        <p>A running heap collects after allocating live/4, so a growing live set is traced again at every quarter-step (f-collect-trigger): 40 % of repeated.</p>
+      </problem>
+      <alternative id="a-twice-live">
+        <title>2x live, collect when the gap is spent</title>
+        <summary>least = TA_HEAP_MINIMUM_FREE and spare = live in ta_collect_place.</summary>
+        <approach>
+          <p>src/realm.c:2014 and 2019, with a heap found oversized shrunk at the first such collection rather than the second, so it does not stay sized for a past peak. Measured without the shrink: −4.17 G (−35 %) on repeated, −75 M on once, collections 3,408 to 354. A parked session is still packed (or per p-park-pack), so only a running session's peak changes.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">The largest single saving measured: repeated from 11.98 G to 7.82 G.</point>
+        </pros>
+        <cons>
+          <point goal="g-memory">Measured without the shrink, the peak heap capacity on repeated rises from 411 KB to 1.29 MB (3.1x); with it, the peak and the instructions must be measured again, with the memory gate and d-heap-sizing-small's 10,000-session numbers.</point>
+          <point goal="g-speed">Shrinking sooner brings back some collections: the saving with it is not yet measured.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-young">
+        <title>A young collection during runs</title>
+        <summary>Trace only what was allocated since the last collection, as the park path does with its pinned block (ta_collect_young).</summary>
+        <approach>
+          <p>Extend ta_collect_young (src/realm.c:1923) to collections under pressure, with a remembered set or a write barrier for old objects that come to point at young ones.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">The collector's work follows the survivors, not the live set.</point>
+          <point goal="g-memory">The heap keeps its 1.5x sizing.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">A write barrier costs on every store the interpreter makes.</point>
+          <point goal="g-conformance">A missed barrier frees a live object: high risk.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-keep">
+        <title>Keep the quarter-step trigger</title>
+        <summary>Leave d-heap-sizing-small as it is.</summary>
+        <approach>
+          <p>No change.</p>
+        </approach>
+        <pros>
+          <point goal="g-memory">The smallest running heaps.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">40 % of repeated and 32 % of sessions stay in the collector.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>The trigger change is a few lines and saves the most of anything measured, and its memory cost falls only on running sessions, since parked ones are packed; but its measured peak (3.1x) is too high to take as it is, so it is recommended only with the sooner shrink and only after both numbers are measured again. It amends d-heap-sizing-small, so it waits for the coordinator's decision and a run of the memory gate. A young collection is the structural follow-up (S2) once S1 has shrunk the live set: it saves the same traces without the peak.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="p-park-pack" section="s-collection" status="proposed" addresses="f-park-pack" recommended="a-pack-cold">
+      <title>Q3: pack a parked session only when it has gone cold</title>
+      <summary>Pack at park only a session that has not run for some parks, or when the executor's memory passes a bound, instead of at every park.</summary>
+      <problem>
+        <p>A host that switches sessions at every event pays a collection per event (f-park-pack): 1.26 G on sessions.</p>
+      </problem>
+      <alternative id="a-pack-cold">
+        <title>Pack when cold</title>
+        <summary>Skip the pack for a session parked again within N parks of its last run; pack it when it goes cold or when memory is tight.</summary>
+        <approach>
+          <p>src/realm.c:282 ta_pack_parked, with a park counter on the executor. Upper bound measured: −0.84 G (−6 %) on sessions, net of collections under pressure that rise from 0.77 G to 1.73 G when no session is packed.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Up to 6 % of sessions.</point>
+          <point goal="g-memory">Idle sessions at rest are packed as today.</point>
+        </pros>
+        <cons>
+          <point goal="g-memory">Hot sessions keep their gap until they cool; the bound must be chosen on the 10,000-session measurement.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-pack-always">
+        <title>Pack at every park</title>
+        <summary>Today's behaviour.</summary>
+        <approach>
+          <p>No change.</p>
+        </approach>
+        <pros>
+          <point goal="g-memory">Every parked session holds only its live bytes.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">A collection per event for hosts that interleave sessions.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>Packing cold sessions keeps d-heap-sizing-small's purpose, memory at rest, and stops charging hot sessions for it. It needs the same decision as Q2.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="p-native-promises" section="s-async" status="proposed" addresses="f-async-drivers f-features" recommended="a-native">
+      <title>S1: promises and async drivers in native code</title>
+      <summary>Promise records, reactions and resolving functions as native records, and the async function and async generator drivers in C.</summary>
+      <problem>
+        <p>The async path is 84 % of the repeated gap (f-features), through guest drivers heavy in objects and steps (f-async-drivers).</p>
+      </problem>
+      <alternative id="a-native">
+        <title>Native records and drivers</title>
+        <summary>A promise as a native record (state, value, reaction list), a resolving function as a native function kind with internal slots, the job loop and the async drivers in src/promise.c.</summary>
+        <approach>
+          <p>Replace promiseJob and asyncGeneratorJob with natives; keep their observable order by running test262's Promise and async slices and tests/promises.js's V8 order against each step.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Most of what remains on repeated and sessions: the no-async variant is 2.6 G of repeated's 12.96 G.</point>
+          <point goal="g-memory">About 3 objects per pending promise instead of 10 to 14.</point>
+          <point goal="g-ahead">No driver to link and parse per compile.</point>
+        </pros>
+        <cons>
+          <point goal="g-conformance">Thenables, species and job ordering must stay exact: high risk, weeks of work.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-slim-guest">
+        <title>A slimmer guest driver</title>
+        <summary>Keep the driver in guest code but give promises a dense native slot record and resolving functions without closures.</summary>
+        <approach>
+          <p>New promiseOperation entries for a promise's slots and for resolving functions as native functions; the driver keeps its control flow.</p>
+        </approach>
+        <pros>
+          <point goal="g-conformance">The driver's logic, already passing, stays.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">The steps per operation stay interpreted.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>Beating QuickJS-ng on repeated and sessions needs the async path near its cost, which interpreted drivers cannot reach: 145 K against 15 K per promise without the collector. A new packet.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="p-library-ahead" section="s-load" status="proposed" addresses="f-library-source" recommended="a-build-time">
+      <title>S3: library bodies lowered when Tinyscript is built</title>
+      <summary>Parse and lower the promise drivers, the dispatch drivers and the visitors once, into a form the compiler links, instead of in every compile.</summary>
+      <problem>
+        <p>Compiling orders.js costs 312 M, a new Function 20 M, mostly the library's parse (f-library-source).</p>
+      </problem>
+      <alternative id="a-build-time">
+        <title>Lowered at build time</title>
+        <summary>A generated file of the bodies' lowered IR or emitted functions with relocations, linked by ta_link_library and ta_build_dispatch.</summary>
+        <approach>
+          <p>The Makefile lowers the library bodies with the built compiler into build/*.inc; the compiler links them as it links a module. Estimate: once's compile from 312 M toward the program's own cost (tens of M), each new Function from 20 M to under 1 M.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Most of once's 312 M and of every run-time compile.</point>
+          <point goal="g-ahead">What is the same in every compile is done once, in the build.</point>
+        </pros>
+        <cons>
+          <point goal="g-conformance">The library's lowering must not depend on the program it is linked into; today it may, since it is lowered with it.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-executor-cache">
+        <title>Parsed library trees cached per executor</title>
+        <summary>Keep the text, but cache its parse and inventory in the executor's compile cache.</summary>
+        <approach>
+          <p>Key the cache by the library body; a compile after the first reuses the trees.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Run-time compiles after the first skip the parse.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">The first compile, the whole once profile, still pays.</point>
+          <point goal="g-memory">The cache holds trees per executor.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>Only build-time lowering helps the once profile, whose whole QuickJS-ng run is 18.8 M, and it follows d-ahead-of-time. A new packet.</p>
+      </rationale>
+    </proposal>
+
+    <proposal id="p-hot-paths" section="s-rest" status="proposed" addresses="f-other-gaps" recommended="a-measure-after">
+      <title>S4 and S5: block mode for the remaining paths, Proxy traps and linked calls</title>
+      <summary>After S1, find what still runs in step mode and lower it for blocks; call Proxy traps and linked functions without the generic cold paths.</summary>
+      <problem>
+        <p>After Q1 and Q2, interpretation is 5.7 G of repeated's 7.82 G; Proxy is 7.3x and a linked call 6x QuickJS-ng per operation (f-other-gaps).</p>
+      </problem>
+      <alternative id="a-measure-after">
+        <title>Measure again after S1, then fix by count</title>
+        <summary>Count step-mode instructions per opcode on repeated after S1, and lower the most frequent for blocks; give Proxy traps and Reflect.apply of linked functions direct paths.</summary>
+        <approach>
+          <p>src/interpreter.c (ta_step, ta_run_blocks), src/property.c ta_property_access_plan, src/proxy.c, src/linked.c.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Work aimed at what S1 leaves, not at what it removes.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Nothing until S1 lands.</point>
+        </cons>
+      </alternative>
+      <alternative id="a-now">
+        <title>Start now</title>
+        <summary>Optimize the step-mode paths seen today.</summary>
+        <approach>
+          <p>The same files, against today's profile.</p>
+        </approach>
+        <pros>
+          <point goal="g-speed">Earlier gains on non-async workloads.</point>
+        </pros>
+        <cons>
+          <point goal="g-speed">Most of today's step-mode work is the guest promise driver, which S1 removes.</point>
+        </cons>
+      </alternative>
+      <rationale>
+        <p>Today's interpretation profile is dominated by code S1 replaces; measuring after it avoids optimizing the driver.</p>
+      </rationale>
+    </proposal>
+  </proposals>
+</audit>
