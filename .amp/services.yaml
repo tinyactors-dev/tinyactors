@@ -1,0 +1,19 @@
+# The sites' previews, built and served as Cloudflare serves them
+# (website/kit/tools/serve.mjs): `amp orb services ensure` starts them, and
+# the Portal tab starts one when it is opened. Each serve task builds first,
+# and a build validates first; restart a service to show a new build.
+services:
+  tinyactors-site:
+    command: mise run serve --port "$PORT"
+    cwd: website
+    health: /
+    portal:
+      title: tinyactors.dev
+      description: A local build of website/, served as Cloudflare serves it.
+  tinyscript-site:
+    command: mise run serve --port "$PORT"
+    cwd: website/sites/tinyscript
+    health: /
+    portal:
+      title: tinyscript.tinyactors.dev
+      description: A local build of website/sites/tinyscript/, served as Cloudflare serves it.

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb (and the project snapshot made from it) for this
+# repository: mise, and every tool the root mise.toml and each project's
+# mise.toml pin (LLVM 22, zig, Ruby 4, sxml, Node, Python, valgrind, fnox and
+# the 1Password CLI, ...). Amp runs it from the repository root, possibly more
+# than once, so each step checks what is there before changing anything.
+# Its output is in ~/.cache/amp/logs/setup.log.
+#
+# The tools the projects' tasks need come from mise (`mise run <task>`), never
+# from apt: Callgrind, for instance, is the root mise.toml's conda:valgrind.
+# Long-running servers are .amp/services.yaml's; authentication that needs
+# the user is .agents/resume's.
+set -euo pipefail
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+
+# mise, at the version this repository's tasks were last run with, on every
+# shell's PATH: ~/.local/bin is not on a non-login shell's.
+MISE_VERSION="${MISE_VERSION:-v2026.12.3}"
+if ! command -v mise >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/mise" ]; then
+  curl -fsSL https://mise.run | MISE_VERSION="$MISE_VERSION" MISE_QUIET=1 sh
+fi
+if [ ! -e /usr/local/bin/mise ]; then
+  sudo ln -sf "$HOME/.local/bin/mise" /usr/local/bin/mise
+fi
+
+# The root config is a monorepo root: its tools, then each project's own,
+# from the projects' directories (config_roots). A GitHub token, when the
+# environment has one, lifts the anonymous rate limit of the github: tools.
+export MISE_YES=1
+[ -n "${GITHUB_TOKEN:-}" ] || export GITHUB_TOKEN="${GH_TOKEN:-}"
+[ -n "${GITHUB_TOKEN:-}" ] || unset GITHUB_TOKEN
+mise trust --quiet "$repo/mise.toml"
+mise install
+roots="$(sed -n 's/^config_roots *= *\[\(.*\)\]/\1/p' mise.toml | tr -d '"' | tr ',' ' ')"
+for root in $roots; do
+  if [ -f "$root/mise.toml" ]; then
+    echo "setup: mise install in $root"
+    (cd "$root" && mise install)
+  fi
+done
+
+echo "setup: done; $(mise ls --current 2>/dev/null | wc -l) tools current at the root"

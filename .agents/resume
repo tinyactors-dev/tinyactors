@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Runs after an orb starts and each time it wakes (Amp waits 10 seconds at
+# most). It installs nothing; it reports, in ~/.cache/amp/logs/resume.log,
+# what an agent would otherwise find out halfway through a task:
+#
+# - whether the toolchain .agents/setup installs is complete (a snapshot
+#   made before a pin moved lacks the new version: run .agents/setup);
+# - whether this orb can release and deploy: fnox reads the Cloudflare, npm
+#   and PyPI tokens from 1Password with OP_SERVICE_ACCOUNT_TOKEN, a personal
+#   secret that only reaches a thread's orb, never the shared snapshot;
+# - whether the checkout is on main, where this repository works (AGENTS.md,
+#   "Version control").
+set -uo pipefail
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+
+if command -v mise >/dev/null 2>&1; then
+  missing="$(timeout 5 mise ls --missing 2>/dev/null | awk '{print $1 " " $2}' | tr '\n' ',' | sed 's/,$//')"
+  if [ -n "$missing" ]; then
+    echo "resume: mise tools missing at the root ($missing): run .agents/setup"
+  else
+    echo "resume: the root's mise tools are installed"
+  fi
+else
+  echo "resume: mise is not installed: run .agents/setup"
+fi
+
+if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+  echo "resume: OP_SERVICE_ACCOUNT_TOKEN is set: mise run deploy and releases can read their tokens"
+else
+  echo "resume: no OP_SERVICE_ACCOUNT_TOKEN: deploys and releases cannot read their tokens in this orb"
+fi
+
+branch="$(git branch --show-current 2>/dev/null || true)"
+if [ "$branch" != "main" ]; then
+  echo "resume: the checkout is on '${branch:-a detached HEAD}', not main (AGENTS.md: work on main)"
+fi
+exit 0
