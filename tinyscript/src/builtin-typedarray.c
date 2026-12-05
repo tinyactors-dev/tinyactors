@@ -42,11 +42,22 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
     return object && object->value.ordinary.brand == TA_BRAND_UINT8ARRAY ? (ta_byte_box *)object->value.ordinary.record : NULL;
 }
 
-/* ValidateTypedArray (23.2.4.4): the receiver as a typed array, or a TypeError. */
+/* The TypeError of a detached ArrayBuffer's bytes, read or written (IsDetachedBuffer, 25.1.3.4). */
+static bool ta_detached_error(ta_tinyscript_executor *state)
+{
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform this operation on a detached ArrayBuffer");
+}
+
+/* ValidateTypedArray (23.2.4.4): the receiver as a typed array, or a TypeError, also when its
+ * ArrayBuffer is detached (IsTypedArrayOutOfBounds). */
 static ta_byte_box *ta_valid_bytes(ta_tinyscript_executor *state, ta_binary64 receiver)
 {
     ta_byte_box *box = ta_byte_array_at(state, receiver);
     if (!box) ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
+    else if (box->detached) {
+        ta_detached_error(state);
+        return NULL;
+    }
     return box;
 }
 
@@ -355,6 +366,7 @@ static bool ta_copy_elements(ta_tinyscript_executor *state, const ta_element_cop
 static bool ta_bytes_from_object(ta_tinyscript_executor *state, const ta_byte_fill *request)
 {
     const ta_byte_box *source = ta_byte_array_at(state, request->source);
+    if (source && source->detached) return ta_detached_error(state);
     if (source) {
         ta_byte_box *made = ta_new_typed(state, (ta_array_shape){(double)ta_count(source), request->type, request->prototype});
         return made && ta_copy_elements(state, &(ta_element_copy){made, ta_byte_array_at(state, request->source), 0});
@@ -394,6 +406,7 @@ static bool ta_bytes_of_buffer(ta_tinyscript_executor *state, const ta_buffer_vi
     bool rest = args.count < 3 || ta_tag_kind(args.values[2].bits) == TA_VOID;
     if (!rest && !ta_index_of(state, args.values[2], &length)) return false;
     const ta_buffer_box *buffer = ta_buffer_at(state, view->buffer);
+    if (buffer->detached) return ta_detached_error(state);
     double bytes = buffer->length;
     if (rest) {
         if (bytes - ta_round_integral(TA_OP_F64_FLOOR, bytes / size) * size != 0)
@@ -596,6 +609,7 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
     if (args.count > 1 && !ta_integer_of(state, args.values[1], &offset)) return false;
     if (offset < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
     const ta_byte_box *elements = ta_byte_array_at(state, source);
+    if (elements && elements->detached) return ta_detached_error(state);
     if (elements) {
         if ((double)ta_count(elements) + offset > (double)ta_count(target))
             return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
@@ -610,12 +624,14 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
 
 static bool ta_bytes_getter(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
 {
+    /* The getters read a detached view as empty, its byteOffset 0 (23.2.3.2 to 23.2.3.21), and
+     * do not throw: only the receiver's kind is checked. */
+    const ta_byte_box *box = ta_byte_array_at(state, receiver);
+    if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
     if (id == TA_NATIVE_GET_TYPEDARRAY_BUFFER) {
-        if (!ta_valid_bytes(state, receiver) || !ta_view_buffer(state, receiver)) return false;
+        if (!ta_view_buffer(state, receiver)) return false;
         return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_byte_array_at(state, receiver)->buffer));
     }
-    const ta_byte_box *box = ta_valid_bytes(state, receiver);
-    if (!box) return false;
     double value = id == TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET ? box->offset : id == TA_NATIVE_GET_TYPEDARRAY_BYTELENGTH ?
         (double)box->bytes.length : (double)ta_count(box);
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, value));
@@ -885,6 +901,7 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
+    if (ta_buffer_at(state, call->receiver)->detached) return ta_detached_error(state);
     size_t length = ta_buffer_at(state, call->receiver)->length, start = 0, end = length;
     if (!ta_relative_argument(state, args.count ? args.values[0] : undefined, (ta_relative_index){length, &start}) ||
         !ta_relative_argument(state, args.count > 1 ? args.values[1] : undefined, (ta_relative_index){length, &end}) ||
@@ -900,6 +917,61 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     return ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, undefined}) != 0;
 }
 
+/* DetachArrayBuffer (25.1.3.5) of a store: every ArrayBuffer over it and every typed array viewing
+ * it lose their bytes and are marked detached. The views of a store are not linked to it, so the
+ * session's heap is walked: a detach is rare, and the element reads and writes keep their one
+ * bounds check, which an empty view fails. A DataView reads its ArrayBuffer's mark. */
+static void ta_detach_store(ta_tinyscript_executor *state, uint32_t store)
+{
+    uint32_t count = ta_hot_view(state)->object_count;
+    for (uint32_t id = 1; id <= count; ++id) {
+        ta_object *object = ta_handle_slot(state, id);
+        if (object->kind != TA_OBJECT_RECORD) continue;
+        if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
+            ta_byte_box *view = (ta_byte_box *)object->value.ordinary.record;
+            if (view->store != store) continue;
+            view->bytes = (ta_bytes){NULL, 0};
+            view->store = view->offset = 0;
+            view->detached = true;
+        } else if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) {
+            ta_buffer_box *buffer = (ta_buffer_box *)object->value.ordinary.record;
+            if (buffer->store != store) continue;
+            buffer->store = buffer->length = 0;
+            buffer->detached = true;
+        }
+    }
+}
+
+/* ArrayBuffer.prototype.transfer and transferToFixedLength (25.1.6.8, 25.1.6.9; ArrayBufferCopyAndDetach,
+ * 25.1.3.3): a new ArrayBuffer of the new length (the old one's when undefined) with the bytes that
+ * fit, and the receiver detached. No buffer is resizable, so the two are one. The new buffer gets
+ * a store of its own; the receiver's views keep none. */
+static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    double length = ta_buffer_at(state, call->receiver)->length;
+    if (call->args.count && ta_tag_kind(call->args.values[0].bits) != TA_VOID && !ta_index_of(state, call->args.values[0], &length))
+        return false;
+    const ta_buffer_box *source = ta_buffer_at(state, call->receiver);
+    if (source->detached) return ta_detached_error(state);
+    if (length > ta_most_bytes) return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
+    size_t count = (size_t)length;
+    uint32_t store = 0;
+    if (count && !ta_new_store(state, count, &store)) return false;
+    source = ta_buffer_at(state, call->receiver);
+    size_t kept = source->length < count ? source->length : count;
+    if (kept)
+        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data,
+            ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data, kept);
+    uint32_t old = source->store;
+    if (!ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, ta_pack_value(TA_VOID, 0)})) return false;
+    if (old) ta_detach_store(state, old);
+    else { /* No store: only the receiver to mark, as no view of it has bytes. */
+        ta_buffer_box *receiver = ta_buffer_at(state, call->receiver);
+        receiver->detached = true;
+    }
+    return true;
+}
+
 bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor ArrayBuffer requires 'new'");
@@ -911,13 +983,13 @@ bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_ca
     switch (call->id) {
         case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH:
             return ta_push_slot(state, ta_pack_value(TA_NUMBER, buffer->length));
-        case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
-            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        case TA_NATIVE_GET_ARRAYBUFFER_DETACHED: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, buffer->detached));
         case TA_NATIVE_PROTO_ARRAYBUFFER_SLICE: return ta_buffer_slice(state, call);
         case TA_NATIVE_PROTO_ARRAYBUFFER_RESIZE:
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Method ArrayBuffer.prototype.resize called on incompatible receiver: not resizable");
         case TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFER: case TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH:
-            return ta_unsupported(state, "ArrayBuffer.prototype.transfer (detaching a buffer)");
+            return ta_buffer_transfer(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -964,6 +1036,7 @@ bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_ca
     if (!ta_buffer_at(state, buffer)) return ta_language_error(state, TA_ERROR_TYPEERROR, "First argument to DataView constructor must be an ArrayBuffer");
     double offset, length = 0;
     if (!ta_index_of(state, args.count > 1 ? args.values[1] : undefined, &offset)) return false;
+    if (ta_buffer_at(state, buffer)->detached) return ta_detached_error(state);
     double size = ta_buffer_at(state, buffer)->length;
     if (offset > size) return ta_language_error(state, TA_ERROR_RANGEERROR, "Start offset is outside the bounds of the buffer");
     bool rest = args.count < 3 || ta_tag_kind(args.values[2].bits) == TA_VOID;
@@ -1014,6 +1087,12 @@ static bool ta_truth_of(ta_tinyscript_executor *state, ta_binary64 value, bool *
     return true;
 }
 
+/* Whether a DataView's ArrayBuffer is detached (IsViewOutOfBounds, 25.3.1.3). */
+static bool ta_view_detached(const ta_tinyscript_executor *state, const ta_data_view_box *view)
+{
+    return ((const ta_buffer_box *)ta_record_at(state, view->buffer))->detached;
+}
+
 /* GetViewValue and SetViewValue (25.3.1.5, 25.3.1.6): the index by ToIndex, the value by ToNumber,
  * the byte order by ToBoolean, then the bounds; the bytes in the order asked. */
 static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_call *call)
@@ -1030,6 +1109,7 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
     unsigned order = store ? 2 : 1;
     if (!ta_truth_of(state, args.count > order ? args.values[order] : undefined, &little)) return false;
     const ta_data_view_box *view = ta_data_view_at(state, call->receiver);
+    if (ta_view_detached(state, view)) return ta_detached_error(state);
     size_t size = ta_element_size((uint8_t)type);
     if (index + (double)size > view->length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Offset is outside the bounds of the DataView");
     const ta_buffer_box *buffer = (const ta_buffer_box *)ta_record_at(state, view->buffer); /* Its store is not 0: the view has bytes. */
@@ -1052,8 +1132,9 @@ bool ta_dataview_method(ta_tinyscript_executor *state, const ta_typedarray_call 
     if (!view) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a DataView");
     switch (call->id) {
         case TA_NATIVE_GET_DATAVIEW_BUFFER: return ta_push_slot(state, ta_pack_value(TA_RECORD, view->buffer));
-        case TA_NATIVE_GET_DATAVIEW_BYTELENGTH: return ta_push_slot(state, ta_pack_value(TA_NUMBER, view->length));
-        case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET: return ta_push_slot(state, ta_pack_value(TA_NUMBER, view->offset));
+        case TA_NATIVE_GET_DATAVIEW_BYTELENGTH: case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
+            if (ta_view_detached(state, view)) return ta_detached_error(state);
+            return ta_push_slot(state, ta_pack_value(TA_NUMBER, call->id == TA_NATIVE_GET_DATAVIEW_BYTELENGTH ? view->length : view->offset));
         default: return ta_view_value(state, call);
     }
 }

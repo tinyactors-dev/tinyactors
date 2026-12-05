@@ -1,5 +1,6 @@
 // ArrayBuffer over the byte stores typed arrays view: construction, the getters, slice, isView,
-// a typed array's buffer shared by every view of its bytes, and a typed array made from a buffer.
+// a typed array's buffer shared by every view of its bytes, a typed array made from a buffer, and
+// transfer, which detaches the buffer and every view of it.
 // Returns 0, or the number of the first check that failed.
 export function main() {
   const empty = new ArrayBuffer(0);
@@ -50,5 +51,27 @@ export function main() {
   class Chunk extends ArrayBuffer {}
   const chunk = new Chunk(3);
   if (!(chunk instanceof Chunk) || chunk.byteLength !== 3 || Object.getPrototypeOf(chunk) !== Chunk.prototype) return 16;
+  // transfer moves the bytes to a new buffer and detaches the old one, with every view of it.
+  const source = new Uint8Array([1, 2, 3, 4]);
+  const part = source.subarray(1, 3);
+  const data = new DataView(source.buffer);
+  const moved = source.buffer.transfer();
+  if (moved.byteLength !== 4 || moved.detached || new Uint8Array(moved).join() !== "1,2,3,4") return 17;
+  if (!source.buffer.detached || source.buffer.byteLength !== 0 || source.length !== 0 || source.byteLength !== 0 ||
+      source.byteOffset !== 0 || part.length !== 0 || source[0] !== undefined) return 18;
+  source[0] = 5;
+  if (source[0] !== undefined || new Uint8Array(moved)[0] !== 1) return 19;
+  thrown = "";
+  try { source.fill(0); } catch (error) { thrown += error.name; }
+  try { data.getUint8(0); } catch (error) { thrown += error.name; }
+  try { data.byteLength; } catch (error) { thrown += error.name; }
+  try { source.buffer.slice(0); } catch (error) { thrown += error.name; }
+  try { source.buffer.transfer(); } catch (error) { thrown += error.name; }
+  try { new Uint8Array(source.buffer); } catch (error) { thrown += error.name; }
+  try { new Uint8Array(source); } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeError".repeat(7)) return 20;
+  // A new length truncates or pads with zeros.
+  const shorter = moved.transfer(2), longer = shorter.transferToFixedLength(3);
+  if (shorter.byteLength !== 0 || longer.byteLength !== 3 || new Uint8Array(longer).join() !== "1,2,0") return 21;
   return 0;
 }

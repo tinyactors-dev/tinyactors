@@ -259,13 +259,15 @@ typedef struct {
     uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
     uint32_t buffer; /* The ArrayBuffer's handle, 0 until it is first read: views that share a store share it. */
     uint8_t type; /* The element type (TA_ELEMENT_UINT8 to TA_ELEMENT_FLOAT64); bytes.length is a multiple of its size. */
+    bool detached; /* Its ArrayBuffer was detached: no store, no bytes (ta_detach_store). */
 } ta_byte_box;
 
 /* An ArrayBuffer (ECMA-262 25.1): an ordinary record and the store of its bytes (0 for none), the
- * same store the typed arrays made from it view. */
+ * same store the typed arrays made from it view; a detached one has neither store nor length. */
 typedef struct {
     ta_record ordinary;
     uint32_t store, length;
+    bool detached;
 } ta_buffer_box;
 
 /* A DataView (25.3): an ordinary record, the handle of its ArrayBuffer and the stretch it views. */
