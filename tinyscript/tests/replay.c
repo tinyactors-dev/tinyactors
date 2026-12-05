@@ -22,6 +22,7 @@ enum {
     IMAGE_BYTES = 16 * 1024 * 1024,
     RUN_BYTES = 64 * 1024 * 1024,
     PACKET_BYTES = 1024 * 1024,
+    EXECUTOR_BYTES = 384 * 1024,
     SLICE = 100000000,
     SLICES = 100,
 };
@@ -217,12 +218,38 @@ static bool read_value(const driver *state, value *result)
     return true;
 }
 
+/* The executor's allocator, as the CLI's: its frames and locals past the inline ones (a deep
+ * recursion), from malloc. */
+static void *executor_allocate(void *context, size_t size, size_t align)
+{
+    (void)context;
+    (void)align; /* At most 8, which malloc gives. */
+    return malloc(size);
+}
+
+static void executor_release(void *context, void *pointer, size_t size)
+{
+    (void)context;
+    (void)size;
+    free(pointer);
+}
+
 static int run(driver *state, const ta_tinyscript_module *module)
 {
     const replay *data = state->replay;
+    /* An executor with an allocator, as the CLI runs a program: calls go as deep as its
+     * max_call_depth, not only as deep as its inline frames. */
+    ta_tinyscript_executor *executor = NULL;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+            .workspace = {replay_allocate(EXECUTOR_BYTES), EXECUTOR_BYTES, 0},
+            .allocator = {NULL, executor_allocate, executor_release}}, &executor) != TA_TINYSCRIPT_OK) {
+        session_fail(&state->session, "could not open the executor");
+        return 2;
+    }
     ta_tinyscript_invoke_request request = {
         .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0},
         .workspace = {replay_allocate(RUN_BYTES), RUN_BYTES, 0},
+        .executor = executor,
     };
     if (ta_tinyscript_start_program(module, &request, &state->invocation) != TA_TINYSCRIPT_OK ||
         ta_tinyscript_set_host_buffers(state->invocation,
