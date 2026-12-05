@@ -146,16 +146,6 @@ static uint32_t ta_pattern_string(ta_pattern_walk *walk, ta_token token)
     return ta_ir_i32_const(walk->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 
-/* A name's text as a string constant; a name written with an escape is refused. */
-static uint32_t ta_pattern_name(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node)
-{
-    ta_bytes text = ta_tree_text(walk->lowering, node);
-    for (size_t index = 0; index < text.length; ++index)
-        if (text.data[index] == '\\') return 0;
-    if (text.length == 0) return 0;
-    return ta_pattern_string(walk, (ta_token){.kind = TA_WORD, .text = text});
-}
-
 /* Lowers an expression's subtree: its one value, or 0. */
 static uint32_t ta_pattern_expression(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node)
 {
@@ -196,9 +186,9 @@ typedef struct {
 static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_name_binding *bind)
 {
     ta_ir *ir = walk->ir;
-    ta_bytes text = ta_tree_text(walk->lowering, &bind->name);
-    /* Strict code: eval and arguments are never bound; the token compiler reports it. */
-    if (ta_equal(text, ta_text("eval")) || ta_equal(text, ta_text("arguments"))) return 0;
+    /* Strict code: eval and arguments are never bound (13.1.1). */
+    if (ta_tree_name_is(walk->lowering, &bind->name, ta_text("eval")) ||
+        ta_tree_name_is(walk->lowering, &bind->name, ta_text("arguments"))) return 0;
     uint8_t type = ir->nodes[bind->value].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return 0;
     if (walk->kind == TA_TREE_BIND_ASSIGN) {
@@ -234,45 +224,20 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
     return ta_pattern_set(walk, (ta_pattern_store){slot, type, bind->value});
 }
 
-/* An assignment target that is a member, o.name or o[key], with a name for its object: the object
- * and the key into locals, before the value is read (13.15.5.5). Anything else: not a member. */
+/* An assignment target that is a member (ta_tree_member_reference): its object and key into
+ * locals, before the value is read (13.15.5.5). Anything else: not a member. */
 static bool ta_pattern_prepare(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *target, ta_pattern_reference *reference)
 {
     *reference = (ta_pattern_reference){0};
     if (walk->kind != TA_TREE_BIND_ASSIGN || ta_pattern_symbol(walk, target) != TA_GRAMMAR_member_or_call) return true;
-    ta_tree_lowering *lowering = walk->lowering;
-    tinyparse_tree_cursor_storage head = *target, tail = *target;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
-    /* One tail, a property or an index. */
-    uint32_t tails = 0;
-    tinyparse_tree_cursor_storage found = tail;
-    if (!ta_pattern_first_child(&tail)) return false;
-    do {
-        if (ta_pattern_symbol(walk, &tail) != TA_GRAMMAR_call_tail) continue;
-        ++tails;
-        found = tail;
-    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
-    if (tails != 1) return false;
-    tinyparse_tree_cursor_storage property = found, index = found, first = found;
-    if (!ta_pattern_first_child(&first)) return false;
-    ta_grammar_symbol opening = ta_pattern_symbol(walk, &first);
-    uint32_t key;
-    if (opening == TA_GRAMMAR_TOKEN_DOT && ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) &&
-        ta_pattern_symbol(walk, &property) == TA_GRAMMAR_identifier_name) key = ta_pattern_name(walk, &property);
-    else if (opening == TA_GRAMMAR_TOKEN_LEFT_BRACKET && ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &index)) key = 0;
-    else return false;
-    uint32_t object = ta_pattern_expression(walk, &head);
-    if (object == 0) return false;
+    ta_tree_reference member;
+    if (!ta_tree_member_reference(walk->lowering, target, &member)) return false;
     reference->object = ta_pattern_local(walk, TA_DYNAMIC);
     reference->key = ta_pattern_local(walk, TA_DYNAMIC);
     if (reference->object == UINT32_MAX || reference->key == UINT32_MAX) return false;
-    ta_ir_attach(walk->ir, walk->frames[walk->depth - 1].list, ta_pattern_set(walk, (ta_pattern_store){reference->object, TA_DYNAMIC, object}));
-    if (key == 0) {
-        if (opening == TA_GRAMMAR_TOKEN_DOT) return false;
-        key = ta_pattern_expression(walk, &index);
-        if (key == 0) return false;
-    }
-    ta_ir_attach(walk->ir, walk->frames[walk->depth - 1].list, ta_pattern_set(walk, (ta_pattern_store){reference->key, TA_DYNAMIC, key}));
+    uint32_t list = walk->frames[walk->depth - 1].list;
+    ta_ir_attach(walk->ir, list, ta_pattern_set(walk, (ta_pattern_store){reference->object, TA_DYNAMIC, member.object}));
+    ta_ir_attach(walk->ir, list, ta_pattern_set(walk, (ta_pattern_store){reference->key, TA_DYNAMIC, member.key}));
     reference->member = true;
     return true;
 }
@@ -540,7 +505,7 @@ static uint32_t ta_pattern_key(ta_pattern_walk *walk, ta_pattern_frame *frame, c
     ta_grammar_symbol symbol = ta_pattern_symbol(walk, &inner);
     uint32_t value;
     if (symbol == TA_GRAMMAR_identifier_name || symbol == TA_GRAMMAR_identifier) {
-        value = ta_pattern_name(walk, &inner);
+        value = ta_tree_name_string(walk->lowering, &inner);
     } else if (symbol == TA_GRAMMAR_string || symbol == TA_GRAMMAR_number) {
         value = ta_pattern_expression(walk, &inner);
     } else if (symbol == TA_GRAMMAR_computed_property_name) {
