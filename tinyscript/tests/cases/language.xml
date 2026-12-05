@@ -1136,4 +1136,12 @@ order o1: 3 lines 3/4/5 pen,ink,pad
   <description>An arrow's super() is its constructor's.</description>
   <command args="run tests/arrow-super-call.js"><stdout>0</stdout></command>
   </case>
-</cases>
+<case id="class-name-in-heritage">
+    <description>A class expression's own name read in its extends clause is in its dead zone: a ReferenceError; its methods read it once the class is made.</description>
+    <file name="heritage.js">
+function made(make) { try { make(); return "none"; } catch (e) { return e.constructor.name; } }
+const Order = class Order extends Object { name() { return Order.name; } };
+console.log(made(() =&gt; class Payment extends Payment {}), made(() =&gt; class Refund extends (0, Refund) {}), new Order().name());
+    </file>
+    <command args="run heritage.js"><stdout>ReferenceError ReferenceError Order</stdout></command>
+  </case></cases>

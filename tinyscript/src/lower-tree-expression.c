@@ -420,6 +420,14 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
             resolved->references[reference].function == lowering->function && lowering->function != TA_RESOLVE_NONE &&
             (entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST || entry->kind == TA_BIND_CLASS))
             return ta_tree_dead_zone_throw(lowering, node);
+        /* A class expression's own name read in its heritage, before the class body: in its dead zone
+         * (15.7.14 step 5.b: the class scope's binding is created, not yet initialized). */
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+        if (entry->kind == TA_BIND_SELF && scope->kind == TA_SCOPE_CLASS) {
+            uint32_t owner = ta_resolve_find((ta_resolve_table){resolved->classes, resolved->class_count,
+                sizeof *resolved->classes}, scope->start);
+            if (owner != TA_RESOLVE_NONE && start < resolved->classes[owner].body) return ta_tree_dead_zone_throw(lowering, node);
+        }
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
         /* A script's var of a session variable's name is the session variable. */
         if (ta_tree_session_var(lowering, binding)) return ta_tree_global_read(lowering, entry->name, site);
