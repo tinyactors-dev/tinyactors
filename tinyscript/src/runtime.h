@@ -405,7 +405,8 @@ static inline __attribute__((always_inline)) void ta_heap_safe_point(ta_tinyscri
 }
 
 /* The executor running `session`, which it swaps in first; NULL when the executor's current
- * session could not park its live frames (LIMIT). ta_swap_in always swaps. */
+ * session could not park its live frames (LIMIT). ta_swap_in returns at once for the current
+ * session; ta_enter makes that compare inline, the entry points' fast path. */
 ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session);
 static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session)
 {
