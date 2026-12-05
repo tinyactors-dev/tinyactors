@@ -2369,7 +2369,7 @@ built-ins/FinalizationRegistry/target-not-callable-throws.js
 built-ins/FinalizationRegistry/undefined-newtarget-throws.js
 built-ins/FinalizationRegistry/unnaffected-by-poisoned-cleanupCallback.js
 
-# built-ins/Function: 210 failing (unsupported 5, runtime-error 205); most often unsupported runtime operation
+# built-ins/Function: 209 failing (unsupported 5, runtime-error 204); most often unsupported runtime operation
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -2560,7 +2560,6 @@ built-ins/Function/prototype/toString/AsyncFunction.js
 built-ins/Function/prototype/toString/AsyncGenerator.js
 built-ins/Function/prototype/toString/Function.js
 built-ins/Function/prototype/toString/GeneratorFunction.js
-built-ins/Function/prototype/toString/S15.3.4.2_A16.js
 built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/class-declaration-complex-heritage.js
 built-ins/Function/prototype/toString/class-declaration-explicit-ctor.js
@@ -3206,7 +3205,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 46 failing (unsupported 9, runtime-error 37); most often unsupported runtime operation: Proxy
+# built-ins/JSON: 45 failing (unsupported 9, runtime-error 36); most often unsupported runtime operation: Proxy
 built-ins/JSON/parse/builtin.js
 built-ins/JSON/parse/length.js
 built-ins/JSON/parse/name.js
@@ -3252,7 +3251,6 @@ built-ins/JSON/stringify/value-array-proxy.js
 built-ins/JSON/stringify/value-bigint-cross-realm.js
 built-ins/JSON/stringify/value-object-proxy-revoked.js
 built-ins/JSON/stringify/value-object-proxy.js
-built-ins/JSON/stringify/value-string-object.js
 
 # built-ins/Map: 17 failing (unsupported 1, runtime-error 16); most often execution trapped or output failed
 built-ins/Map/get-set-method-failure.js
@@ -4940,7 +4938,7 @@ built-ins/SharedArrayBuffer/toindex-length.js
 built-ins/SharedArrayBuffer/undefined-newtarget-throws.js
 built-ins/SharedArrayBuffer/zero-length.js
 
-# built-ins/String: 67 failing (unsupported 5, runtime-error 62); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/String: 64 failing (unsupported 5, runtime-error 59); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/String/S15.5.1.1_A1_T6.js
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.1.1_A1_T9.js
@@ -4950,9 +4948,6 @@ built-ins/String/S15.5.2.1_A1_T12.js
 built-ins/String/S15.5.2.1_A1_T13.js
 built-ins/String/S15.5.2.1_A1_T7.js
 built-ins/String/S15.5.2.1_A1_T8.js
-built-ins/String/S8.12.8_A1.js
-built-ins/String/S8.12.8_A2.js
-built-ins/String/S9.1_A1_T2.js
 built-ins/String/S9.8_A1_T1.js
 built-ins/String/prop-desc.js
 built-ins/String/proto-from-ctor-realm.js
