@@ -1,4 +1,4 @@
-/* Bytes per SCXML session: Tinyscript's SCXML adapter (tests/scxml-datamodel.c,
+/* Bytes per SCXML session: Tinyscript's SCXML datamodel (datamodel/datamodel.c,
  * through its header, tests/scxml.c included for its compiler) against
  * tinyactors-core's QuickJS "ecmascript" datamodel, in the same system,
  * the same chart and the same harness.
@@ -71,10 +71,10 @@ typedef struct {
 static memory_measure measured;
 
 /* The adapter whose sessions are measured (Tinyscript only). */
-static ta_scxml_datamodel *measured_adapter;
+static ta_tinyscript_datamodel *measured_adapter;
 
 static struct ta_tinyscript_invocation *memory_realm(uint64_t instance) {
-    return ta_scxml_datamodel_realm(measured_adapter, instance);
+    return ta_tinyscript_datamodel_realm(measured_adapter, instance);
 }
 
 static int64_t memory_engine(uint64_t instance) {
@@ -444,12 +444,14 @@ int main(int argc, char **argv) {
         measured.inner = ta_datamodel_ecmascript_vtable();
         host.datamodel = measured.ecmascript;
     } else {
-        measured_adapter = ta_scxml_datamodel_new();
-        if (!measured_adapter) return 1;
-        ta_datamodel_binding adapter = ta_scxml_datamodel_binding(measured_adapter);
+        if (ta_tinyscript_datamodel_new(&(ta_tinyscript_datamodel_config){
+                .size = sizeof(ta_tinyscript_datamodel_config), .allocator = ta_compile_default_allocator()},
+                &measured_adapter) != TA_OK)
+            return 1;
+        ta_datamodel_binding adapter = ta_tinyscript_datamodel_binding(measured_adapter);
         measured.inner = adapter.vtable;
         host.datamodel = adapter.datamodel;
-        adapter_stats = ta_scxml_datamodel_observation(measured_adapter);
+        adapter_stats = ta_tinyscript_datamodel_observe(measured_adapter);
     }
     wrapped = memory_vtable(measured.inner);
     ta_datamodel_binding binding = {&wrapped, host.datamodel};

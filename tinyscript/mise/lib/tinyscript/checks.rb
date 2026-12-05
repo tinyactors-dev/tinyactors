@@ -13,7 +13,7 @@ module Tinyscript
   # make test, spec.valid and the W3C suite only.
   class Checks
     # What an export holds: Tinyscript and the projects its Makefile reads.
-    PROJECTS = %w[tinyscript tinyparse tinyactors-core].freeze
+    PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
     def initialize(workspace, tree, sanitizers: false, quick: false, out: $stdout)

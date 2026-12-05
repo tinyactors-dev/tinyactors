@@ -22,7 +22,7 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unic
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
 
-$(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c) | $(BUILD)
+$(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
 	touch $@
@@ -146,13 +146,36 @@ CORE_LIB ?= $(CORE)/build/release/lib
 W3C_ECMASCRIPT ?= ../tinyactors-test/build/w3c/ecmascript
 # With no explicit cases, read the complete official manifest.
 W3C_CASES ?=
-$(BUILD)/scxml-dom.inc: tests/scxml-dom.ts | $(BUILD)
+# The SCXML datamodel (datamodel/datamodel.h, d-datamodel-library): a library of its own over
+# include/tinyscript.h and core's public headers, freestanding as src/ is. XML content is parsed with
+# tinyxml's txml, compiled in.
+TXML ?= ../tinyxml/include
+DATAMODEL_CPPFLAGS := -Iinclude -Idatamodel -I$(BUILD) -I$(CORE)/include -I$(TXML)
+$(BUILD)/datamodel-dom.inc: datamodel/dom.ts | $(BUILD)
 	LC_ALL=C od -An -v -tu1 $< | awk '{for (i=1;i<=NF;i++) printf "%s,", $$i; print ""}' > $@
 
-SCXML_ADAPTER := tests/scxml-datamodel.c tests/scxml-datamodel.h
-$(BUILD)/scxml-test: $(BUILD)/scxml-dom.inc tests/scxml.c $(SCXML_ADAPTER) $(CORE)/src/basic_http/basic_http.c $(BUILD)/libtinyscript.a
-	$(CC) -Iinclude -Itests -I$(BUILD) -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests/support $(CFLAGS) $(WARN) $(filter %.c %.a,$^) \
-	  -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base -o $@
+$(BUILD)/datamodel/datamodel.o: datamodel/datamodel.c datamodel/datamodel.h include/tinyscript.h $(BUILD)/datamodel-dom.inc | $(BUILD)
+	@mkdir -p $(BUILD)/datamodel
+	$(CC) $(DATAMODEL_CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
+
+$(BUILD)/datamodel/txml.o: $(TXML)/txml.c $(TXML)/txml.h | $(BUILD)
+	@mkdir -p $(BUILD)/datamodel
+	$(CC) -I$(TXML) $(CFLAGS) -std=c11 -w -c $< -o $@
+
+$(BUILD)/libtinyscript-datamodel.a: $(BUILD)/datamodel/datamodel.o $(BUILD)/datamodel/txml.o
+	rm -f $@
+	$(AR) rcs $@ $^
+
+CORE_LINK := -L$(CORE_LIB) -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_base
+
+# The library's own tests, through core's system (test.c may use the C library).
+$(BUILD)/datamodel-test: datamodel/test.c $(BUILD)/libtinyscript-datamodel.a $(BUILD)/libtinyscript.a
+	$(CC) $(DATAMODEL_CPPFLAGS) $(CFLAGS) $(WARN) $(filter %.c %.a,$^) $(CORE_LINK) -o $@
+
+SCXML_DATAMODEL := $(BUILD)/libtinyscript-datamodel.a $(BUILD)/libtinyscript.a
+$(BUILD)/scxml-test: tests/scxml.c $(CORE)/src/basic_http/basic_http.c $(SCXML_DATAMODEL)
+	$(CC) -Iinclude -Idatamodel -Itests -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests/support $(CFLAGS) $(WARN) $(filter %.c %.a,$^) \
+	  $(CORE_LINK) -o $@
 
 # The conformance driver (../tinyactors-test/docs/driver.md): core's ta-conform, compiled from core's
 # tree, with tests/scxml-conform.c in place of its datamodel.c, offering the adapter as "tinyscript".
@@ -161,13 +184,14 @@ $(BUILD)/conform/%.o: $(CORE)/tools/conform/%.c | $(BUILD)
 	@mkdir -p $(BUILD)/conform
 	$(CC) -I$(CORE)/include -I$(CORE)/tests $(CFLAGS) -std=c11 -c $< -o $@
 
-$(BUILD)/scxml-conform: $(BUILD)/scxml-dom.inc tests/scxml-conform.c $(SCXML_ADAPTER) $(patsubst $(CORE)/tools/conform/%.c,$(BUILD)/conform/%.o,$(CONFORM)) $(BUILD)/libtinyscript.a
-	$(CC) -Iinclude -Itests -I$(BUILD) -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests -I$(CORE)/tools/conform $(CFLAGS) $(WARN) $(filter %.c %.o %.a,$^) \
+$(BUILD)/scxml-conform: tests/scxml-conform.c $(patsubst $(CORE)/tools/conform/%.c,$(BUILD)/conform/%.o,$(CONFORM)) $(SCXML_DATAMODEL)
+	$(CC) -Iinclude -Idatamodel -Itests -I$(CORE)/include -I$(CORE)/src -I$(CORE)/tests -I$(CORE)/tools/conform $(CFLAGS) $(WARN) $(filter %.c %.o %.a,$^) \
 	  -L$(CORE_LIB) -ltinyactors_host -ltinyactors_runtime -ltinyactors_datamodel_ecmascript -ltinyactors_quickjs -ltinyactors_basic_http \
 	  -ltinyactors_system -ltinyactors_core -ltinyactors_compile -ltinyactors_image -ltinyactors_trace -ltinyactors_otlp -ltinyactors_base -lm -pthread -o $@
 
 .PHONY: scxml-test scxml-survey scxml-conform
-scxml-test: $(BUILD)/scxml-test
+scxml-test: $(BUILD)/scxml-test $(BUILD)/datamodel-test
+	./$(BUILD)/datamodel-test
 	./$(BUILD)/scxml-test tests/scxml-environment.scxml tests/scxml-foreach.scxml tests/scxml-payload.scxml tests/scxml-script.scxml tests/scxml-dom.scxml
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)" $(W3C_CASES)
 

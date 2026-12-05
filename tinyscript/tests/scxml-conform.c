@@ -1,11 +1,11 @@
 /* scxml-conform's datamodels: ta-conform (tinyactors-core/tools/conform, compiled from core's tree)
- * with this file in place of its datamodel.c. "tinyscript" is the SCXML adapter (scxml-datamodel.c),
+ * with this file in place of its datamodel.c. "tinyscript" is the SCXML datamodel library (datamodel/datamodel.c),
  * whose charts are ECMAScript; "quickjs" is core's ta_datamodel_ecmascript, as ta-conform offers it,
  * so one driver runs both side by side. Any other name, or a realm other than shared or isolated,
  * answers -32602 range. The adapter's datamodel is the binding's context: a conform_datamodel with
  * neither ecmascript nor test and a binding is Tinyscript's. */
 #include "conform.h"
-#include "scxml-datamodel.h"
+#include "datamodel.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +23,11 @@ static int view_is(ta_string_view view, const char *text) {
 
 static int datamodel_make(conform_datamodel *datamodel, int tinyscript) {
     if (tinyscript) {
-        ta_scxml_datamodel *adapter = ta_scxml_datamodel_new();
-        if (!adapter) return 0;
-        datamodel->binding = ta_scxml_datamodel_binding(adapter);
+        ta_tinyscript_datamodel *adapter = NULL;
+        if (ta_tinyscript_datamodel_new(&(ta_tinyscript_datamodel_config){
+                .size = sizeof(ta_tinyscript_datamodel_config), .allocator = ta_runtime_malloc()}, &adapter) != TA_OK)
+            return 0;
+        datamodel->binding = ta_tinyscript_datamodel_binding(adapter);
         return 1;
     }
     ta_datamodel_ecmascript_config config;
@@ -66,7 +68,7 @@ int conform_datamodel_reopen(conform_datamodel *datamodel) {
 }
 
 void conform_datamodel_close(conform_datamodel *datamodel) {
-    if (is_tinyscript(datamodel)) ta_scxml_datamodel_free(datamodel->binding.datamodel);
+    if (is_tinyscript(datamodel)) ta_tinyscript_datamodel_free(datamodel->binding.datamodel);
     if (datamodel->ecmascript) ta_datamodel_ecmascript_free(datamodel->ecmascript);
     memset(datamodel, 0, sizeof *datamodel);
 }
@@ -91,9 +93,12 @@ void conform_datamodel_release(conform_datamodel *datamodel, ta_payload payload)
 static ta_status snapshot_write(void *context, ta_buffer *out) {
     conform_datamodel *datamodel = context;
     if (is_tinyscript(datamodel)) {
-        ta_status status = ta_scxml_datamodel_snapshot(datamodel->binding.datamodel, out);
+        ta_status status = ta_tinyscript_datamodel_snapshot(datamodel->binding.datamodel, out);
         if (status == TA_ERROR_UNSUPPORTED)
-            fprintf(stderr, "scxml-conform: %s\n", ta_scxml_datamodel_error(datamodel->binding.datamodel));
+        {
+            ta_string_view why = ta_tinyscript_datamodel_error(datamodel->binding.datamodel);
+            fprintf(stderr, "scxml-conform: %.*s\n", (int)why.length, why.pointer);
+        }
         return status;
     }
     return ta_datamodel_ecmascript_snapshot(datamodel->ecmascript, out);
@@ -105,7 +110,7 @@ ta_status conform_datamodel_snapshot(conform_datamodel *datamodel, ta_buffer *ou
 }
 
 ta_status conform_datamodel_restore(conform_datamodel *datamodel, ta_bytes state) {
-    if (is_tinyscript(datamodel)) return ta_scxml_datamodel_restore(datamodel->binding.datamodel, state);
+    if (is_tinyscript(datamodel)) return ta_tinyscript_datamodel_restore(datamodel->binding.datamodel, state);
     if (!datamodel->ecmascript) return TA_ERROR_UNSUPPORTED;
     return ta_datamodel_ecmascript_restore(datamodel->ecmascript, state);
 }

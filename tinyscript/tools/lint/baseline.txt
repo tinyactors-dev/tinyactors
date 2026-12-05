@@ -198,7 +198,3 @@ tests/replay-quickjs.c console_log 4
 tests/replay-quickjs.c host_request 4
 tests/replay-quickjs.c normalize 4
 tests/replay-quickjs.c random_next 4
-tests/scxml-datamodel.c run 4
-tests/scxml-datamodel.c run_status 4
-tests/scxml-datamodel.c write_module 4
-tests/scxml.c http_form 4
