@@ -54,18 +54,10 @@ JS
 cp "$scratch/words.js" "$scratch/words.ts"
 test "$("$binary" run "$scratch/words.js")" = 4
 test "$("$binary" run "$scratch/words.ts")" = 4
-test "$("$binary" run tests/conversions.js)" = 0
 # A compile that runs out of its workspace or image buffer compiles again with it doubled, up to
 # --max-memory (bytes, or K, M or G) or the machine's memory.
 test "$("$binary" run --max-memory 64M tests/conversions.js)" = 0
 if "$binary" run --max-memory 12X tests/conversions.js 2> /dev/null; then exit 1; fi
-test "$("$binary" run tests/tree-patterns.ts)" = 0
-test "$("$binary" run tests/tree-visitors.ts)" = 0
-test "$("$binary" run tests/top-level-statements.js)" = 0
-test "$("$binary" run tests/for-in.js)" = 0
-test "$("$binary" run tests/spread-slots.js)" = '60 [[4,1],[4,2],[4,3]] 16'
-test "$("$binary" run tests/captured-parameters.js)" = '"7:42:true:5:true 5"'
-test "$("$binary" run tests/slot-reuse.js)" = '1176 1,2,declined 3,30,4,40 12'
 # A block's let, const, class and catch slots are reused after the block: 400 sibling blocks fit one frame.
 { echo 'function pick(t) { let a = 0;'; i=0; while [ $i -lt 400 ]; do echo "if (t === $i) { const x$i = { k: t }; a += x$i.k; }"; i=$((i + 1)); done
   echo 'return a; }'; echo 'console.log(pick(7), pick(399));'; } > "$scratch/blocks.js"
@@ -112,63 +104,13 @@ test "$("$binary" run "$scratch/many-sources/main.js")" = 451
   echo 'console.log(many(), s60);'; } > "$scratch/temporaries.js"
 test "$("$binary" run "$scratch/temporaries.js" | tail -1)" = '200 1'
 test "$("$binary" run "$scratch/temporaries.js" | grep -c '^2$')" = 60
-test "$("$binary" run tests/call-depth.js)" = '64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200'
-test "$("$binary" run tests/language-core.js)" = 0
-test "$("$binary" run tests/tree-statements.js)" = 0
-test "$("$binary" run tests/tree-for.js)" = 0
-test "$("$binary" run tests/tree-assignment.js)" = 0
-test "$("$binary" run tests/tree-templates.js)" = 0
-test "$("$binary" run tests/tree-function-values.js)" = 0
-test "$("$binary" run tests/tree-optional-parameters.ts)" = 0
-test "$("$binary" run tests/tree-generators.js)" = 0
-test "$("$binary" run tests/tree-captured-vars.js)" = 0
-test "$("$binary" run tests/tree-block-functions.js)" = 0
 # A block's captured lexical bindings have cells from its entry: a closure may name one declared after it.
-test "$("$binary" run tests/block-cells.js)" = 'ticket 7
-o1 charged 32 o2 empty
-o3 ReferenceError attempt 1,attempt 2,attempt 3 13 card via acquirer manual'
-test "$("$binary" run tests/tree-generator-delegation.js)" = 0
-test "$("$binary" run tests/tree-arguments.js)" = 0
-test "$("$binary" run tests/tree-new-target.js)" = 0
-test "$("$binary" run tests/tree-arrow-this.js)" = 0
-test "$("$binary" run tests/tree-calls.js)" = 0
-test "$("$binary" run tests/tree-objects.js)" = 0
-test "$("$binary" run tests/tree-erasure.ts)" = 0
-test "$("$binary" run tests/tree-regex.js)" = 0
-test "$("$binary" run tests/tree-relations.js)" = 0
-test "$("$binary" run tests/tree-switch.js)" = 0
-test "$("$binary" run tests/tree-asi.js)" = 0
-test "$("$binary" run tests/tree-catch.js)" = 0
-test "$("$binary" run tests/tree-exits.js)" = 0
-test "$("$binary" run tests/tree-exits-of.js)" = 0
-test "$("$binary" run tests/tree-return-widen.ts)" = 0
-test "$("$binary" run tests/tree-types.ts)" = 0
-test "$("$binary" run tests/tree-for-iteration.js)" = 0
-test "$("$binary" run tests/tree-redeclare.js)" = 0
 # Early errors of statements: each a syntax error with its message.
 early_error() {
     printf '%s\n' "$1" > "$scratch/early.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q "syntax error: $2" "$scratch/error"
 }
-early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'missing semicolon'
-early_error 'export function main() { L: { break M; } return 0; }' 'undefined label'
-early_error 'export function main() { break; }' 'break outside a loop or switch'
-early_error 'export function main() { with ({}) {} return 0; }' 'Strict mode code may not include a with statement'
-early_error 'export function main() { L: { for (;;) { continue L; } } return 0; }' 'continue to a label that names no loop'
-early_error 'export function main() { const a; return 0; }' 'missing initializer in const declaration'
-early_error 'export function main() { { let x = 1; { var x = 2; } } return 0; }' 'a var redeclares a lexical name'
-early_error 'export function main() { for (let x in {}) { var x; } return 0; }' 'a var redeclares a lexical name'
-early_error 'export function main() { for (const [x, x] of []) ; return 0; }' 'a lexical name declared again'
-early_error 'export function main() { try {} catch ([e]) { var e; } return 0; }' 'a var redeclares a lexical name'
-early_error 'export function main() { { function g() {} function g() {} } return 0; }' 'a lexical name declared again'
-early_error 'export function main() { for (this of []) ; return 0; }' 'invalid assignment target'
-early_error 'export function main() { let x, y; for ([(x, y)] of []) ; return 0; }' 'invalid assignment target'
-early_error 'export function main() { for (let x = 1 of []) ; return 0; }' 'a for-in or for-of head may not have an initializer'
-early_error 'export function main() { let x; for (x of [], []) ; return 0; }' 'a comma expression after of'
-early_error 'export function main() { for (const x of []) let z = 1; return 0; }' 'a declaration as the body of a loop, an if or a label'
-early_error 'export function main() { if (0) ; else function f() {} return 0; }' 'a declaration as the body of a loop, an if or a label'
-early_error 'class C { static { (class { [argument\u0073]() {} }); } } export function main() { return 0; }' 'arguments in a class field initializer or static block'
 # A let redeclared by a var in a block of a script's top level (no function to hoist it to).
 printf '{ let f; var f; }\n' > "$scratch/redeclared.js"
 if "$binary" run --script "$scratch/redeclared.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -182,8 +124,6 @@ export function main() {
 }
 JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
-early_error 'export function main() { throw
-1 }' 'line break after throw'
 # An arrow whose body calls a function that returns nothing runs it and gives undefined, async too.
 cat > "$scratch/void-arrow.js" <<'SOURCE'
 function record(order) { order.lines += 1; }
@@ -216,93 +156,20 @@ ruby -e 'n = 200; puts "export function main() { return #{"(() => " * n}1#{")()"
 ruby -e 'n = 20000; puts "export function main() { return #{"(" * n}1#{")" * n}; }"' > "$scratch/too-deep.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/too-deep.js" 2> "$scratch/too-deep.err"; then exit 1; fi
 grep -q 'too-deep.js:1:[0-9]*: nesting deeper than' "$scratch/too-deep.err"
-test "$("$binary" run tests/tree-classes.js)" = 0
-test "$("$binary" run tests/tree-derived-classes.js)" = 0
-test "$("$binary" run tests/tree-class-fields.js)" = 0
-test "$("$binary" run tests/tree-module-class.js)" = 0
-test "$("$binary" run tests/tree-class-names.js)" = 0
-test "$("$binary" run tests/tree-class-private.js)" = 0
-test "$("$binary" run tests/tree-class-values.js)" = 0
-test "$("$binary" run tests/tree-class-heritage.ts)" = 0
 for body in 'class C { #a = 1; m() { return this.#b; } }' 'function f(o) { return o.#a; }' 'class C { #a = 1; m() { return #a; } }'; do
     printf 'export function main(){ %s return 0; }\n' "$body" > "$scratch/invalid-private.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-private.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -Eq 'private name must be declared|private name is read only' "$scratch/error"
 done
-test "$("$binary" run tests/generators.js)" = 0
-test "$("$binary" run tests/global-values.js)" = 0
 # A planned global is absent to feature detection and refused, by name, where it is used.
-test "$("$binary" run tests/planned-globals.js)" = 0
 echo 'export function main() { try { BigUint64Array.of(1); } catch (error) { return 1; } return 2; }' > "$scratch/planned.js"
 if "$binary" run "$scratch/planned.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: BigUint64Array' "$scratch/error"
 # Promise jobs run after main returns, in the order a V8 run of the same program gives.
-test "$("$binary" run tests/promises.js)" = 'start
-identity true [object Promise]
-subclass true true
-call true
-end
-charged a-1 40
-declined RangeError: limit exceeded for a-2
-finally runs
-withResolvers later
-try 5
-chained 2
-allSettled rejected:x,fulfilled:2
-any true a,b
-race first
-self true
-all 1,2,3
-thenable 20
-still rejected: refund failed
-0'
 # async functions, arrows and methods, await in each position (p2-async).
-test "$("$binary" run tests/async.js)" = 'true true AsyncFunction false named 0 true
-new TypeError
-guard payment declined
-guard finally
-rejected initializer
-rejected TypeError bad card
-fallback
-caught then getter
-closed
-ada:1:2
-adopted
-thenable
-closed
-declined: limit 300
-recurse 10
-paid 42
-o7-5 2 true yes two 21
-0'
 # Async functions lowered from the tree: await in a loop, a try, a rejected initializer, methods and arrows.
-test "$("$binary" run tests/async-checkout.js)" = 'o1 charged 25
-o2 declined: limit 30
-TypeError no reason
-42 attempt 3: ok
-closed o1,closed o2,busy 1,busy 2 true true true true
-0'
 # The combinators call an array's own or replaced @@iterator (p2-async).
-test "$("$binary" run tests/promise-iterables.js)" = 'for-of a-1 a-2
-all rejected true
-allSettled rejected true
-any rejected true
-race rejected true
-own iterator 40
-replaced patched
-restored 40,15'
 # for await, over a sync and an async iterable (p2-async).
-test "$("$binary" run tests/for-await-ticks.js)" = 'pre,constructor,pre,tick 1,tick 2,order o1,caught no constructor,tick 3,tick 4,order o2,tick 5'
-test "$("$binary" run tests/for-await.js)" = '10,20,30,order-1,order-2,order-1,closed,caught declined,settled'
-test "$("$binary" run tests/async-generators.js)" = 'c1-1a,c1-1b,c1-2a,c1-2b,released c1,c2-1a/c2-1b,released c2,{"value":"stop","done":true},{"done":true},retry timeout,rejected early,[object AsyncGenerator],true,done'
-test "$("$binary" run tests/spread-calls.js)" = '12 23 0 bx a @ 7
-order o1: 3 lines 3/4/5 pen,ink,pad
-3 callee,iterated
-5 42 2
-5 refund  7 USD refund 9 GBP a+b'
-test "$("$binary" run tests/try-returns.ts)" = '5 -1 2'
-test "$("$binary" run tests/try-finally-returns.ts)" = 'true false 0 0 7 20'
-test "$("$binary" run tests/this-parameter.ts)" = '44 1 total 40 80 5'
 for source in 'const f = (this: number) => 1;' 'function f(a: number, this: number) {}'; do
     printf '%s\n' "$source" > "$scratch/this-parameter.ts"
     if "$binary" run "$scratch/this-parameter.ts" > "$scratch/error" 2>&1; then exit 1; fi
@@ -313,12 +180,6 @@ for program in tests/function-text.js "$scratch/build/function-text.wasm"; do
     test "$("$binary" run "$program")" = 'function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
 get size() { return 0; } function () { [native code] }'
 done
-test "$("$binary" run tests/async-arrows.js)" = 'value 5
-param 42
-caught no
-total 6
-awaited 6'
-test "$("$binary" run --raw tests/async-generator-export/main.js)" = '0 1 2 {"value":"a","done":false} {"value":"x","done":true} {"done":true} [object AsyncGenerator] named default object'
 # The entry module's exports are the embedder's: an async generator there has no host form, refused.
 printf '%s\n' 'export async function* g() { yield 1; }' > "$scratch/entry-async-generator.js"
 if "$binary" run "$scratch/entry-async-generator.js" 2> "$scratch/entry-async-generator.err"; then exit 1; fi
@@ -326,12 +187,6 @@ grep -q "an exported async generator has no host form" "$scratch/entry-async-gen
 printf '%s\n' 'async function* g() { yield 1; }' 'export { g };' 'export function main() { return 1; }' > "$scratch/entry-async-generator-list.js"
 if "$binary" run "$scratch/entry-async-generator-list.js" 2> "$scratch/entry-async-generator.err"; then exit 1; fi
 grep -q "an exported async generator has no host form" "$scratch/entry-async-generator.err"
-test "$("$binary" run --raw tests/function-constructors.js)" = 'function AsyncFunction 1 true true true false false false false false true true true undefined
-function GeneratorFunction 1 true true true false false false false false true true true undefined
-function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined'
-test "$("$binary" run --script tests/indirect-eval.js)" = "$(cat tests/indirect-eval.expected)"
-test "$("$binary" run --script tests/linked-generators.js)" = "$(cat tests/linked-generators.expected)"
-test "$("$binary" run --script tests/direct-eval.js)" = "$(cat tests/direct-eval.expected)"
 # A module's bindings are out of a direct eval's reach: refused where the eval code reads one, never read wrong.
 printf '%s\n' 'let x = 1;' 'export function main() { return (function () { return eval("x"); })(); }' > "$scratch/direct-eval.js"
 if "$binary" run "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
@@ -400,18 +255,10 @@ for case in 'String([1,[2,[3]]])|1,2,3' 'String([1.5,-0,1e300])|1.5,0,1e+300' 'S
     fi
 done
 # Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
-test "$("$binary" run tests/date.js)" = 0
-test "$("$binary" run tests/uint8array.js)" = 0
-test "$("$binary" run tests/arraybuffer.js)" = 0
-test "$("$binary" run tests/typedarrays.js)" = 0
-test "$("$binary" run tests/dataview.js)" = 0
-test "$("$binary" run tests/proxy.js)" = 0
 # A for-in over a Proxy is refused by name until its traps run in guest code, never a trap of the engine.
 echo 'for (const key in new Proxy({ id: 1 }, {})) console.log(key);' > "$scratch/proxy-for-in.js"
 if "$binary" run "$scratch/proxy-for-in.js" 2> "$scratch/error"; then exit 1; fi
 grep -q "unsupported runtime operation: a for-in or a key listing of a Proxy" "$scratch/error"
-test "$("$binary" run tests/json-guest.js)" = 0
-test "$("$binary" run tests/finalization-registry.js)" = 0
 # Intrinsic families (d-intrinsic-families): a program that names no typed array and no Proxy says so
 # in its image, and one that can reach a global by a name made at run time builds every family.
 echo 'export function main() { return [1, 2].join(); }' > "$scratch/families-none.js"
@@ -435,29 +282,10 @@ test "$("$binary" run --script "$scratch/families-web.js")" = "InvalidCharacterE
 echo 'console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));' > "$scratch/replacer.js"
 test "$("$binary" run "$scratch/replacer.js")" = "a1b ab2 xbxb"
 # Patched Date.now, JSON and Reflect statics are read live, called and as values (d-patched-builtins).
-test "$("$binary" run tests/patched-builtins.js)" = 0
 # JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.
 "$binary" compile --out "$scratch/build/" tests/patched-builtins.js
 "$binary" disassemble "$scratch/build/patched-builtins.wasm" | grep -q 'json_parse'
-test "$("$binary" run tests/web.js)" = 0
-test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
-test "$("$binary" run --raw tests/console.js)" = '1 a 2 true null undefined
-Ann is 42 years, 3.5%%, 7 extra 8
-warn [object Object] 1,2
-error 1,2,3
- styled
-5 %s
-NaN NaN
-no specifier 1
-[object Object]
-Symbol(q) %s Symbol(r)
-via value
-from an array
-1 2 3
-1
-plain
-warnerrorlog'
 echo 'export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }' > "$scratch/date.js"
 if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments' "$scratch/error"
@@ -483,7 +311,6 @@ for invalid in '0.5' 'Infinity' 'Number.NaN' '"+"' '"-0xff"' '"0o8"' '"0x"' '"1_
     test "$(cat "$scratch/output")" = 17
     grep -q "uncaught exception" "$scratch/error"
 done
-test "$("$binary" run tests/decimal.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/division.ts
 test "$("$binary" run "$scratch/build/division.wasm")" = 0
 for jsop in / %; do
@@ -498,35 +325,11 @@ echo 'export function main() { return Number("1.25e2"); }' > "$scratch/constant-
 grep -q 'constructor_original' "$scratch/constant-number.txt"
 grep -q 'f64.const bits=0x405f400000000000' "$scratch/constant-number.txt"
 test "$("$binary" run "$scratch/build/constant-number.wasm")" = 125
-test "$("$binary" run tests/numbers.js)" = 0
-test "$("$binary" run tests/declaration-lists.js)" = 0
 for js in 'let a=1,a=2;' 'let a=1; var a;' 'let a=1,b=2; var b;' 'const a=1,b;' \
           'for(let a=1,a=2;false;){}'; do
     echo "export function main(){ $js return 0; }" > "$scratch/invalid-list.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-list.js" > "$scratch/error" 2>&1; then exit 1; fi
 done
-test "$("$binary" run tests/uri.js)" = 0
-test "$("$binary" run tests/math-realm.js)" = 0
-test "$("$binary" run tests/math-functions.js)" = 0
-test "$("$binary" run tests/math-coercion.js)" = 0
-test "$("$binary" run tests/number-members.js)" = 0
-test "$("$binary" run tests/math-annotated.ts)" = 0
-test "$("$binary" run tests/numeric-globals.js)" = 0
-test "$("$binary" run tests/numeric-formatting.js)" = 0
-test "$("$binary" run tests/numeric-radix.js)" = 0
-test "$("$binary" run tests/numeric-boxes.js)" = 0
-test "$("$binary" run tests/booleans.js)" = 0
-test "$("$binary" run tests/symbol-boxes.js)" = 0
-test "$("$binary" run tests/guest-coercion.js)" = 0
-test "$("$binary" run tests/construct.js)" = 0
-test "$("$binary" run tests/new-target.js)" = 0
-test "$("$binary" run tests/classes.js)" = 0
-test "$("$binary" run tests/derived-classes.js)" = 0
-test "$("$binary" run tests/super-properties.js)" = 0
-test "$("$binary" run tests/accessor-declarations.js)" = 0
-test "$("$binary" run tests/class-fields.js)" = 0
-test "$("$binary" run tests/class-fields.ts)" = 22
-test "$("$binary" run tests/modifier-fields.ts)" = '"1,2,3,4,5,6,7,8,9"'
 for member in 'constructor = 1;' 'static prototype = 1;' 'static { return; }' 'x = arguments;' 'x = () => typeof arguments;'; do
     printf 'export function main(){ class C { %s } return C; }\n' "$member" > "$scratch/invalid-field.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-field.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -537,10 +340,6 @@ for member in 'get v(x){}' 'set v(){}' 'set v(x,y){}' 'get constructor(){}' 'sta
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-accessor.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -Eq 'getter|setter|reserved class accessor' "$scratch/error"
 done
-test "$("$binary" run tests/reflect-construct.js)" = 0
-test "$("$binary" run tests/reflect-properties.js)" = 0
-test "$("$binary" run tests/reflect-set.js)" = 0
-test "$("$binary" run tests/delete.js)" = 0
 for name in 'field' '((field))' 'undefined'; do
     echo "export function main(){ return delete $name; }" > "$scratch/invalid-delete.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-delete.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -551,57 +350,25 @@ for statement in 'const invalid = new.target;' 'const invalid = () => new.target
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-new-target.js" > "$scratch/error" 2>&1; then exit 1; fi
     grep -Eq 'new.target requires an enclosing function|new.target outside a function' "$scratch/error"
 done
-test "$("$binary" run tests/control.js)" = 0
-test "$("$binary" run tests/regexp-search.js)" = 0
-test "$("$binary" run tests/regexp-exec.js)" = 0
-test "$("$binary" run tests/regexp-string.js)" = 0
-test "$("$binary" run tests/regexp-guest.js)" = 0
-test "$("$binary" run tests/regexp-resume.js)" = 0
-test "$("$binary" run tests/regexp-property.js)" = 0
-test "$("$binary" run tests/unicode-identifiers.js)" = 35
-test "$("$binary" run tests/debugger.js)" = 0
 # U+2028 and U+2029 separate a keyword from the next statement.
 printf 'export function main(){ debugger\342\200\250debugger\342\200\251return 5; }\n' > "$scratch/asi-debugger.js"
 test "$("$binary" run "$scratch/asi-debugger.js")" = 5
 printf '%s\n' 'export function main(){ debugger return 1; }' > "$scratch/invalid-debugger.js"
 if "$binary" compile --out "$scratch/build/" "$scratch/invalid-debugger.js" > "$scratch/error" 2>&1; then exit 1; fi
-test "$("$binary" run tests/heap.ts)" = 45
-test "$("$binary" run tests/sets.js)" = 0
-test "$("$binary" run tests/map-set-members.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/maps.ts
 test "$("$binary" run "$scratch/build/maps.wasm")" = 0
-test "$("$binary" run tests/type-names.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/arrays.ts
 test "$("$binary" run "$scratch/build/arrays.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-methods.ts
 test "$("$binary" run "$scratch/build/array-methods.wasm")" = 0
-test "$("$binary" run tests/array-constructor.js)" = 0
-test "$("$binary" run tests/type-arguments.ts)" = 0
 printf '%s\n' 'export function main(){const ctor=Array<number>;return ctor(1,2).length;}' > "$scratch/erased.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/erased.ts"
 printf '%s\n' 'export function main(){const ctor=Array;return ctor(1,2).length;}' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
 same_functions "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
 test "$("$binary" run "$scratch/build/erased.wasm")" = "$("$binary" run "$scratch/build/plain.wasm")"
-test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
-test "$("$binary" run tests/set-prefix.js)" = 0
-test "$("$binary" run tests/record-layouts.js)" = 0
-test "$("$binary" run tests/array-copy.js)" = 0
-test "$("$binary" run tests/array-join.js)" = 0
-test "$("$binary" run tests/register-block-array-writes.js)" = 0
-test "$("$binary" run tests/array-reorder.js)" = 0
-test "$("$binary" run tests/array-splice.js)" = 0
-test "$("$binary" run tests/array-sort.js)" = 0
-test "$("$binary" run tests/array-from.js)" = 0
-test "$("$binary" run tests/array-flat-map.js)" = 0
-test "$("$binary" run tests/array-to-locale-string.js)" = 0
-test "$("$binary" run tests/array-unscopables.js)" = 0
-test "$("$binary" run tests/object-group-by.js)" = 0
-test "$("$binary" run tests/object-from-entries.js)" = 0
-test "$("$binary" run tests/array-concat.js)" = 0
 test "$("$binary" run tests/concat-sparse.js)" = "33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
 0"
-test "$("$binary" run --script tests/bigint-objects.js)" = 'SyntaxError SyntaxError SyntaxError SyntaxError 1 0 1670139203496 SyntaxError SyntaxError SyntaxError 12 1 TypeError TypeError TypeError TypeError'
 # { a = 1 } in an object literal is a SyntaxError; as a destructuring pattern it is a default.
 printf 'export function main() { const o = { a = 1 }; return 0; }\n' > "$scratch/cover-name.js"
 if "$binary" run "$scratch/cover-name.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -615,35 +382,9 @@ const a = {'\x5f_proto__': p}, b = {"__proto\u{5f}_": p}, c = {"__proto__x": p},
 console.log([a, b, c, d, e].map(o => Object.getPrototypeOf(o) === p).join(), Object.keys(e).join());
 JS
 test "$("$binary" run --script "$scratch/proto-escape.js")" = 'true,true,false,false,false __proto__'
-test "$("$binary" run tests/json-raw.js)" = 0
-test "$("$binary" run tests/json-reviver.js)" = 0
-test "$("$binary" run tests/json-replacer.js)" = 0
-test "$("$binary" run tests/logical-assignment.js)" = 0
-test "$("$binary" run tests/destructuring-declarations.js)" = 0
-test "$("$binary" run tests/destructuring-heads.js)" = 0
-test "$("$binary" run tests/destructuring-parameters.js)" = 0
-test "$("$binary" run tests/arguments-object.js)" = 0
-test "$("$binary" run tests/assignment-patterns.js)" = 0
-test "$("$binary" run tests/pattern-object-defaults.js)" = 0
-test "$("$binary" run tests/parameter-pattern-closures.js)" = 0
-test "$("$binary" run tests/undeclared-writes.js)" = 0
-early_error 'export function main() { const f = function ([...x, y]) { return x; }; return f([]); }' 'Rest element must be last element'
-early_error 'export function main() { let a, b; [...a, b] = []; return 0; }' 'Rest element must be last element'
-early_error 'export function main() { let a, b; ({...a, b} = {}); return 0; }' 'Rest element must be last element'
-early_error 'export function main() { let a; ({...a,} = {}); return 0; }' 'Rest element must be last element'
-early_error 'export function main() { let a; [...a = 1] = []; return 0; }' 'Invalid destructuring assignment target'
-early_error 'export function main() { let a, b; [[(a, b)]] = [[]]; return 0; }' 'Invalid destructuring assignment target'
-early_error 'export function main() { const o = {}; [o?.total] = [1]; return 0; }' 'Invalid destructuring assignment target'
-early_error 'export function main() { const { static: rate, yield } = {}; return rate; }' '.'
-early_error 'export function main() { ({ let } = {}); return 0; }' '.'
-test "$("$binary" run --script tests/script-pattern-const.js)" = ok
-test "$("$binary" run tests/pattern-generator-return.js)" = 0
 # TypeScript enums: the output tsc's emit gives under Node (tests/enums.expected).
 "$binary" run tests/enums.ts > "$scratch/enums.out"
 cmp "$scratch/enums.out" tests/enums.expected
-test "$("$binary" run tests/enum-module/main.ts)" = 'Paid 9 8 3'
-test "$("$binary" run tests/enum-shared/main.ts)" = 'true true Idle'
-test "$("$binary" run tests/enum-shared/main2.ts)" = 'true 5 5'
 printf '%s\n' 'enum Tier { Gold = 1, Silver }' 'console.log(Tier.Silver, Tier[1], (globalThis as any).Tier === Tier);' > "$scratch/script-enum.ts"
 test "$("$binary" run --script "$scratch/script-enum.ts")" = '2 Gold true'
 printf '%s\n' 'const enum Priority { Low = 1 }' 'console.log(Priority);' > "$scratch/const-enum.ts"
@@ -676,23 +417,12 @@ grep -q 'syntax error: an enum member cannot have a numeric name' "$scratch/erro
 printf '%s\n' 'const key = "x";' 'enum Fee { [key] = 4 }' > "$scratch/enum-name.ts"
 if "$binary" run "$scratch/enum-name.ts" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'syntax error: computed property names are not allowed in enums' "$scratch/error"
-early_error 'export function main() { let total; ({ total = yield } = {}); return total; }' 'yield is a reserved word outside a generator'
-early_error 'export function* lines() { const each = () => yield; return each; }' 'yield is a reserved word outside a generator'
-early_error 'export function main() { for (const [sku] = [1] of []) {} return 0; }' 'a for-in or for-of head may not have an initializer'
-early_error 'export function main() { [{ get total() { return 1; } }] = [{}]; return 0; }' 'Invalid destructuring assignment target'
-early_error 'export function main() { let rest; ({...{ rest }} = {}); return 0; }' 'Invalid destructuring assignment target'
 # In a class static block, an arrow's body may bind await (ConciseBody is ~Await); its parameters may not.
 printf '%s\n' 'class Ledger { static { (() => { var [await] = [1]; }); } }' 'console.log("ok");' > "$scratch/static-await.js"
 test "$("$binary" run --script "$scratch/static-await.js")" = ok
 printf '%s\n' 'class Ledger { static { ((await) => 0); } }' > "$scratch/static-await-parameter.js"
 if "$binary" run --script "$scratch/static-await-parameter.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'syntax error: ' "$scratch/error"
-test "$("$binary" run tests/spread.js)" = 0
-test "$("$binary" run tests/for-heads.js)" = 0
-test "$("$binary" run tests/using.js)" = 0
-test "$("$binary" run --raw tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
-test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
-test "$("$binary" run --raw tests/using-module.js)" = topdca
 # A comment between a chain's tails (pi-schema's idn-hostname.js: .replace(...) // c, then .normalize()).
 printf 'export function main() {\n    return "ab"\n        .replace("a", "x") // first\n        .replace("b", "y") /* second */ .toUpperCase();\n}\n' > "$scratch/chain-comment.js"
 test "$("$binary" run --raw "$scratch/chain-comment.js")" = XY
@@ -720,27 +450,18 @@ export function main() {
 }
 JS
 test "$("$binary" run --raw "$scratch/early-reads.js")" = "RRRundefined"
-test "$("$binary" run tests/iterator-close.js)" = 0
-test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
 if "$binary" disassemble "$scratch/build/block-shadowing.wasm" | grep -q cell_new; then exit 1; fi
 # Compiled before native IDs were pinned. Deliberately retain this exact image.
-test "$("$binary" run tests/images/native-ids.wasm)" = 0
-test "$("$binary" run tests/function-properties.js)" = 0
-test "$("$binary" run tests/function-invocation.js)" = 0
-test "$("$binary" run tests/array-visitor-identities.js)" = 0
-test "$("$binary" run tests/array-species.js)" = 0
 # A function after a comment, with another between async and function (the parser attaches the
 # second before the function among its parent's children).
 printf 'let f = /* b */async /* a */ function F() { };\nconsole.log(String(f));\n' > "$scratch/async-comments.js"
 test "$("$binary" run "$scratch/async-comments.js")" = 'async /* a */ function F() { }'
 # Source text in every image (d-tostring-sources), from source and from an image compiled with -g.
-test "$("$binary" run tests/function-source.js)" = 0
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js
 test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
 # A function compiled at run time reads, calls, constructs, compares and prints as the same function
 # compiled ahead of time; its source text is kept beside a debug image, as the program's is.
-test "$("$binary" run tests/linked-parity.js)" = 0
 "$binary" compile -g --out "$scratch/build/" tests/linked-parity.js
 test "$("$binary" run "$scratch/build/linked-parity.wasm")" = 0
 # What it throws is at the same line and column, in the file "anonymous".
@@ -754,20 +475,12 @@ export function main() { return typed.toString() === "function typed<T>(x: T): T
 EOF
 "$binary" compile -g --out "$scratch/build/" "$scratch/source-spelling.ts"
 test "$("$binary" run "$scratch/build/source-spelling.wasm")" = 0
-test "$("$binary" run tests/function-bind.js)" = 0
-test "$("$binary" run tests/instanceof.js)" = 0
-test "$("$binary" run tests/mixed-prototypes.js)" = 0
-test "$("$binary" run tests/extensibility.js)" = 0
-test "$("$binary" run tests/integrity.js)" = 0
 "$binary" compile --out "$scratch/build/" tests/array-mutator-dispatch.js
 test "$("$binary" run "$scratch/build/array-mutator-dispatch.wasm")" = 0
 "$binary" compile --out "$scratch/build/" tests/array-search.js
 test "$("$binary" run "$scratch/build/array-search.wasm")" = 0
-test "$("$binary" run tests/for-of.ts)" = 0
-test "$("$binary" run tests/to-string.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/symbols.ts
 test "$("$binary" run "$scratch/build/symbols.wasm")" = 0
-test "$("$binary" run tests/module-cycle)" = 0
 "$binary" compile --out "$scratch/build/" tests/module-effects
 test "$("$binary" run "$scratch/build/index.wasm")" = "$(printf 'queue ready\nreconnect\n2')"
 printf 'const a = 1;\n' > "$scratch/quiet.js"
@@ -787,12 +500,10 @@ test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: RangeErr
 if "$binary" run tests/top-level-await/stalled.js 2> "$scratch/error"; then exit 1; fi
 test "$(head -n 1 "$scratch/error")" = 'tinyscript: uncaught exception: Error: top-level await did not settle'
 test "$("$binary" run tests/top-level-await-order)" = "$(printf 'rates loaded\nrates job\nprices start\nprices job\norder 420 at 2\nindex job\n0')"
-test "$("$binary" run tests/await-names.js)" = 17
 "$binary" compile --out "$scratch/build/" tests/await-names.js
 if "$binary" disassemble "$scratch/build/await-names.wasm" | grep -q promise_operation; then exit 1; fi
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
-test "$("$binary" run tests/collection-dispatch.js)" = 0
 # Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).
 "$binary" run tests/collection-iterables.js > "$scratch/collection-iterables.out"
 cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
@@ -817,20 +528,10 @@ test "$("$binary" run "$scratch/backtrack.js")" = 'true z true'
 echo 'const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);' > "$scratch/proxy-rest.js"
 if "$binary" run "$scratch/proxy-rest.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)' "$scratch/error"
-test "$("$binary" run tests/string-filling.js)" = 0
-test "$("$binary" run tests/string-patterns.js)" = 0
-test "$("$binary" run tests/string-case.js)" = 0
-test "$("$binary" run tests/string-normalize.js)" = 0
-test "$("$binary" run tests/tagged-template.js)" = 0
 test "$("$binary" run tests/module-types)" = "orders A-7
 0"
-test "$("$binary" run tests/module-forms)" = 0
-test "$("$binary" run tests/module-namespace)" = 0
 if "$binary" run tests/module-namespace-refusal 2> "$scratch/refusal"; then exit 1; fi
 grep -q 'unsupported runtime operation: a module namespace object as a prototype' "$scratch/refusal"
-test "$("$binary" run tests/enumerability.js)" = 0
-test "$("$binary" run tests/own-properties.js)" = 0
-test "$("$binary" run tests/descriptors.js)" = 0
 # declare and abstract fields define nothing; an abstract class runs as a class; an index
 # signature is erased (TypeScript's class members that have no run-time effect).
 cat > "$scratch/ambient-fields.ts" <<'SOURCE'
@@ -937,15 +638,6 @@ test "$("$binary" run tests/descriptor-input.js)" = "reading descriptor
 test "$("$binary" run tests/accessors.js)" = "getter entered
 setter entered
 0"
-test "$("$binary" run tests/string-prototype.js)" = 0
-test "$("$binary" run tests/string-builders.js)" = 0
-test "$("$binary" run tests/string-boxes.js)" = 0
-test "$("$binary" run tests/intrinsic-constructors.js)" = 0
-test "$("$binary" run tests/error-constructors.js)" = 0
-test "$("$binary" run tests/aggregate-error.js)" = 0
-test "$("$binary" run tests/iterator-protocol.js)" = 0
-test "$("$binary" run tests/object-prototype-exotics.js)" = 0
-test "$("$binary" run tests/same-value.js)" = 0
 # Every import arity infers its own WASM signature. Larger literals still work
 # through incremental property definitions.
 for count in 1 2 6 7 19 20 31 32 33; do
@@ -974,10 +666,6 @@ JS
 if "$binary" run "$scratch/template-symbol.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 test ! -s "$scratch/output"
 grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/error"
-test "$("$binary" run tests/var.js)" = 0
-test "$("$binary" run tests/bits.js)" = 0
-test "$("$binary" run tests/mutable-locals.js)" = 0
-test "$("$binary" run tests/member-compound.js)" = 0
 for expr in '1n | later()' 'Symbol() & later()' '2n >>> BigInt(later())' '~Symbol(later())'; do
     printf 'function later(){console.log(17);return 1;} export function main(){return %s;}\n' "$expr" > "$scratch/bit-error.js"
     if "$binary" run "$scratch/bit-error.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
@@ -1064,12 +752,10 @@ done
 echo 'export function main() { /x/.test(Symbol()); return 0; }' > "$scratch/invalid-primitive.js"
 if "$binary" run "$scratch/invalid-primitive.js" > "$scratch/primitive-error" 2>&1; then exit 1; fi
 grep -q "TypeError: Cannot convert a Symbol to a string" "$scratch/primitive-error"
-test "$("$binary" run tests/optional-chaining.ts)" = 0
 for js in 'v?.x = 1' 'v?.x.y += 1' 'v?.[0] = 2' 'v?.x++' '++v?.x' 'new v?.x()'; do
     printf 'export function main(){let v={x:1}; %s; return 0;}\n' "$js" > "$scratch/invalid-chain.js"
     if "$binary" compile --out "$scratch/build/" "$scratch/invalid-chain.js" > "$scratch/chain-error" 2>&1; then exit 1; fi
 done
-test "$("$binary" run tests/exponentiation.js)" = 0
 for ext in js ts; do
     for expr in '-2 ** 2' '+1 ** 2' '2 ** -3 ** 1' '!true ** 2' 'typeof 2 ** 3'; do
         printf 'export function main(){ return %s; }\n' "$expr" > "$scratch/invalid-power.$ext"
@@ -1124,8 +810,6 @@ awk '
     found && $2 == "call" && $3 == target && ++count == 2 { chain = 1 }
     END { exit !chain }
 ' "$scratch/nested-assembly"
-test "$("$binary" run tests/shape-writes.ts)" = 0
-test "$("$binary" run tests/generic-shapes.ts)" = 0
 for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
     echo "function age<T extends $constraint>(p: T) { return p.age; } export function main() { return age({age: 7}); }" > "$scratch/constraint.ts"
     "$binary" compile --out "$scratch/build/" "$scratch/constraint.ts"
@@ -1136,17 +820,13 @@ for constraint in 'Record<"id" | "age", number>' 'Record<string, number>'; do
         *) if grep -Eq '^func [0-9]+ shape_read$' "$scratch/constraint-assembly"; then exit 1; fi ;;
     esac
 done
-test "$("$binary" run tests/assertions.ts)" = 0
 # A false assertion cannot convert the argument or select a layout.
 echo 'interface Row { cost: number } export function main(v: any) { return (v as Row)!.cost; }' > "$scratch/claim.ts"
 echo 'export function main(v: any) { return v.cost; }' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/claim.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
 same_code "$scratch/build/claim.wasm" "$scratch/build/plain.wasm"
-test "$("$binary" run tests/numeric-coercions.js)" = 0
-test "$("$binary" run tests/iteration-results.js)" = 0
 # A legacy compiler emitted tag 9 and specialized value/done imports.
-test "$("$binary" run tests/images/iterator-result-tags.wasm)" = 0
 "$binary" compile --out "$scratch/build/" tests/iterators.ts
 test "$("$binary" run "$scratch/build/iterators.wasm")" = 0
 for invalid in '-1' '0.5' 'NaN' 'Infinity' '4294967296'; do
@@ -1163,8 +843,6 @@ for js in 'let name = typeof name;' 'let result = typeof (name); let name = 3;';
 done
 "$binary" compile --out "$scratch/build/" tests/sets.js
 test "$("$binary" run "$scratch/build/sets.wasm")" = 0
-test "$("$binary" run examples/retry)" = 16
-test "$("$binary" run examples/retry/index.js)" = 16
 cat > "$scratch/expected-bigint" <<'OUTPUT'
 -18014398509613055
 9007199254806528
@@ -1340,7 +1018,6 @@ test "$("$binary" run "$scratch/number.js")" = 7.5
 printf '%s\n' 'export function main() { const n = 1; n = 2; return n; }' > "$scratch/invalid.js"
 if "$binary" run "$scratch/invalid.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'uncaught exception' "$scratch/error"
-test "$("$binary" run tests/immutable-bindings.js)" = 0
 printf '%s' '\000asm\001\000' > "$scratch/invalid.wasm"
 if "$binary" run "$scratch/invalid.wasm" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'invalid or unsupported WebAssembly image' "$scratch/error"
@@ -1421,7 +1098,6 @@ for source in 'await;' 'new await 1;' '(await 1) = 1;' 'async function f() { (aw
 done
 # await is an identifier in a Script outside async code, reserved in a module, an async
 # function's parameters and a class static block.
-test "$("$binary" run --script tests/await-script.js)" = 4
 for source in 'let await = 1;' 'async function f(await) {}' 'class C { static { let await; } }' \
     'var o = { async m() { await: ; } };' 'class C { async m() { var await; } }' 'var o = { async *m() { await: ; } };'; do
     printf '%s\n' "$source" > "$scratch/await-binding.js"
@@ -1820,7 +1496,6 @@ done
 # A function compiled at run time from tinyscript:compiler is called.
 printf 'import {compile} from "tinyscript:compiler";\nconst rate = compile("price, quantity", "return price * quantity;");\nconsole.log(rate(21, 2));\n' > "$scratch/compiled.js"
 test "$("$binary" run "$scratch/compiled.js")" = 42
-test "$("$binary" run tests/switch.js)" = 0
 "$binary" compile --out "$scratch/build/switch.wasm" tests/switch.js
 "$binary" disassemble "$scratch/build/switch.wasm" > "$scratch/assembly"
 grep -q 'br_table .*default->' "$scratch/assembly"
@@ -1879,7 +1554,6 @@ echo 'console.log(0 && 0 ?? true);' > "$scratch/mixed-nullish.js"
 if "$binary" run --script "$scratch/mixed-nullish.js" 2> "$scratch/mixed-nullish.err"; then exit 1; fi
 grep -q 'needs parentheses' "$scratch/mixed-nullish.err"
 # Closures in parameter defaults; a default that names another parameter.
-test "$("$binary" run tests/parameter-closures.js)" = 0
 # "use strict" beside non-simple parameters is a syntax error; the parameter scope's gaps are refused.
 printf '%s\n' 'function f(a = 1) { "use strict"; return a; }' > "$scratch/strict-defaults.js"
 if "$binary" run --script "$scratch/strict-defaults.js" > "$scratch/error" 2>&1; then exit 1; fi
@@ -1993,9 +1667,7 @@ grep -q 'accessor class fields are not supported' "$scratch/auto-accessor.err"
 printf '/*\n**/\nclass Order { accessor = 2; static accessor; }\nconsole.log(new Order().accessor, Order.accessor);\n' > "$scratch/accessor-name.js"
 test "$("$binary" run "$scratch/accessor-name.js")" = '2 undefined'
 # An arrow's arguments is its function's object.
-test "$("$binary" run tests/arrow-arguments.js)" = 0
 # An arrow's super is its method's.
-test "$("$binary" run tests/arrow-super.js)" = 0
 # An import phase is refused, not imported eagerly; `import defer from` is a default import (p1-grammar-census).
 mkdir -p "$scratch/phases"
 echo 'export default 7;' > "$scratch/phases/orders.js"
@@ -2024,7 +1696,6 @@ console.log(new Ledger().total(2), Ledger.rate(3), kind(), (function () { return
 SOURCE
 test "$("$binary" run --script "$scratch/field-functions.js")" = '3 6 object object'
 # An arrow's super() is its constructor's.
-test "$("$binary" run tests/arrow-super-call.js)" = 0
 # super() outside a derived constructor and a private key in an object literal are early errors; a
 # parameter its default reads in its dead zone throws when the default runs.
 for source in 'const o = { m() { super(); } };' 'class A { constructor() { super(); } }' \

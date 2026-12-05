@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="linked">
+  <case id="function-constructors">
+  <description>tests/function-constructors.js runs with --raw and prints what it should.</description>
+  <command args="run --raw tests/function-constructors.js"><stdout>
+function AsyncFunction 1 true true true false false false false false true true true undefined
+function GeneratorFunction 1 true true true false false false false false true true true undefined
+function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined
+  </stdout></command>
+  </case>
+  <case id="script-indirect-eval">
+  <description>tests/indirect-eval.js runs with --script and prints what it should.</description>
+  <command args="run --script tests/indirect-eval.js"><stdout file="tests/indirect-eval.expected"/></command>
+  </case>
+  <case id="script-linked-generators">
+  <description>tests/linked-generators.js runs with --script and prints what it should.</description>
+  <command args="run --script tests/linked-generators.js"><stdout file="tests/linked-generators.expected"/></command>
+  </case>
+  <case id="script-direct-eval">
+  <description>tests/direct-eval.js runs with --script and prints what it should.</description>
+  <command args="run --script tests/direct-eval.js"><stdout file="tests/direct-eval.expected"/></command>
+  </case>
+  <case id="linked-parity">
+  <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
+  <command args="run tests/linked-parity.js"><stdout>0</stdout></command>
+  </case>
+</cases>

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="typescript">
+  <case id="tree-patterns">
+  <description>tests/tree-patterns.ts runs and prints what it should.</description>
+  <command args="run tests/tree-patterns.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-visitors">
+  <description>tests/tree-visitors.ts runs and prints what it should.</description>
+  <command args="run tests/tree-visitors.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-optional-parameters">
+  <description>tests/tree-optional-parameters.ts runs and prints what it should.</description>
+  <command args="run tests/tree-optional-parameters.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-erasure">
+  <description>tests/tree-erasure.ts runs and prints what it should.</description>
+  <command args="run tests/tree-erasure.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-return-widen">
+  <description>tests/tree-return-widen.ts runs and prints what it should.</description>
+  <command args="run tests/tree-return-widen.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-types">
+  <description>tests/tree-types.ts runs and prints what it should.</description>
+  <command args="run tests/tree-types.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-class-heritage">
+  <description>tests/tree-class-heritage.ts runs and prints what it should.</description>
+  <command args="run tests/tree-class-heritage.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="try-returns">
+  <description>tests/try-returns.ts runs and prints what it should.</description>
+  <command args="run tests/try-returns.ts"><stdout>5 -1 2</stdout></command>
+  </case>
+  <case id="try-finally-returns">
+  <description>tests/try-finally-returns.ts runs and prints what it should.</description>
+  <command args="run tests/try-finally-returns.ts"><stdout>true false 0 0 7 20</stdout></command>
+  </case>
+  <case id="this-parameter">
+  <description>tests/this-parameter.ts runs and prints what it should.</description>
+  <command args="run tests/this-parameter.ts"><stdout>44 1 total 40 80 5</stdout></command>
+  </case>
+  <case id="decimal">
+  <description>tests/decimal.ts runs and prints what it should.</description>
+  <command args="run tests/decimal.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="math-annotated">
+  <description>tests/math-annotated.ts runs and prints what it should.</description>
+  <command args="run tests/math-annotated.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="class-fields-2">
+  <description>tests/class-fields.ts runs and prints what it should.</description>
+  <command args="run tests/class-fields.ts"><stdout>22</stdout></command>
+  </case>
+  <case id="modifier-fields">
+  <description>tests/modifier-fields.ts runs and prints what it should.</description>
+  <command args="run tests/modifier-fields.ts"><stdout>"1,2,3,4,5,6,7,8,9"</stdout></command>
+  </case>
+  <case id="heap">
+  <description>tests/heap.ts runs and prints what it should.</description>
+  <command args="run tests/heap.ts"><stdout>45</stdout></command>
+  </case>
+  <case id="type-names">
+  <description>tests/type-names.ts runs and prints what it should.</description>
+  <command args="run tests/type-names.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="type-arguments">
+  <description>tests/type-arguments.ts runs and prints what it should.</description>
+  <command args="run tests/type-arguments.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="enum-module-main">
+  <description>tests/enum-module/main.ts runs and prints what it should.</description>
+  <command args="run tests/enum-module/main.ts"><stdout>Paid 9 8 3</stdout></command>
+  </case>
+  <case id="enum-shared-main">
+  <description>tests/enum-shared/main.ts runs and prints what it should.</description>
+  <command args="run tests/enum-shared/main.ts"><stdout>true true Idle</stdout></command>
+  </case>
+  <case id="enum-shared-main2">
+  <description>tests/enum-shared/main2.ts runs and prints what it should.</description>
+  <command args="run tests/enum-shared/main2.ts"><stdout>true 5 5</stdout></command>
+  </case>
+  <case id="block-shadowing">
+  <description>tests/block-shadowing.ts runs and prints what it should.</description>
+  <command args="run tests/block-shadowing.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="for-of">
+  <description>tests/for-of.ts runs and prints what it should.</description>
+  <command args="run tests/for-of.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="to-string">
+  <description>tests/to-string.ts runs and prints what it should.</description>
+  <command args="run tests/to-string.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="enumerability">
+  <description>tests/enumerability.js runs and prints what it should.</description>
+  <command args="run tests/enumerability.js"><stdout>0</stdout></command>
+  </case>
+  <case id="optional-chaining">
+  <description>tests/optional-chaining.ts runs and prints what it should.</description>
+  <command args="run tests/optional-chaining.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="shape-writes">
+  <description>tests/shape-writes.ts runs and prints what it should.</description>
+  <command args="run tests/shape-writes.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="generic-shapes">
+  <description>tests/generic-shapes.ts runs and prints what it should.</description>
+  <command args="run tests/generic-shapes.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="assertions" fails="refused: an operator after a TypeScript assertion that groups its left operands differently (assertions.ts:17:13)">
+  <description>tests/assertions.ts runs and prints what it should.</description>
+  <command args="run tests/assertions.ts"><stdout>0</stdout></command>
+  </case>
+</cases>

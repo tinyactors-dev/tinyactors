@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="builtins">
+  <case id="tree-objects">
+  <description>tests/tree-objects.js runs and prints what it should.</description>
+  <command args="run tests/tree-objects.js"><stdout>0</stdout></command>
+  </case>
+  <case id="date">
+  <description>Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.</description>
+  <command args="run tests/date.js"><stdout>0</stdout></command>
+  </case>
+  <case id="uint8array">
+  <description>tests/uint8array.js runs and prints what it should.</description>
+  <command args="run tests/uint8array.js"><stdout>0</stdout></command>
+  </case>
+  <case id="arraybuffer">
+  <description>tests/arraybuffer.js runs and prints what it should.</description>
+  <command args="run tests/arraybuffer.js"><stdout>0</stdout></command>
+  </case>
+  <case id="typedarrays">
+  <description>tests/typedarrays.js runs and prints what it should.</description>
+  <command args="run tests/typedarrays.js"><stdout>0</stdout></command>
+  </case>
+  <case id="dataview">
+  <description>tests/dataview.js runs and prints what it should.</description>
+  <command args="run tests/dataview.js"><stdout>0</stdout></command>
+  </case>
+  <case id="proxy">
+  <description>tests/proxy.js runs and prints what it should.</description>
+  <command args="run tests/proxy.js"><stdout>0</stdout></command>
+  </case>
+  <case id="json-guest">
+  <description>tests/json-guest.js runs and prints what it should.</description>
+  <command args="run tests/json-guest.js"><stdout>0</stdout></command>
+  </case>
+  <case id="finalization-registry">
+  <description>tests/finalization-registry.js runs and prints what it should.</description>
+  <command args="run tests/finalization-registry.js"><stdout>0</stdout></command>
+  </case>
+  <case id="web">
+  <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
+  <command args="run tests/web.js"><stdout>0</stdout></command>
+  </case>
+  <case id="encoding">
+  <description>tests/encoding.js runs and prints what it should.</description>
+  <command args="run tests/encoding.js"><stdout>0</stdout></command>
+  </case>
+  <case id="console">
+  <description>console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).</description>
+  <command args="run --raw tests/console.js"><stdout>
+1 a 2 true null undefined
+Ann is 42 years, 3.5%%, 7 extra 8
+warn [object Object] 1,2
+error 1,2,3
+ styled
+5 %s
+NaN NaN
+no specifier 1
+[object Object]
+Symbol(q) %s Symbol(r)
+via value
+from an array
+1 2 3
+1
+plain
+warnerrorlog
+  </stdout></command>
+  </case>
+  <case id="uri">
+  <description>tests/uri.js runs and prints what it should.</description>
+  <command args="run tests/uri.js"><stdout>0</stdout></command>
+  </case>
+  <case id="math-realm">
+  <description>tests/math-realm.js runs and prints what it should.</description>
+  <command args="run tests/math-realm.js"><stdout>0</stdout></command>
+  </case>
+  <case id="math-functions">
+  <description>tests/math-functions.js runs and prints what it should.</description>
+  <command args="run tests/math-functions.js"><stdout>0</stdout></command>
+  </case>
+  <case id="math-coercion">
+  <description>tests/math-coercion.js runs and prints what it should.</description>
+  <command args="run tests/math-coercion.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numeric-globals">
+  <description>tests/numeric-globals.js runs and prints what it should.</description>
+  <command args="run tests/numeric-globals.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numeric-formatting">
+  <description>tests/numeric-formatting.js runs and prints what it should.</description>
+  <command args="run tests/numeric-formatting.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numeric-radix">
+  <description>tests/numeric-radix.js runs and prints what it should.</description>
+  <command args="run tests/numeric-radix.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numeric-boxes">
+  <description>tests/numeric-boxes.js runs and prints what it should.</description>
+  <command args="run tests/numeric-boxes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="symbol-boxes">
+  <description>tests/symbol-boxes.js runs and prints what it should.</description>
+  <command args="run tests/symbol-boxes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="reflect-construct">
+  <description>tests/reflect-construct.js runs and prints what it should.</description>
+  <command args="run tests/reflect-construct.js"><stdout>0</stdout></command>
+  </case>
+  <case id="reflect-properties">
+  <description>tests/reflect-properties.js runs and prints what it should.</description>
+  <command args="run tests/reflect-properties.js"><stdout>0</stdout></command>
+  </case>
+  <case id="reflect-set">
+  <description>tests/reflect-set.js runs and prints what it should.</description>
+  <command args="run tests/reflect-set.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-search">
+  <description>tests/regexp-search.js runs and prints what it should.</description>
+  <command args="run tests/regexp-search.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-exec">
+  <description>tests/regexp-exec.js runs and prints what it should.</description>
+  <command args="run tests/regexp-exec.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-string">
+  <description>tests/regexp-string.js runs and prints what it should.</description>
+  <command args="run tests/regexp-string.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-guest">
+  <description>tests/regexp-guest.js runs and prints what it should.</description>
+  <command args="run tests/regexp-guest.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-resume">
+  <description>tests/regexp-resume.js runs and prints what it should.</description>
+  <command args="run tests/regexp-resume.js"><stdout>0</stdout></command>
+  </case>
+  <case id="regexp-property">
+  <description>tests/regexp-property.js runs and prints what it should.</description>
+  <command args="run tests/regexp-property.js"><stdout>0</stdout></command>
+  </case>
+  <case id="sets">
+  <description>tests/sets.js runs and prints what it should.</description>
+  <command args="run tests/sets.js"><stdout>0</stdout></command>
+  </case>
+  <case id="map-set-members">
+  <description>tests/map-set-members.js runs and prints what it should.</description>
+  <command args="run tests/map-set-members.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-constructor">
+  <description>tests/array-constructor.js runs and prints what it should.</description>
+  <command args="run tests/array-constructor.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-iterator-dispatch">
+  <description>tests/array-iterator-dispatch.js runs and prints what it should.</description>
+  <command args="run tests/array-iterator-dispatch.js"><stdout>0</stdout></command>
+  </case>
+  <case id="set-prefix">
+  <description>tests/set-prefix.js runs and prints what it should.</description>
+  <command args="run tests/set-prefix.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-copy">
+  <description>tests/array-copy.js runs and prints what it should.</description>
+  <command args="run tests/array-copy.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-join">
+  <description>tests/array-join.js runs and prints what it should.</description>
+  <command args="run tests/array-join.js"><stdout>0</stdout></command>
+  </case>
+  <case id="register-block-array-writes">
+  <description>tests/register-block-array-writes.js runs and prints what it should.</description>
+  <command args="run tests/register-block-array-writes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-reorder">
+  <description>tests/array-reorder.js runs and prints what it should.</description>
+  <command args="run tests/array-reorder.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-splice">
+  <description>tests/array-splice.js runs and prints what it should.</description>
+  <command args="run tests/array-splice.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-sort">
+  <description>tests/array-sort.js runs and prints what it should.</description>
+  <command args="run tests/array-sort.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-from">
+  <description>tests/array-from.js runs and prints what it should.</description>
+  <command args="run tests/array-from.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-flat-map">
+  <description>tests/array-flat-map.js runs and prints what it should.</description>
+  <command args="run tests/array-flat-map.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-to-locale-string">
+  <description>tests/array-to-locale-string.js runs and prints what it should.</description>
+  <command args="run tests/array-to-locale-string.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-unscopables">
+  <description>tests/array-unscopables.js runs and prints what it should.</description>
+  <command args="run tests/array-unscopables.js"><stdout>0</stdout></command>
+  </case>
+  <case id="object-group-by">
+  <description>tests/object-group-by.js runs and prints what it should.</description>
+  <command args="run tests/object-group-by.js"><stdout>0</stdout></command>
+  </case>
+  <case id="object-from-entries">
+  <description>tests/object-from-entries.js runs and prints what it should.</description>
+  <command args="run tests/object-from-entries.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-concat">
+  <description>tests/array-concat.js runs and prints what it should.</description>
+  <command args="run tests/array-concat.js"><stdout>0</stdout></command>
+  </case>
+  <case id="script-bigint-objects">
+  <description>tests/bigint-objects.js runs with --script and prints what it should.</description>
+  <command args="run --script tests/bigint-objects.js"><stdout>SyntaxError SyntaxError SyntaxError SyntaxError 1 0 1670139203496 SyntaxError SyntaxError SyntaxError 12 1 TypeError TypeError TypeError TypeError</stdout></command>
+  </case>
+  <case id="json-raw">
+  <description>tests/json-raw.js runs and prints what it should.</description>
+  <command args="run tests/json-raw.js"><stdout>0</stdout></command>
+  </case>
+  <case id="json-reviver">
+  <description>tests/json-reviver.js runs and prints what it should.</description>
+  <command args="run tests/json-reviver.js"><stdout>0</stdout></command>
+  </case>
+  <case id="json-replacer">
+  <description>tests/json-replacer.js runs and prints what it should.</description>
+  <command args="run tests/json-replacer.js"><stdout>0</stdout></command>
+  </case>
+  <case id="destructuring-declarations">
+  <description>tests/destructuring-declarations.js runs and prints what it should.</description>
+  <command args="run tests/destructuring-declarations.js"><stdout>0</stdout></command>
+  </case>
+  <case id="destructuring-heads">
+  <description>tests/destructuring-heads.js runs and prints what it should.</description>
+  <command args="run tests/destructuring-heads.js"><stdout>0</stdout></command>
+  </case>
+  <case id="destructuring-parameters">
+  <description>tests/destructuring-parameters.js runs and prints what it should.</description>
+  <command args="run tests/destructuring-parameters.js"><stdout>0</stdout></command>
+  </case>
+  <case id="arguments-object">
+  <description>tests/arguments-object.js runs and prints what it should.</description>
+  <command args="run tests/arguments-object.js"><stdout>0</stdout></command>
+  </case>
+  <case id="pattern-object-defaults">
+  <description>tests/pattern-object-defaults.js runs and prints what it should.</description>
+  <command args="run tests/pattern-object-defaults.js"><stdout>0</stdout></command>
+  </case>
+  <case id="iterator-close">
+  <description>tests/iterator-close.js runs and prints what it should.</description>
+  <command args="run tests/iterator-close.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-visitor-identities">
+  <description>tests/array-visitor-identities.js runs and prints what it should.</description>
+  <command args="run tests/array-visitor-identities.js"><stdout>0</stdout></command>
+  </case>
+  <case id="array-species">
+  <description>tests/array-species.js runs and prints what it should.</description>
+  <command args="run tests/array-species.js"><stdout>0</stdout></command>
+  </case>
+  <case id="collection-dispatch">
+  <description>tests/collection-dispatch.js runs and prints what it should.</description>
+  <command args="run tests/collection-dispatch.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-filling">
+  <description>tests/string-filling.js runs and prints what it should.</description>
+  <command args="run tests/string-filling.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-patterns">
+  <description>tests/string-patterns.js runs and prints what it should.</description>
+  <command args="run tests/string-patterns.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-case">
+  <description>tests/string-case.js runs and prints what it should.</description>
+  <command args="run tests/string-case.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-normalize">
+  <description>tests/string-normalize.js runs and prints what it should.</description>
+  <command args="run tests/string-normalize.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-prototype">
+  <description>tests/string-prototype.js runs and prints what it should.</description>
+  <command args="run tests/string-prototype.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-builders">
+  <description>tests/string-builders.js runs and prints what it should.</description>
+  <command args="run tests/string-builders.js"><stdout>0</stdout></command>
+  </case>
+  <case id="string-boxes">
+  <description>tests/string-boxes.js runs and prints what it should.</description>
+  <command args="run tests/string-boxes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="error-constructors">
+  <description>tests/error-constructors.js runs and prints what it should.</description>
+  <command args="run tests/error-constructors.js"><stdout>0</stdout></command>
+  </case>
+  <case id="aggregate-error">
+  <description>tests/aggregate-error.js runs and prints what it should.</description>
+  <command args="run tests/aggregate-error.js"><stdout>0</stdout></command>
+  </case>
+  <case id="iterator-protocol">
+  <description>tests/iterator-protocol.js runs and prints what it should.</description>
+  <command args="run tests/iterator-protocol.js"><stdout>0</stdout></command>
+  </case>
+  <case id="object-prototype-exotics">
+  <description>tests/object-prototype-exotics.js runs and prints what it should.</description>
+  <command args="run tests/object-prototype-exotics.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numeric-coercions">
+  <description>A false assertion cannot convert the argument or select a layout.</description>
+  <command args="run tests/numeric-coercions.js"><stdout>0</stdout></command>
+  </case>
+  <case id="images-iterator-result-tags-wasm">
+  <description>A legacy compiler emitted tag 9 and specialized value/done imports.</description>
+  <command args="run tests/images/iterator-result-tags.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="language">
+  <case id="conversions">
+  <description>tests/conversions.js runs and prints what it should.</description>
+  <command args="run tests/conversions.js"><stdout>0</stdout></command>
+  </case>
+  <case id="top-level-statements">
+  <description>tests/top-level-statements.js runs and prints what it should.</description>
+  <command args="run tests/top-level-statements.js"><stdout>0</stdout></command>
+  </case>
+  <case id="for-in">
+  <description>tests/for-in.js runs and prints what it should.</description>
+  <command args="run tests/for-in.js"><stdout>0</stdout></command>
+  </case>
+  <case id="spread-slots">
+  <description>tests/spread-slots.js runs and prints what it should.</description>
+  <command args="run tests/spread-slots.js"><stdout>60 [[4,1],[4,2],[4,3]] 16</stdout></command>
+  </case>
+  <case id="captured-parameters">
+  <description>tests/captured-parameters.js runs and prints what it should.</description>
+  <command args="run tests/captured-parameters.js"><stdout>"7:42:true:5:true 5"</stdout></command>
+  </case>
+  <case id="slot-reuse">
+  <description>tests/slot-reuse.js runs and prints what it should.</description>
+  <command args="run tests/slot-reuse.js"><stdout>1176 1,2,declined 3,30,4,40 12</stdout></command>
+  </case>
+  <case id="call-depth">
+  <description>tests/call-depth.js runs and prints what it should.</description>
+  <command args="run tests/call-depth.js"><stdout>64 3500 true Maximum call stack size exceeded 100 1001 1200,1200,1200</stdout></command>
+  </case>
+  <case id="language-core">
+  <description>tests/language-core.js runs and prints what it should.</description>
+  <command args="run tests/language-core.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-statements">
+  <description>tests/tree-statements.js runs and prints what it should.</description>
+  <command args="run tests/tree-statements.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-for">
+  <description>tests/tree-for.js runs and prints what it should.</description>
+  <command args="run tests/tree-for.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-assignment">
+  <description>tests/tree-assignment.js runs and prints what it should.</description>
+  <command args="run tests/tree-assignment.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-templates">
+  <description>tests/tree-templates.js runs and prints what it should.</description>
+  <command args="run tests/tree-templates.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-function-values">
+  <description>tests/tree-function-values.js runs and prints what it should.</description>
+  <command args="run tests/tree-function-values.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-captured-vars">
+  <description>tests/tree-captured-vars.js runs and prints what it should.</description>
+  <command args="run tests/tree-captured-vars.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-block-functions">
+  <description>tests/tree-block-functions.js runs and prints what it should.</description>
+  <command args="run tests/tree-block-functions.js"><stdout>0</stdout></command>
+  </case>
+  <case id="block-cells">
+  <description>A block's captured lexical bindings have cells from its entry: a closure may name one declared after it.</description>
+  <command args="run tests/block-cells.js"><stdout>
+ticket 7
+o1 charged 32 o2 empty
+o3 ReferenceError attempt 1,attempt 2,attempt 3 13 card via acquirer manual
+  </stdout></command>
+  </case>
+  <case id="tree-arguments">
+  <description>tests/tree-arguments.js runs and prints what it should.</description>
+  <command args="run tests/tree-arguments.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-new-target">
+  <description>tests/tree-new-target.js runs and prints what it should.</description>
+  <command args="run tests/tree-new-target.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-arrow-this">
+  <description>tests/tree-arrow-this.js runs and prints what it should.</description>
+  <command args="run tests/tree-arrow-this.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-calls">
+  <description>tests/tree-calls.js runs and prints what it should.</description>
+  <command args="run tests/tree-calls.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-regex">
+  <description>tests/tree-regex.js runs and prints what it should.</description>
+  <command args="run tests/tree-regex.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-relations">
+  <description>tests/tree-relations.js runs and prints what it should.</description>
+  <command args="run tests/tree-relations.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-switch">
+  <description>tests/tree-switch.js runs and prints what it should.</description>
+  <command args="run tests/tree-switch.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-asi">
+  <description>tests/tree-asi.js runs and prints what it should.</description>
+  <command args="run tests/tree-asi.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-catch">
+  <description>tests/tree-catch.js runs and prints what it should.</description>
+  <command args="run tests/tree-catch.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-exits">
+  <description>tests/tree-exits.js runs and prints what it should.</description>
+  <command args="run tests/tree-exits.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-exits-of">
+  <description>tests/tree-exits-of.js runs and prints what it should.</description>
+  <command args="run tests/tree-exits-of.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-for-iteration">
+  <description>tests/tree-for-iteration.js runs and prints what it should.</description>
+  <command args="run tests/tree-for-iteration.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-redeclare">
+  <description>tests/tree-redeclare.js runs and prints what it should.</description>
+  <command args="run tests/tree-redeclare.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-classes">
+  <description>tests/tree-classes.js runs and prints what it should.</description>
+  <command args="run tests/tree-classes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-derived-classes">
+  <description>tests/tree-derived-classes.js runs and prints what it should.</description>
+  <command args="run tests/tree-derived-classes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-class-fields">
+  <description>tests/tree-class-fields.js runs and prints what it should.</description>
+  <command args="run tests/tree-class-fields.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-module-class">
+  <description>tests/tree-module-class.js runs and prints what it should.</description>
+  <command args="run tests/tree-module-class.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-class-names">
+  <description>tests/tree-class-names.js runs and prints what it should.</description>
+  <command args="run tests/tree-class-names.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-class-private">
+  <description>tests/tree-class-private.js runs and prints what it should.</description>
+  <command args="run tests/tree-class-private.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-class-values">
+  <description>tests/tree-class-values.js runs and prints what it should.</description>
+  <command args="run tests/tree-class-values.js"><stdout>0</stdout></command>
+  </case>
+  <case id="global-values">
+  <description>tests/global-values.js runs and prints what it should.</description>
+  <command args="run tests/global-values.js"><stdout>0</stdout></command>
+  </case>
+  <case id="planned-globals">
+  <description>A planned global is absent to feature detection and refused, by name, where it is used.</description>
+  <command args="run tests/planned-globals.js"><stdout>0</stdout></command>
+  </case>
+  <case id="spread-calls">
+  <description>tests/spread-calls.js runs and prints what it should.</description>
+  <command args="run tests/spread-calls.js"><stdout>
+12 23 0 bx a @ 7
+order o1: 3 lines 3/4/5 pen,ink,pad
+3 callee,iterated
+5 42 2
+5 refund  7 USD refund 9 GBP a+b
+  </stdout></command>
+  </case>
+  <case id="patched-builtins">
+  <description>Patched Date.now, JSON and Reflect statics are read live, called and as values (d-patched-builtins).</description>
+  <command args="run tests/patched-builtins.js"><stdout>0</stdout></command>
+  </case>
+  <case id="numbers">
+  <description>tests/numbers.js runs and prints what it should.</description>
+  <command args="run tests/numbers.js"><stdout>0</stdout></command>
+  </case>
+  <case id="declaration-lists">
+  <description>tests/declaration-lists.js runs and prints what it should.</description>
+  <command args="run tests/declaration-lists.js"><stdout>0</stdout></command>
+  </case>
+  <case id="number-members">
+  <description>tests/number-members.js runs and prints what it should.</description>
+  <command args="run tests/number-members.js"><stdout>0</stdout></command>
+  </case>
+  <case id="booleans">
+  <description>tests/booleans.js runs and prints what it should.</description>
+  <command args="run tests/booleans.js"><stdout>0</stdout></command>
+  </case>
+  <case id="guest-coercion">
+  <description>tests/guest-coercion.js runs and prints what it should.</description>
+  <command args="run tests/guest-coercion.js"><stdout>0</stdout></command>
+  </case>
+  <case id="construct">
+  <description>tests/construct.js runs and prints what it should.</description>
+  <command args="run tests/construct.js"><stdout>0</stdout></command>
+  </case>
+  <case id="new-target">
+  <description>tests/new-target.js runs and prints what it should.</description>
+  <command args="run tests/new-target.js"><stdout>0</stdout></command>
+  </case>
+  <case id="classes">
+  <description>tests/classes.js runs and prints what it should.</description>
+  <command args="run tests/classes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="derived-classes">
+  <description>tests/derived-classes.js runs and prints what it should.</description>
+  <command args="run tests/derived-classes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="super-properties">
+  <description>tests/super-properties.js runs and prints what it should.</description>
+  <command args="run tests/super-properties.js"><stdout>0</stdout></command>
+  </case>
+  <case id="accessor-declarations">
+  <description>tests/accessor-declarations.js runs and prints what it should.</description>
+  <command args="run tests/accessor-declarations.js"><stdout>0</stdout></command>
+  </case>
+  <case id="class-fields">
+  <description>tests/class-fields.js runs and prints what it should.</description>
+  <command args="run tests/class-fields.js"><stdout>0</stdout></command>
+  </case>
+  <case id="delete">
+  <description>tests/delete.js runs and prints what it should.</description>
+  <command args="run tests/delete.js"><stdout>0</stdout></command>
+  </case>
+  <case id="control">
+  <description>tests/control.js runs and prints what it should.</description>
+  <command args="run tests/control.js"><stdout>0</stdout></command>
+  </case>
+  <case id="unicode-identifiers">
+  <description>tests/unicode-identifiers.js runs and prints what it should.</description>
+  <command args="run tests/unicode-identifiers.js"><stdout>35</stdout></command>
+  </case>
+  <case id="debugger">
+  <description>tests/debugger.js runs and prints what it should.</description>
+  <command args="run tests/debugger.js"><stdout>0</stdout></command>
+  </case>
+  <case id="record-layouts">
+  <description>tests/record-layouts.js runs and prints what it should.</description>
+  <command args="run tests/record-layouts.js"><stdout>0</stdout></command>
+  </case>
+  <case id="logical-assignment">
+  <description>tests/logical-assignment.js runs and prints what it should.</description>
+  <command args="run tests/logical-assignment.js"><stdout>0</stdout></command>
+  </case>
+  <case id="assignment-patterns">
+  <description>tests/assignment-patterns.js runs and prints what it should.</description>
+  <command args="run tests/assignment-patterns.js"><stdout>0</stdout></command>
+  </case>
+  <case id="parameter-pattern-closures">
+  <description>tests/parameter-pattern-closures.js runs and prints what it should.</description>
+  <command args="run tests/parameter-pattern-closures.js"><stdout>0</stdout></command>
+  </case>
+  <case id="undeclared-writes">
+  <description>tests/undeclared-writes.js runs and prints what it should.</description>
+  <command args="run tests/undeclared-writes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="script-script-pattern-const">
+  <description>tests/script-pattern-const.js runs with --script and prints what it should.</description>
+  <command args="run --script tests/script-pattern-const.js"><stdout>ok</stdout></command>
+  </case>
+  <case id="spread">
+  <description>tests/spread.js runs and prints what it should.</description>
+  <command args="run tests/spread.js"><stdout>0</stdout></command>
+  </case>
+  <case id="for-heads">
+  <description>tests/for-heads.js runs and prints what it should.</description>
+  <command args="run tests/for-heads.js"><stdout>0</stdout></command>
+  </case>
+  <case id="using">
+  <description>tests/using.js runs and prints what it should.</description>
+  <command args="run tests/using.js"><stdout>0</stdout></command>
+  </case>
+  <case id="using-for-of">
+  <description>tests/using-for-of.js runs with --raw and prints what it should.</description>
+  <command args="run --raw tests/using-for-of.js"><stdout>b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56</stdout></command>
+  </case>
+  <case id="using-module">
+  <description>tests/using-module.js runs with --raw and prints what it should.</description>
+  <command args="run --raw tests/using-module.js"><stdout>topdca</stdout></command>
+  </case>
+  <case id="images-native-ids-wasm">
+  <description>Compiled before native IDs were pinned. Deliberately retain this exact image.</description>
+  <command args="run tests/images/native-ids.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="function-properties">
+  <description>tests/function-properties.js runs and prints what it should.</description>
+  <command args="run tests/function-properties.js"><stdout>0</stdout></command>
+  </case>
+  <case id="function-invocation">
+  <description>tests/function-invocation.js runs and prints what it should.</description>
+  <command args="run tests/function-invocation.js"><stdout>0</stdout></command>
+  </case>
+  <case id="function-source">
+  <description>Source text in every image (d-tostring-sources), from source and from an image compiled with -g.</description>
+  <command args="run tests/function-source.js"><stdout>0</stdout></command>
+  </case>
+  <case id="function-bind">
+  <description>tests/function-bind.js runs and prints what it should.</description>
+  <command args="run tests/function-bind.js"><stdout>0</stdout></command>
+  </case>
+  <case id="instanceof">
+  <description>tests/instanceof.js runs and prints what it should.</description>
+  <command args="run tests/instanceof.js"><stdout>0</stdout></command>
+  </case>
+  <case id="mixed-prototypes">
+  <description>tests/mixed-prototypes.js runs and prints what it should.</description>
+  <command args="run tests/mixed-prototypes.js"><stdout>0</stdout></command>
+  </case>
+  <case id="extensibility">
+  <description>tests/extensibility.js runs and prints what it should.</description>
+  <command args="run tests/extensibility.js"><stdout>0</stdout></command>
+  </case>
+  <case id="integrity">
+  <description>tests/integrity.js runs and prints what it should.</description>
+  <command args="run tests/integrity.js"><stdout>0</stdout></command>
+  </case>
+  <case id="module-cycle">
+  <description>tests/module-cycle runs and prints what it should.</description>
+  <command args="run tests/module-cycle"><stdout>0</stdout></command>
+  </case>
+  <case id="tagged-template">
+  <description>tests/tagged-template.js runs and prints what it should.</description>
+  <command args="run tests/tagged-template.js"><stdout>0</stdout></command>
+  </case>
+  <case id="module-forms">
+  <description>tests/module-forms runs and prints what it should.</description>
+  <command args="run tests/module-forms"><stdout>0</stdout></command>
+  </case>
+  <case id="module-namespace">
+  <description>tests/module-namespace runs and prints what it should.</description>
+  <command args="run tests/module-namespace"><stdout>0</stdout></command>
+  </case>
+  <case id="own-properties">
+  <description>tests/own-properties.js runs and prints what it should.</description>
+  <command args="run tests/own-properties.js"><stdout>0</stdout></command>
+  </case>
+  <case id="descriptors">
+  <description>tests/descriptors.js runs and prints what it should.</description>
+  <command args="run tests/descriptors.js"><stdout>0</stdout></command>
+  </case>
+  <case id="intrinsic-constructors">
+  <description>tests/intrinsic-constructors.js runs and prints what it should.</description>
+  <command args="run tests/intrinsic-constructors.js"><stdout>0</stdout></command>
+  </case>
+  <case id="same-value">
+  <description>tests/same-value.js runs and prints what it should.</description>
+  <command args="run tests/same-value.js"><stdout>0</stdout></command>
+  </case>
+  <case id="var">
+  <description>tests/var.js runs and prints what it should.</description>
+  <command args="run tests/var.js"><stdout>0</stdout></command>
+  </case>
+  <case id="bits">
+  <description>tests/bits.js runs and prints what it should.</description>
+  <command args="run tests/bits.js"><stdout>0</stdout></command>
+  </case>
+  <case id="mutable-locals">
+  <description>tests/mutable-locals.js runs and prints what it should.</description>
+  <command args="run tests/mutable-locals.js"><stdout>0</stdout></command>
+  </case>
+  <case id="member-compound">
+  <description>tests/member-compound.js runs and prints what it should.</description>
+  <command args="run tests/member-compound.js"><stdout>0</stdout></command>
+  </case>
+  <case id="exponentiation">
+  <description>tests/exponentiation.js runs and prints what it should.</description>
+  <command args="run tests/exponentiation.js"><stdout>0</stdout></command>
+  </case>
+  <case id="iteration-results">
+  <description>tests/iteration-results.js runs and prints what it should.</description>
+  <command args="run tests/iteration-results.js"><stdout>0</stdout></command>
+  </case>
+  <case id="immutable-bindings">
+  <description>tests/immutable-bindings.js runs and prints what it should.</description>
+  <command args="run tests/immutable-bindings.js"><stdout>0</stdout></command>
+  </case>
+  <case id="switch">
+  <description>tests/switch.js runs and prints what it should.</description>
+  <command args="run tests/switch.js"><stdout>0</stdout></command>
+  </case>
+  <case id="parameter-closures">
+  <description>Closures in parameter defaults; a default that names another parameter.</description>
+  <command args="run tests/parameter-closures.js"><stdout>0</stdout></command>
+  </case>
+  <case id="arrow-arguments">
+  <description>An arrow's arguments is its function's object.</description>
+  <command args="run tests/arrow-arguments.js"><stdout>0</stdout></command>
+  </case>
+  <case id="arrow-super">
+  <description>An arrow's super is its method's.</description>
+  <command args="run tests/arrow-super.js"><stdout>0</stdout></command>
+  </case>
+  <case id="arrow-super-call">
+  <description>An arrow's super() is its constructor's.</description>
+  <command args="run tests/arrow-super-call.js"><stdout>0</stdout></command>
+  </case>
+</cases>

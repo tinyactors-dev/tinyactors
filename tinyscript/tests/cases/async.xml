@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="async">
+  <case id="tree-generators">
+  <description>tests/tree-generators.js runs and prints what it should.</description>
+  <command args="run tests/tree-generators.js"><stdout>0</stdout></command>
+  </case>
+  <case id="tree-generator-delegation">
+  <description>tests/tree-generator-delegation.js runs and prints what it should.</description>
+  <command args="run tests/tree-generator-delegation.js"><stdout>0</stdout></command>
+  </case>
+  <case id="generators">
+  <description>tests/generators.js runs and prints what it should.</description>
+  <command args="run tests/generators.js"><stdout>0</stdout></command>
+  </case>
+  <case id="promises">
+  <description>Promise jobs run after main returns, in the order a V8 run of the same program gives.</description>
+  <command args="run tests/promises.js"><stdout>
+start
+identity true [object Promise]
+subclass true true
+call true
+end
+charged a-1 40
+declined RangeError: limit exceeded for a-2
+finally runs
+withResolvers later
+try 5
+chained 2
+allSettled rejected:x,fulfilled:2
+any true a,b
+race first
+self true
+all 1,2,3
+thenable 20
+still rejected: refund failed
+0
+  </stdout></command>
+  </case>
+  <case id="async">
+  <description>async functions, arrows and methods, await in each position (p2-async).</description>
+  <command args="run tests/async.js"><stdout>
+true true AsyncFunction false named 0 true
+new TypeError
+guard payment declined
+guard finally
+rejected initializer
+rejected TypeError bad card
+fallback
+caught then getter
+closed
+ada:1:2
+adopted
+thenable
+closed
+declined: limit 300
+recurse 10
+paid 42
+o7-5 2 true yes two 21
+0
+  </stdout></command>
+  </case>
+  <case id="async-checkout">
+  <description>Async functions lowered from the tree: await in a loop, a try, a rejected initializer, methods and arrows.</description>
+  <command args="run tests/async-checkout.js"><stdout>
+o1 charged 25
+o2 declined: limit 30
+TypeError no reason
+42 attempt 3: ok
+closed o1,closed o2,busy 1,busy 2 true true true true
+0
+  </stdout></command>
+  </case>
+  <case id="promise-iterables">
+  <description>The combinators call an array's own or replaced @@iterator (p2-async).</description>
+  <command args="run tests/promise-iterables.js"><stdout>
+for-of a-1 a-2
+all rejected true
+allSettled rejected true
+any rejected true
+race rejected true
+own iterator 40
+replaced patched
+restored 40,15
+  </stdout></command>
+  </case>
+  <case id="for-await-ticks">
+  <description>for await, over a sync and an async iterable (p2-async).</description>
+  <command args="run tests/for-await-ticks.js"><stdout>pre,constructor,pre,tick 1,tick 2,order o1,caught no constructor,tick 3,tick 4,order o2,tick 5</stdout></command>
+  </case>
+  <case id="for-await">
+  <description>tests/for-await.js runs and prints what it should.</description>
+  <command args="run tests/for-await.js"><stdout>10,20,30,order-1,order-2,order-1,closed,caught declined,settled</stdout></command>
+  </case>
+  <case id="async-generators">
+  <description>tests/async-generators.js runs and prints what it should.</description>
+  <command args="run tests/async-generators.js"><stdout>c1-1a,c1-1b,c1-2a,c1-2b,released c1,c2-1a/c2-1b,released c2,{"value":"stop","done":true},{"done":true},retry timeout,rejected early,[object AsyncGenerator],true,done</stdout></command>
+  </case>
+  <case id="async-arrows">
+  <description>tests/async-arrows.js runs and prints what it should.</description>
+  <command args="run tests/async-arrows.js"><stdout>
+value 5
+param 42
+caught no
+total 6
+awaited 6
+  </stdout></command>
+  </case>
+  <case id="async-generator-export-main">
+  <description>tests/async-generator-export/main.js runs with --raw and prints what it should.</description>
+  <command args="run --raw tests/async-generator-export/main.js"><stdout>0 1 2 {"value":"a","done":false} {"value":"x","done":true} {"done":true} [object AsyncGenerator] named default object</stdout></command>
+  </case>
+  <case id="pattern-generator-return">
+  <description>tests/pattern-generator-return.js runs and prints what it should.</description>
+  <command args="run tests/pattern-generator-return.js"><stdout>0</stdout></command>
+  </case>
+  <case id="await-using">
+  <description>tests/await-using.js runs and prints what it should.</description>
+  <command args="run tests/await-using.js"><stdout>bs3s2a1|trueaebody|ta5tts6|true</stdout></command>
+  </case>
+  <case id="await-names">
+  <description>tests/await-names.js runs and prints what it should.</description>
+  <command args="run tests/await-names.js"><stdout>17</stdout></command>
+  </case>
+  <case id="script-await-script">
+  <description>await is an identifier in a Script outside async code, reserved in a module, an async function's parameters and a class static block.</description>
+  <command args="run --script tests/await-script.js"><stdout>4</stdout></command>
+  </case>
+</cases>

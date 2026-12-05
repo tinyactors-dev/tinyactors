@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+#MISE description="Run the command-line cases of tests/cases/ against the built tinyscript tool"
+#USAGE long_about """
+#USAGE Validates tests/cases/*.xml against spec/cases.xsd, runs every case in a scratch
+#USAGE directory of its own, in parallel, and reports each failing case by its id with what
+#USAGE was expected and what came. A case marked fails= is reported by name and does not fail
+#USAGE the run, unless it passes. The Makefile's test target runs it.
+#USAGE
+#USAGE   mise run cases
+#USAGE   mise run cases --case early-error-break --verbose
+#USAGE   mise run cases --file tests/cases/errors.xml
+#USAGE """
+#USAGE flag "--build <dir>" help="the build directory whose tinyscript runs (default build)"
+#USAGE flag "--binary <path>" help="the tinyscript tool to run (default: BUILD/tinyscript)"
+#USAGE flag "--case <id>" var=#true help="run only this case"
+#USAGE flag "--file <path>" var=#true help="run only the cases of this file"
+#USAGE flag "--jobs <n>" help="cases at once (default: the CPUs)"
+#USAGE flag "--verbose" help="also show what each known failure gives"
+# vim:ft=ruby
+
+require 'optparse'
+require_relative '../lib/tinyscript/cases'
+
+options = { build: 'build', cases: [], files: [], jobs: Etc.nprocessors, verbose: false }
+OptionParser.new do |o|
+  o.on('--build DIR') { |v| options[:build] = v }
+  o.on('--binary PATH') { |v| options[:binary] = v }
+  o.on('--case ID') { |v| options[:cases] << v }
+  o.on('--file PATH') { |v| options[:files] << v }
+  o.on('--jobs N', Integer) { |v| options[:jobs] = v }
+  o.on('--verbose') { options[:verbose] = true }
+end.parse!(ARGV)
+
+binary = options[:binary] || Tinyscript::Cases::ROOT.join(options[:build], 'tinyscript').to_s
+files = options[:files].empty? ? Dir[Tinyscript::Cases::ROOT.join('tests/cases/*.xml').to_s].sort : options[:files].map { |f| File.expand_path(f) }
+cases = Tinyscript::Cases.new(binary: binary, sxml: ENV.fetch('SXML', 'sxml'), files: files,
+                              only: options[:cases].empty? ? nil : options[:cases],
+                              jobs: options[:jobs], verbose: options[:verbose])
+exit(cases.run ? 0 : 1)

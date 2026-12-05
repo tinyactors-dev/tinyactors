@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="errors">
+  <case id="early-error-missing-semicolon">
+  <description>Early errors of statements: each a syntax error with its message.</description>
+  <file name="early.js">export function main() { let a = 1 let b = 2; return a + b; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: missing semicolon</contains></command>
+  </case>
+  <case id="early-error-undefined-label">
+  <description>An early error: undefined label.</description>
+  <file name="early.js">export function main() { L: { break M; } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: undefined label</contains></command>
+  </case>
+  <case id="early-error-break-outside-a-loop-or-switch">
+  <description>An early error: break outside a loop or switch.</description>
+  <file name="early.js">export function main() { break; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: break outside a loop or switch</contains></command>
+  </case>
+  <case id="early-error-strict-mode-code-may-not-include-a-with-statement">
+  <description>An early error: Strict mode code may not include a with statement.</description>
+  <file name="early.js">export function main() { with ({}) {} return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Strict mode code may not include a with statement</contains></command>
+  </case>
+  <case id="early-error-continue-to-a-label-that-names-no-loop">
+  <description>An early error: continue to a label that names no loop.</description>
+  <file name="early.js">export function main() { L: { for (;;) { continue L; } } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: continue to a label that names no loop</contains></command>
+  </case>
+  <case id="early-error-missing-initializer-in-const-declaration">
+  <description>An early error: missing initializer in const declaration.</description>
+  <file name="early.js">export function main() { const a; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: missing initializer in const declaration</contains></command>
+  </case>
+  <case id="early-error-a-var-redeclares-a-lexical-name">
+  <description>An early error: a var redeclares a lexical name.</description>
+  <file name="early.js">export function main() { { let x = 1; { var x = 2; } } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a var redeclares a lexical name</contains></command>
+  </case>
+  <case id="early-error-a-var-redeclares-a-lexical-name-2">
+  <description>An early error: a var redeclares a lexical name.</description>
+  <file name="early.js">export function main() { for (let x in {}) { var x; } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a var redeclares a lexical name</contains></command>
+  </case>
+  <case id="early-error-a-lexical-name-declared-again">
+  <description>An early error: a lexical name declared again.</description>
+  <file name="early.js">export function main() { for (const [x, x] of []) ; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a lexical name declared again</contains></command>
+  </case>
+  <case id="early-error-a-var-redeclares-a-lexical-name-3">
+  <description>An early error: a var redeclares a lexical name.</description>
+  <file name="early.js">export function main() { try {} catch ([e]) { var e; } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a var redeclares a lexical name</contains></command>
+  </case>
+  <case id="early-error-a-lexical-name-declared-again-2">
+  <description>An early error: a lexical name declared again.</description>
+  <file name="early.js">export function main() { { function g() {} function g() {} } return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a lexical name declared again</contains></command>
+  </case>
+  <case id="early-error-invalid-assignment-target">
+  <description>An early error: invalid assignment target.</description>
+  <file name="early.js">export function main() { for (this of []) ; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="early-error-invalid-assignment-target-2">
+  <description>An early error: invalid assignment target.</description>
+  <file name="early.js">export function main() { let x, y; for ([(x, y)] of []) ; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
+  </case>
+  <case id="early-error-a-for-in-or-for-of-head-may-not-have-an-initialize">
+  <description>An early error: a for-in or for-of head may not have an initializer.</description>
+  <file name="early.js">export function main() { for (let x = 1 of []) ; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a for-in or for-of head may not have an initializer</contains></command>
+  </case>
+  <case id="early-error-a-comma-expression-after-of">
+  <description>An early error: a comma expression after of.</description>
+  <file name="early.js">export function main() { let x; for (x of [], []) ; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a comma expression after of</contains></command>
+  </case>
+  <case id="early-error-a-declaration-as-the-body-of-a-loop-an-if-or-a-lab">
+  <description>An early error: a declaration as the body of a loop, an if or a label.</description>
+  <file name="early.js">export function main() { for (const x of []) let z = 1; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a declaration as the body of a loop, an if or a label</contains></command>
+  </case>
+  <case id="early-error-a-declaration-as-the-body-of-a-loop-an-if-or-a-lab-2">
+  <description>An early error: a declaration as the body of a loop, an if or a label.</description>
+  <file name="early.js">export function main() { if (0) ; else function f() {} return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a declaration as the body of a loop, an if or a label</contains></command>
+  </case>
+  <case id="early-error-arguments-in-a-class-field-initializer-or-static-b">
+  <description>An early error: arguments in a class field initializer or static block.</description>
+  <file name="early.js">class C { static { (class { [argument\u0073]() {} }); } } export function main() { return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: arguments in a class field initializer or static block</contains></command>
+  </case>
+  <case id="early-error-line-break-after-throw">
+  <description>An early error: line break after throw.</description>
+  <file name="early.js">export function main() { throw
+1 }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: line break after throw</contains></command>
+  </case>
+  <case id="early-error-rest-element-must-be-last-element">
+  <description>An early error: Rest element must be last element.</description>
+  <file name="early.js">export function main() { const f = function ([...x, y]) { return x; }; return f([]); }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Rest element must be last element</contains></command>
+  </case>
+  <case id="early-error-rest-element-must-be-last-element-2">
+  <description>An early error: Rest element must be last element.</description>
+  <file name="early.js">export function main() { let a, b; [...a, b] = []; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Rest element must be last element</contains></command>
+  </case>
+  <case id="early-error-rest-element-must-be-last-element-3">
+  <description>An early error: Rest element must be last element.</description>
+  <file name="early.js">export function main() { let a, b; ({...a, b} = {}); return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Rest element must be last element</contains></command>
+  </case>
+  <case id="early-error-rest-element-must-be-last-element-4">
+  <description>An early error: Rest element must be last element.</description>
+  <file name="early.js">export function main() { let a; ({...a,} = {}); return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Rest element must be last element</contains></command>
+  </case>
+  <case id="early-error-invalid-destructuring-assignment-target">
+  <description>An early error: Invalid destructuring assignment target.</description>
+  <file name="early.js">export function main() { let a; [...a = 1] = []; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
+  </case>
+  <case id="early-error-invalid-destructuring-assignment-target-2">
+  <description>An early error: Invalid destructuring assignment target.</description>
+  <file name="early.js">export function main() { let a, b; [[(a, b)]] = [[]]; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
+  </case>
+  <case id="early-error-invalid-destructuring-assignment-target-3">
+  <description>An early error: Invalid destructuring assignment target.</description>
+  <file name="early.js">export function main() { const o = {}; [o?.total] = [1]; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
+  </case>
+  <case id="early-error-">
+  <description>An early error: ..</description>
+  <file name="early.js">export function main() { const { static: rate, yield } = {}; return rate; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><matches stream="output" pattern="syntax error: ."/></command>
+  </case>
+  <case id="early-error--2">
+  <description>An early error: ..</description>
+  <file name="early.js">export function main() { ({ let } = {}); return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><matches stream="output" pattern="syntax error: ."/></command>
+  </case>
+  <case id="early-error-yield-is-a-reserved-word-outside-a-generator">
+  <description>An early error: yield is a reserved word outside a generator.</description>
+  <file name="early.js">export function main() { let total; ({ total = yield } = {}); return total; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: yield is a reserved word outside a generator</contains></command>
+  </case>
+  <case id="early-error-yield-is-a-reserved-word-outside-a-generator-2">
+  <description>An early error: yield is a reserved word outside a generator.</description>
+  <file name="early.js">export function* lines() { const each = () =&gt; yield; return each; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: yield is a reserved word outside a generator</contains></command>
+  </case>
+  <case id="early-error-a-for-in-or-for-of-head-may-not-have-an-initialize-2">
+  <description>An early error: a for-in or for-of head may not have an initializer.</description>
+  <file name="early.js">export function main() { for (const [sku] = [1] of []) {} return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: a for-in or for-of head may not have an initializer</contains></command>
+  </case>
+  <case id="early-error-invalid-destructuring-assignment-target-4">
+  <description>An early error: Invalid destructuring assignment target.</description>
+  <file name="early.js">export function main() { [{ get total() { return 1; } }] = [{}]; return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
+  </case>
+  <case id="early-error-invalid-destructuring-assignment-target-5">
+  <description>An early error: Invalid destructuring assignment target.</description>
+  <file name="early.js">export function main() { let rest; ({...{ rest }} = {}); return 0; }</file>
+  <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command>
+  </case>
+</cases>

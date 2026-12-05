@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Command-line cases: the tests of the tinyscript tool, as data (decision d-cli-cases).
+
+  A file of tests/cases/ holds <case>s of one area. Each case runs in a
+  scratch directory of its own, which is the working directory of every
+  command it runs and holds links to the project's tests/, examples/ and
+  bench/, so a case names tests/promises.js as it is in the repository and
+  its own files by their names.
+
+    <file>      a file the case writes before its commands: the text inside
+                it (one newline right after the start tag and the
+                indentation before the end tag are dropped, and a newline
+                ends the file when the text does not), bytes in hexadecimal
+                (encoding="hex"), or a copy of a project file (from=).
+                <repeat count="N" from="0"> writes its content N times; an
+                <i/> inside it is the repetition's number, (i mod M) + P
+                with mod= and plus=. That is the generator of programs made
+                by repetition: 128 filler functions, 400 nested
+                parentheses. <append> adds bytes or text to a file written
+                before it.
+    <command>   one invocation of the tool: args= split on spaces, or one
+                <arg> each when an argument holds a space. Its children are
+                what it must give:
+                  <exit>       success (the default), failure, any, or a status
+                  <stdout>,    the whole stream, its trailing newlines ignored
+                  <stderr>     (exact="true": byte for byte), the text or a
+                               project file (file=)
+                  <output>     stdout then stderr, as 2>&1 reads them
+                  <contains>   a stream (stream=) or a file (file=) contains
+                               the text; line="true": as a whole line;
+                               count="N": on exactly N lines; absent="true":
+                               nowhere
+                  <matches>    the same with a regular expression (pattern=,
+                               Ruby's syntax: ^ and $ are line ends)
+                  <calls>      in a disassembly on stdout: the calls of
+                               function in= (any function, if absent) to the
+                               function named to=; count=, min=, slots= (the
+                               last i32.const before each call, in order,
+                               comma-separated) and after= (some call right
+                               after an i32.const of that value)
+                  <one-of>     one of its <expect> groups holds entirely
+                function= on <contains> or <matches> narrows a disassembly
+                to the body of the function of that name.
+    <same>      a relation between two programs or images, first= and
+                second=: what="code" (identical disassemblies),
+                "functions" (the same func lines) or "stdout" (both run
+                and print the same).
+
+  A case that fails on main and is kept as it is carries fails= with the
+  failure it shows: the runner reports it by name and does not fail the
+  run for it, and fails the run when it passes, so the mark goes.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/tinyscript/cases"
+           targetNamespace="https://www.tinyactors.dev/ns/tinyscript/cases"
+           elementFormDefault="qualified">
+
+  <xs:element name="cases">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="case" type="case" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="area" type="xs:string" use="required"/>
+    </xs:complexType>
+    <xs:unique name="case-id">
+      <xs:selector xpath="case"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:simpleType name="id">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z0-9][a-z0-9.\-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="case">
+    <xs:sequence>
+      <xs:element name="description" type="xs:string"/>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element name="file" type="file"/>
+        <xs:element name="append" type="file"/>
+        <xs:element name="command" type="command"/>
+        <xs:element name="same" type="same"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="id" type="id" use="required"/>
+    <xs:attribute name="fails" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="file" mixed="true">
+    <xs:sequence>
+      <xs:element name="repeat" type="repeat" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="from" type="xs:string"/>
+    <xs:attribute name="encoding" default="text">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="text"/>
+          <xs:enumeration value="hex"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="repeat" mixed="true">
+    <xs:sequence>
+      <xs:element name="i" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="mod" type="xs:positiveInteger"/>
+          <xs:attribute name="plus" type="xs:integer" default="0"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="from" type="xs:integer" default="0"/>
+  </xs:complexType>
+
+  <xs:complexType name="command">
+    <xs:sequence>
+      <xs:element name="arg" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:group ref="expectation" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="args" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:group name="expectation">
+    <xs:choice>
+      <xs:element name="exit">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="success|failure|any|[0-9]+"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="stdout" type="stream"/>
+      <xs:element name="stderr" type="stream"/>
+      <xs:element name="output" type="stream"/>
+      <xs:element name="contains" type="search"/>
+      <xs:element name="matches" type="search"/>
+      <xs:element name="calls" type="calls"/>
+      <xs:element name="one-of">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="expect" minOccurs="2" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:group ref="expectation" maxOccurs="unbounded"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="stream">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="file" type="xs:string"/>
+        <xs:attribute name="exact" type="xs:boolean" default="false"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="search">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="stream" default="stdout">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="stdout"/>
+              <xs:enumeration value="stderr"/>
+              <xs:enumeration value="output"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+        <xs:attribute name="file" type="xs:string"/>
+        <xs:attribute name="pattern" type="xs:string"/>
+        <xs:attribute name="function" type="xs:string"/>
+        <xs:attribute name="line" type="xs:boolean" default="false"/>
+        <xs:attribute name="absent" type="xs:boolean" default="false"/>
+        <xs:attribute name="count" type="xs:nonNegativeInteger"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="calls">
+    <xs:attribute name="in" type="xs:string"/>
+    <xs:attribute name="to" type="xs:string" use="required"/>
+    <xs:attribute name="count" type="xs:nonNegativeInteger"/>
+    <xs:attribute name="min" type="xs:nonNegativeInteger"/>
+    <xs:attribute name="slots" type="xs:string"/>
+    <xs:attribute name="after" type="xs:integer"/>
+  </xs:complexType>
+
+  <xs:complexType name="same">
+    <xs:attribute name="what" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="code"/>
+          <xs:enumeration value="functions"/>
+          <xs:enumeration value="stdout"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="first" type="xs:string" use="required"/>
+    <xs:attribute name="second" type="xs:string" use="required"/>
+  </xs:complexType>
+</xs:schema>

@@ -173,6 +173,7 @@ protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vec
 	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-v2-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 
 test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
+	SXML=$(SXML) ruby mise/tasks/cases --binary ./$(BUILD)/tinyscript
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt

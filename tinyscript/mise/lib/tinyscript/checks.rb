@@ -101,7 +101,12 @@ def counted
     File.write(script, "#{text}\necho 'cli: reached the end'\n")
     run_logged(log, 'timeout', '1800', 'bash', script.to_s, './build/v/tinyscript', chdir: tinyscript)
     output = log.read
-    output.include?("cli: reached the end\n") ? output.scan(/^cli: a check failed at line/).size : UNFINISHED
+    shell = output.include?("cli: reached the end\n") ? output.scan(/^cli: a check failed at line/).size : UNFINISHED
+    # The cases of tests/cases/ (d-cli-cases): each failing case counts, known or not.
+    run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/cases',
+               '--build', 'build/v', chdir: tinyscript, append: true)
+    summary = log.read[/^cases: \d+ run, \d+ passed, (\d+) known failures, (\d+) failed/]
+    summary ? shell + Regexp.last_match(1).to_i + Regexp.last_match(2).to_i : UNFINISHED
   end
   count('embedding.passed') do |log|
     run_logged(log, 'timeout', '1800', './build/v/embedding-test', chdir: tinyscript)

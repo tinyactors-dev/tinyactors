@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="examples">
+  <case id="examples-retry">
+  <description>examples/retry runs and prints what it should.</description>
+  <command args="run examples/retry"><stdout>16</stdout></command>
+  </case>
+  <case id="examples-retry-index">
+  <description>examples/retry/index.js runs and prints what it should.</description>
+  <command args="run examples/retry/index.js"><stdout>16</stdout></command>
+  </case>
+</cases>
