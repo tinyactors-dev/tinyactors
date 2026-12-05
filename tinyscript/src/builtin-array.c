@@ -1314,11 +1314,12 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
     const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(iterator));
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
-    if (!ta_iterator_advance(state, it)) return false;
+    /* An index getter is a guest call: only a guest frame's step makes it (d-native-reentry). */
+    if (!ta_iterator_advance(state, it))
+        return ta_iterator_getter(it) && ta_unsupported(state, "a built-in stepping over an index getter");
     step->more = !it->done;
     step->value.bits = it->done ? ta_tag_prefix(0) : it->current;
-    /* An index getter is a guest call: only a guest frame's step makes it (d-native-reentry). */
-    return !step->more || ta_tag_kind(step->value.bits) != TA_ACCESSOR || ta_unsupported(state, "a built-in stepping over an index getter");
+    return true;
 }
 
 /* Array.from (23.1.2.1) with %Array% as the constructor and no mapping function: either would

@@ -858,6 +858,8 @@ bool ta_iterator_make(ta_tinyscript_executor *state);
 bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t value);
 unsigned ta_iterator_next_id(const ta_iterator *it);
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it);
+/* Whether a step that answered false stopped before an index getter, not on an error. */
+bool ta_iterator_getter(const ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
