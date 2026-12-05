@@ -45,6 +45,16 @@ static int lexical_boundaries(ta_tinyscript_compiler *compiler)
         if (!check(ta_tinyscript_check_syntax(compiler, &(ta_tinyscript_syntax_request){.source = &unit, .goal = TA_TINYSCRIPT_PROGRAM_SYNTAX}, &d) ==
                    TA_TINYSCRIPT_OK, "Unicode trivia at keyword and identifier boundaries")) return 0;
     }
+    {
+        /* A return outside every function is an early error of a Script (an SCXML <script>). */
+        ta_tinyscript_source outside = {ta_text("return.js"), ta_text("if (paid) { return; }")};
+        ta_tinyscript_source inside = {ta_text("return.js"), ta_text("const total = () => { return 1; }; class Cart { m() { return 2; } }")};
+        ta_tinyscript_diagnostic d;
+        if (!check(ta_tinyscript_check_syntax(compiler, &(ta_tinyscript_syntax_request){.source = &outside, .goal = TA_TINYSCRIPT_PROGRAM_SYNTAX}, &d) ==
+                   TA_TINYSCRIPT_INVALID && d.offset == 12, "a return outside a function is a syntax error")) return 0;
+        if (!check(ta_tinyscript_check_syntax(compiler, &(ta_tinyscript_syntax_request){.source = &inside, .goal = TA_TINYSCRIPT_PROGRAM_SYNTAX}, &d) ==
+                   TA_TINYSCRIPT_OK, "a return inside a function or method is valid")) return 0;
+    }
     static const char *const valid[] = {
         "Ω", "𐐀", "e\u0301", "x\u200c\u200d", "\\u{10400}", "x\\u0030", "({\\u0069f:1}).if",
         "({é:1}).\\u00e9", "typeofΩ", "'\u2028'", "'\u2029'", "'\\\r\n'", "`\u200b`",
