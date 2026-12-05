@@ -1104,8 +1104,57 @@ static bool ta_concat_spreadable(ta_tinyscript_executor *state, ta_binary64 item
     return true;
 }
 
+/* The positions a concat may skip: from a run of absent ones to the next index present on the
+ * item's chain. ta_list_read finds an element only in an array's or a record's data, so the
+ * least index at or past from among the chain's own keys is the next one it can find. */
+typedef struct {
+    double from, length;
+    double next;    /* The least present index at or past from; length when there is none. */
+    uint64_t slots; /* The own slots the scan visited: what the next scan may cost. */
+} ta_concat_gap;
+
+/* Scans the chain of item for gap->next. False, with nothing set, when an owner is no array or
+ * plain record (a string or byte box, a function, ...): the caller then steps through the gap. */
+static bool ta_concat_next(ta_tinyscript_executor *state, ta_binary64 item, ta_concat_gap *gap)
+{
+    double next = gap->length;
+    uint64_t slots = 0;
+    for (ta_binary64 owner = item; ta_tag_kind(owner.bits) != TA_VOID; owner = ta_data_parent(state, owner)) {
+        uint8_t kind = ta_tag_kind(owner.bits);
+        ta_own_source source = {0};
+        if (kind == TA_ARRAY) {
+            const ta_array *array = ta_array_at(state, ta_unpack_scalar(owner));
+            if (!array) return false;
+            source.table = &array->elements;
+            source.slots = array->elements.size;
+        } else if (kind == TA_RECORD) {
+            const ta_record *record = ta_record_at(state, ta_unpack_scalar(owner));
+            if (!record || record->indices == TA_INDICES_STRING || record->indices == TA_INDICES_BYTES) return false;
+            ta_record_own_source(record, &source);
+        } else return false;
+        if (source.table && source.table->dense) {
+            /* Every position below the dense table's size is an own index. */
+            if (gap->from < (double)source.slots && gap->from < next) next = gap->from;
+            ++slots;
+            continue;
+        }
+        for (uint32_t i = 0; i < source.named + source.slots; ++i) {
+            ta_map_pair pair = ta_own_slot(&source, i);
+            double key = pair.key.value;
+            if (pair.key.type == TA_NUMBER && key >= gap->from && key < next && (double)(uint64_t)key == key) next = key;
+        }
+        slots += (uint64_t)source.named + source.slots + 1;
+    }
+    gap->next = next;
+    gap->slots = slots;
+    return true;
+}
+
 /* concat (23.1.3.2). The lengths are read in a first pass, which no guest code can observe, so
- * a result past 2^32-1 is refused before its elements are copied one by one. */
+ * a result past 2^32-1 is refused before its elements are copied one by one. A run of absent
+ * positions longer than the item's chain has own slots skips to the next present index, so a
+ * sparse array of length 2^32-1 is copied in the time of its elements: each scan costs no more
+ * than the steps before it, so the copy takes at most twice the steps it would without. */
 static bool ta_list_concat(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
@@ -1132,10 +1181,25 @@ static bool ta_list_concat(ta_tinyscript_executor *state, ta_binary64 receiver, 
             if (!ta_list_receiver(state, &item, &length)) return false;
             if (n + length > 9007199254740991.0)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Concatenated length exceeds the safe integer range");
+            /* absent: the run of absent positions; budget: the run that pays for a scan (the first
+             * absent one pays for the first); 0 after a scan that could not see the chain. */
+            uint64_t absent = 0, budget = 1;
             for (double k = 0; pass && k < length; ++k) {
                 ta_list_item element = {.receiver = item, .index = k};
                 if (!ta_list_read(state, &element)) return false;
-                if (!element.present) continue;
+                if (!element.present) {
+                    if (budget == 0 || ++absent < budget) continue;
+                    ta_concat_gap gap = {.from = k + 1, .length = length};
+                    if (!ta_concat_next(state, item, &gap)) {
+                        budget = 0;
+                        continue;
+                    }
+                    absent = 0;
+                    budget = gap.slots;
+                    k = gap.next - 1;
+                    continue;
+                }
+                absent = 0;
                 element.receiver = list;
                 element.index = n + k;
                 if (!ta_list_define(state, &element)) return false;

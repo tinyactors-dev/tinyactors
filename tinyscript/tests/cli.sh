@@ -557,6 +557,8 @@ test "$("$binary" run tests/array-unscopables.js)" = 0
 test "$("$binary" run tests/object-group-by.js)" = 0
 test "$("$binary" run tests/object-from-entries.js)" = 0
 test "$("$binary" run tests/array-concat.js)" = 0
+test "$("$binary" run tests/concat-sparse.js)" = "33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
+0"
 test "$("$binary" run tests/json-raw.js)" = 0
 test "$("$binary" run tests/json-reviver.js)" = 0
 test "$("$binary" run tests/json-replacer.js)" = 0
