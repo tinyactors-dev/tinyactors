@@ -66,8 +66,15 @@ static uint32_t ta_class_construct_parent(ta_tree_lowering *lowering, const ta_c
     uint32_t arity = lowering->program->arity;
     if (arity + 3 > TA_MAX_LOCALS || given->count > arity) return 0;
     uint32_t arguments[TA_MAX_LOCALS + 3];
-    arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 2, .type = TA_DYNAMIC});
+    /* In an arrow, its constructor's new.target and function object, through the cells it captured. */
+    arguments[0] = ta_tree_new_target(lowering);
     uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
+    if (lowering->callee_cell != 0) {
+        uint32_t handle = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->callee_cell - 1, .type = TA_BOOLEAN});
+        callee = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
+            .arguments = {&handle, 1}});
+    }
+    if (arguments[0] == 0 || (given->values == NULL && lowering->callee_cell != 0)) return 0;
     arguments[1] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SUPER_CONSTRUCTOR,
         .type = TA_DYNAMIC, .site = given->site, .arguments = {&callee, 1}});
     for (uint32_t index = 0; index < arity; ++index)
@@ -241,22 +248,46 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
     return !ir->failed;
 }
 
-/* A constructor's instance fields defined on the object in the local receiver, the list read from
- * the cell captured as class.fields; 0 when the class has none, ~0u when the IR ran out. */
-static uint32_t ta_class_instance_fields(ta_tree_lowering *lowering, uint32_t receiver)
+const ta_lexical *ta_tree_this_function(const ta_tree_lowering *lowering)
 {
+    const ta_program *program = lowering->program;
     const ta_lexical *lexical = lowering->body->lexical;
-    if (lexical == NULL || lexical->fields == NULL) return 0;
+    /* An arrow's owner is the definition of the body it is made in: a closure's, after the functions. */
+    while (lexical != NULL && lexical->arrow) {
+        if (lexical->owner < program->definitions || lexical->owner - program->definitions >= program->closure_count) return NULL;
+        lexical = program->closures[lexical->owner - program->definitions];
+    }
+    return lexical;
+}
+
+uint32_t ta_tree_instance_fields_cell(ta_tree_lowering *lowering)
+{
+    ta_ir *ir = &lowering->ir;
+    if (lowering->instance_fields_cell != 0)
+        return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->instance_fields_cell - 1, .type = TA_BOOLEAN});
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (lexical == NULL || lexical->arrow || lexical->fields == NULL) return 0;
     uint32_t capture = 0;
     while (capture < lexical->capture_count && !ta_equal(lexical->captures[capture].name, ta_text("class.fields"))) ++capture;
     if (capture == lexical->capture_count) return 0;
+    uint32_t cell[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->program->arity + 1, .type = TA_DYNAMIC}),
+                        ta_class_word(ir, (int32_t)capture)};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
+        .type = TA_BOOLEAN, .arguments = {cell, 2}});
+}
+
+/* A constructor's instance fields defined on the object in the local receiver, the list read from
+ * the cell captured as class.fields (an arrow's super() reads its constructor's); 0 when the class
+ * has none, ~0u when the IR ran out. */
+static uint32_t ta_class_instance_fields(ta_tree_lowering *lowering, uint32_t receiver)
+{
+    const ta_lexical *lexical = ta_tree_this_function(lowering);
+    if (lexical == NULL || lexical->fields == NULL) return 0;
+    uint32_t handle = ta_tree_instance_fields_cell(lowering);
+    if (handle == 0) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t list = ta_class_temporary(lowering, TA_ARRAY);
     if (list == UINT32_MAX) return UINT32_MAX;
-    uint32_t cell[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->program->arity + 1, .type = TA_DYNAMIC}),
-                        ta_class_word(ir, (int32_t)capture)};
-    uint32_t handle = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
-        .type = TA_BOOLEAN, .arguments = {cell, 2}});
     uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
         .arguments = {&handle, 1}});
     uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
@@ -271,7 +302,7 @@ static uint32_t ta_class_instance_fields(ta_tree_lowering *lowering, uint32_t re
 static uint32_t ta_class_initialized(ta_tree_lowering *lowering, uint32_t value)
 {
     ta_ir *ir = &lowering->ir;
-    const ta_lexical *lexical = lowering->body->lexical;
+    const ta_lexical *lexical = ta_tree_this_function(lowering);
     if (lexical == NULL || lexical->fields == NULL) return value;
     uint32_t receiver = ta_class_temporary(lowering, TA_DYNAMIC);
     if (receiver == UINT32_MAX) return 0;

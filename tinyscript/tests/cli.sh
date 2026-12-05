@@ -1209,3 +1209,5 @@ function kind() { return typeof arguments; }
 console.log(new Ledger().total(2), Ledger.rate(3), kind(), (function () { return (() => typeof arguments)(); })());
 SOURCE
 test "$("$binary" run --script "$scratch/field-functions.js")" = '3 6 object object'
+# An arrow's super() is its constructor's.
+test "$("$binary" run tests/arrow-super-call.js)" = 0

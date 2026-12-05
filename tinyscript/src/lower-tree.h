@@ -143,6 +143,8 @@ struct ta_tree_lowering {
     uint32_t new_target_cell; /* An arrow's new.target: its cell's local + 1, or 0 (lower-tree-function.c). */
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
     uint32_t home_cell; /* An arrow's super: its method's home object cell, the local holding it + 1, or 0. */
+    uint32_t callee_cell; /* An arrow's super(): its constructor's function object's cell, local + 1, or 0. */
+    uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
@@ -277,6 +279,14 @@ uint32_t ta_tree_super_reference(ta_tree_lowering *lowering, const tinyparse_tre
 /* The cell holding super's home object (13.3.7.1): a method's last closure cell, or the one an
  * arrow captured from it; 0 where there is none. */
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
+/* The lexical function whose this an arrow's is: the nearest enclosing function that is no arrow
+ * (the body's own when it is none); NULL at the top level. */
+const ta_lexical *ta_tree_this_function(const ta_tree_lowering *lowering);
+/* The class.fields cell of the constructor super() runs in (its closure's, or the one an arrow
+ * captured from it), as a handle; 0 when it has none. */
+uint32_t ta_tree_instance_fields_cell(ta_tree_lowering *lowering);
+/* new.target (13.3.12): the entry's lane, an arrow's captured cell, undefined where none; 0 refuses. */
+uint32_t ta_tree_new_target(ta_tree_lowering *lowering);
 /* A derived constructor's returns: each value through TA_INTRINSIC_DERIVED_RESULT with its this
  * cell (15.7.14, [[Construct]] steps 10 to 12). false when the IR ran out. */
 bool ta_tree_class_returns(ta_tree_lowering *lowering);

@@ -463,7 +463,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     if (!added) return ta_error(&place, "functions exceed compilation workspace");
     *added = *fn;
     uint32_t capacity = ta_references_within(walk->resolved, fn->source.text_start, fn->source.text_end) +
-        (fn->arrow ? 5u : fn->fields ? 1u : 0u);
+        (fn->arrow ? 7u : fn->fields ? 1u : 0u);
     if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
     added->capture_capacity = capacity;
     if (capacity && !(added->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture))))
