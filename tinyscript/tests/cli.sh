@@ -514,6 +514,12 @@ test "$("$binary" run tests/enumerability.js)" = 0
 test "$("$binary" run tests/own-properties.js)" = 0
 test "$("$binary" run tests/descriptors.js)" = 0
 test "$("$binary" run tests/define-property.js)" = 0
+# using and await using at a module's top parse and are refused by name; `using` is still a name.
+echo 'await using session = null;' > "$scratch/await-using.js"
+if "$binary" run "$scratch/await-using.js" 2> "$scratch/await-using.err"; then exit 1; fi
+grep -q 'using and await using declarations are not supported' "$scratch/await-using.err"
+echo 'let using = 4; console.log(using);' > "$scratch/using-name.js"
+test "$("$binary" run "$scratch/using-name.js")" = 4
 test "$("$binary" run tests/object-assign.js)" = "writing first
 0"
 test "$("$binary" run tests/define-properties.js)" = "reading bag
