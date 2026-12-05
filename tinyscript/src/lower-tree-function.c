@@ -74,6 +74,17 @@ static uint32_t ta_tree_cell_store(ta_tree_lowering *lowering, const ta_tree_sto
         .arguments = {arguments, 2}});
 }
 
+bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *statement)
+{
+    *statement = 0;
+    if (ta_tree_local_of(lowering, binding) != NULL) return true;
+    uint32_t slot = ta_tree_add_local(lowering, binding, true);
+    if (slot == UINT32_MAX) return false;
+    *statement = ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN,
+        .value = ta_tree_cell_new(lowering, 0)});
+    return true;
+}
+
 uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name)
 {
     ta_ir *ir = &lowering->ir;
@@ -195,6 +206,9 @@ static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tr
     return fn;
 }
 
+/* The closure of a nested function, the closure_new of its definition with its captures. */
+static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_member_site *site);
+
 /* The closure of the nested function at node: a new function object over the definition the
  * program compiles for its body. An arrow shares its parent's this, new.target and super, which
  * the tree's parents do not hold yet: such an arrow is refused, as a method (its home object is its
@@ -208,16 +222,43 @@ static uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse
     static const char *const frame_names[] = {"this", "new.target", "super.callee", "super.home", "class.fields"};
     for (size_t i = 0; i < sizeof frame_names / sizeof frame_names[0]; ++i)
         if (ta_lexical_uses(program, fn, ta_text(frame_names[i]))) return 0;
-    uint32_t definition = program->definitions + id - 1;
+    return ta_tree_closure_new(lowering, &(ta_tree_member_site){node, id});
+}
+
+uint32_t ta_tree_member_closure(ta_tree_lowering *lowering, const ta_tree_member_site *site)
+{
+    ta_program *program = lowering->program;
+    if (site->id == 0 || site->id > program->closure_count) return 0;
+    const ta_lexical *fn = program->closures[site->id - 1];
+    if (fn->owner != lowering->body->owner || fn->fields) return 0;
+    return ta_tree_closure_new(lowering, site);
+}
+
+static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_member_site *site)
+{
+    ta_program *program = lowering->program;
+    ta_lexical *fn = program->closures[site->id - 1];
+    uint32_t definition = program->definitions + site->id - 1;
     if (!ta_address_definition(program, definition)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t count = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.type = TA_BOOLEAN});
     uint32_t arguments[2] = {
         ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_BOOLEAN}), count};
-    uint32_t closure = ta_tree_capture(lowering, &(ta_tree_closure_site){fn, node, ta_ir_call_intrinsic(ir,
-        (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION, .arguments = {arguments, 2}})});
+    uint32_t closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW,
+        .type = TA_FUNCTION, .arguments = {arguments, 2}});
+    if (site->node == NULL) fn->capture_count = 0;
+    else closure = ta_tree_capture(lowering, &(ta_tree_closure_site){fn, site->node, closure});
+    /* A method that reads super has one cell more, last: its home object, which installing the
+     * method fills (ta_install_home). */
+    if (closure != 0 && fn->home) {
+        uint32_t unbound = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = TA_UNBOUND_HOME, .type = TA_DYNAMIC});
+        uint32_t cell[2] = {closure, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
+            .type = TA_BOOLEAN, .arguments = {&unbound, 1}})};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {cell, 2}});
+    }
     /* closure_new takes the number of cells the closure holds, known once they are counted. */
-    if (closure != 0) ir->nodes[count].bits = fn->capture_count;
+    if (closure != 0) ir->nodes[count].bits = fn->capture_count + (fn->home ? 1u : 0u);
     return closure;
 }
 
@@ -325,7 +366,8 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameters;
     while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration &&
            ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_expression &&
-           ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arrow_function)
+           ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arrow_function &&
+           ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_method_definition)
         if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameters, &parameters) ||
         ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_formal_parameters) return false;
@@ -359,6 +401,9 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     *prologue = 0;
     ta_body *body_of = lowering->body;
     uint32_t callee = body_of->program->arity + 1; /* A generic entry's own function object. */
+    /* A class constructor called without new throws before anything else (lower-tree-class.c). */
+    uint32_t check = ta_tree_class_prologue(lowering);
+    if (check != 0) ta_tree_prologue_add(lowering, prologue, check);
     /* A nested function's captures: the cells its closure holds, in its closure's order, each
      * bound to the enclosing function's binding its body refers to by that name. */
     const ta_lexical *lexical = body_of->lexical;

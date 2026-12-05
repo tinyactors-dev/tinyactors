@@ -69,6 +69,7 @@ extern const ta_tree_cases ta_tree_expression_cases;
 extern const ta_tree_cases ta_tree_statement_cases;
 extern const ta_tree_cases ta_tree_pattern_cases;
 extern const ta_tree_cases ta_tree_function_cases;
+extern const ta_tree_cases ta_tree_class_cases;
 extern const ta_tree_cases ta_tree_frame_cases;
 
 /* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
@@ -118,6 +119,7 @@ struct ta_tree_lowering {
     bool has_refused;
     const char *early; /* A message a case refused with (ta_tree_early_error, ta_tree_unsupported), reported at refused, */
     ta_tinyscript_status early_status; /* with this status. */
+    uint32_t this_cell; /* A derived constructor's this: its cell's local + 1, or 0 (lower-tree-class.c). */
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
@@ -168,6 +170,48 @@ uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name
 uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t value);
 /* The resolve pass's binding the identifier at node declares (TA_RESOLVE_NONE for none). */
 uint32_t ta_tree_declared(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
+/* lower-tree-function.c, for classes. The closure of a class's constructor or method: the nested
+ * function id, made with the captures its node refers to (none for a NULL node: a default
+ * constructor). 0 refuses. */
+typedef struct {
+    const tinyparse_tree_cursor_storage *node;
+    uint32_t id;
+} ta_tree_member_site;
+uint32_t ta_tree_member_closure(ta_tree_lowering *lowering, const ta_tree_member_site *site);
+/* Gives the binding a cell, uninitialized, unless it has a local already: *statement makes it, 0
+ * when it had one. false refuses. */
+bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *statement);
+
+/* lower-tree-class.c. What a nested function is to its class: a method (of a class, or of an
+ * object literal), the explicit constructor, or the default one, whose node is the class itself;
+ * none for every other function. */
+typedef enum { TA_TREE_MEMBER_NONE, TA_TREE_MEMBER_METHOD, TA_TREE_MEMBER_CONSTRUCTOR, TA_TREE_MEMBER_DEFAULT } ta_tree_member_kind;
+typedef struct {
+    const ta_syntax *syntax;
+    ta_reader *reader;
+    const ta_lexical *lexical;
+} ta_tree_class_unit;
+/* The member the unit's function is (ta_tree_member_kind), with node at the node it lowers from. */
+uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_cursor_storage *node);
+/* A class constructor's check that it was called with new, as a statement; 0 for another function. */
+uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering);
+/* A default constructor's tree (its class has no fields and no heritage); 0 refuses. */
+uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering);
+/* super(arguments), super.name and super[key] as a chain's head: the whole chain lowered, its
+ * value pushed. */
+bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame);
+/* this in a function (9.4.4, ResolveThisBinding): a generic entry's receiver, a derived
+ * constructor's this cell checked, undefined in a direct definition; 0 in an arrow (refused). */
+uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
+/* A derived constructor's returns: each value through TA_INTRINSIC_DERIVED_RESULT with its this
+ * cell (15.7.14, [[Construct]] steps 10 to 12). false when the IR ran out. */
+bool ta_tree_class_returns(ta_tree_lowering *lowering, uint32_t root);
+/* left instanceof right, both evaluated: a TA_BOOLEAN node; 0 refuses. */
+typedef struct {
+    uint32_t left, right, site;
+} ta_tree_operands;
+uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *operands);
 
 /* What a binding does with the names of its target (lower-tree-pattern.c): declares them, as var,
  * let, const, a parameter or a catch parameter, or assigns to targets that exist, as an assignment

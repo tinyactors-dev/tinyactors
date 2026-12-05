@@ -25,7 +25,7 @@ const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_fr
 void ta_tree_case_table(const ta_tree_case **cases)
 {
     const ta_tree_cases *families[] = {&ta_tree_frame_cases, &ta_tree_expression_cases, &ta_tree_statement_cases,
-                                       &ta_tree_pattern_cases, &ta_tree_function_cases};
+                                       &ta_tree_pattern_cases, &ta_tree_function_cases, &ta_tree_class_cases};
     for (uint32_t symbol = 0; symbol < TA_GRAMMAR_SYMBOL_COUNT; ++symbol) cases[symbol] = NULL;
     for (size_t family = 0; family < sizeof families / sizeof families[0]; ++family)
         for (uint32_t row = 0; row < families[family]->count; ++row) {
@@ -338,6 +338,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
 {
     ta_function *function = lowering->body->function;
     const ta_resolved_source *resolved = lowering->resolved;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)declaration);
+    if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) return ta_tree_default_constructor(lowering);
     lowering->function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
                                          tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)declaration));
     if (lowering->function == TA_RESOLVE_NONE) return 0;
@@ -410,7 +412,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     }
     /* After a body's last return, as every body ends: the call inliner reads it. */
     ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
-    return root;
+    return ta_tree_class_returns(lowering, root) ? root : 0;
 }
 
 bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node)
@@ -471,14 +473,15 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     ta_tree_source *held = unit->held;
     ta_tree_unlowered error = {reader, &held->syntax, NULL};
     tinyparse_tree_cursor_storage declaration;
-    if (!ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
+    uint8_t member = ta_tree_class_member(&(ta_tree_class_unit){&held->syntax, reader, lexical}, &declaration);
+    if (!member && !ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
     error.what = source->generator ? "generator function" : source->async ? "async function" :
         source->script ? "script function" : source->names_arguments ? "function naming arguments" :
         function->local_count != 0 ? "function with locals before its body" :
-        lexical && (lexical->method || lexical->home) ? "method" :
+        lexical && !member && (lexical->method || lexical->home) ? "method" :
         lexical && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :
-        lexical && lexical->implicit_derived ? "derived class constructor" :
-        body->generic_source && source->callable_kind >= TA_JS_CLASS ? "class used as a value" :
+        lexical && !member && lexical->implicit_derived ? "derived class constructor" :
+        body->generic_source && !member && source->callable_kind >= TA_JS_CLASS ? "class used as a value" :
         body->generic_source && body->library ? "library function used as a value" : NULL;
     if (error.what) return ta_tree_unlowered_at(&error, &declaration);
     const ta_tree_case *cases[TA_GRAMMAR_SYMBOL_COUNT];

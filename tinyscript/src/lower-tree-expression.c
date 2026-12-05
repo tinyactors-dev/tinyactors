@@ -329,6 +329,12 @@ static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
     do {
         if (ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_operator) continue;
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_kw_instanceof) { /* lower-tree-class.c */
+            if (next == values.count) return false;
+            result = ta_tree_instanceof(lowering, &(ta_tree_operands){result, values.nodes[next++], ta_tree_site(lowering, &child)});
+            if (result == 0) return false;
+            continue;
+        }
         size_t row = 0, rows = sizeof ta_binary_operators / sizeof ta_binary_operators[0];
         while (row < rows && ta_binary_operators[row].symbol != symbol) ++row;
         if (row == rows || next == values.count) return false;
@@ -1077,6 +1083,9 @@ static bool ta_tree_reflect_construct(const ta_tree_lowering *lowering, const ti
 
 static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    tinyparse_tree_cursor_storage first = frame->node; /* super's chains are the classes' (lower-tree-class.c). */
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &first) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_super)
+        return ta_tree_super_chain(lowering, frame);
     if (ta_tree_call_enter(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_DIRECT;
         return true;
