@@ -1,0 +1,17 @@
+# `as` and `satisfies` bind as the relational operators do, and `<T>x` as a
+# unary operator, so both reach initializers and call arguments.
+<<<grammar
+std.typescript
+<<<input
+const x = y as any;
+f(y as any, { a: 1 } as any);
+const w = <any>y;
+a + b as T;
+x = y as const satisfies U;
+let q = a as unknown as string[];
+<<<assert
+exit 0
+out-absent ERROR
+out-count 7 operator: kw_as
+out-count 1 operator: kw_satisfies
+out-count 1 type_assertion

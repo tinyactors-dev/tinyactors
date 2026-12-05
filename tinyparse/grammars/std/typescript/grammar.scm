@@ -67,37 +67,34 @@
   (token kw_unknown (not (seq "unknown" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "unknown"))
 
   ; ============================================================ expressions
-  ; The expression entry point. TypeScript adds `as`, `satisfies`, the `<T>` type
-  ; assertion, instantiation expressions, and internal modules used as values.
-  ; The JS base's `expression` was just `(choice assignment_expression)`; this
-  ; override threads the TS forms in. `as`/`satisfies` are postfix over a normal
-  ; assignment expression (left-associative chains: `x as A as B`).
+  ; TypeScript adds `as` and `satisfies`, the `<T>` type assertion, instantiation
+  ; expressions, and internal modules used as values. `x as T` and
+  ; `x satisfies T` bind as the relational operators do, so `a + b as T` asserts
+  ; `a + b` and `x = y as T` assigns `y as T`; they reach every place an
+  ; assignment expression does, an initializer and a call argument included.
   (hidden
-    (override (rule expression
+    (override (rule relational_expression
+      (seq (field left: shift_expression)
+           (repeat (choice
+                     (seq (field operator: (choice "<=" ">=" "<" ">" kw_instanceof kw_in))
+                          (field right: shift_expression))
+                     (seq (field operator: kw_as) (field type: (choice kw_const type)))
+                     (seq (field operator: kw_satisfies) (field type: type)))))))
+  )
+
+  ; A `<T>x` type assertion is a unary expression. This is a typescript-dialect
+  ; form only: in tsx a leading `<` opens a JSX element instead, and std.tsx
+  ; overrides prefixed_unary_expression to drop it.
+  (hidden
+    (override (rule prefixed_unary_expression
       (choice
         type_assertion
-        as_satisfies_expression)))
+        (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+             (field argument: unary_expression)))))
   )
-
-  ; `x`, `x as T`, `x as const`, `x satisfies T`, chained. The head is an ordinary
-  ; assignment expression; each `as`/`satisfies` tail wraps it.
-  (hidden
-    (rule as_satisfies_expression
-      (seq (field expression: assignment_expression)
-           (repeat (choice
-                     (seq kw_as (field type: (choice kw_const type)))
-                     (seq kw_satisfies (field type: type))))))
-  )
-
-  ; A `<T>expr` type assertion. This is a typescript-dialect form only: in tsx a
-  ; leading `<` opens a JSX element instead. The rule is defined here and listed
-  ; first in `expression` above, so std.typescript reads `<T>value` as a cast; the
-  ; std.tsx grammar OVERRIDES `expression` to drop this alternative, leaving a
-  ; leading `<` to open a JSX element through primary_expression. Splitting the
-  ; choice across the two dialects this way needs no parameter on the rule itself.
   (rule type_assertion
     (seq (field type_arguments: type_arguments)
-         (field expression: expression)))
+         (field expression: unary_expression)))
 
   ; primary_expression: re-list the JS base's primary forms, dropping the
   ; unconditional jsx_element and re-adding it behind (when jsx: …) so std.tsx

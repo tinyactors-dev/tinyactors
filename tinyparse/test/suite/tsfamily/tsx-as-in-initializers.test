@@ -1,0 +1,11 @@
+# In tsx `as` reaches initializers and arguments, and a leading `<` is JSX.
+<<<grammar
+std.tsx
+<<<input
+const x = y as any;
+f(<div/>, z as any);
+<<<assert
+exit 0
+out-absent ERROR
+out-absent type_assertion
+out-count 2 operator: kw_as

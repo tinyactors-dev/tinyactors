@@ -21,11 +21,12 @@
 (grammar tsx
   start: program
 
-  ; Drop the `<T>value` type assertion: in tsx a leading `<` is JSX. The
-  ; as/satisfies postfix chain (from std.typescript) is the cast path here.
+  ; Drop the `<T>value` type assertion: in tsx a leading `<` is JSX. `as` and
+  ; `satisfies` (from std.typescript) are the cast path here.
   (hidden
-    (override (rule expression
-      (choice as_satisfies_expression)))
+    (override (rule prefixed_unary_expression
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+           (field argument: unary_expression))))
   )
 
   ; A JSX opening / self-closing tag may carry type arguments after the element
