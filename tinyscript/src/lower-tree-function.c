@@ -1055,9 +1055,9 @@ static uint32_t ta_tree_delegate_abrupt(ta_tree_lowering *lowering, const ta_tre
         ta_tree_delegate_call(lowering, delegation, delegation->method)}, 3}});
 }
 
-/* yield* operand in a generator's generic entry (15.5.5): the inner iterator's results go to the
- * outer next's caller as they are (generator_delegate), and each resume is sent on to it, until
- * a result is done; its value is the yield*'s, or the generator's on a return. */
+/* yield* operand (15.5.5): the inner iterator's results go to the outer next's caller as they are
+ * (generator_delegate), or their values to the host, and each resume is sent on to it, until a
+ * result is done; its value is the yield*'s, or the generator's on a return. */
 static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -1104,14 +1104,26 @@ static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, u
             .receiver = delegation.inner, .kind = TA_STRING, .key = TA_FIELD_VALUE, .site = site})),
         ta_tree_delegate_if(ir, ta_tree_delegate_kind(ir, &delegation, TA_TINYSCRIPT_RETURN), (ta_ir_children){&returning, 1}),
         ta_ir_br(ir, (ta_ir_br_fields){.label = exit, .site = site})};
-    uint32_t delegated[2] = {ta_tree_slot_get(ir, lowering->body->generator - 1, TA_BOOLEAN),
-                             ta_tree_slot_get(ir, delegation.inner, TA_DYNAMIC)};
+    /* A guest's generator object gives next's caller the inner result as it is; a host generator
+     * yields its value to the host through a guarded yield, which comes back here on the host's
+     * return or throw too, so they reach the inner iterator. */
+    uint32_t handed;
+    if (lowering->body->generator != 0) {
+        uint32_t delegated[2] = {ta_tree_slot_get(ir, lowering->body->generator - 1, TA_BOOLEAN),
+                                 ta_tree_slot_get(ir, delegation.inner, TA_DYNAMIC)};
+        handed = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_GENERATOR_DELEGATE, .type = TA_DYNAMIC, .site = site, .arguments = {delegated, 2}});
+    } else {
+        uint32_t value = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){
+            .receiver = delegation.inner, .kind = TA_STRING, .key = TA_FIELD_VALUE, .site = site});
+        handed = ta_ir_box(ir, ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_YIELD_GUARDED_VALUE,
+            .type = TA_NUMBER, .site = site, .arguments = {&value, 1}}), site);
+    }
     uint32_t steps[] = {
         sent,
         ta_tree_slot_set(ir, delegation.inner, ta_tree_require_object(lowering, ta_tree_slot_get(ir, delegation.inner, TA_DYNAMIC), site)),
         ta_tree_delegate_if(ir, done, (ta_ir_children){finished, 3}),
-        ta_tree_slot_set(ir, delegation.received, ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_GENERATOR_DELEGATE, .type = TA_DYNAMIC, .site = site, .arguments = {delegated, 2}})),
+        ta_tree_slot_set(ir, delegation.received, handed),
         ta_tree_slot_set(ir, delegation.kind, ta_tree_resume_kind(lowering)),
         ta_ir_br(ir, (ta_ir_br_fields){.label = loop, .site = site})};
     for (uint32_t index = 0; index < 6; ++index) ta_ir_attach(ir, loop, steps[index]);
@@ -1168,7 +1180,12 @@ static bool ta_tree_yield(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t delegated = ta_tree_delegate(lowering, operand, site);
         return delegated != 0 && ta_tree_push(lowering, delegated);
     }
-    if (frame->state[0]) return false; /* yield* in a host generator: not lowered yet. */
+    if (frame->state[0]) { /* yield* in a host generator. */
+        const ta_function *host = body->generic_source ? body->generic_source : body->function;
+        if (!host->generator || host->async || body->generic_source) return false;
+        uint32_t delegated = ta_tree_delegate(lowering, operand, site);
+        return delegated != 0 && ta_tree_push(lowering, delegated);
+    }
     if (body->generator) {
         uint32_t self = body->generator - 1;
         ta_ir_local_get_fields value = {.local = self + 1, .type = TA_DYNAMIC};

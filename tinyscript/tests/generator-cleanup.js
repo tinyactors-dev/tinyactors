@@ -110,3 +110,24 @@ export function* choose() {
         yield 4;
     }
 }
+
+// yield* in the body the host runs: values go to the host, its next, return and throw to the inner iterator.
+function* ledger() {
+    try {
+        const sent = yield 1;
+        yield sent * 2;
+        return 5;
+    } finally {
+        yield 99;
+    }
+}
+
+export function* delegate() {
+    const result = yield* ledger();
+    return result + 100;
+}
+
+export function* delegateArray() {
+    yield* [3, 4];
+    return 7;
+}
