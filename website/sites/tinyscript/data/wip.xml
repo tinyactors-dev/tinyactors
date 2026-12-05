@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 20a161f1 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit f46648f0 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1237,6 +1237,8 @@
         <item>Constructs code compiled at run time refuses with UNSUPPORTED while the program accepts them (p2-linked-parity): a labelled break, bigint literals (10n), Promise.resolve, generators. The run-time compiler accepts every construct the ahead-of-time compiler does.</item>
         <item>The SCXML datamodel’s executor gets a compile cache, made at its first run-time compile so that it costs nothing until then; measure that cost (p3-datamodel left compile_cache_bytes unset).</item>
         <item>eval, indirect eval and Function see the session’s variables (d-eval-session-variables), tested across a hibernate and wake in an SCXML session.</item>
+        <item>Direct eval refusals left at e875e61d and 88a70943 (from the async session), each a gap to close: a module binding read by a direct eval inside a function (`let x = 1; export function main() { return (function () { return eval("x"); })(); }`); an enclosing function's binding the eval's own function does not capture (`function outer() { let x = 1; function inner() { return eval("x"); } return inner(); }`); arguments (`function f() { return eval("arguments.length"); }`); new.target (`function F() { return eval("new.target"); }`); super (`{ m() { return eval("super.toString"); } }`); a direct eval at a module's top level (`eval("2")` beside an export); a direct eval inside code compiled at run time (`(0, eval)("eval('1')")`); break or continue out of a finally in eval code (`(0, eval)("for (;;) { try {} finally { break; } }")`).</item>
+        <item>Linked async functions and async generators (after 883f0fb3's linked generators), so AsyncFunction and AsyncGeneratorFunction compile.</item>
       </list>
       <list label="Done when">
         <item>suite: test262's eval and Function tests pass in strict mode, except listed failures.</item>
@@ -1406,11 +1408,12 @@
       <ref label="After" card="p2-complete"/>
       <field label="Gates">g-instructions, g-memory</field>
     </card>
-    <card id="p4-resumable-compile" status="later">
+    <card id="p4-resumable-compile" status="todo">
       <title>The compiler resolves imports through the host protocol, resumably</title>
       <field label="Now">A compile request reads the sources it imports through the callback ta_tinyscript_resolve_source, synchronously; an import() whose specifier is not a string literal is refused.</field>
       <field label="Then">A compile stops when it needs sources, names them through the host protocol, and goes on when the embedder answers; the callback is gone and every caller migrated; an import() with a computed specifier fetches its module at run time through the same protocol.</field>
       <list label="Work">
+        <item>From the protocol session's report at c2703270: the resolve becomes a v2 async request [1, id, "module.resolve", [specifier, referrer]], answered by [2, id, source bytes] or [3, id, {"name": "NotFoundError"}]. The compile is driven as a resumable invocation with pending_requests (or parks on a synchronous request as an EFFECT); it has no realm, so it gets its own host_protocol and host buffers. The v2 frame reader, the reply routing and the Uint8Array mapping already exist.</item>
         <item>Wait for the redesigned host protocol to land in full.</item>
         <item>A design note on where the compiler can stop (between modules in ta_inventory_modules, unverified) and what it keeps between the stop and the answer, refuted by a fresh agent before code.</item>
         <item>The resumable compile; migrate the CLI, bench, the tests, replay and images.rb in the same change, with ! in its subject.</item>
