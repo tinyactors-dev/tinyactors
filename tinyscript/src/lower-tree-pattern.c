@@ -207,6 +207,8 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         uint8_t kind = walk->lowering->resolved->bindings[binding].kind;
         if (kind == TA_BIND_CONST || kind == TA_BIND_IMPORT || kind == TA_BIND_SELF || kind == TA_BIND_FUNCTION) return 0;
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
+        if (local != NULL && local->cell)
+            return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot}, bind->value);
         if (local == NULL || (local->type != TA_DYNAMIC && local->type != type)) return 0;
         return ta_pattern_set(walk, (ta_pattern_store){local->slot, local->type, bind->value});
     }
@@ -214,11 +216,17 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         uint32_t binding = ta_pattern_binding(walk, &bind->name, true);
         if (binding == TA_RESOLVE_NONE) return 0;
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
+        if (local != NULL && local->cell)
+            return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot}, bind->value);
         uint32_t slot = local != NULL ? local->slot : ta_tree_declare(walk->lowering, &bind->name, TA_DYNAMIC);
         if (slot == UINT32_MAX || (local != NULL && local->type != TA_DYNAMIC && local->type != type)) return 0;
         uint8_t variable = local != NULL ? local->type : TA_DYNAMIC;
         return ta_pattern_set(walk, (ta_pattern_store){slot, variable, bind->value});
     }
+    /* A name a nested function captures is a cell (lower-tree-function.c). */
+    uint32_t declared = ta_tree_declared(walk->lowering, &bind->name);
+    if (declared != TA_RESOLVE_NONE && walk->lowering->resolved->bindings[declared].captured)
+        return ta_tree_initialize(walk->lowering, &bind->name, bind->value);
     if (type == TA_NULL) type = TA_DYNAMIC;
     if (!bind->typed) type = TA_DYNAMIC;
     uint32_t slot = ta_tree_declare(walk->lowering, &bind->name, type);

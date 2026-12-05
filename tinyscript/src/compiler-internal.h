@@ -731,7 +731,12 @@ bool ta_build_descriptor_driver(ta_program *program);
 bool ta_build_own_value_driver(ta_program *program);
 bool ta_build_iterable_driver(ta_program *program);
 bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
-bool ta_build_dispatch(ta_compilation *compilation, ta_program *program);
+struct ta_tree_unit;
+/* The generic entries: each addressed definition's, lowered from the tree when it covers one
+ * (lower-tree.h), else by the token compiler. */
+bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);
+/* lower-tree.h: compiles the function from its tree when it covers it (also declared there). */
+bool ta_tree_function(const struct ta_tree_unit *unit, ta_reader *reader, ta_body *body);
 bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
                               ta_tinyscript_compiler *scanner, uint32_t source);
 

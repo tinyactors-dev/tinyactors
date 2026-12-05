@@ -455,7 +455,7 @@ static bool ta_source_constructs(const char *source)
     return false;
 }
 
-bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
+bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program)
 {
     uint32_t definitions = program->function_count;
     bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
@@ -499,7 +499,7 @@ bool ta_build_dispatch(ta_compilation *compilation, ta_program *program)
             ta_reader reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable(&reader, &body, source, fn)) return false;
             size_t start = program->code.length;
-            if (!ta_compile_body(&reader, &body)) return false;
+            if (!ta_tree_function(unit, &reader, &body) && !ta_compile_body(&reader, &body)) return false;
             fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
             extended = true;
         }
