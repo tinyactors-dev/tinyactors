@@ -835,6 +835,38 @@ under 100 instructions for these heaps, so packing's +13 % stays. The
 collection that does not trace the pinned objects (a remembered set or
 a write barrier) would remove that cost; it is not built.
 
+## 2026-12-05: a session's argument slots are shared
+
+At 6ae110e3 a counter session held 699 B idle at 10,000 sessions, above
+QuickJS's 648. Its record was 436 B: the session (208 B), seven
+well-known ids, 8 B of slack, and 24 slots of 8 B. Fifteen of those
+slots only carried a call's arguments and results from the SCXML
+datamodel into the realm (`datamodel/datamodel.c`). No slot of them is
+read after the datamodel call that wrote it, so they are shared now:
+`bind_event`'s eight fields take eight such slots, and every other
+call's arguments take those eight too. `bind_event` imports the event's
+data first, so the documents' metadata it writes is free again when the
+raw text is written. The record then sizes its slots' alignment exactly,
+not with 8 B of slack. A counter session has 17 slots and a 376 B record,
+so glibc's chunk is 384 B, not 448 B.
+
+Resident bytes per session, idle and after one event (x86_64 Linux,
+Intel Xeon @ 2.30GHz, 4 CPUs, 15 GiB):
+
+| Chart | 10,000 | QuickJS | 100,000 | QuickJS |
+|---|---|---|---|---|
+| counter | 635 / 843 | 648 / 1,015 | 641 / 849 | 660 / 1,027 |
+| policy | 981 / 1,373 | 1,048 / 1,590 | 944 / 1,344 | 1,056 / 1,593 |
+| user | 778 / 1,050 | 835 / 1,202 | 766 / 1,037 | 848 / 1,214 |
+| job | 1,772 / 1,772 | 2,468 / 2,468 | 1,698 / 1,698 | 2,451 / 2,451 |
+
+Before, at the start of p3-datamodel and the same at 6ae110e3 to within
+5 B: counter 700 / 908 and 705 / 913, policy 1,047 / 1,460 and
+1,008 / 1,472, user 843 / 1,111 and 830 / 1,086, job 1,840 / 1,841 and
+1,763 / 1,763. Every chart is at or below QuickJS again, idle and after
+one event, at both populations; counter's margin idle is 13 B (10,000)
+and 19 B (100,000).
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:

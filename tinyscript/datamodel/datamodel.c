@@ -24,26 +24,32 @@ enum {
     NAME_SPACE = 32,                          /* a script entry's name: "$tsDeclare" and a number */
     XML_STAGING = 4096                        /* txml's input window */
 };
+/* A session's slots. The first hold a call's arguments and results, which no slot keeps between
+ * the datamodel's calls: bind_event's eight fields take all of them, the other calls' share them
+ * (bind_event imports its data first, so DOM_METADATA is free again when RAW is written). The
+ * rest are what the session keeps. */
 enum {
     EXPRESSION,
     VALUE,
-    SESSION_ID,
+    FIELD_KEY,
+    FIELD_VALUE,
+    CAPTURE,
+    DOM_WIRE,
+    RAW,
+    EVENT_DATA,
+    EVENT_NAME = EXPRESSION,
+    EVENT_TYPE = VALUE,
+    SEND_ID = FIELD_KEY,
+    ORIGIN = FIELD_VALUE,
+    ORIGIN_TYPE = CAPTURE,
+    INVOKE_ID = DOM_WIRE,
+    DOM_METADATA = RAW,
+    SESSION_ID = EVENT_DATA + 1,
     CHART_NAME,
     PROCESSORS,
     ACTIVE,
-    FIELD_KEY,
-    FIELD_VALUE,
-    EVENT_NAME,
-    EVENT_TYPE,
-    SEND_ID,
-    ORIGIN,
-    ORIGIN_TYPE,
-    INVOKE_ID,
-    RAW,
-    EVENT_DATA,
     INIT_DATA,
-    CAPTURE,
-    DOM, DOM_WIRE, DOM_METADATA,
+    DOM,
     IN_FUNCTION, EVENT, /* With SESSION_ID, CHART_NAME and PROCESSORS, the system variables. */
     /* The chart's variables (its <data>, then <foreach> items it does not declare) follow, then a
      * slot per <foreach> of the chart (chart_code.loop_base), the most that can nest. */
@@ -1271,6 +1277,9 @@ static ta_status ta_adapter_bind_event(const ta_datamodel_call *call, const ta_e
                    ta_adapter_equal(known.pointer, event->name.pointer, known.length);
     ta_tinyscript_value name_id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = event->name_id};
     ta_tinyscript_value type = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = event->type};
+    /* The data first: its documents' metadata takes a slot a field takes after it. */
+    if (!ta_adapter_import_payload(instance, EVENT_DATA, ta_adapter_payload_of(call->datamodel, event->data)))
+        return TA_ERROR_EXECUTION;
     if ((literal && ta_tinyscript_write_slot(instance->realm, EVENT_NAME, &name_id) != TA_TINYSCRIPT_OK) ||
         ta_tinyscript_write_slot(instance->realm, EVENT_TYPE, &type) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
@@ -1281,8 +1290,7 @@ static ta_status ta_adapter_bind_event(const ta_datamodel_call *call, const ta_e
         } else if (ta_tinyscript_write_slot(instance->realm, slots[i], NULL) != TA_TINYSCRIPT_OK)
             return TA_ERROR_EXECUTION;
     }
-    if (!ta_adapter_import_payload(instance, EVENT_DATA, ta_adapter_payload_of(call->datamodel, event->data)) ||
-        !ta_adapter_run(instance, &(ta_adapter_call){"event", slots, 8}) || ta_tinyscript_save_result(instance->realm, EVENT) != TA_TINYSCRIPT_OK)
+    if (!ta_adapter_run(instance, &(ta_adapter_call){"event", slots, 8}) || ta_tinyscript_save_result(instance->realm, EVENT) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
     instance->has_event = true;
     return TA_OK;
