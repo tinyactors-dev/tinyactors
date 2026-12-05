@@ -322,6 +322,11 @@ before the next starts, except a call its fuel stopped (`YIELD`): the next
 `ta_tinyscript_run` continues it, and a new call abandons it, unwinding its
 frames as an uncaught exception would but running no guest code (no
 `finally` block, no iterator's `return`). What the stopped call wrote stays.
+Each call drains its promise jobs at its end, but starts a job only while an
+eighth of the run's fuel is left: jobs it could not start stay queued, in
+order, and `ta_tinyscript_run_jobs` runs them as a call of its own at the
+embedder's next stable point (`TA_TINYSCRIPT_DONE` at once when none is
+queued). A realm with jobs queued parks whole.
 A failed argument check preserves the preceding result. Clearing a slot sets it to `undefined`; ending a JavaScript job
 releases WeakRef keep-alives independently. All slot indices refer to the
 realm supplied on that call.

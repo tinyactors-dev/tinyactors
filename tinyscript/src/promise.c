@@ -127,7 +127,8 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
     return ta_function_info(state, value).callable_kind >= TA_JS_CONSTRUCTOR;
 }
 
-/* The next queued job, or undefined once the queue is empty, which then lets the queue go. */
+/* The next queued job, or undefined once the queue is empty, which then lets the queue go. In a
+ * drain the run loop decides whether the job starts (TA_ERROR_JOB_TAKE, ta_promise_next). */
 static bool ta_promise_take(ta_tinyscript_executor *state)
 {
     const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
@@ -135,6 +136,17 @@ static bool ta_promise_take(ta_tinyscript_executor *state)
         state->promise_jobs = state->promise_head = 0;
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     }
+    if (state->promise_draining) {
+        state->hot.pending_error = TA_ERROR_JOB_TAKE;
+        return false;
+    }
+    return ta_promise_next(state, true);
+}
+
+bool ta_promise_next(ta_tinyscript_executor *state, bool room)
+{
+    if (!room) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    const ta_array *queue = ta_array_at(state, (int32_t)state->promise_jobs);
     ta_binary64 job = {.bits = ta_array_element(state, queue, state->promise_head)};
     double at = state->promise_head++;
     return ta_push(state, (int32_t)state->promise_jobs) && ta_push(state, at) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) &&

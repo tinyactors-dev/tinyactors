@@ -438,6 +438,9 @@ bool ta_promise_prototype(ta_tinyscript_executor *state);
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);
 bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *outcome);
 void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome);
+/* The answer to TA_ERROR_JOB_TAKE: with room, the next job; without, undefined, which ends the drain
+ * with the jobs left queued. */
+bool ta_promise_next(ta_tinyscript_executor *state, bool room);
 
 typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descriptor_input;
 
@@ -831,6 +834,15 @@ enum { TA_ERROR_PAUSED = 0x7FFFFFFF };
 /* hot.pending_error while a native throws a value it made (ta_throw_pending): the value is on top of
  * the value stack, and the run throws it as it is. */
 enum { TA_ERROR_THROW_VALUE = 0x7FFFFFFE };
+/* hot.pending_error while the promise driver of a drain asks for its next job (ta_promise_take): the
+ * run loop, which alone knows the fuel left, gives it the job or ends the drain (ta_promise_next). */
+enum { TA_ERROR_JOB_TAKE = 0x7FFFFFFD };
+/* A drain starts a job only while a share of the run's fuel is left (d-jobs-between-events): a run
+ * that would run out ends between jobs, the export's outcome returned and the jobs not started kept
+ * queued. An eighth: a job is a reaction, far smaller than a run (1,000,000 for the datamodel's), so
+ * an eighth starts almost every job that can finish, and leaves seven eighths for the export and the
+ * jobs before it. */
+enum { TA_PROMISE_RESERVE_SHARE = 8 };
 /* A paused call: the native, its receiver and arguments, and whether its caller wanted the result
  * as a truth (a bound @@hasInstance). */
 typedef struct { ta_regexp_call call; bool truth_result; } ta_pending_call;

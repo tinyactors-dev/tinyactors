@@ -166,6 +166,8 @@ static bool ta_heap_packed(const ta_tinyscript_executor *executor)
         (!blocks || (blocks == executor->hot.managed.spill->tail && !blocks->next));
 }
 
+/* Queued promise jobs (d-jobs-between-events) are not in ta_session_kept: a session holding them
+ * parks whole. */
 static bool ta_at_rest(const ta_tinyscript_executor *executor)
 {
     uint32_t status = executor->hot.status;
@@ -173,7 +175,7 @@ static bool ta_at_rest(const ta_tinyscript_executor *executor)
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
         !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_undefined_result &&
-        !executor->effect_date_result &&
+        !executor->effect_date_result && !executor->promise_jobs &&
         executor->resume_kind == TA_TINYSCRIPT_NEXT && !executor->host_packet.data && !executor->host_scratch.data &&
         !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
         !executor->effect.message.length && executor->input.data == (const uint8_t *)ta_default_input;
@@ -834,6 +836,34 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
     realm->resume_kind = TA_TINYSCRIPT_NEXT;
     realm->hot.status = TA_TINYSCRIPT_YIELD;
     return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
+}
+
+/* The jobs a drain left queued (d-jobs-between-events), run as a call of their own: the promise
+ * driver starts with no export's outcome below it, and its end is the call's DONE, with no result. */
+static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
+{
+    ta_heap_safe_point(realm);
+    if (!ta_between_calls(realm)) return TA_TINYSCRIPT_INVALID;
+    realm->module = ta_linked_program(realm->module);
+    if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
+    if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
+    uint32_t previous = realm->hot.status;
+    realm->frame_count = 0;
+    realm->hot.value_count = 0;
+    realm->result_type = TA_VOID;
+    realm->result_bits = 0;
+    realm->effect = (ta_tinyscript_outcome){0};
+    realm->input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+    realm->cli_arguments = (ta_wire_join){0};
+    realm->resume_kind = TA_TINYSCRIPT_NEXT;
+    realm->hot.status = TA_TINYSCRIPT_YIELD;
+    if (ta_promise_drain(realm, &(ta_promise_outcome){ta_pack_value(TA_VOID, 0), false, false, TA_VOID})) return TA_TINYSCRIPT_OK;
+    /* Nothing ran: the realm stays between calls, its jobs queued. */
+    realm->frame_count = 0;
+    realm->hot.value_count = 0;
+    realm->promise_draining = false;
+    realm->hot.status = previous;
+    return TA_TINYSCRIPT_LIMIT;
 }
 
 static ta_tinyscript_status ta_executor_save_result(ta_tinyscript_executor *realm, uint32_t slot)
@@ -2047,6 +2077,17 @@ ta_tinyscript_status ta_tinyscript_write_slot(ta_tinyscript_invocation *realm, u
 static __attribute__((noinline)) ta_tinyscript_status ta_swapped_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request)
 {
     return ta_swap_in(realm) ? ta_executor_call(realm->executor, request) : TA_TINYSCRIPT_LIMIT;
+}
+
+static __attribute__((noinline)) ta_tinyscript_status ta_swapped_run_jobs(ta_tinyscript_invocation *realm)
+{
+    return ta_swap_in(realm) ? ta_executor_run_jobs(realm->executor) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_run_jobs(ta_tinyscript_invocation *realm)
+{
+    if (!realm) return TA_TINYSCRIPT_INVALID;
+    return realm->executor->current == realm ? ta_executor_run_jobs(realm->executor) : ta_swapped_run_jobs(realm);
 }
 
 ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request)

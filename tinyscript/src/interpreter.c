@@ -29,8 +29,7 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
  * run only after the start function has returned successfully. */
 bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn)
 {
-    state->promise_jobs = state->promise_head = 0; /* A run that stopped short drops the jobs it left. */
-    state->promise_draining = false;
+    state->promise_draining = false; /* Jobs a drain left queued stay: they run before the call's own (d-jobs-between-events). */
     if (fn && !ta_start_frame(state, fn)) return false;
     if (state->module->start_function && !state->started) {
         state->started = true;
@@ -858,6 +857,8 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
         return false;
     }
     state->hot.pending_error = 0;
+    if (__builtin_expect(kind == TA_ERROR_JOB_TAKE, 0))
+        return ta_promise_next(state, fuel - *spent >= fuel / TA_PROMISE_RESERVE_SHARE);
     if (__builtin_expect(kind == TA_ERROR_THROW_VALUE, 0)) {
         ta_binary64 thrown = state->hot.values[--state->hot.value_count];
         state->hot.status = TA_TINYSCRIPT_YIELD;
