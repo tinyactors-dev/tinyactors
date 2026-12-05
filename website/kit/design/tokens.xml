@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The design tokens of the tinyactors design system, as data: every CSS
+  custom property its tokens/*.css define, by theme (light is :root, dark
+  is [data-theme="dark"]), in its groups. The site kit writes them into
+  each site's stylesheet (kit/lib/kit.rb, tokens_css); a site overrides any
+  of them in its site.xml (<build>'s <design>). The kit's test checks that
+  they are the design system's (.agents/skills/tinyactors-design/tokens).
+-->
+<design name="tinyactors">
+  <file name="colors">
+    <theme name="light">
+      <!-- vellum — tracing paper -->
+      <token name="vellum-50" value="#FAF6EE"/>
+      <token name="vellum-100" value="#F4EEE2"/>
+      <token name="vellum-150" value="#EEE7D9"/>
+      <token name="vellum-200" value="#E7DECD"/>
+      <token name="vellum-300" value="#DACEB8"/>
+      <token name="vellum-400" value="#C9BAA0"/>
+      <!-- graphite — pencil and ink -->
+      <token name="graphite-300" value="#B3A796"/>
+      <token name="graphite-400" value="#978B7B"/>
+      <token name="graphite-500" value="#766C60"/>
+      <token name="graphite-600" value="#5C544B"/>
+      <token name="graphite-800" value="#3A342E"/>
+      <token name="graphite-900" value="#2A2622"/>
+      <!-- umber — dark theme stock -->
+      <token name="umber-1000" value="#120D09"/>
+      <token name="umber-950" value="#18120D"/>
+      <token name="umber-900" value="#201811"/>
+      <token name="umber-850" value="#281E16"/>
+      <token name="umber-800" value="#31251B"/>
+      <token name="umber-700" value="#45362A"/>
+      <token name="umber-600" value="#5B4838"/>
+      <token name="umber-500" value="#7C6752"/>
+      <token name="parchment-100" value="#F1E6D2"/>
+      <token name="parchment-300" value="#CBBBA2"/>
+      <token name="parchment-500" value="#A38F76"/>
+      <!-- pine — drafting-green ink, the one accent -->
+      <token name="pine-100" value="#D8E8DF"/>
+      <token name="pine-300" value="#86C4AB"/>
+      <token name="pine-400" value="#5FAE8F"/>
+      <token name="pine-500" value="#1F5E4A"/>
+      <token name="pine-600" value="#194D3D"/>
+      <token name="pine-700" value="#133D30"/>
+      <token name="pine-900" value="#12302A"/>
+      <!-- lifecycle + data -->
+      <token name="ochre-400" value="#D8A64E"/>
+      <token name="ochre-600" value="#94650F"/>
+      <token name="sage-400" value="#9DB282"/>
+      <token name="sage-600" value="#4F6A40"/>
+      <token name="madder-400" value="#E0705E"/>
+      <token name="madder-600" value="#A3302A"/>
+      <token name="clay-400" value="#B8876A"/>
+      <token name="slate-300" value="#9DB6C3"/>
+      <token name="slate-400" value="#7F929B"/>
+      <token name="slate-600" value="#3E5F70"/>
+      <token name="rose-400" value="#C98A9A"/>
+      <!-- semantic — light (default) -->
+      <token name="bg-app" value="var(--vellum-100)"/>
+      <token name="bg-sunken" value="var(--vellum-200)"/>
+      <token name="surface-1" value="var(--vellum-50)"/>
+      <token name="surface-2" value="var(--vellum-150)"/>
+      <token name="surface-3" value="var(--vellum-200)"/>
+      <token name="surface-inverse" value="var(--graphite-900)"/>
+      <token name="fg-1" value="var(--graphite-900)"/>
+      <token name="fg-2" value="var(--graphite-600)"/>
+      <token name="fg-3" value="var(--graphite-500)"/>
+      <token name="fg-4" value="var(--graphite-400)"/>
+      <token name="fg-inverse" value="var(--vellum-50)"/>
+      <token name="fg-on-accent" value="#FFF8F0"/>
+      <token name="border-1" value="var(--vellum-300)"/>
+      <token name="border-2" value="var(--vellum-400)"/>
+      <token name="border-strong" value="var(--graphite-500)"/>
+      <token name="rule" value="var(--graphite-900)"/>
+      <token name="accent" value="var(--pine-500)"/>
+      <token name="accent-hover" value="var(--pine-600)"/>
+      <token name="accent-press" value="var(--pine-700)"/>
+      <token name="accent-fg" value="var(--pine-600)"/>
+      <token name="accent-subtle" value="var(--pine-100)"/>
+      <token name="focus-ring" value="var(--pine-500)"/>
+      <token name="state-running" value="var(--pine-500)"/>
+      <token name="state-running-bg" value="var(--pine-100)"/>
+      <token name="state-waiting" value="var(--ochre-600)"/>
+      <token name="state-waiting-bg" value="#F1E2C1"/>
+      <token name="state-done" value="var(--slate-600)"/>
+      <token name="state-done-bg" value="#DCE5EA"/>
+      <token name="state-error" value="var(--madder-600)"/>
+      <token name="state-error-bg" value="#F2D7D0"/>
+      <token name="state-stopped" value="var(--graphite-500)"/>
+      <token name="state-stopped-bg" value="var(--vellum-200)"/>
+      <token name="data-1" value="var(--ochre-400)"/>
+      <token name="data-2" value="var(--slate-400)"/>
+      <token name="data-3" value="var(--clay-400)"/>
+      <token name="data-4" value="var(--rose-400)"/>
+      <token name="data-5" value="var(--graphite-400)"/>
+      <token name="data-6" value="var(--pine-300)"/>
+      <token name="text-body" value="var(--fg-1)"/>
+      <token name="text-muted" value="var(--fg-2)"/>
+      <token name="text-subtle" value="var(--fg-3)"/>
+      <token name="text-link" value="var(--accent-fg)"/>
+      <token name="surface-card" value="var(--surface-1)"/>
+      <token name="surface-overlay" value="rgba(42,38,34,.32)"/>
+      <token name="surface-code" value="var(--vellum-150)"/>
+      <token name="code-fg" value="var(--graphite-900)"/>
+      <token name="code-muted" value="var(--graphite-400)"/>
+      <token name="code-border" value="var(--vellum-300)"/>
+      <token name="code-hl" value="rgba(31,94,74,.10)"/>
+      <token name="grid-minor" value="rgba(120,96,64,.09)"/>
+      <token name="grid-major" value="rgba(120,96,64,.17)"/>
+    </theme>
+    <theme name="dark">
+      <token name="bg-app" value="var(--umber-950)"/>
+      <token name="bg-sunken" value="var(--umber-1000)"/>
+      <token name="surface-1" value="var(--umber-900)"/>
+      <token name="surface-2" value="var(--umber-850)"/>
+      <token name="surface-3" value="var(--umber-800)"/>
+      <token name="surface-inverse" value="var(--parchment-100)"/>
+      <token name="fg-1" value="var(--parchment-100)"/>
+      <token name="fg-2" value="var(--parchment-300)"/>
+      <token name="fg-3" value="var(--parchment-500)"/>
+      <token name="fg-4" value="var(--umber-500)"/>
+      <token name="fg-inverse" value="var(--umber-950)"/>
+      <token name="fg-on-accent" value="var(--umber-1000)"/>
+      <token name="border-1" value="var(--umber-700)"/>
+      <token name="border-2" value="var(--umber-600)"/>
+      <token name="border-strong" value="var(--umber-500)"/>
+      <token name="rule" value="var(--parchment-300)"/>
+      <token name="accent" value="var(--pine-400)"/>
+      <token name="accent-hover" value="var(--pine-300)"/>
+      <token name="accent-press" value="var(--pine-500)"/>
+      <token name="accent-fg" value="var(--pine-300)"/>
+      <token name="accent-subtle" value="var(--pine-900)"/>
+      <token name="focus-ring" value="var(--pine-400)"/>
+      <token name="state-running" value="var(--pine-300)"/>
+      <token name="state-running-bg" value="var(--pine-900)"/>
+      <token name="state-waiting" value="var(--ochre-400)"/>
+      <token name="state-waiting-bg" value="#3D2C12"/>
+      <token name="state-done" value="var(--slate-300)"/>
+      <token name="state-done-bg" value="#1C2A33"/>
+      <token name="state-error" value="var(--madder-400)"/>
+      <token name="state-error-bg" value="#45190F"/>
+      <token name="state-stopped" value="var(--parchment-500)"/>
+      <token name="state-stopped-bg" value="var(--umber-800)"/>
+      <token name="surface-overlay" value="rgba(10,7,5,.7)"/>
+      <token name="surface-code" value="var(--umber-1000)"/>
+      <token name="code-fg" value="var(--parchment-100)"/>
+      <token name="code-muted" value="var(--umber-500)"/>
+      <token name="code-border" value="var(--umber-700)"/>
+      <token name="code-hl" value="rgba(95,174,143,.14)"/>
+      <token name="grid-minor" value="rgba(241,230,210,.045)"/>
+      <token name="grid-major" value="rgba(241,230,210,.09)"/>
+    </theme>
+  </file>
+  <file name="typography">
+    <theme name="light">
+      <token name="font-sans" value="'IBM Plex Sans',system-ui,sans-serif"/>
+      <token name="font-mono" value="'IBM Plex Mono',ui-monospace,Menlo,monospace"/>
+      <token name="font-serif" value="'Newsreader',Georgia,serif"/>
+      <token name="font-display" value="var(--font-serif)"/>
+      <token name="fs-11" value="11px"/>
+      <token name="fs-12" value="12px"/>
+      <token name="fs-13" value="13px"/>
+      <token name="fs-14" value="14px"/>
+      <token name="fs-16" value="16px"/>
+      <token name="fs-18" value="18px"/>
+      <token name="fs-22" value="22px"/>
+      <token name="fs-30" value="30px"/>
+      <token name="fs-44" value="44px"/>
+      <token name="fs-64" value="64px"/>
+      <token name="fs-88" value="88px"/>
+      <token name="lh-tight" value="1" kind="other"/>
+      <token name="lh-snug" value="1.2" kind="other"/>
+      <token name="lh-body" value="1.55" kind="other"/>
+      <token name="lh-prose" value="1.6" kind="other"/>
+      <token name="lh-code" value="1.6" kind="other"/>
+      <token name="tracking-display" value="-0.02em"/>
+      <token name="tracking-tight" value="-0.01em"/>
+      <token name="tracking-label" value="0.12em"/>
+      <token name="fw-regular" value="400" kind="other"/>
+      <token name="fw-medium" value="500" kind="other"/>
+      <token name="fw-semibold" value="600" kind="other"/>
+      <!-- roles -->
+      <token name="type-display" value="var(--fw-regular) var(--fs-64)/var(--lh-tight) var(--font-display)"/>
+      <token name="type-h1" value="var(--fw-regular) var(--fs-44)/1.05 var(--font-display)"/>
+      <token name="type-h2" value="var(--fw-regular) var(--fs-30)/var(--lh-snug) var(--font-display)"/>
+      <token name="type-h3" value="var(--fw-semibold) var(--fs-18)/var(--lh-snug) var(--font-sans)"/>
+      <token name="type-prose" value="var(--fw-regular) var(--fs-18)/var(--lh-prose) var(--font-serif)"/>
+      <token name="type-body" value="var(--fw-regular) var(--fs-16)/var(--lh-body) var(--font-sans)"/>
+      <token name="type-body-sm" value="var(--fw-regular) var(--fs-14)/var(--lh-body) var(--font-sans)"/>
+      <token name="type-ui" value="var(--fw-medium) var(--fs-13)/1 var(--font-sans)"/>
+      <token name="type-label" value="var(--fw-medium) var(--fs-11)/1 var(--font-mono)"/>
+      <token name="type-code" value="var(--fw-regular) var(--fs-13)/var(--lh-code) var(--font-mono)"/>
+    </theme>
+  </file>
+  <file name="spacing">
+    <theme name="light">
+      <token name="space-0" value="0"/>
+      <token name="space-1" value="4px"/>
+      <token name="space-2" value="8px"/>
+      <token name="space-3" value="12px"/>
+      <token name="space-4" value="16px"/>
+      <token name="space-5" value="20px"/>
+      <token name="space-6" value="24px"/>
+      <token name="space-8" value="32px"/>
+      <token name="space-10" value="40px"/>
+      <token name="space-12" value="48px"/>
+      <token name="space-16" value="64px"/>
+      <token name="space-24" value="96px"/>
+      <token name="radius-0" value="0"/>
+      <token name="radius-1" value="1px"/>
+      <token name="radius-2" value="2px"/>
+      <token name="radius-3" value="2px"/>
+      <token name="radius-pill" value="999px"/>
+      <token name="border-width" value="1px"/>
+      <token name="control-h-sm" value="26px"/>
+      <token name="control-h-md" value="32px"/>
+      <token name="control-h-lg" value="40px"/>
+      <token name="control-px-sm" value="8px"/>
+      <token name="control-px-md" value="12px"/>
+      <token name="control-px-lg" value="16px"/>
+      <token name="control-fs-sm" value="12px"/>
+      <token name="control-fs-md" value="13px"/>
+      <token name="control-fs-lg" value="14px"/>
+      <token name="control-gap-sm" value="6px"/>
+      <token name="control-gap-md" value="8px"/>
+      <token name="control-gap-lg" value="8px"/>
+      <token name="choice-size" value="16px"/>
+      <token name="choice-gap" value="8px"/>
+      <token name="disabled-opacity" value=".45" kind="other"/>
+      <token name="content-max" value="1120px"/>
+      <token name="prose-max" value="680px"/>
+      <token name="sidebar-w" value="248px"/>
+    </theme>
+  </file>
+  <file name="effects">
+    <theme name="light">
+      <token name="shadow-0" value="none"/>
+      <token name="shadow-pop" value="0 0 0 1px var(--border-2),0 8px 24px rgba(60,40,20,.12)"/>
+      <token name="shadow-dialog" value="0 0 0 1px var(--border-2),0 24px 64px rgba(60,40,20,.2)"/>
+      <token name="ring" value="0 0 0 2px var(--bg-app),0 0 0 4px var(--focus-ring)"/>
+      <token name="ease-step" value="cubic-bezier(.2,0,0,1)" kind="other"/>
+      <token name="ease-out" value="cubic-bezier(.16,1,.3,1)" kind="other"/>
+      <token name="dur-instant" value="80ms" kind="other"/>
+      <token name="dur-fast" value="140ms" kind="other"/>
+      <token name="dur-base" value="220ms" kind="other"/>
+      <token name="dur-slow" value="360ms" kind="other"/>
+      <token name="ease-move" value="cubic-bezier(.45,0,.2,1)" kind="other"/>
+      <token name="dur-move" value="700ms" kind="other"/>
+      <token name="paper-0" value="var(--bg-app)"/>
+      <token name="paper-1" value="var(--surface-1)"/>
+      <token name="paper-2" value="color-mix(in oklch,var(--surface-1) 68%,transparent)"/>
+      <token name="paper-3" value="var(--surface-1)"/>
+      <token name="edge-1" value="0 1px 0 var(--border-2)"/>
+      <token name="edge-2" value="0 2px 0 var(--border-2)"/>
+      <token name="edge-3" value="var(--shadow-pop)"/>
+      <token name="vellum-blur" value=".6px" kind="other"/>
+      <token name="defocus-blur" value="1.6px" kind="other"/>
+      <token name="defocus-opacity" value=".42" kind="other"/>
+      <token name="bg-grid" value="linear-gradient(var(--grid-major) 1px,transparent 1px) -1px -1px/40px 40px,linear-gradient(90deg,var(--grid-major) 1px,transparent 1px) -1px -1px/40px 40px,linear-gradient(var(--grid-minor) 1px,transparent 1px) -1px -1px/8px 8px,linear-gradient(90deg,var(--grid-minor) 1px,transparent 1px) -1px -1px/8px 8px" kind="other"/>
+    </theme>
+    <theme name="dark">
+      <token name="shadow-pop" value="0 0 0 1px var(--border-2),0 8px 24px rgba(0,0,0,.5)"/>
+      <token name="shadow-dialog" value="0 0 0 1px var(--border-2),0 24px 64px rgba(0,0,0,.6)"/>
+    </theme>
+  </file>
+</design>

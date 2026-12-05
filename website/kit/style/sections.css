@@ -1,0 +1,105 @@
+/* Sections and what they hold: prose, problems, passages, lists, claims. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- sections */
+
+.section { padding: var(--space-16) 0 0; }
+/* A reference page: its name and the facts it holds, then the blocks at once. */
+.reference { padding: var(--space-10) 0 0; }
+.reference__head { display: grid; gap: var(--space-4); margin-bottom: var(--space-8); }
+.reference__headline { font: var(--type-h1); letter-spacing: var(--tracking-display); }
+.versions { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); font: var(--type-body-sm); }
+.versions a { color: var(--fg-2); text-decoration: none; }
+.versions a:hover code { text-decoration: underline; }
+.versions code { color: var(--fg-1); }
+.versions a { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* A platform as its icons (render/site.xsl, f:platform): its name is for
+   screen readers and the tooltip. */
+.platform { display: inline-flex; align-items: center; gap: 0.3em; vertical-align: -0.15em; }
+.platform__icon { width: 1.15em; height: 1.15em; flex: none; }
+.ta-tab .platform__icon { width: 18px; height: 18px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.section__head { margin-bottom: var(--space-6); }
+.section__head h2 { font: var(--type-h1); letter-spacing: var(--tracking-display); }
+/* A section's heading links to itself: a mark appears beside it on hover and focus. */
+.section__anchor { color: inherit; text-decoration: none; }
+.section__anchor::after { content: "#"; margin-left: 0.3em; color: var(--fg-4); opacity: 0; transition: opacity var(--dur-fast); }
+.section__anchor:hover::after, .section__anchor:focus-visible::after { opacity: 1; }
+.section__anchor:hover { color: inherit; }
+.section__body { display: grid; gap: var(--space-6); }
+.section__body > .prose, .section__body > .items { max-width: var(--prose-max); }
+/* A problem: the situation a section solves, set apart by a pine rule and a tint. */
+.section__body > .problem {
+  max-width: var(--prose-max); margin: 0; padding: var(--space-4) var(--space-5);
+  border-left: 3px solid var(--accent); background: var(--accent-subtle);
+  font: var(--fw-regular) var(--fs-18)/var(--lh-prose) var(--font-serif); font-style: italic; color: var(--fg-1);
+}
+/* The explanation voice: consecutive passages read as one text, a book's paragraphs. */
+.section__body > .passage + .passage { margin-top: calc(-1 * var(--space-3)); }
+.prose { font: var(--type-prose); color: var(--fg-1); }
+/* A long name in a reference's prose (a namespace URI) breaks rather than widening a phone's page. */
+.reference .prose code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+.items { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; border-top: 1px solid var(--border-1); }
+.items li { padding: var(--space-3) 0; border-bottom: 1px solid var(--border-1); font: var(--type-body); color: var(--fg-2); }
+.items--terms li { display: grid; grid-template-columns: minmax(8em, 13em) 1fr; gap: var(--space-4); }
+.items__term { font: var(--type-h3); font-size: var(--fs-16); color: var(--fg-1); min-width: 0; }
+/* A code term wraps inside its column: at its spaces (after commas), and
+   inside a word only when nothing else fits; its chip continues on each line. */
+.items__term code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.items__term a { color: inherit; }
+/* Terms that are code (options, commands): one column as wide as the widest
+   term, every row aligned to it (subgrid), the code on one line; the list
+   takes the content's width rather than the prose's. */
+.section__body > .items--code { max-width: none; }
+.items--code { grid-template-columns: fit-content(50%) minmax(0, 1fr); column-gap: var(--space-6); }
+.items--code li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.items--code .items__term code { white-space: nowrap; overflow-wrap: normal; }
+.items--code .items__text { max-width: var(--prose-max); }
+ol.items { counter-reset: item; }
+ol.items .items__term::before { counter-increment: item; content: counter(item) ". "; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+
+/* code, in the design system's code block */
+.code { margin: 0; max-width: 100%; }
+.code .ta-code__head { justify-content: space-between; }
+.code__language { color: var(--code-muted); }
+.code pre { padding: var(--space-4); }
+/* a line longer than the block scrolls inside it: a thin scrollbar, and a
+   shade at each edge that still has text beyond it */
+.code pre, .chart pre {
+  scrollbar-width: thin; scrollbar-color: var(--code-muted) transparent;
+  background:
+    linear-gradient(to right, var(--surface-code) 40%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--surface-code) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) right / 16px 100% no-repeat scroll,
+    var(--surface-code);
+}
+.code pre code { font: var(--type-code); background: none; border: 0; padding: 0; white-space: pre; }
+.code--output .ta-code__head { color: var(--state-running); }
+/* An output stops at about 18 lines and scrolls inside its block, with a
+   shade at the top and bottom edge that has more (as the sides have). */
+.code--output pre {
+  max-height: calc(var(--fs-13) * 1.6 * 18 + 2 * var(--space-4)); overflow-y: auto;
+  background:
+    linear-gradient(var(--surface-code) 40%, transparent) top / 100% 40px no-repeat local,
+    linear-gradient(to top, var(--surface-code) 40%, transparent) bottom / 100% 40px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) top / 100% 16px no-repeat scroll,
+    linear-gradient(to top, color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) bottom / 100% 16px no-repeat scroll,
+    linear-gradient(to right, var(--surface-code) 40%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--surface-code) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--code-fg) 22%, transparent), transparent) right / 16px 100% no-repeat scroll,
+    var(--surface-code);
+}
+.example { display: grid; gap: var(--space-3); }
+.example__caption { font: var(--type-body); color: var(--fg-2); max-width: var(--prose-max); }
+
+/* claims: a statement, why it holds, and where to check */
+.claims { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); }
+.claims:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+.claim .ta-card__body { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; padding: var(--space-6); }
+.claim__statement { font: var(--type-h2); font-size: 24px; letter-spacing: var(--tracking-tight); }
+.claim__text { font: var(--type-body); color: var(--fg-2); }
+.claim__sources { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--border-1); font: var(--type-body-sm); color: var(--fg-3); }
+.claim__label { margin-right: var(--space-1); }

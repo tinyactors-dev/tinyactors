@@ -177,6 +177,38 @@
             <xs:field xpath="@name"/>
           </xs:unique>
         </xs:element>
+        <xs:element name="design" minOccurs="0">
+          <xs:annotation><xs:documentation>
+            The site's own values of design tokens, over the kit's
+            (kit/design/tokens.xml, the tinyactors design system's): each
+            `token` by its name without the leading "--", its CSS value,
+            and the theme it is for (light by default, or dark). A site
+            that sets none looks like tinyactors.dev.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="token" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="name" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token"><xs:pattern value="[a-z][a-z0-9-]*"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="value" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string"><xs:pattern value="[^;{}&lt;&gt;]+"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="theme" default="light">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:token"><xs:enumeration value="light"/><xs:enumeration value="dark"/></xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="vendor" minOccurs="0">
           <xs:annotation><xs:documentation>
             The npm packages the pages load in the browser, each copied

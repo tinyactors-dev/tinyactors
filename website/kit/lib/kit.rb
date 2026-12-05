@@ -23,6 +23,17 @@ module Kit
   DESIGN = REPO.join('.agents/skills/tinyactors-design')
   # wrangler, which deploys a site to Cloudflare.
   WRANGLER = 'wrangler@4.146.0'
+  # The design tokens, as data (kit/design/tokens.xml): every token of the
+  # design system by theme, which the build writes as CSS custom properties.
+  TOKENS = ROOT.join('design/tokens.xml')
+  # The design system's stylesheets that are not tokens, in its order
+  # (styles.css): the fonts first, the element defaults and its components
+  # after the tokens.
+  DESIGN_FONTS = 'tokens/fonts.css'
+  DESIGN_STYLES = %w[tokens/base.css components/components.css].freeze
+  # The kit's own styles (kit/style/), one file per part of a page, in the
+  # order they cascade: the responsive rules after the layout they adapt.
+  STYLES = %w[layout hero sections code playground live responsive news outputs api pitch].freeze
   # The copywriter (copywriter/, an application of its own).
   COPYWRITER = REPO.join('copywriter')
 
@@ -40,10 +51,30 @@ module Kit
         'id': string(@id), 'name': string(@name), 'from': string(@from), 'files': array { tokenize(@files) } } },
       'moved': array { $site/s:build/s:redirects/s:moved ! array { string(@from), string(@to) } },
       'copywriter': exists($site/s:build/s:copywriter),
+      'design': array { $site/s:build/s:design/s:token ! map { 'name': string(@name), 'value': string(@value), 'theme': string((@theme, 'light')[1]) } },
       'source': string($site/s:packages/@source),
       'changelogs': array { distinct-values($site/s:packages/s:package/@changelog ! string()) }
     }
   XQUERY
+
+  # The tokens of kit/design/tokens.xml: [{name, value, theme}], in order.
+  def self.tokens
+    @tokens ||= begin
+      out, status = Open3.capture2e('sxml', 'xquery', "--context-item=#{TOKENS}", '--method=json',
+                                    "--expression=array { //token ! map { 'name': string(@name), 'value': string(@value), 'theme': string(ancestor::theme/@name) } }")
+      abort "kit: reading #{TOKENS} failed:\n#{out}" unless status.success?
+      JSON.parse(out)
+    end
+  end
+
+  # Tokens as CSS: one :root block for the light theme, one
+  # [data-theme="dark"] block for the dark theme's.
+  def self.tokens_css(tokens)
+    { 'light' => ':root', 'dark' => '[data-theme="dark"]' }.filter_map do |theme, selector|
+      chosen = tokens.select { |token| token['theme'] == theme }
+      "#{selector}{\n#{chosen.map { |token| "--#{token['name']}:#{token['value']};" }.join("\n")}\n}\n" unless chosen.empty?
+    end.join
+  end
 
   class Site
     attr_reader :root, :content, :build, :out, :examples, :schema, :stylesheet
@@ -330,24 +361,26 @@ module Kit
     # (`?v=`): a hash of what they are built from, so a deploy that changes
     # one is fetched anew whatever a cache kept.
     def version
-      inputs = [*components, *version_inputs, root.join('style/site.css'), DESIGN.join('styles.css'),
-                *DESIGN.glob('tokens/*.css'), DESIGN.join('components/components.css')].select(&:file?).sort
+      inputs = [*components, *version_inputs, root.join('style/site.css'), site_xml, TOKENS, *ROOT.glob('style/*.css'),
+                DESIGN.join(DESIGN_FONTS), *DESIGN_STYLES.map { |path| DESIGN.join(path) }].select(&:file?).sort
       Digest::SHA256.hexdigest(inputs.map { |file| "#{file.basename}\0#{file.read}" }.join("\0"))[0, 12]
     end
 
-    # One stylesheet: the design system's (styles.css's imports, in order)
-    # with its font URLs made absolute, then the site's own. And the fonts
-    # and the brand files the pages name.
+    # One stylesheet: the design system's fonts, its tokens from
+    # kit/design/tokens.xml with the site's own (site.xml's <design>) after
+    # them, its element defaults and components, then the kit's styles,
+    # then the site's own. And the fonts and the brand files the pages name.
     def assets!
       assets = out.join('assets')
       FileUtils.mkdir_p(assets.join('brand'))
-      imports = DESIGN.join('styles.css').read.scan(/@import url\('([^']+)'\);/).flatten
-      fail!("#{DESIGN.join('styles.css')} imports nothing") if imports.empty?
-      design = imports.map do |path|
-        css = DESIGN.join(path).read.gsub(%r{url\('\.\./assets/fonts/([^']+)'\)}, "url('/assets/fonts/\\1')")
-        "/* #{path}, from the design system */\n#{css.strip}\n"
-      end
-      assets.join('site.css').write([*design, root.join('style/site.css').read].join("\n"))
+      from_design = ->(path) { "/* #{path}, from the design system */\n#{DESIGN.join(path).read.gsub(%r{url\('\.\./assets/fonts/([^']+)'\)}, "url('/assets/fonts/\\1')").strip}\n" }
+      parts = [from_design.call(DESIGN_FONTS),
+               "/* the design tokens (kit/design/tokens.xml) */\n#{Kit.tokens_css(Kit.tokens)}",
+               *(config['design'].empty? ? [] : ["/* this site's tokens (site.xml, <design>) */\n#{Kit.tokens_css(config['design'])}"]),
+               *DESIGN_STYLES.map(&from_design),
+               *STYLES.map { |name| ROOT.join('style', "#{name}.css").read },
+               *[root.join('style/site.css')].select(&:file?).map(&:read)]
+      assets.join('site.css').write(parts.join("\n"))
       extra_assets(assets)
       FileUtils.cp_r(DESIGN.join('assets/fonts'), assets.join('fonts'))
       # The content's images (an author's portrait), served at /assets/images/.

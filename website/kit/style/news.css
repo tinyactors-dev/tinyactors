@@ -1,0 +1,85 @@
+/* The news: a post's mood image, its author, the list, the newest post's band, a post's pictures. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- a post's mood image
+   The image fills the window behind everything (the ants' layer, then the
+   content, above it), drawn at 30% over the page's ground. The
+   post is one sheet of see-through paper laid on it: translucent, the
+   image behind it blurred, so the image shines gently through the whole
+   post while its text keeps its contrast. The blocks of the post keep
+   their own look. A reader who asks for less transparency gets opaque
+   paper. */
+
+.page--mood { background: transparent; --mood-paper: color-mix(in srgb, var(--bg-app) 72%, transparent); --mood-blur: blur(6px); }
+.mood { position: fixed; inset: 0; z-index: 0; background: var(--bg-app); pointer-events: none; }
+.mood img { width: 100%; height: 100%; object-fit: cover; opacity: .3; }
+.page--mood main, .page--mood .site-footer {
+  width: min(100% - 2 * var(--space-4), var(--content-max) + 2 * var(--space-12));
+  margin-inline: auto; border-inline: 1px solid var(--border-1);
+  background: var(--mood-paper); -webkit-backdrop-filter: var(--mood-blur); backdrop-filter: var(--mood-blur);
+}
+.page--mood .hero__sheet .ta-sheet__frame { background: var(--bg-grid); } /* the hero's grid, on the post's paper */
+.page--mood main { margin-top: var(--space-12); border-top: 1px solid var(--border-1); padding-bottom: var(--space-16); }
+.page--mood .site-footer { margin-top: 0; margin-bottom: var(--space-12); border-bottom: 1px solid var(--border-1); }
+@media (prefers-reduced-transparency: reduce) {
+  .page--mood { --mood-paper: var(--bg-app); --mood-blur: none; }
+}
+
+/* ---------------------------------------------------- the hero's author */
+
+.hero__author { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); font: var(--type-body); }
+.hero__author img { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border-2); }
+.hero__author a { color: var(--fg-1); }
+.hero__date { color: var(--fg-3); }
+
+/* The news, newest first: each a headline, its kind beside its date
+   (and a post's author), and its description or a release's summary. */
+.news { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-8); max-width: 44rem; }
+.news__title { font: var(--type-h3); margin: 0; }
+.news__title a { color: var(--fg-1); text-decoration: none; }
+.news__title a:hover { text-decoration: underline; }
+.news__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--fg-3); }
+.news__kind { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--radius-1); font: 500 11px/1 var(--font-mono); letter-spacing: .02em; text-transform: uppercase; color: var(--fg-2); background: var(--surface-2); }
+.news__item--post .news__kind { color: var(--accent-fg); background: var(--accent-subtle); }
+.news__summary { margin: var(--space-3) 0 0; font: var(--type-body); color: var(--fg-2); }
+
+/* The newest post, in one band across the page under the hero: the
+   date in a pill that flips between "Today" and 2026-12-04 (as wide as
+   the date itself, so the row never moves), the post's picture (its share
+   image as a small card, in the card's 1200 × 630 shape, the author's
+   portrait a bubble on its lower right corner; or the portrait alone), the
+   headline in at most two lines. The whole row is the link to the post
+   (the link's ::after covers the whole band), but for the date pill at its
+   right, which lies above that overlay and keeps its own click. */
+.latest { position: relative; border-block: 1px solid var(--border-1); background: var(--surface-1); }
+.latest__row { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-4); }
+.latest__when { position: relative; z-index: 1; flex: none; }
+.latest__when button {
+  position: relative; display: block; flex: none; width: 7.2em; height: 28px; padding: 0; overflow: hidden;
+  border: 1px solid var(--border-2); border-radius: var(--radius-pill); background: transparent;
+  color: var(--fg-2); font: 500 var(--fs-13)/1 var(--font-sans); cursor: pointer;
+}
+.latest__when button:disabled { cursor: default; }
+.latest__relative, .latest__date { position: absolute; inset: 0; display: grid; place-items: center; transition: transform .25s ease, opacity .25s ease; }
+.latest__date { font: var(--fs-12)/1 var(--font-mono); }
+.latest__when [aria-pressed="false"] .latest__date,
+.latest__when [aria-pressed="true"] .latest__relative { opacity: 0; }
+.latest__when [aria-pressed="false"] .latest__date { transform: translateY(100%); }
+.latest__when [aria-pressed="true"] .latest__relative { transform: translateY(-100%); }
+@media (prefers-reduced-motion: reduce) { .latest__relative, .latest__date { transition: none; } }
+.latest__link { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; color: var(--fg-1); text-decoration: none; }
+.latest__link::after { content: ""; position: absolute; inset: 0; }
+.latest__link:focus-visible { outline: none; }
+.latest__link:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.latest__avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.latest__picture { position: relative; flex: none; margin-right: var(--space-2); }
+.latest__share { width: 96px; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; border: 1px solid var(--border-1); border-radius: var(--radius-2); }
+.latest__avatar--bubble { position: absolute; right: -10px; bottom: -8px; width: 28px; height: 28px; border: 2px solid var(--surface-1); }
+@media (max-width: 480px) { .latest__share { width: 72px; } }
+.latest__title { flex: 1; min-width: 0; font: var(--type-body); font-size: var(--fs-18); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.latest:hover .latest__title { text-decoration: underline; }
+.news__summary code { font-size: .9em; }
+
+/* A post's picture: as wide as the prose, its caption under it. */
+.image { margin: 0; display: grid; gap: var(--space-2); max-width: var(--prose-max); }
+.image img { display: block; width: 100%; height: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); }
+.image__caption { font: var(--type-body-sm); color: var(--fg-2); }

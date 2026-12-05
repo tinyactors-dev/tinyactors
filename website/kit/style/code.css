@@ -1,0 +1,142 @@
+/* Code blocks, the copy button, tabs, charts and their diagrams, highlighting, demos, figures and drawings, tables. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- charts and code */
+
+/* a block of code a reader can copy: the button over its top right corner,
+   shown on hover, focus or a tap (components/copy.mjs) */
+ta-copy { display: block; position: relative; min-width: 0; }
+.install ta-copy { width: 100%; }
+.install ta-copy .install__command { padding-right: 40px; }
+.copy__button {
+  position: absolute; top: var(--space-2); right: var(--space-2); display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border: 1px solid var(--code-border); border-radius: var(--radius-2);
+  background: var(--surface-code); color: var(--code-muted); cursor: pointer;
+  opacity: 0; transition: opacity 120ms ease, color 120ms ease;
+}
+.copy__button[hidden] { display: none; }
+.install .copy__button { top: 50%; right: 4px; transform: translateY(-50%); }
+.hero .install .install__command { min-height: 48px; padding: 14px 52px 14px var(--space-3); }
+.hero .install .copy__button { width: 40px; height: 40px; opacity: 1; }
+ta-copy:hover > .copy__button, ta-copy:focus-within > .copy__button, ta-copy[data-active] > .copy__button, ta-copy[data-copied] > .copy__button { opacity: 1; }
+.copy__button:hover, .copy__button:focus-visible { color: var(--code-fg); }
+.copy__button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.copy__icon { width: 16px; height: 16px; }
+.copy__icon--done, ta-copy[data-copied] .copy__icon--copy { display: none; }
+ta-copy[data-copied] .copy__icon--done { display: block; color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .copy__button { transition: none; } }
+
+.prompt { display: grid; justify-items: start; gap: var(--space-3); }
+.closing > .prompt { justify-items: center; }
+.prompt__copy[hidden] { display: none; }
+.prompt details { width: 100%; }
+.prompt summary { cursor: pointer; }
+.prompt pre {
+  max-height: 24rem; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-4);
+  border: 1px solid var(--code-border); border-radius: var(--radius-2);
+  background: var(--surface-code); color: var(--code-fg); font: var(--type-body-sm);
+  text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+ta-tabs { display: block; }
+.chart .ta-code__head { height: auto; min-height: 40px; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); }
+.chart [role="tabpanel"][hidden] { display: none; }
+.chart pre { margin: 0; padding: var(--space-4); overflow: auto; }
+.chart pre code { font: var(--type-code); white-space: pre; }
+.chart__diagram { background: var(--bg-app); }
+/* one program for several packages: the package's tabs over its files' block */
+.program__packages { display: grid; gap: var(--space-2); }
+.program__panel[hidden] { display: none; }
+.program > *, .program__packages > *, .program__files { min-width: 0; }
+.program__files pre { overflow-x: auto; }
+/* a small chart grows to fill the panel, up to 1.5 times; a large one stays within 480px */
+.chart__diagram scxml-view { display: block; --scxml-max-scale: 1.5; --scxml-height: 480px; }
+:root:not([data-theme="dark"]) scxml-view { --scxml-color-scheme: light; }
+[data-theme="dark"] scxml-view { --scxml-color-scheme: dark; }
+
+/* syntax: the design system's text-safe colours, which follow its theme */
+.hljs-comment, .hljs-meta { color: var(--fg-3); font-style: italic; }
+.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-attr { color: var(--accent-fg); }
+.hljs-string, .hljs-regexp, .hljs-template-variable { color: var(--state-waiting); }
+.hljs-number, .hljs-name, .hljs-tag, .hljs-selector-tag { color: var(--state-done); }
+.hljs-title, .hljs-title.function_, .hljs-title.class_ { color: var(--fg-1); font-weight: var(--fw-medium); }
+.hljs-variable, .hljs-params, .hljs-property { color: var(--fg-1); }
+.hljs-punctuation, .hljs-operator { color: var(--fg-2); }
+.hljs-subst { color: inherit; }
+
+/* tables transcluded from the guides: numbers read across a row */
+/* A demo: the video, and beside it (below on a phone) its steps, each a time that seeks it. */
+.demo { margin: 0; display: grid; gap: var(--space-2); }
+.demo__frame { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
+.demo__video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--bg-sunken); border: 1px solid var(--border-1); border-radius: var(--radius-2); }
+.demo__steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 560px; overflow-y: auto; font: var(--type-body-sm); }
+.demo__steps li { display: grid; grid-template-columns: 4.5ch 1fr; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-1); }
+.demo__steps li.is-now { background: var(--accent-subtle); }
+.demo__at { font: var(--fw-medium) var(--fs-12)/1.6 var(--font-mono); color: var(--accent-fg); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.demo__text { color: var(--fg-2); }
+.demo__caption { font: var(--type-body-sm); color: var(--fg-2); max-width: var(--prose-max); }
+@media (max-width: 900px) { .demo__frame { grid-template-columns: minmax(0, 1fr); } .demo__steps { max-height: none; } }
+
+.figure { margin: 0; display: grid; gap: var(--space-2); }
+.figure__scroll { overflow-x: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--surface-1); padding: var(--space-4); }
+.figure__scroll > svg { display: block; width: 100%; min-width: 720px; height: auto; font-family: var(--font-mono); }
+.figure__scroll:has(> .figure__reload) { width: min(100%, 40rem); }
+.figure__scroll > .figure__reload { min-width: 0; max-width: 32rem; margin-inline: auto; }
+.figure__reload .figure__text, .figure__reload .figure__muted, .figure__reload .figure__note { font-size: 15px; }
+.figure__reload .figure__reload-title { font-size: 17px; font-weight: 600; }
+.figure__reload .figure__reload-next { stroke: var(--accent-fg); }
+.figure__caption { font: var(--type-body-sm); color: var(--fg-2); max-width: var(--prose-max); }
+/* A picture a command drew (the CLI pages' examples): its own size, never wider than the column. */
+.drawing img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* on a phone a drawing keeps its own size and scrolls in its frame */
+@media (max-width: 720px) { .drawing img { max-width: none; } }
+.figure__line { fill: none; stroke: var(--fg-3); }
+.figure__frame { fill: var(--surface-1); stroke: var(--rule); stroke-width: 1.5; }
+.figure__fill { fill: var(--surface-2); stroke: var(--border-2); }
+.figure__accent { fill: var(--accent); stroke: var(--accent); }
+.figure__arrow { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.figure__hollow { fill: none; stroke: var(--fg-3); stroke-dasharray: 2 2; }
+.figure__waiting { fill: var(--state-waiting); }
+.figure__text { fill: var(--fg-1); font-size: 12px; }
+.figure__muted { fill: var(--fg-2); font-size: 10px; }
+.figure__note { fill: var(--accent-fg); font-size: 10px; }
+.figure__dashed { stroke-dasharray: 6 4; }
+.figure__head { fill: var(--fg-3); }
+/* A post's drawing (a drafting sheet): its frame is its own, its colors
+   the page's, so it reads in both themes. Sizes and weights are the
+   drawing's attributes; these classes set only colors and families. */
+.figure--drawing .figure__scroll { border: 0; padding: 0; background: none; }
+.figure--drawing .figure__scroll > svg { min-width: 640px; }
+.figure__paper { fill: var(--surface-1); }
+.figure__grid-minor { fill: none; stroke: var(--border-1); stroke-width: .6; }
+.figure__grid-major { fill: none; stroke: var(--border-2); stroke-width: .8; }
+.figure__rule { fill: none; stroke: var(--fg-1); }
+.figure__hatch { stroke: var(--fg-3); }
+.figure__accent-hatch { stroke: var(--accent); opacity: .55; }
+.figure__chip { fill: var(--surface-2); stroke: var(--fg-1); }
+.figure__paper-chip { fill: var(--surface-1); stroke: var(--fg-1); }
+.figure__accent-chip { fill: var(--accent-subtle); stroke: var(--accent); }
+.figure__waiting-chip { fill: var(--state-waiting-bg); stroke: var(--state-waiting); }
+.figure__pin { fill: var(--fg-1); }
+.figure__accent-pin, .figure__accent-head { fill: var(--accent); }
+.figure__waiting-pin { fill: var(--state-waiting); }
+.figure__trace { fill: none; stroke: var(--fg-2); }
+.figure__accent-trace, .figure__accent-outline { fill: none; stroke: var(--accent); }
+.figure__waiting-outline { fill: none; stroke: var(--state-waiting); }
+.figure__ink { fill: var(--fg-1); }
+.figure__ink-2 { fill: var(--fg-2); }
+.figure__ink-3 { fill: var(--fg-3); }
+.figure__accent-ink { fill: var(--accent-fg); }
+.figure__waiting-ink { fill: var(--state-waiting); }
+.figure__mono { font-family: var(--font-mono); }
+.figure__sans { font-family: var(--font-sans); }
+.figure__serif { font-family: var(--font-display); }
+
+.table { margin: 0; display: grid; gap: var(--space-2); }
+.table__scroll { overflow-x: auto; border: 1px solid var(--border-1); border-radius: var(--radius-2); background: var(--surface-1); }
+.table table { border-collapse: collapse; width: 100%; font: var(--type-body-sm); font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-1); text-align: left; vertical-align: top; }
+.table thead th { background: var(--surface-2); color: var(--fg-2); font-weight: var(--fw-medium); white-space: nowrap; }
+.table tbody th { font-weight: var(--fw-medium); color: var(--fg-1); }
+.table td { font-family: var(--font-mono); font-size: var(--fs-13); color: var(--fg-1); white-space: nowrap; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table__caption { font: var(--type-body-sm); color: var(--fg-3); max-width: var(--prose-max); }

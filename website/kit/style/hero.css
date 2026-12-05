@@ -1,0 +1,44 @@
+/* The hero: the page's one drafting sheet. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- hero: the page's one sheet */
+
+.hero { padding: var(--space-8) 0 var(--space-4); }
+.hero__sheet { padding: 0; background: transparent; }
+.hero__body { padding: var(--space-16) var(--space-12) var(--space-12); }
+.hero__headline { font: var(--type-display); letter-spacing: var(--tracking-display); max-width: 14em; }
+.hero__body:has(> .stats) > .hero__headline { max-width: none; text-wrap: balance; }
+.hero__lede { font: var(--type-prose); font-size: 20px; color: var(--fg-2); max-width: 36em; margin-top: var(--space-6); }
+
+.install { display: grid; gap: var(--space-2); max-width: 36em; margin-top: var(--space-8); }
+.section__body .install { margin-top: 0; }
+.install__panel { display: grid; gap: var(--space-2); justify-items: start; }
+.install__panel[hidden] { display: none; }
+.install__command {
+  box-sizing: border-box; width: 100%; min-width: 0; display: block; overflow-x: auto; white-space: nowrap; padding: var(--space-2) var(--space-3);
+  background: var(--surface-code); border: 1px solid var(--code-border); border-radius: var(--radius-2); color: var(--code-fg); font: var(--type-code);
+}
+.install__guide { font: var(--type-body-sm); }
+.install__guide::after { content: " →"; }
+.install__prompt { color: var(--code-muted); user-select: none; }
+.install__version { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font: var(--type-body-sm); color: var(--fg-3); }
+.install__version span { font-variant-numeric: tabular-nums; }
+
+/* The changelogs: the newest release of a package open, the older ones folded. */
+.changelog { display: grid; gap: var(--space-5); }
+.changelog__panel { display: grid; gap: var(--space-4); }
+.changelog__panel[hidden] { display: none; }
+.changelog__release { display: grid; gap: var(--space-3); }
+details.changelog__release { border-top: 1px solid var(--border-1); padding-top: var(--space-3); }
+.changelog__title { margin: 0; font: var(--type-h3); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+summary.changelog__title { cursor: pointer; }
+.changelog__quote { margin: 0; padding-left: var(--space-4); border-left: 3px solid var(--border-2); color: var(--fg-2); display: grid; gap: var(--space-3); }
+.changelog__quote h4 { margin: var(--space-2) 0 0; font: var(--type-ui); color: var(--fg-1); }
+.changelog__quote p, .changelog__quote ul { margin: 0; font: var(--type-body); max-width: 46em; }
+.changelog__quote ul { padding-left: var(--space-5); display: grid; gap: var(--space-2); }
+.changelog__quote code { overflow-wrap: anywhere; }
+.changelog__more { margin: 0; font: var(--type-body-sm); }
+.changelog__more a::after { content: " →"; }
+
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
+.actions .ta-btn { text-decoration: none; }
+.section .actions { margin-top: var(--space-2); }

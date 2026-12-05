@@ -1,0 +1,19 @@
+/* <ta-playground>, and a page that is one application (body.page--app). (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- playgrounds */
+
+.playground { display: grid; gap: var(--space-3); }
+.playground__description--quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* An application page (body.page--app): the application fills the window
+   below the header, edge to edge; the footer waits below the fold. Its
+   name is for screen readers. The application keeps its bottom-right
+   corner free for what a site docks there (--app-inset-end: the ants'
+   button on tinyactors.dev); with the copywriter's launcher on (bottom left), the
+   application keeps that corner free too (--app-inset-start, -bottom). */
+.app { --app-inset-end: 40px; --app-inset-start: 0px; --app-inset-bottom: 0px;
+  display: flex; flex-direction: column; height: calc(100dvh - var(--header-row) - 1px); min-height: 360px; }
+html:has(> #tinyactors-copywriter) .app { --app-inset-start: 68px; --app-inset-bottom: 52px; }
+.app__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.app > .playground { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
+.page--app .site-footer { margin-top: 0; }

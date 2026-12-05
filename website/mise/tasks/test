@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the website: the content against its schema, the refusals the schema and the build must make, the build's internal links and anchors, and every example a page shows, run"
-#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/{ant,rig}.mjs", "kit/**/*", "schema/**/*", "render/**/*", "style/**/*", "demos/homepage-motion/**/*.{mjs,css,json,scxml,jpg,webp,woff2}", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "test/**/*", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*", "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "presence/**/*.{mjs,scxml,json}", ".agents/skills/ant-animation/scripts/{ant,rig}.mjs", "kit/**/*", "schema/**/*", "render/**/*", "style/**/*", "demos/homepage-motion/**/*.{mjs,css,json,scxml,jpg,webp,woff2}", "components/**/*", "../tinyactors-napi/docs/guide/*.md", "../tinyactors-napi/CHANGELOG.md", "../tinyactors-cpython/CHANGELOG.md", "../tinyactors-core/CHANGELOG.md", "examples/**/*.{scxml,mjs,py,c,txt,json,jsonl,xml,toml,lock}", "mise.toml", "tools/**/*", "package.json", "package-lock.json", "mise/website.rb", "mise/api.rb", "tools/api-node.mjs", "tools/api-python.py", "test/**/*", "mise/tasks/*", "../.agents/skills/tinyactors-design/styles.css", "../.agents/skills/tinyactors-design/tokens/**/*",  "../.agents/skills/tinyactors-design/components/components.css", "../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
@@ -741,6 +741,20 @@ api.packages.each do |package|
   failures << "api: #{page} does not name #{package} #{version}, the version the examples pin" unless html.include?("#{package} #{version}")
   puts "website: api: #{package} #{version}: #{names.size} exports, each with its anchor on /#{page.delete_suffix('index.html')}"
 end
+
+# 5e. The kit's design tokens (kit/design/tokens.xml) are the design
+#     system's: every custom property its tokens/*.css define, by theme,
+#     with the same value, and no other.
+skill_tokens = %w[colors typography spacing effects].flat_map do |name|
+  Kit::DESIGN.join('tokens', "#{name}.css").read.scan(/(:root|\[data-theme="dark"\])\s*\{(.*?)\}/m).flat_map do |selector, body|
+    theme = selector == ':root' ? 'light' : 'dark'
+    body.gsub(%r{/\*.*?\*/}m, '').scan(/--([a-z0-9-]+)\s*:\s*([^;]*);/).map { |name, value| [theme, name, value.strip] }
+  end
+end
+data_tokens = Kit.tokens.map { |token| [token['theme'], token['name'], token['value']] }
+(skill_tokens - data_tokens).each { |theme, name, value| failures << "kit/design/tokens.xml: lacks --#{name}: #{value} (#{theme}), which the design system has" }
+(data_tokens - skill_tokens).each { |theme, name, value| failures << "kit/design/tokens.xml: --#{name}: #{value} (#{theme}) is not the design system's" }
+puts "website: the kit's #{data_tokens.size} design tokens are the design system's"
 
 # 6. The components' pure parts (their rendering runs in a browser).
 out, ok = Website.capture('node', Kit::ROOT.join('test/components.mjs'))

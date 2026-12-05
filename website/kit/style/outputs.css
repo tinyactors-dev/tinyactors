@@ -1,0 +1,92 @@
+/* An output's preview and source: Markdown as a document, JSON and XML as trees. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- outputs: preview and source
+   An output in Markdown, JSON or XML (components/output.mjs): a switch in
+   its head between the preview, which shows first, and the source. The
+   preview stops at the same height as the source and scrolls inside. */
+.output__switch { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid var(--code-border); border-radius: var(--radius-2); background: var(--surface-code); }
+.output__switch button { font: var(--fw-medium) var(--fs-12)/1 var(--font-sans); color: var(--code-muted); background: none; border: 0; border-radius: var(--radius-1); padding: 4px 10px; cursor: pointer; }
+.output__switch button[aria-pressed="true"] { background: var(--surface-1); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border-2); }
+.output__switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.code--output .ta-code__head { align-items: center; gap: var(--space-3); }
+.code--output[data-view="preview"] .output > .copy { display: none; }
+.code--output:not([data-view="preview"]) .output__preview { display: none; }
+.output__preview {
+  max-height: calc(var(--fs-13) * 1.6 * 18 + 2 * var(--space-4)); overflow: auto; padding: var(--space-4) var(--space-5);
+  background: var(--surface-1); scrollbar-width: thin;
+}
+.output__preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* a Markdown report, as a document */
+.output-md { font: var(--type-body-sm); color: var(--fg-1); display: grid; gap: var(--space-2); justify-items: start; }
+.output-md > * { margin: 0; max-width: 100%; }
+.output-md__heading { font: var(--fw-semibold) var(--fs-14)/1.3 var(--font-sans); margin-top: var(--space-2); }
+.output-md > .output-md__heading:first-child { margin-top: 0; }
+h3.output-md__heading { font: var(--fw-regular) var(--fs-22)/1.2 var(--font-serif); letter-spacing: var(--tracking-tight); }
+h4.output-md__heading { font: var(--fw-regular) var(--fs-18)/1.25 var(--font-serif); }
+.output-md code { font: var(--fs-12)/1.4 var(--font-mono); background: var(--surface-code); border: 1px solid var(--code-border); border-radius: var(--radius-1); padding: 0 4px; }
+.output-md__list { margin: 0; padding-left: 1.25em; display: grid; gap: 2px; }
+.output-md__list .output-md__list { margin-top: 2px; }
+.output-md__scroll { overflow-x: auto; max-width: 100%; }
+.output-md__table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.output-md__table th, .output-md__table td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--border-1); vertical-align: top; }
+.output-md__table th { font-weight: var(--fw-medium); color: var(--fg-2); background: var(--surface-2); white-space: nowrap; }
+.output-md__pre { background: var(--surface-code); border: 1px solid var(--code-border); padding: var(--space-3); overflow-x: auto; font: var(--type-code); }
+.output-md__pre code { background: none; border: 0; padding: 0; }
+.output-md hr { width: 100%; border: 0; border-top: 1px solid var(--border-1); }
+
+/* JSON and XML as trees whose branches open and close */
+.output-tree { font: var(--type-code); color: var(--code-fg); }
+.output-tree ul, .output-tree ol { list-style: none; margin: 0; padding: 0; }
+.output-tree__children { padding-left: 1.5em !important; border-left: 1px dotted var(--border-2); margin-left: 0.35em !important; }
+.output-tree__branch > summary { cursor: pointer; list-style: none; display: inline; }
+.output-tree__branch > summary::-webkit-details-marker { display: none; }
+.output-tree__branch > summary::before { content: "▸"; display: inline-block; width: 1em; margin-left: -1em; color: var(--code-muted); transition: transform var(--dur-fast); }
+.output-tree__branch[open] > summary::before { transform: rotate(90deg); }
+.output-tree__branch > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.output-tree__count { color: var(--code-muted); font-size: var(--fs-12); margin: 0 0.5em; }
+.output-tree__branch[open] > summary .output-tree__count, .output-tree__branch[open] > summary .output-tree__close-inline { display: none; }
+.output-tree__branch:not([open]) > .output-tree__close { display: none; }
+.output-tree > .output-tree__branch, .output-tree--lines > li { margin-left: 1em; }
+.output-tree--lines { counter-reset: line; display: grid; gap: var(--space-1); list-style: none; margin: 0; }
+.output-tree--lines > li { counter-increment: line; position: relative; }
+.output-tree--lines > li::before { content: counter(line); position: absolute; left: -3.4em; width: 1.6em; text-align: right; color: var(--code-muted); font-size: var(--fs-12); }
+.output-tree--lines { padding-left: 2.6em !important; }
+.output-tree__key { color: var(--accent-fg); }
+.output-tree__string { color: var(--state-waiting); }
+.output-tree__number, .output-tree__boolean, .output-tree__null { color: var(--state-done); }
+.output-tree__punct { color: var(--code-muted); }
+.output-tree__tag { color: var(--state-done); }
+.output-tree__text { color: var(--code-fg); }
+.output-tree__comment { color: var(--fg-3); font-style: italic; }
+.output-svg__frame { background: var(--surface-1); }
+.output-svg { display: block; max-width: 100%; height: auto; }
+
+/* The commands page: each job a heading, what it is for, and its commands. */
+.command-group { display: grid; gap: var(--space-3); margin-top: var(--space-8); scroll-margin-top: 72px; }
+.command-group__name { font: var(--type-h2); letter-spacing: var(--tracking-tight); margin: 0; }
+.command-group__summary { color: var(--fg-2); margin: 0; }
+
+/* A command's page: every command beside it, grouped by job, and the page;
+   on a narrow screen the list follows the page. */
+.command-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-8); align-items: start; }
+.command-layout__body > .section > .wrap { padding: 0; max-width: none; }
+.command-layout__body > .command-steps { padding: 0; }
+.command-sidebar { position: sticky; top: calc(var(--header-row) + var(--space-6)); max-height: calc(100dvh - var(--header-row) - var(--space-8)); overflow-y: auto; padding: var(--space-12) 0 var(--space-6); font: var(--type-body-sm); scrollbar-width: thin; }
+.command-sidebar__title { margin: 0 0 var(--space-3); font: var(--type-h3); }
+.command-sidebar__title a { color: var(--fg-1); text-decoration: none; }
+.command-sidebar__label { margin: var(--space-4) 0 var(--space-1); font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-3); line-height: 1.4; }
+.command-sidebar__list { list-style: none; margin: 0; padding: 0; display: grid; }
+.command-sidebar__list a { display: block; padding: 2px var(--space-2); margin-left: calc(-1 * var(--space-2)); border-radius: var(--radius-1); color: var(--fg-2); text-decoration: none; }
+.command-sidebar__list a:hover { background: var(--surface-2); color: var(--fg-1); }
+.command-sidebar__list a[aria-current="page"] { background: var(--accent-subtle); color: var(--fg-1); box-shadow: inset 2px 0 0 var(--accent); }
+.command-sidebar__list code { background: none; border: 0; padding: 0; font-size: var(--fs-13); }
+.command-steps { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-12) 0 var(--space-16); }
+.command-steps__step { text-decoration: none; }
+.command-steps__step--next { margin-left: auto; }
+.command-steps code { background: none; border: 0; padding: 0; }
+@media (max-width: 900px) {
+  .command-layout { grid-template-columns: minmax(0, 1fr); }
+  .command-sidebar { position: static; max-height: none; order: 2; padding-top: 0; }
+  .command-layout__body { order: 1; }
+}

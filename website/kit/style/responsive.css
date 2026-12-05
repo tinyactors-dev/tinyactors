@@ -1,0 +1,28 @@
+/* Narrow windows and phones: the header menu, then every block at a phone's width. Last of the layout, so it overrides it. (the site kit; kit/README.md, "Styles") */
+
+/* The header's links need about 815px in one row (the wordmark, the
+   gap, the links and the page's padding): narrower, they move into the
+   header's menu, as on a phone. */
+@media (max-width: 860px) {
+  .site-nav { display: none; }
+  .site-menu { display: inline-flex; }
+  .site-menu__links:popover-open { display: flex; }
+}
+
+/* ---------------------------------------------------- phones */
+
+@media (max-width: 720px) {
+  .wrap { padding: 0 var(--space-4); }
+  .hero { padding-top: var(--space-4); }
+  .hero__body { padding: var(--space-10) var(--space-5) var(--space-8); }
+  .hero__headline { font: var(--type-h1); font-size: 40px; letter-spacing: var(--tracking-display); }
+  .hero__lede { font-size: 18px; }
+  .section { padding-top: var(--space-12); }
+  .section__head h2 { font: var(--type-h2); font-size: 28px; }
+  .items--terms li { grid-template-columns: 1fr; gap: var(--space-1); }
+  .items--code { grid-template-columns: minmax(0, 1fr); }
+  .items--code .items__term code { white-space: normal; overflow-wrap: anywhere; }
+  .claims, .claims:has(> :nth-child(4)) { grid-template-columns: 1fr; }
+  p code, li code { white-space: normal; }
+  .table td { white-space: normal; }
+}
