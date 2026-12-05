@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit b1a70c51 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 908644b3 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -674,6 +674,8 @@
         <item>package.json subpath imports: xstate's packages/core/src stops at import isDevelopment from '#is-development' ("import must name a supplied relative JS or TS file"); resolve # specifiers through the package's imports field, with its conditions (found by p2-parameter-properties, 2026-12-05).</item>
         <item>A conditions list on the compile request (the matched package.json conditions, default "import", "default") once a host needs others: Workers-style hosts match "workerd" and "worker" (d-subpath-imports).</item>
         <item>Bare specifiers resolved as Node's ES module resolution, per d-bare-specifiers, tested on a scratch project whose node_modules links Pi's packages from corpus/vendor (found running Pi's dist entries, 2026-12-05).</item>
+        <item>Extensionless and .js relative specifiers from TypeScript importers, per d-typescript-specifiers (xstate src/machineFromJSON.ts:2 imports './serialize').</item>
+        <item>Each compile diagnostic names its source, per d-diagnostic-source-name; the CLI and tests/replay.c print it.</item>
       </list>
       <list label="Done when">
         <item>suite: as p1-lower-expressions, with no function lowered by the old compiler.</item>
@@ -699,6 +701,7 @@
         <item>Check: the coverage tests (tests/cli.sh, the test262 slices touched this wave, W3C 191/191) give the same results before and after, and Callgrind's workloads move by no more than d-executor-cost allows.</item>
         <item>Guest call depth: TA_FRAME_DEPTH (src/runtime.h:12) keeps 128 frames inline in each invocation and a guest call takes two, so recursion deeper than 63 calls is LIMIT. Frames grow on demand past a small inline set, so an idle session pays nothing more, up to a configured depth; past it the guest gets a catchable RangeError, as engines throw (repro: function f(n){ return n === 0 ? 0 : 1 + f(n-1) } f(64); found by grammar-census, 2026-12-05).</item>
         <item>The compilation workspace: zod's v4/locales (nl.js, nn.js: "functions exceed compilation workspace"; no.js: "resolve tables exceed workspace", binding.c ta_reserve_closure and the resolve tables) stop about 80 modules into zod. The workspace grows with the program instead (d-compile-memory), and the xstate and zod transcripts go past it (found by functions-classes, 2026-12-05).</item>
+        <item>A function past TA_MAX_LOCALS is refused as "not lowered yet: &lt;node&gt;" instead of a LIMIT naming the locals (zod v4/classic/from-json-schema.js:354, convertBaseSchema; repro: one function with 400 blocks each declaring a const). Give the right message first, then lift the limit with the frame format (d-no-arbitrary-limits).</item>
       </list>
       <list label="Done when">
         <item>command: No fixed bound in src/lower-tree*.c, resolve.c, binding.c or hints.c that a program can reach without a decision; each remaining limit is LIMIT naming itself, with a test at ten times its old value; no ta_equal against a literal name in the lowering outside generated tables; the skill exists and every lower-tree*.c names its generated sources.</item>
@@ -1406,6 +1409,7 @@
         <item>A design note on where the compiler can stop (between modules in ta_inventory_modules, unverified) and what it keeps between the stop and the answer, refuted by a fresh agent before code.</item>
         <item>The resumable compile; migrate the CLI, bench, the tests, replay and images.rb in the same change, with ! in its subject.</item>
         <item>import() with a computed specifier, through the same protocol at run time.</item>
+        <item>A compile workspace that runs out is retried with a doubled one from an allocator the compile request names, LIMIT only when the allocator refuses (grammar-census, 2026-12-05: the workspace is one contiguous block about 40 sites depend on, so growth is a retry, not chunks). Done with the compile request's move to the host protocol, which changes the request anyway.</item>
       </list>
       <list label="Done when">
         <item>command: The CLI and an embedding test compile a program whose imports are answered after the compile stops, and an import() with a computed specifier loads its module.</item>
