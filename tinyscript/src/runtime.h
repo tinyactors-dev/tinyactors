@@ -350,6 +350,10 @@ struct ta_tinyscript_executor {
     ta_binary64 *local_top, *local_end;
     ta_binary64 **local_chunks;
     uint32_t local_chunk_count, local_chunk_capacity;
+    /* A regular expression's backtrack stack once a match outgrew the workspace's: from the allocator,
+     * doubled as matches need it and kept until the executor closes (ta_regexp_grow). */
+    uint32_t *regexp_stack;
+    uint32_t regexp_stack_words;
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_INLINE];
     ta_binary64 local_inline[TA_LOCAL_INLINE];

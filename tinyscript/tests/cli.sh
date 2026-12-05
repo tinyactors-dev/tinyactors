@@ -772,6 +772,9 @@ cmp "$scratch/performance.out" tests/performance.expected
 # Properties of strings and \q{...} strings under v, as Node gives them (tests/regexp-strings.expected).
 "$binary" run tests/regexp-strings.js > "$scratch/regexp-strings.out"
 cmp "$scratch/regexp-strings.out" tests/regexp-strings.expected
+# A backtrack stack grows from the executor's allocator: a quantified alternation over 20,000 iterations.
+echo 'console.log(/^(?:ab|a)+$/.test("ab".repeat(20000)), "x".repeat(20000).replace(/(x|y)+/, "z"), /^\p{RGI_Emoji}+$/v.test("👍🏽".repeat(3000)));' > "$scratch/backtrack.js"
+test "$("$binary" run "$scratch/backtrack.js")" = 'true z true'
 # An object spread or rest of a Proxy is refused, not trapped: its ownKeys and getOwnPropertyDescriptor traps are guest calls.
 echo 'const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);' > "$scratch/proxy-rest.js"
 if "$binary" run "$scratch/proxy-rest.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi

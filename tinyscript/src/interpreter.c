@@ -95,6 +95,9 @@ void ta_release_frames(ta_tinyscript_executor *state)
         state->allocator.release(state->allocator.context, state->frame_chunks, state->frame_chunk_capacity * sizeof *state->frame_chunks);
     state->frame_chunks = NULL;
     state->frame_chunk_count = state->frame_chunk_capacity = 0;
+    if (state->regexp_stack) state->allocator.release(state->allocator.context, state->regexp_stack, state->regexp_stack_words * sizeof *state->regexp_stack);
+    state->regexp_stack = NULL;
+    state->regexp_stack_words = 0;
 }
 
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function)

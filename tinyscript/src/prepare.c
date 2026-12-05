@@ -608,6 +608,31 @@ uint32_t *ta_regexp_workspace(ta_tinyscript_executor *state, uint32_t *words)
     return state->regexp_words;
 }
 
+uint32_t *ta_regexp_grow_stack(ta_tinyscript_executor *state, ta_bytes used, uint32_t *words)
+{
+    if (*words > UINT32_MAX / 2) {
+        ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return NULL;
+    }
+    uint32_t needed = *words * 2;
+    bool moving = used.data == (const uint8_t *)state->regexp_stack;
+    if (moving || state->regexp_stack_words < needed) {
+        uint32_t *grown = state->allocator.allocate ?
+            state->allocator.allocate(state->allocator.context, needed * sizeof *grown, _Alignof(uint32_t)) : NULL;
+        if (!grown) {
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return NULL;
+        }
+        ta_copy(grown, used.data, used.length);
+        if (state->regexp_stack)
+            state->allocator.release(state->allocator.context, state->regexp_stack, state->regexp_stack_words * sizeof *grown);
+        state->regexp_stack = grown;
+        state->regexp_stack_words = needed;
+    } else ta_copy(state->regexp_stack, used.data, used.length);
+    *words = state->regexp_stack_words;
+    return state->regexp_stack;
+}
+
 ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state)
 {
     return &state->native.journal;

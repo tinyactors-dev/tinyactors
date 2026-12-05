@@ -676,6 +676,18 @@ static bool ta_regexp_resume(ta_tinyscript_executor *state, ta_regexp_state *res
     return true;
 }
 
+/* The run's full backtrack stack moved to one twice its size (ta_regexp_grow_stack); false with a
+ * LIMIT raised when memory refuses it. */
+static bool ta_regexp_grow(ta_tinyscript_executor *state, ta_regexp_state *run)
+{
+    uint32_t words = run->stack_capacity;
+    uint32_t *grown = ta_regexp_grow_stack(state, (ta_bytes){(const uint8_t *)run->stack, run->stack_count * sizeof *run->stack}, &words);
+    if (!grown) return false;
+    run->stack = grown;
+    run->stack_capacity = words;
+    return true;
+}
+
 /* One engine run in a kernel that may pause: taken from the log on a replay, else run on the run's
  * fuel and logged; its fuel out, it pauses. Elsewhere it runs on ta_regexp_steps. A logged run is
  * its outcome and its captures' slots, below the last logged run at the top of the workspace; a
@@ -710,6 +722,16 @@ static bool ta_regexp_journaled(ta_tinyscript_executor *state, ta_regexp_executi
         journal->words = 0;
         status = ta_regexp_run(match, run, &fuel);
     }
+    if (status == TA_REGEXP_SHORT) {
+        /* A stack past the workspace's: no pause from here, as when it takes the log's words. */
+        if (!journal->overflowed) fuel += ta_regexp_steps - journal->fuel;
+        journal->overflowed = true;
+        journal->words = 0;
+        while (status == TA_REGEXP_SHORT) {
+            if (!ta_regexp_grow(state, run)) return false;
+            status = ta_regexp_run(match, run, &fuel);
+        }
+    }
     if (!journal->overflowed) journal->fuel = fuel;
     if (status == TA_REGEXP_PAUSED && !journal->overflowed) return ta_regexp_pause(state, run, slot_count);
     if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -738,6 +760,10 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, (ta_regexp_execution){&match, &match_state}, matched);
     uint64_t fuel = ta_regexp_steps;
     ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
+    while (status == TA_REGEXP_SHORT) {
+        if (!ta_regexp_grow(state, &match_state)) return false;
+        status = ta_regexp_run(&match, &match_state, &fuel);
+    }
     if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *matched = status == TA_REGEXP_MATCHED;
     return true;
