@@ -411,6 +411,8 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->frame_chunks = NULL;
         executor->local_chunks = NULL;
         executor->local_chunk_count = executor->local_chunk_capacity = 0;
+        executor->regexp_stack = NULL;
+        executor->regexp_stack_words = 0;
         ta_clear_frames(executor);
         executor->frame_chunk_count = executor->frame_chunk_capacity = executor->frame_limit = 0;
         executor->native.journal.pausable = executor->native.journal.replaying = false;
