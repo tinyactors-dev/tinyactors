@@ -127,7 +127,8 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
                                                  ta_tinyscript_executor **executor);
 
 /* Close an executor once its realms are closed: the code it compiled at run time goes back to its
- * allocator. Its workspace is the caller's again; the executor is no longer usable. */
+ * allocator. Its workspace is the caller's again; the executor is no longer usable. While a realm
+ * on it is open, parked or not, closing is INVALID and changes nothing. */
 ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *executor);
 
 typedef struct {

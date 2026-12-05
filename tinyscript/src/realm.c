@@ -362,6 +362,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->thrown.bits = 0;
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->linked = NULL;
+        executor->realms = 0;
         executor->native.journal.pausable = executor->native.journal.replaying = false;
     }
     return executor;
@@ -516,10 +517,12 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request 
     *realm = NULL;
     if (!request || !request->module || !request->executor) return TA_TINYSCRIPT_INVALID;
     if (!request->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    if (!request->workspace.data) return ta_open_growing(request, realm);
     ta_buffer workspace = request->workspace;
-    return ta_open_state(request, (ta_session_setup){.executor = request->executor,
-        .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
+    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, realm) :
+        ta_open_state(request, (ta_session_setup){.executor = request->executor,
+            .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
+    if (status == TA_TINYSCRIPT_OK) ++request->executor->realms;
+    return status;
 }
 
 ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)
@@ -531,7 +534,8 @@ ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)
 ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *executor)
 {
     if (!executor) return TA_TINYSCRIPT_INVALID;
-    if (executor->current) return TA_TINYSCRIPT_INVALID;
+    /* A realm still open may hold code the cache owns (a parked one is not current). */
+    if (executor->current || executor->realms || (executor->linked && executor->linked->link_count)) return TA_TINYSCRIPT_INVALID;
     if (executor->linked) ta_linked_close(executor);
     return TA_TINYSCRIPT_OK;
 }
@@ -540,6 +544,7 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_executor *executor = realm->executor;
+    if (executor->realms) --executor->realms;
     if (executor->linked) ta_linked_forget(executor, realm);
     ta_heap_overflow overflow = {0};
     /* Where its overflow blocks are listed: the executor's while it is current, its parked copy,

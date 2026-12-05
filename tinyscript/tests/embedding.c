@@ -1082,6 +1082,16 @@ static int runtime_compiler(regions memory)
             "compiled code reads built-ins, makes literal keys and strings, throws and calls the program");
         passed = passed && check(run_to_end(realm, "invalid", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a body that does not parse throws a SyntaxError");
+        /* A realm at rest while another ran (parked, not current) still holds compiled code. */
+        ta_tinyscript_invocation *other = NULL;
+        passed = passed && check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, RUN_BYTES, 0}, .slot_count = 1}, &other) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_slot(other, 0, &seed) == TA_TINYSCRIPT_OK &&
+            run_to_end(other, "holds", 0, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_close_realm(other) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_INVALID,
+            "an executor with a realm open is not closed");
+        passed = passed && check(run_to_end(realm, "again", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
+            "the refused close leaves the realm's compiled code");
         passed = passed && check(run_to_end(realm, "stringify", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a compiled library body that constructs prepares and reads the program's literal keys");
         if (!round) passed = passed && paced_compile(realm, &count);
