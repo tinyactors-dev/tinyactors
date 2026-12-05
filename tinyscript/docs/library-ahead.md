@@ -1,7 +1,7 @@
 # The guest library lowered ahead of time (p2-library-ahead): design note
 
-Status: step 1 (each source parsed once for lowering) landed; orders.js compiles in 221.7 M, from
-318.3 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
+Status: step 1 (each source parsed once for lowering) and a line table for positions landed;
+orders.js compiles in 200.4 M, from 318.3 M. The goal is a third of 312 M (104 M) and a small new Function under 1 M; neither is met
 yet. What remains is the scan's parse and the parser's cost per byte (step 2), and the guest library
 left after p2-native-builtins (step 3). From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
 S3 and f-library-source).
@@ -74,6 +74,14 @@ cache does not change it: its cost is the inventory (0.76 M, most of it `ta_scan
 (0.60 M, of which 0.35 M is the lowering parse). Keeping the scan's tree for lowering would remove
 that second parse, but the scan may reset the parser's pool, so its trees cannot be kept as they are
 (unverified how much a pool that survives the scan would cost).
+
+## Positions: a line table per source (measured 2026-12-05)
+
+`ta_collect_positions` found each site's line and column by reading forward from the last site, and
+read the source again from its start whenever a function went back in it or changed source.
+Functions are not in source order, so this cost 32.4 M of orders.js's compile. Each source's line
+starts are now found once and searched: 1.7 M, with the image byte-identical, with and without
+`-g`. orders.js compiles in 200.4 M.
 
 ## Form: emitted functions with relocations
 

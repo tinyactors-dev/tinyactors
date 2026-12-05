@@ -420,23 +420,44 @@ static size_t ta_instruction_end(ta_bytes code, size_t at)
     return at;
 }
 
-/* A line and byte column in a source, found by reading forward from the last one asked for. */
+/* Lines and byte columns in the sources: each source's line starts, found once when a site first
+ * names it, then searched. Functions are not in source order, so reading forward from the last site
+ * would read a source again for each function that goes back in it. */
+typedef struct { const uint32_t *starts; size_t count; } ta_line_starts;
+
 typedef struct {
     const ta_tinyscript_source *sources;
-    uint32_t source, offset, line, column;
+    ta_arena *scratch;
+    ta_line_starts *lines; /* per source; starts is NULL until a site names it */
+    uint32_t line, column;
 } ta_source_cursor;
 
-static void ta_locate(ta_source_cursor *cursor, uint32_t source, uint32_t offset)
+static bool ta_locate(ta_source_cursor *cursor, uint32_t source, uint32_t offset)
 {
-    if (cursor->line == 0 || source != cursor->source || offset < cursor->offset)
-        *cursor = (ta_source_cursor){cursor->sources, source, 0, 1, 1};
     ta_bytes text = cursor->sources[source].text;
-    for (; cursor->offset < offset && cursor->offset < text.length; ++cursor->offset) {
-        if (text.data[cursor->offset] == '\n') {
-            ++cursor->line;
-            cursor->column = 1;
-        } else ++cursor->column;
+    ta_line_starts *lines = &cursor->lines[source];
+    if (lines->starts == NULL) {
+        size_t count = 1;
+        for (size_t at = 0; at < text.length; ++at) count += text.data[at] == '\n';
+        uint32_t *line_starts = ta_allocate(cursor->scratch, count * sizeof *line_starts, _Alignof(uint32_t));
+        if (line_starts == NULL) return false;
+        size_t line = 0;
+        line_starts[line++] = 0;
+        for (size_t at = 0; at < text.length; ++at)
+            if (text.data[at] == '\n') line_starts[line++] = (uint32_t)at + 1;
+        *lines = (ta_line_starts){line_starts, count};
     }
+    const uint32_t *line_starts = lines->starts;
+    if (offset > text.length) offset = (uint32_t)text.length;
+    size_t low = 0, high = lines->count; /* the last line start at or before offset */
+    while (high - low > 1) {
+        size_t middle = low + (high - low) / 2;
+        if (line_starts[middle] <= offset) low = middle;
+        else high = middle;
+    }
+    cursor->line = (uint32_t)low + 1;
+    cursor->column = offset - line_starts[low] + 1;
+    return true;
 }
 
 /* tinyscript.positions: each function's position sites, by instruction ordinal, with their line and
@@ -457,7 +478,10 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     for (const ta_position_site *site = program->positions; site != NULL; site = site->previous) sites[--index] = site;
     ta_buffer entry_buffer = {entry_bytes, (size_t)count * 25, 0};
     ta_writer entries = {&entry_buffer, false};
-    ta_source_cursor cursor = {.sources = compilation->sources};
+    ta_line_starts *lines = ta_allocate(program->scratch, compilation->source_count * sizeof *lines, _Alignof(ta_line_starts));
+    if (lines == NULL) return false;
+    for (uint32_t source = 0; source < compilation->source_count; ++source) lines[source] = (ta_line_starts){0};
+    ta_source_cursor cursor = {compilation->sources, program->scratch, lines, 0, 0};
     uint32_t entry_count = 0, written_function = 0;
     for (uint32_t function = 0; function < program->function_count; ++function) {
         ta_bytes code = program->functions[function].code;
@@ -475,7 +499,7 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
             if (next < count && sites[next]->at == code.data + at) {
                 while (next + 1 < count && sites[next + 1]->at == code.data + at) ++next;
                 const ta_position_site *site = sites[next++];
-                ta_locate(&cursor, site->source, site->offset);
+                if (!ta_locate(&cursor, site->source, site->offset)) return false;
                 /* A wrapped source's first line starts after its wrapper's prefix. */
                 uint32_t at_column = cursor.column;
                 if (cursor.line == 1) {
