@@ -63,7 +63,7 @@ for test in "$@"; do
     : > "$work/segments"
     lines=0
     if test "$module" = yes; then
-        for fixture in "$(dirname "$source")"/*_FIXTURE.js; do
+        for fixture in "$(dirname "$source")"/*_FIXTURE.js "$(dirname "$source")"/*_FIXTURE.json; do
             test -f "$fixture" && ln -s "$fixture" "$work/case/"
         done
     else

@@ -306,7 +306,7 @@ static ta_module_role ta_module_role_of(ta_grammar_symbol symbol)
     case TA_GRAMMAR_hash_bang: case TA_GRAMMAR_line_comment: case TA_GRAMMAR_block_comment: case TA_GRAMMAR_Space:
     case TA_GRAMMAR_kw_export: case TA_GRAMMAR_kw_default: case TA_GRAMMAR_kw_from: case TA_GRAMMAR_kw_type:
     case TA_GRAMMAR_export_clause: case TA_GRAMMAR_TOKEN_ASTERISK: case TA_GRAMMAR_string: case TA_GRAMMAR_semi:
-    case TA_GRAMMAR_kw_as: case TA_GRAMMAR_identifier:
+    case TA_GRAMMAR_kw_as: case TA_GRAMMAR_identifier: case TA_GRAMMAR_import_name: /* export * as name */
         return TA_MODULE_SKIP;
     case TA_GRAMMAR_export_statement:
         return TA_MODULE_EXPORT;

@@ -35,6 +35,7 @@ typedef struct {
     ta_bytes original;
     ta_bytes name;
     ta_resolution resolved; /* Filled once the inventory is complete. */
+    uint32_t offset; /* Its specifier's start, where a resolution error is reported. */
 } ta_import;
 
 /* An export that is not a declaration's own: export {local as name},
@@ -46,6 +47,7 @@ typedef struct ta_export_entry {
     uint32_t source;
     uint32_t target; /* UINT32_MAX for a local export. */
     ta_bytes name, local;
+    uint32_t offset; /* Its specifier's or statement's start, where a resolution error is reported. */
     bool type;
 } ta_export_entry;
 

@@ -1006,6 +1006,19 @@ test "$("$binary" run "$scratch/namespace/index.js")" = '4 a,b f'
 printf '%s\n' 'export function main() {' '  { export const x = 1; }' '}' > "$scratch/nested-export.js"
 if "$binary" run "$scratch/nested-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: nested-export.js:2:5: syntax error: ' "$scratch/error"
+# A JSON module (with { type: "json" }), export * as a name, and an import of a missing export
+# (a SyntaxError at its specifier).
+printf '%s\n' '{"total": 41, "items": ["a\"b"]}' > "$scratch/namespace/order.json"
+printf '%s\n' 'import order from "./order.json" with { type: "json" };' 'export * as lib from "./lib.js";' \
+    'import { lib } from "./json.js";' 'console.log(order.total + lib.a, order.items[0]);' > "$scratch/namespace/json.js"
+test "$("$binary" run "$scratch/namespace/json.js")" = '42 a"b'
+printf '%s\n' '{total: 1}' > "$scratch/namespace/bad.json"
+printf '%s\n' 'import bad from "./bad.json" with { type: "json" };' > "$scratch/namespace/bad-json.js"
+if "$binary" run "$scratch/namespace/bad-json.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: bad-json.js:1:17: syntax error: ' "$scratch/error"
+printf '%s\n' 'import { missing } from "./lib.js";' > "$scratch/namespace/missing.js"
+if "$binary" run "$scratch/namespace/missing.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: missing.js:1:10: syntax error: import does not name an exported binding$' "$scratch/error"
 printf '%s\n' 'export default null;' > "$scratch/script-export.js"
 if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"

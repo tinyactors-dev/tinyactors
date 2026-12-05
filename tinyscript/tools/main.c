@@ -105,7 +105,7 @@ static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
     if (set->count == SOURCE_LIMIT) return TA_TINYSCRIPT_LIMIT;
     char *copy = strndup((const char *)name.data, name.length);
     if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
-    if (!suffix(copy, ".js") && !suffix(copy, ".ts")) {
+    if (!suffix(copy, ".js") && !suffix(copy, ".ts") && !suffix(copy, ".json")) {
         free(copy);
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
