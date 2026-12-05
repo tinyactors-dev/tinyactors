@@ -1465,19 +1465,11 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->callback = undefined;
             call->option = undefined;
             return true;
-        case TA_NATIVE_STATIC_OBJECT_KEYS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS: /* Guest code only for a Proxy's traps. */
-        case TA_NATIVE_STATIC_OBJECT_VALUES: case TA_NATIVE_STATIC_OBJECT_ENTRIES:
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES: case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS:
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS:
+        case TA_NATIVE_STATIC_OBJECT_KEYS: /* Guest code only for a Proxy's traps: proxyListing, kind 0. The other
+                                           * listings share this mode (ta_proxy_listing_call, native.c). */
             call->list = first;
             call->callback = undefined;
-            call->option = undefined;
-            call->route = ta_proxy_object(state, first) != NULL;
-            return true;
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR: case TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR:
-            call->list = first; /* (proxy, key): the key converts in the body, as a property key. */
-            call->callback = second;
-            call->option = undefined;
+            call->option = ta_pack_value(TA_NUMBER, 0);
             call->route = ta_proxy_object(state, first) != NULL;
             return true;
         case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
