@@ -23,6 +23,8 @@ kind='An IR node kind names an undeclared operand or representation'
 steps="An IR node kind's steps do not match its children"
 fragment='An IR fragment uses an undeclared parameter'
 tree="An IR fragment's tree does not match its node kinds"
+driver="An IR driver's tree does not match its node kinds"
+driver_parameter="An IR driver uses an undeclared parameter"
 
 refuses 'an undeclared operand' "$kind" \
     "replace value of node /tinyscript/ir/node[@name = 'br']/@operands with 'label depth'"
@@ -46,4 +48,12 @@ refuses 'a fragment node of an undeclared kind' "$tree" \
     "rename node /tinyscript/ir/fragment[@name = 'unbox_number']/unary as 'negate'"
 refuses 'a fragment node missing a child' "$tree" \
     "delete node (/tinyscript/ir/fragment[@name = 'nullish_local']//i64_const)[1]"
+refuses 'a driver reading an undeclared local' "$driver" \
+    "replace value of node (/tinyscript/ir/driver[@name = 'descriptor']//local_get)[3]/@local with 'nowhere'"
+refuses 'a driver whose body leaves no value of its result' "$driver" \
+    "delete node /tinyscript/ir/driver[@name = 'descriptor']/call_intrinsic"
+refuses 'a driver statement that leaves a value' "$driver" \
+    "insert node <local_get local='0'/> before /tinyscript/ir/driver[@name = 'descriptor']/call_intrinsic"
+refuses 'a driver sized by an undeclared parameter' "$driver_parameter" \
+    "replace value of node /tinyscript/ir/driver[@name = 'descriptor']/@parameters with '\$count'"
 echo 'ir-spec: validate.xq refuses each malformed declaration'

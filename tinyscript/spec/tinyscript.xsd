@@ -126,7 +126,7 @@
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="instructions"><xs:complexType><xs:sequence><xs:element name="instruction" maxOccurs="unbounded"><xs:complexType><xs:attribute name="code" type="xs:unsignedByte" use="required"/><xs:attribute name="name" use="required"/><xs:attribute name="lane"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="i32"/><xs:enumeration value="i64"/><xs:enumeration value="f32"/><xs:enumeration value="f64"/></xs:restriction></xs:simpleType></xs:attribute><xs:attribute name="align" type="xs:unsignedByte"/><xs:attribute name="operand" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="none"/><xs:enumeration value="index"/><xs:enumeration value="signed"/><xs:enumeration value="signed64"/><xs:enumeration value="single"/><xs:enumeration value="double"/><xs:enumeration value="block"/><xs:enumeration value="memory"/><xs:enumeration value="indirect"/><xs:enumeration value="handlers"/><xs:enumeration value="labels"/></xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
-        <xs:element name="ir"><xs:annotation><xs:documentation>The compiler's intermediate representation (d-typed-ir, d-ir-generated): the representations a value has, the operands a node holds, the node kinds with their children and the steps that write each one's bytes, and the fragments, fixed trees with parameters. spec/ir.xsl generates build/ir.inc from it; validate.xq checks it.</xs:documentation></xs:annotation><xs:complexType><xs:sequence>
+        <xs:element name="ir"><xs:annotation><xs:documentation>The compiler's intermediate representation (d-typed-ir, d-ir-generated): the representations a value has, the operands a node holds, the node kinds with their children and the steps that write each one's bytes, the fragments, fixed trees with parameters, and the drivers, whole functions written as trees. spec/ir.xsl generates build/ir.inc from it; validate.xq checks it.</xs:documentation></xs:annotation><xs:complexType><xs:sequence>
           <xs:element name="representation" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
             <xs:attribute name="name" use="required"/>
             <xs:attribute name="wasm" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="f64"/><xs:enumeration value="i32"/><xs:enumeration value="i64"/><xs:enumeration value="void"/></xs:restriction></xs:simpleType></xs:attribute>
@@ -170,6 +170,16 @@
             </xs:complexType></xs:element>
             <xs:any processContents="skip"/>
           </xs:sequence><xs:attribute name="name" use="required"/><xs:attribute name="result" use="required"/><xs:attribute name="replaces"/></xs:complexType></xs:element>
+          <xs:element name="driver" minOccurs="0" maxOccurs="unbounded"><xs:annotation><xs:documentation>A protocol driver (d-drivers-generated): a function the compiler adds, written as a tree of node kinds and fragments, with the parameters that vary between programs, its locals by name and its blocks' labels by name.</xs:documentation></xs:annotation><xs:complexType><xs:sequence>
+            <xs:element name="about" type="xs:string"/>
+            <xs:element name="parameter" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+              <xs:attribute name="name" use="required"/><xs:attribute name="kind" use="required"/>
+            </xs:complexType></xs:element>
+            <xs:element name="local" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+              <xs:attribute name="name" use="required"/><xs:attribute name="type" use="required"/>
+            </xs:complexType></xs:element>
+            <xs:any processContents="skip" maxOccurs="unbounded"/>
+          </xs:sequence><xs:attribute name="name" use="required"/><xs:attribute name="parameters" use="required"/><xs:attribute name="result" use="required"/><xs:attribute name="replaces"/></xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <!-- The plan: the decisions taken, the gates every packet is measured against, the
              corpus the order of work is derived from, and the packets in phases. validate.xq

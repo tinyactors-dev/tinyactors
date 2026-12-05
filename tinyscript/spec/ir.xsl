@@ -29,7 +29,7 @@
 
   <xsl:function name="ir:parameter-type" as="xs:string">
     <xsl:param name="kind" as="xs:string"/>
-    <xsl:sequence select="map { 'node': 'uint32_t', 'type': 'uint8_t', 'i32': 'int32_t', 'local': 'uint32_t', 'count': 'uint32_t' }($kind)"/>
+    <xsl:sequence select="map { 'node': 'uint32_t', 'type': 'uint8_t', 'i32': 'int32_t', 'local': 'uint32_t', 'count': 'uint32_t', 'index': 'uint32_t', 'flag': 'bool' }($kind)"/>
   </xsl:function>
 
   <!-- An operand's value as a ta_ir_node field initializer. -->
@@ -44,16 +44,56 @@
       else '.' || $operand/@field || ' = ' || $value"/>
   </xsl:function>
 
-  <!-- A fragment's attribute value as C: a parameter, an instruction, an intrinsic, a type, or a literal. -->
+  <xsl:variable name="spec" select="/tinyscript"/>
+  <xsl:variable name="fragments" select="/tinyscript/ir/fragment"/>
+
+  <!-- A tree's attribute value as C, in its container (a fragment or a driver): a parameter, a
+       declared local, a label's node, an instruction, an intrinsic, a type, or a literal. -->
   <xsl:function name="ir:value" as="xs:string">
     <xsl:param name="attribute" as="attribute()"/>
+    <xsl:param name="container" as="element()"/>
+    <xsl:variable name="text" select="string($attribute)"/>
+    <xsl:variable name="name" select="local-name($attribute)"/>
+    <xsl:sequence select="
+      if (starts-with($text, '$')) then 'parameters.' || substring($text, 2)
+      else if ($name = 'local' and $container/local[@name = $text]) then 'local_' || $text
+      else if ($name = 'label') then ir:variable($attribute/../ancestor::*[@label = $text][1], $container)
+      else if ($name = 'opcode') then 'TA_OP_' || ir:upper($text)
+      else if ($name = 'intrinsic') then 'TA_INTRINSIC_' || upper-case($text)
+      else if ($name = ('type', 'variable') or ($name = 'tag' and $attribute/parent::i64_const)) then ir:type($text)
+      else $text"/>
+  </xsl:function>
+
+  <!-- A fragment's argument where a tree uses it, as C, by the parameter's kind. -->
+  <xsl:function name="ir:argument" as="xs:string">
+    <xsl:param name="attribute" as="attribute()"/>
+    <xsl:param name="kind" as="xs:string"/>
+    <xsl:param name="container" as="element()"/>
     <xsl:variable name="text" select="string($attribute)"/>
     <xsl:sequence select="
       if (starts-with($text, '$')) then 'parameters.' || substring($text, 2)
-      else if (local-name($attribute) = 'opcode') then 'TA_OP_' || ir:upper($text)
-      else if (local-name($attribute) = 'intrinsic') then 'TA_INTRINSIC_' || upper-case($text)
-      else if (local-name($attribute) = ('type', 'tag')) then ir:type($text)
+      else if ($kind = 'local' and $container/local[@name = $text]) then 'local_' || $text
+      else if ($kind = 'type') then ir:type($text)
       else $text"/>
+  </xsl:function>
+
+  <!-- The type a local of a tree holds: its declaration's, a driver's parameter's, or none. -->
+  <xsl:function name="ir:local-type" as="xs:string?">
+    <xsl:param name="local" as="xs:string"/>
+    <xsl:param name="container" as="element()"/>
+    <xsl:variable name="parameters" select="tokenize(string($container/self::driver/@parameters), ' ')"/>
+    <xsl:sequence select="
+      if ($container/local[@name = $local]) then string($container/local[@name = $local]/@type)
+      else if (not(matches($local, '^[0-9]+$')) or empty($parameters)) then ()
+      else if (starts-with($parameters[1], '$')) then 'dynamic'
+      else $parameters[xs:integer($local) + 1]"/>
+  </xsl:function>
+
+  <!-- The representation an intrinsic's result is in. -->
+  <xsl:function name="ir:intrinsic-type" as="xs:string">
+    <xsl:param name="intrinsic" as="xs:string"/>
+    <xsl:variable name="signature" select="$spec/wasm-signatures/signature[@name = $spec/wasm-intrinsics/intrinsic[@name = $intrinsic]/@type]"/>
+    <xsl:sequence select="map { 'i32': 'boolean', 'i64': 'dynamic', 'f64': 'number', 'void': 'void' }(string($signature/@result))"/>
   </xsl:function>
 
   <xsl:template match="/tinyscript">
@@ -178,86 +218,200 @@ static const char *const ta_ir_type_names[256] = {
 </xsl:text>
       <xsl:value-of select="'} ta_ir_' || @name || '_parameters;&#xA;static inline uint32_t ta_ir_' || @name || '(ta_ir *ir, ta_ir_' || @name || '_parameters parameters)&#xA;{&#xA;'"/>
       <xsl:variable name="root" select="*[not(self::about or self::parameter)]"/>
-      <xsl:apply-templates select="$root" mode="fragment">
-        <xsl:with-param name="fragment" select="$fragment"/>
-        <xsl:with-param name="kinds" select="$kinds"/>
-        <xsl:with-param name="operands" select="$operands"/>
+      <xsl:apply-templates select="$root" mode="tree">
+        <xsl:with-param name="container" select="$fragment"/>
         <xsl:with-param name="indent" select="'    '"/>
       </xsl:apply-templates>
       <xsl:value-of select="'    return ' || ir:variable($root, $fragment) || ';&#xA;}&#xA;'"/>
     </xsl:for-each>
+    <xsl:apply-templates select="$ir/driver"/>
   </xsl:template>
 
-  <!-- The C variable of a fragment's element: its place in the fragment, in document order. -->
+  <!-- A driver (d-ir-generated): its body's builder, which takes the driver's locals in the
+       function the body is for, builds its tree, places conversions and emits it; and its
+       builder, which adds the function as a generic entry of the driver's parameters and result,
+       writes its body and its end. -->
+  <xsl:template match="driver">
+    <xsl:variable name="driver" select="."/>
+    <xsl:variable name="name" select="replace(@name, '-', '_')"/>
+    <xsl:variable name="types" select="tokenize(string(@parameters), ' ')"/>
+    <xsl:variable name="tree" select="*[not(self::about or self::parameter or self::local)]"/>
+    <xsl:variable name="typed" select="if (parameter) then ', ta_driver_' || $name || '_parameters parameters' else ''"/>
+    <xsl:variable name="passed" select="if (parameter) then ', parameters' else ''"/>
+    <xsl:value-of select="'&#xA;/* ' || normalize-space(about) || ' */&#xA;'"/>
+    <xsl:if test="parameter">
+      <xsl:text>typedef struct {
+</xsl:text>
+      <xsl:for-each select="parameter">
+        <xsl:value-of select="'    ' || ir:parameter-type(@kind) || ' ' || @name || ';&#xA;'"/>
+      </xsl:for-each>
+      <xsl:value-of select="'} ta_driver_' || $name || '_parameters;&#xA;'"/>
+    </xsl:if>
+    <xsl:value-of select="'static inline bool ta_driver_' || $name || '_body(ta_body *body' || $typed || ')&#xA;{&#xA;'"/>
+    <xsl:for-each select="local">
+      <xsl:value-of select="'    uint32_t local_' || @name || ' = ta_frame_local(body->function, ' || ir:type(@type) || ');&#xA;'"/>
+    </xsl:for-each>
+    <xsl:if test="local">
+      <xsl:value-of select="'    if (local_' || local[last()]/@name || ' == UINT32_MAX) return false;&#xA;'"/>
+    </xsl:if>
+    <xsl:value-of select="'    ta_ir tree;&#xA;    ta_ir *ir = &amp;tree;&#xA;    ta_ir_begin(ir, body->program->scratch);&#xA;    ir->result = ' || ir:type(@result) || ';&#xA;'"/>
+    <xsl:value-of select="'    uint32_t node0 = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ' || ir:type(@result) || '});&#xA;'"/>
+    <xsl:apply-templates select="$tree" mode="tree">
+      <xsl:with-param name="container" select="$driver"/>
+      <xsl:with-param name="indent" select="'    '"/>
+      <xsl:with-param name="parent" select="'node0'"/>
+    </xsl:apply-templates>
+    <xsl:text>    bool emitted = ta_ir_represent(ir) &amp;&amp; ta_ir_emit(ir, body, node0);
+    ta_ir_end(ir);
+    return emitted;
+}
+</xsl:text>
+    <xsl:value-of select="'static inline bool ta_driver_' || $name || '(ta_program *program' || $typed || ')&#xA;{&#xA;'"/>
+    <xsl:value-of select="'    ta_function *function = ta_generic_entry(program, ' ||
+      (if (starts-with($types[1], '$')) then 'parameters.' || substring($types[1], 2) else string(count($types))) || ');&#xA;'"/>
+    <xsl:text>    if (function == NULL) return false;
+</xsl:text>
+    <xsl:if test="not(starts-with($types[1], '$'))">
+      <xsl:for-each select="$types">
+        <xsl:value-of select="'    function->parameter_types[' || (position() - 1) || '] = ' || ir:type(.) || ';&#xA;'"/>
+      </xsl:for-each>
+    </xsl:if>
+    <xsl:value-of select="'    function->result_type = ' || ir:type(@result) || ';&#xA;'"/>
+    <xsl:value-of select="'    ta_body body = {.function = function, .program = program, .writer = {&amp;program->code, false}};&#xA;    size_t start = program->code.length;&#xA;    bool emitted = ta_driver_' || $name || '_body(&amp;body' || $passed || ');&#xA;'"/>
+    <xsl:text>    ta_write_byte(&amp;body.writer, TA_OP_END);
+    function->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    return emitted &amp;&amp; !body.writer.failed;
+}
+</xsl:text>
+  </xsl:template>
+
+  <!-- The C variable of a tree's element: its place in its container, in document order. -->
   <xsl:function name="ir:variable" as="xs:string">
     <xsl:param name="element" as="element()"/>
-    <xsl:param name="fragment" as="element()"/>
-    <xsl:sequence select="'node' || count(($element/preceding::*, $element/ancestor::*) intersect $fragment//*)"/>
+    <xsl:param name="container" as="element()"/>
+    <xsl:sequence select="'node' || count(($element/preceding::*, $element/ancestor::*) intersect $container//*)"/>
   </xsl:function>
 
-  <!-- A node of a fragment: added, then attached to its parent's variable when it has one, then its children. -->
-  <xsl:template match="*" mode="fragment">
-    <xsl:param name="fragment"/>
-    <xsl:param name="kinds"/>
-    <xsl:param name="operands"/>
+  <xsl:function name="ir:attach" as="xs:string">
+    <xsl:param name="indent" as="xs:string"/>
+    <xsl:param name="parent" as="xs:string"/>
+    <xsl:param name="child" as="xs:string"/>
+    <xsl:sequence select="if ($parent = '') then '' else $indent || 'ta_ir_attach(ir, ' || $parent || ', ' || $child || ');&#xA;'"/>
+  </xsl:function>
+
+  <!-- An element of a tree: a node kind's node, added, attached to its parent's variable when it
+       has one, then its children; or a fragment's tree, its parameters from the attributes and,
+       for node parameters, from the children in order. A local's type, when not written, is the
+       local's; an intrinsic call's is its signature's result. -->
+  <xsl:template match="*" mode="tree">
+    <xsl:param name="container"/>
     <xsl:param name="indent"/>
     <xsl:param name="parent" select="''"/>
-    <xsl:variable name="self" select="ir:variable(., $fragment)"/>
-    <xsl:variable name="fields" select="
-      (for $attribute in @*[not(local-name() = ('type', 'tag', 'payload'))]
-       return ir:field($operands[@name = local-name($attribute)], ir:value($attribute))),
-      @type ! ('.type = ' || ir:value(.)),
-      @tag ! ('.bits = ta_tag_prefix(' || ir:value(.) || ')' || (../@payload ! (' | (uint32_t)(' || ir:value(.) || ')'), '')[1])"/>
-    <xsl:value-of select="$indent || 'uint32_t ' || $self || ' = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_' || upper-case(local-name()) ||
-      string-join($fields ! (', ' || .)) || ', .site = parameters.site});&#xA;'"/>
-    <xsl:if test="$parent != ''">
-      <xsl:value-of select="$indent || 'ta_ir_attach(ir, ' || $parent || ', ' || $self || ');&#xA;'"/>
-    </xsl:if>
-    <xsl:apply-templates select="*" mode="fragment">
-      <xsl:with-param name="fragment" select="$fragment"/>
-      <xsl:with-param name="kinds" select="$kinds"/>
-      <xsl:with-param name="operands" select="$operands"/>
-      <xsl:with-param name="indent" select="$indent"/>
-      <xsl:with-param name="parent" select="$self"/>
-    </xsl:apply-templates>
+    <xsl:variable name="self" select="ir:variable(., $container)"/>
+    <xsl:variable name="site" select="if ($container/self::fragment) then 'parameters.site' else '0'"/>
+    <xsl:variable name="fragment" select="$fragments[@name = local-name(current())]"/>
+    <xsl:choose>
+      <xsl:when test="$fragment">
+        <xsl:variable name="nodes" select="*"/>
+        <xsl:apply-templates select="$nodes" mode="tree">
+          <xsl:with-param name="container" select="$container"/>
+          <xsl:with-param name="indent" select="$indent"/>
+        </xsl:apply-templates>
+        <xsl:variable name="element" select="."/>
+        <xsl:variable name="fields" select="
+          for $parameter in $fragment/parameter
+          return '.' || $parameter/@name || ' = ' || (
+            if ($parameter/@kind = 'node') then ir:variable($nodes[count($parameter/preceding-sibling::parameter[@kind = 'node']) + 1], $container)
+            else ir:argument($element/@*[local-name() = $parameter/@name], $parameter/@kind, $container))"/>
+        <xsl:value-of select="$indent || 'uint32_t ' || $self || ' = ta_ir_' || $fragment/@name || '(ir, (ta_ir_' || $fragment/@name || '_parameters){' ||
+          string-join(($fields, '.site = ' || $site), ', ') || '});&#xA;'"/>
+        <xsl:value-of select="ir:attach($indent, $parent, $self)"/>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:variable name="kind" select="$spec/ir/node[@name = local-name(current())]"/>
+        <xsl:variable name="own" select="tokenize(string($kind/@operands), ' ')"/>
+        <xsl:variable name="operands" select="$spec/ir/operand"/>
+        <xsl:variable name="local-type" select="if (@local) then ir:local-type(string(@local), $container) else ()"/>
+        <xsl:variable name="type" select="
+          if (@type) then ir:value(@type, $container)
+          else if (self::local_get and exists($local-type)) then ir:type($local-type)
+          else if (self::call_intrinsic) then ir:type(ir:intrinsic-type(string(@intrinsic)))
+          else ()"/>
+        <xsl:variable name="fields" select="
+          (for $attribute in @*[local-name() = $own][not(local-name() = ('tag', 'payload') and current()/self::i64_const)]
+           return ir:field($operands[@name = local-name($attribute)], ir:value($attribute, $container))),
+          (if ('variable' = $own and not(@variable) and exists($local-type)) then '.variable = ' || ir:type($local-type) else ()),
+          $type ! ('.type = ' || .),
+          self::i64_const/@tag ! ('.bits = ta_tag_prefix(' || ir:value(., $container) || ')' || (../@payload ! (' | (uint32_t)(' || ir:value(., $container) || ')'), '')[1])"/>
+        <xsl:value-of select="$indent || 'uint32_t ' || $self || ' = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_' || upper-case(local-name()) ||
+          string-join($fields ! (', ' || .)) || ', .site = ' || $site || '});&#xA;'"/>
+        <xsl:value-of select="ir:attach($indent, $parent, $self)"/>
+        <xsl:apply-templates select="*" mode="tree">
+          <xsl:with-param name="container" select="$container"/>
+          <xsl:with-param name="indent" select="$indent"/>
+          <xsl:with-param name="parent" select="$self"/>
+        </xsl:apply-templates>
+      </xsl:otherwise>
+    </xsl:choose>
   </xsl:template>
 
-  <xsl:template match="use" mode="fragment">
+  <xsl:template match="use" mode="tree">
     <xsl:param name="indent"/>
     <xsl:param name="parent"/>
-    <xsl:value-of select="$indent || 'ta_ir_attach(ir, ' || $parent || ', parameters.' || @parameter || ');&#xA;'"/>
+    <xsl:value-of select="ir:attach($indent, $parent, 'parameters.' || @parameter)"/>
   </xsl:template>
 
-  <xsl:template match="box" mode="fragment">
-    <xsl:param name="fragment"/>
-    <xsl:param name="kinds"/>
-    <xsl:param name="operands"/>
+  <xsl:template match="box" mode="tree">
+    <xsl:param name="container"/>
     <xsl:param name="indent"/>
     <xsl:param name="parent"/>
-    <xsl:apply-templates select="*" mode="fragment">
-      <xsl:with-param name="fragment" select="$fragment"/>
-      <xsl:with-param name="kinds" select="$kinds"/>
-      <xsl:with-param name="operands" select="$operands"/>
+    <xsl:apply-templates select="*" mode="tree">
+      <xsl:with-param name="container" select="$container"/>
       <xsl:with-param name="indent" select="$indent"/>
     </xsl:apply-templates>
-    <xsl:value-of select="$indent || 'ta_ir_attach(ir, ' || $parent || ', ta_ir_box(ir, ' || ir:variable(*, $fragment) || ', parameters.site));&#xA;'"/>
+    <xsl:value-of select="ir:attach($indent, $parent, 'ta_ir_box(ir, ' || ir:variable(*, $container) || ', ' ||
+      (if ($container/self::fragment) then 'parameters.site' else '0') || ')')"/>
   </xsl:template>
 
-  <xsl:template match="repeat" mode="fragment">
-    <xsl:param name="fragment"/>
-    <xsl:param name="kinds"/>
-    <xsl:param name="operands"/>
+  <!-- Its children, count times. -->
+  <xsl:template match="repeat" mode="tree">
+    <xsl:param name="container"/>
     <xsl:param name="indent"/>
     <xsl:param name="parent"/>
     <xsl:variable name="count" select="if (starts-with(@count, '$')) then 'parameters.' || substring(@count, 2) else string(@count)"/>
     <xsl:value-of select="$indent || 'for (uint32_t repeat = 0; repeat &lt; ' || $count || '; ++repeat) {&#xA;'"/>
-    <xsl:apply-templates select="*" mode="fragment">
-      <xsl:with-param name="fragment" select="$fragment"/>
-      <xsl:with-param name="kinds" select="$kinds"/>
-      <xsl:with-param name="operands" select="$operands"/>
+    <xsl:apply-templates select="*" mode="tree">
+      <xsl:with-param name="container" select="$container"/>
       <xsl:with-param name="indent" select="$indent || '    '"/>
       <xsl:with-param name="parent" select="$parent"/>
     </xsl:apply-templates>
     <xsl:value-of select="$indent || '}&#xA;'"/>
+  </xsl:template>
+
+  <!-- Its children when a flag parameter is set (when) or clear (unless). -->
+  <xsl:template match="when | unless" mode="tree">
+    <xsl:param name="container"/>
+    <xsl:param name="indent"/>
+    <xsl:param name="parent"/>
+    <xsl:value-of select="$indent || 'if (' || (if (self::unless) then '!' else '') || 'parameters.' || @parameter || ') {&#xA;'"/>
+    <xsl:apply-templates select="*" mode="tree">
+      <xsl:with-param name="container" select="$container"/>
+      <xsl:with-param name="indent" select="$indent || '    '"/>
+      <xsl:with-param name="parent" select="$parent"/>
+    </xsl:apply-templates>
+    <xsl:value-of select="$indent || '}&#xA;'"/>
+  </xsl:template>
+
+  <!-- A run of count locals read in order from the first, each of the type. -->
+  <xsl:template match="local_run" mode="tree">
+    <xsl:param name="container"/>
+    <xsl:param name="indent"/>
+    <xsl:param name="parent"/>
+    <xsl:variable name="count" select="if (starts-with(@count, '$')) then 'parameters.' || substring(@count, 2) else string(@count)"/>
+    <xsl:variable name="self" select="ir:variable(., $container)"/>
+    <xsl:value-of select="$indent || 'for (uint32_t run = 0; run &lt; ' || $count || '; ++run) {&#xA;' ||
+      $indent || '    uint32_t ' || $self || ' = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_LOCAL_GET, .index = ' || ir:value(@first, $container) ||
+      ' + run, .type = ' || ir:type(@type) || ', .site = ' || (if ($container/self::fragment) then 'parameters.site' else '0') || '});&#xA;' ||
+      ir:attach($indent || '    ', $parent, $self) || $indent || '}&#xA;'"/>
   </xsl:template>
 </xsl:stylesheet>
