@@ -127,7 +127,7 @@ export function main() {
     return r + String(e);
 }
 JS
-test "$("$binary" run "$scratch/caught.js")" = expninundefined
+test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
 test "$("$binary" run tests/tree-classes.js)" = 0
@@ -519,7 +519,7 @@ grep -q 'syntax error: ' "$scratch/error"
 test "$("$binary" run tests/spread.js)" = 0
 test "$("$binary" run tests/for-heads.js)" = 0
 test "$("$binary" run tests/using.js)" = 0
-test "$("$binary" run tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
+test "$("$binary" run --raw tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
 test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
 # A case clause's let read from a later clause the switch entered directly is in its dead zone.
 cat > "$scratch/case-zone.js" <<'JS'
@@ -530,7 +530,7 @@ export function main() {
     return r;
 }
 JS
-test "$("$binary" run "$scratch/case-zone.js")" = "set ReferenceError"
+test "$("$binary" run --raw "$scratch/case-zone.js")" = "set ReferenceError"
 # A let, const or using read before its declaration, or in its own initializer, is in its dead zone.
 cat > "$scratch/early-reads.js" <<'JS'
 export function main() {
@@ -541,7 +541,7 @@ export function main() {
     return r + typeof (undeclared);
 }
 JS
-test "$("$binary" run "$scratch/early-reads.js")" = "RRRundefined"
+test "$("$binary" run --raw "$scratch/early-reads.js")" = "RRRundefined"
 test "$("$binary" run tests/iterator-close.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts
@@ -1095,7 +1095,7 @@ export function label() { return choose(1); }
 function choose(value) { const result = value ? "ready" : "waiting"; return result; }
 SOURCE
 "$binary" compile --out "$scratch/build/" "$scratch/managed"
-test "$("$binary" run "$scratch/build/index.wasm")" = 'ready!'
+test "$("$binary" run "$scratch/build/index.wasm")" = '"ready!"'
 printf '%s\n' 'export function main() { return value(); } function value() { return -18446744073709551617n; }' > "$scratch/result.js"
 test "$("$binary" run "$scratch/result.js")" = '-18446744073709551617'
 printf '%s\n' 'export function main() { return null; }' > "$scratch/result.js"
@@ -1393,7 +1393,7 @@ SOURCE
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
 # An async main's promise (ta_tinyscript_read_settled): a fulfilled primitive is printed, a
-# rejection is an uncaught exception, one that never settles fails; any other object is said.
+# rejection is an uncaught exception, one that never settles fails; an object is said.
 printf 'export async function main() { console.log("charged"); return 0; }\n' > "$scratch/async-main.js"
 test "$("$binary" run "$scratch/async-main.js")" = "charged
 0"
@@ -1403,9 +1403,54 @@ grep -qx "tinyscript: uncaught exception in main's promise: RangeError: declined
 printf 'export function main() { return new Promise(() => {}); }\n' > "$scratch/async-pending.js"
 if "$binary" run "$scratch/async-pending.js" 2> "$scratch/error"; then exit 1; fi
 grep -qx "tinyscript: main's promise did not settle" "$scratch/error"
-printf 'export function main() { return {total: 3}; }\n' > "$scratch/object-main.js"
-test -z "$("$binary" run "$scratch/object-main.js" 2> "$scratch/error")"
-grep -qx 'tinyscript: main returned an object; the CLI prints only primitive results' "$scratch/error"
+printf 'export async function main() { return {total: 3}; }\n' > "$scratch/async-object.js"
+test -z "$("$binary" run "$scratch/async-object.js" 2> "$scratch/error")"
+grep -q "main's promise fulfilled with an object" "$scratch/error"
+# main's result as JSON (JSON.stringify's text where it has one), --raw and --flat (d-cli-results).
+cat > "$scratch/result-order.js" <<'SOURCE'
+export function main() {
+    return { id: "ORD-1", lines: [{ sku: "a\"b\n", qty: 2 }, { sku: "é😀", qty: 0.5 }], empty: {}, none: [],
+        gone: undefined, specials: [undefined, null, NaN, Infinity, -Infinity, -0, 1e21], paid: true,
+        "x.y": 1, "": 2, $ok: 3, nested: { list: [[1], []] } };
+}
+SOURCE
+test "$("$binary" run "$scratch/result-order.js")" = '{"id":"ORD-1","lines":[{"sku":"a\"b\n","qty":2},{"sku":"é😀","qty":0.5}],"empty":{},"none":[],"specials":[null,null,null,null,null,0,1e+21],"paid":true,"x.y":1,"":2,"$ok":3,"nested":{"list":[[1],[]]}}'
+test "$("$binary" run --flat "$scratch/result-order.js")" = 'id = "ORD-1"
+lines.0.sku = "a\"b\n"
+lines.0.qty = 2
+lines.1.sku = "é😀"
+lines.1.qty = 0.5
+empty = {}
+none = []
+specials.0 = null
+specials.1 = null
+specials.2 = null
+specials.3 = null
+specials.4 = null
+specials.5 = 0
+specials.6 = 1e+21
+paid = true
+["x.y"] = 1
+[""] = 2
+$ok = 3
+nested.list.0.0 = 1
+nested.list.1 = []'
+test "$("$binary" run --flat --raw "$scratch/result-order.js" | head -2)" = 'id = ORD-1
+lines.0.sku = a"b'
+printf 'export function main() { return {total: 12345678901234567890123n, refund: -5n}; }\n' > "$scratch/result-bigint.js"
+test "$("$binary" run "$scratch/result-bigint.js")" = '{"total":12345678901234567890123,"refund":-5}'
+printf 'export function main() { return "say \\"hi\\"\\n"; }\n' > "$scratch/result-string.js"
+test "$("$binary" run "$scratch/result-string.js")" = '"say \"hi\"\n"'
+test "$("$binary" run --raw "$scratch/result-string.js")" = 'say "hi"'
+test "$("$binary" run --flat "$scratch/result-string.js")" = '"say \"hi\"\n"'
+printf 'export function main() { return undefined; }\n' > "$scratch/result-undefined.js"
+test -z "$("$binary" run "$scratch/result-undefined.js")"
+for result in '[1, () => 2]' '{handler: Symbol("charge")}' '(() => { const cart = []; cart.push(cart); return cart; })()'; do
+    printf 'export function main() { return %s; }\n' "$result" > "$scratch/result-refused.js"
+    if "$binary" run "$scratch/result-refused.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+    test ! -s "$scratch/output"
+    grep -q "main's result is not data" "$scratch/error"
+done
 # A function compiled at run time from tinyscript:compiler is called.
 printf 'import {compile} from "tinyscript:compiler";\nconst rate = compile("price, quantity", "return price * quantity;");\nconsole.log(rate(21, 2));\n' > "$scratch/compiled.js"
 test "$("$binary" run "$scratch/compiled.js")" = 42

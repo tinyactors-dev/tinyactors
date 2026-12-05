@@ -341,6 +341,13 @@ ta_tinyscript_status ta_tinyscript_run_jobs(ta_tinyscript_invocation *realm);
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *invocation,
                                               ta_tinyscript_buffer *storage,
                                               ta_tinyscript_value *value);
+/* A DONE call's result as the value table's CBOR, written to output as ta_tinyscript_read_cbor_slot
+ * writes a slot's value: records with text keys and dense arrays, through scratch; NaN, the
+ * infinities and -0 as floats, BigInts as tags 2 and 3, undefined as simple value 23. UNSUPPORTED:
+ * a value outside the table (a function, a symbol, a promise, a cycle) or a raw i64 result.
+ * INVALID: no DONE result. LIMIT: output or scratch is short; retry with more without rerunning. */
+ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_invocation *invocation, ta_tinyscript_buffer scratch,
+                                                   ta_tinyscript_buffer *output);
 /* An uncaught exception (TA_TINYSCRIPT_THROWN). name and message are the thrown object's, string
  * values found on it or its prototypes, as UTF-16LE in storage; empty for a thrown primitive or a
  * missing or non-string property. file, line and column say where it was first thrown: the source

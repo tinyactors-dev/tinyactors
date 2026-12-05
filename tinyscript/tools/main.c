@@ -37,6 +37,8 @@ typedef struct {
     char **arguments;
     uint32_t debug;
     int script; /* Compile the entry as a Script (ECMA-262 16.1), not as a module. */
+    int raw; /* --raw: a string result, and in --flat every string, printed as its text. */
+    int flat; /* --flat: one path = value line per leaf of the result. */
 } command;
 
 static ta_tinyscript_bytes text(const char *string)
@@ -320,36 +322,364 @@ static int output_effect(ta_wire_value value)
 
 static int print_units(ta_bytes units);
 
-/* A primitive as the CLI prints it, on a line of its own; undefined prints nothing. */
-static int print_value(ta_tinyscript_value value)
+/* ---- The result as text (d-cli-results) ------------------------------------------------------
+ * main's result is read as the value table's CBOR (ta_tinyscript_read_result_cbor) and written as
+ * one JSON document, or with --flat as one path = value line per leaf; --raw prints a string result,
+ * and in --flat every string, as its text. NaN and the infinities are null, an undefined property
+ * is left out and an undefined element is null, as JSON.stringify does; -0 is 0; a BigInt is its
+ * decimal digits and a byte string base64url text (RFC 8949, 6.1). The text is built whole first:
+ * a value the tool cannot write is a refusal, never part of a document. */
+
+typedef struct {
+    char *data;
+    size_t length, capacity;
+    int failed;
+} text_buffer;
+
+static void put(text_buffer *out, const char *data, size_t length)
 {
-    int good = 1;
-        switch (value.kind) {
-            case TA_TINYSCRIPT_STRING_VALUE: {
-                size_t units = value.bytes.length / 2;
-                if (units > SIZE_MAX / 3) { good = 0; break; }
-                ta_buffer utf8 = {.capacity = units * 3};
-                utf8.data = malloc(utf8.capacity);
-                good = (utf8.data != NULL || utf8.capacity == 0) && ta_string_utf8(value.bytes, &utf8) &&
-                    print_text((ta_bytes){utf8.data, utf8.length}) && putchar('\n') != EOF;
-                free(utf8.data);
-                break;
-            }
-            case TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE: case TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE:
-                good = output_effect((ta_wire_value){.bytes = value.bytes, .kind =
-                    value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE ? TA_WIRE_BIGINT_NEGATIVE : TA_WIRE_BIGINT_POSITIVE});
-                break;
-            case TA_TINYSCRIPT_I64_VALUE: {
-                uint64_t bits = 0;
-                for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)value.bytes.data[i] << (8 * i);
-                int negative = (int)(bits >> 63);
-                good = printf("%s%" PRIu64 "\n", negative ? "-" : "", negative ? 0 - bits : bits) >= 0;
-                break;
-            }
-            case TA_TINYSCRIPT_NULL_VALUE: good = puts("null") != EOF; break;
-            case TA_TINYSCRIPT_UNDEFINED_VALUE: break;
-            default: good = print_number(value.number); break;
+    if (out->failed || length == 0) return;
+    if (out->capacity - out->length < length) {
+        size_t capacity = out->capacity ? out->capacity : 256;
+        while (capacity - out->length < length) {
+            if (capacity > SIZE_MAX / 2) { out->failed = 1; return; }
+            capacity *= 2;
         }
+        char *grown = realloc(out->data, capacity);
+        if (grown == NULL) { out->failed = 1; return; }
+        out->data = grown;
+        out->capacity = capacity;
+    }
+    memcpy(out->data + out->length, data, length);
+    out->length += length;
+}
+
+static void put_text(text_buffer *out, const char *text_value)
+{
+    put(out, text_value, strlen(text_value));
+}
+
+/* One CBOR head: its major type, its additional information and the argument it gives. */
+typedef struct {
+    uint8_t major, info;
+    uint64_t argument;
+} cbor_item;
+
+enum { CBOR_UNDEFINED = 0xf7, CBOR_INDEFINITE = 31 };
+
+static int cbor_next(ta_bytes *in, cbor_item *item)
+{
+    if (in->length == 0) return 0;
+    uint8_t head = in->data[0];
+    item->major = (uint8_t)(head >> 5);
+    item->info = (uint8_t)(head & 31);
+    in->data++, in->length--;
+    unsigned bytes = item->info < 24 ? 0 : item->info == 24 ? 1 : item->info == 25 ? 2 : item->info == 26 ? 4 : item->info == 27 ? 8 : 9;
+    if (bytes == 9 || in->length < bytes) return 0; /* Reserved or indefinite: never in the value table's CBOR. */
+    item->argument = item->info < 24 ? item->info : 0;
+    for (unsigned i = 0; i < bytes; ++i) item->argument = item->argument << 8 | in->data[i];
+    in->data += bytes, in->length -= bytes;
+    return 1;
+}
+
+/* The bytes of a string item whose head was read. */
+static int cbor_payload(ta_bytes *in, const cbor_item *item, ta_bytes *payload)
+{
+    if (item->argument > in->length) return 0;
+    *payload = (ta_bytes){in->data, (size_t)item->argument};
+    in->data += payload->length, in->length -= payload->length;
+    return 1;
+}
+
+static void put_json_string(text_buffer *out, ta_bytes utf8)
+{
+    static const char hex[] = "0123456789abcdef";
+    put(out, "\"", 1);
+    for (size_t i = 0; i < utf8.length; ++i) {
+        uint8_t unit = utf8.data[i];
+        const char *escape = unit == '"' ? "\\\"" : unit == '\\' ? "\\\\" : unit == '\b' ? "\\b" : unit == '\f' ? "\\f" :
+            unit == '\n' ? "\\n" : unit == '\r' ? "\\r" : unit == '\t' ? "\\t" : NULL;
+        if (escape) put_text(out, escape);
+        else if (unit < 0x20) {
+            char code[6] = {'\\', 'u', '0', '0', hex[unit >> 4], hex[unit & 15]};
+            put(out, code, sizeof code);
+        } else put(out, (const char *)&utf8.data[i], 1);
+    }
+    put(out, "\"", 1);
+}
+
+static void put_base64url(text_buffer *out, ta_bytes bytes)
+{
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    put(out, "\"", 1);
+    for (size_t i = 0; i < bytes.length; i += 3) {
+        uint32_t group = (uint32_t)bytes.data[i] << 16 | (i + 1 < bytes.length ? (uint32_t)bytes.data[i + 1] << 8 : 0) |
+            (i + 2 < bytes.length ? bytes.data[i + 2] : 0);
+        size_t digits = bytes.length - i >= 3 ? 4 : bytes.length - i + 1;
+        for (size_t digit = 0; digit < digits; ++digit) put(out, &alphabet[(group >> (18 - 6 * digit)) & 63], 1);
+    }
+    put(out, "\"", 1);
+}
+
+/* A half-precision float's bits as a double's: same sign, exponent rebiased, fraction widened. */
+static double cbor_half(uint16_t half)
+{
+    uint64_t sign = (uint64_t)(half >> 15) << 63, fraction = half & 1023, bits;
+    int exponent = (half >> 10) & 31;
+    if (exponent == 31) bits = sign | UINT64_C(0x7ff0000000000000) | fraction << 42;
+    else if (exponent != 0) bits = sign | (uint64_t)(exponent - 15 + 1023) << 52 | fraction << 42;
+    else {
+        double magnitude = (double)fraction / 16777216.0; /* A subnormal: fraction * 2^-24. */
+        return sign ? -magnitude : magnitude;
+    }
+    double number;
+    memcpy(&number, &bits, sizeof number);
+    return number;
+}
+
+/* What the result writer keeps: the text, the path of the leaf it is at (--flat), the form. */
+typedef struct {
+    text_buffer out, path;
+    int raw, flat;
+    const char *refusal;
+} result_writer;
+
+/* A leaf's value as JSON (a raw string's text when raw), from its head item; 0 refuses. */
+static int put_leaf(result_writer *writer, ta_bytes *in, const cbor_item *item)
+{
+    text_buffer *out = &writer->out;
+    char digits[32];
+    if (item->major == TA_CBOR_UNSIGNED || item->major == TA_CBOR_NEGATIVE) {
+        if (item->major == TA_CBOR_UNSIGNED) snprintf(digits, sizeof digits, "%" PRIu64, item->argument);
+        else if (item->argument == UINT64_MAX) snprintf(digits, sizeof digits, "-18446744073709551616");
+        else snprintf(digits, sizeof digits, "-%" PRIu64, item->argument + 1);
+        put_text(out, digits);
+        return 1;
+    }
+    ta_bytes payload;
+    if (item->major == TA_CBOR_TEXT || item->major == TA_CBOR_BYTES) {
+        if (!cbor_payload(in, item, &payload)) return 0;
+        if (item->major == TA_CBOR_BYTES) put_base64url(out, payload);
+        else if (writer->raw) put(out, (const char *)payload.data, payload.length);
+        else put_json_string(out, payload);
+        return 1;
+    }
+    if (item->major == TA_CBOR_TAG) {
+        cbor_item magnitude;
+        if ((item->argument != TA_CBOR_POSITIVE_BIGNUM && item->argument != TA_CBOR_NEGATIVE_BIGNUM) ||
+            !cbor_next(in, &magnitude) || magnitude.major != TA_CBOR_BYTES || !cbor_payload(in, &magnitude, &payload)) {
+            writer->refusal = "a tagged value other than a BigInt";
+            return 0;
+        }
+        if (payload.length > TA_BIGINT_BYTES) return 0;
+        _Alignas(ta_bigint) uint8_t storage[sizeof(ta_bigint) + TA_BIGINT_BYTES + sizeof(uint32_t)];
+        ta_arena arena = {storage, sizeof storage, 0, NULL};
+        ta_bigint *integer = ta_bigint_decode(&arena, payload,
+            item->argument == TA_CBOR_NEGATIVE_BIGNUM ? TA_BIGINT_CBOR_NEGATIVE : TA_BIGINT_MAGNITUDE);
+        uint8_t decimal[TA_BIGINT_BYTES * 3 + 2]; /* A byte contributes at most three decimal digits; a sign. */
+        ta_buffer formatted = {decimal, sizeof decimal, 0};
+        if (integer == NULL || !ta_bigint_format(integer, (ta_bigint_notation){.radix = 10, .utf16 = false}, &formatted)) return 0;
+        put(out, (const char *)formatted.data, formatted.length);
+        return 1;
+    }
+    if (item->major != 7) return 0;
+    double number;
+    if (item->info == 20 || item->info == 21) { put_text(out, item->info == 21 ? "true" : "false"); return 1; }
+    if (item->info == 22 || item->info == 23) { put_text(out, "null"); return 1; }
+    if (item->info == 25) number = cbor_half((uint16_t)item->argument);
+    else if (item->info == 26) {
+        uint32_t bits = (uint32_t)item->argument;
+        float single;
+        memcpy(&single, &bits, sizeof single);
+        number = single;
+    } else if (item->info == 27) memcpy(&number, &item->argument, sizeof number);
+    else return 0;
+    uint64_t bits;
+    memcpy(&bits, &number, sizeof bits);
+    if ((bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000)) put_text(out, "null"); /* NaN, Infinity. */
+    else {
+        uint8_t ascii[32];
+        put(out, (const char *)ascii, ta_number_ascii(number, ascii));
+    }
+    return 1;
+}
+
+/* An identifier name as --flat writes it bare (ASCII, IdentifierName's start and parts). */
+static int plain_key(ta_bytes key)
+{
+    if (key.length == 0) return 0;
+    for (size_t i = 0; i < key.length; ++i) {
+        uint8_t unit = key.data[i];
+        int letter = (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z') || unit == '_' || unit == '$';
+        if (!letter && !(i > 0 && unit >= '0' && unit <= '9')) return 0;
+    }
+    return 1;
+}
+
+/* A container being written: its items left, whether it is a map, whether it wrote one yet, its
+ * index (an array's) and the length of the path at it. */
+typedef struct {
+    uint64_t remaining, index;
+    size_t path_length;
+    int map, written;
+} result_frame;
+
+/* A --flat line: the path, " = " when it has one, the value written by put_leaf or as {} or []. */
+static void flat_line_start(result_writer *writer)
+{
+    put(&writer->out, writer->path.data, writer->path.length);
+    if (writer->path.length) put_text(&writer->out, " = ");
+}
+
+static int write_result(result_writer *writer, ta_bytes cbor)
+{
+    result_frame *frames = NULL;
+    size_t depth = 0, capacity = 0;
+    int good = 1;
+    cbor_item item;
+    if (!cbor_next(&cbor, &item)) return 0;
+    if (item.major == 7 && item.info == 23) return 1; /* undefined: nothing, as before. */
+    /* --raw prints a string result as its text; in --flat every string value. */
+    int raw = writer->raw;
+    writer->raw = raw && (writer->flat || item.major == TA_CBOR_TEXT);
+    for (;;) {
+        if (item.major == TA_CBOR_ARRAY || item.major == TA_CBOR_MAP) {
+            if (item.argument == 0) {
+                if (writer->flat) flat_line_start(writer);
+                put_text(&writer->out, item.major == TA_CBOR_MAP ? "{}" : "[]");
+                if (writer->flat) put(&writer->out, "\n", 1);
+            } else {
+                if (depth == capacity) {
+                    size_t grown = capacity ? capacity * 2 : 16;
+                    result_frame *more = realloc(frames, grown * sizeof *frames);
+                    if (more == NULL) { good = 0; break; }
+                    frames = more, capacity = grown;
+                }
+                frames[depth++] = (result_frame){.remaining = item.argument, .path_length = writer->path.length,
+                    .map = item.major == TA_CBOR_MAP};
+                if (!writer->flat) put(&writer->out, item.major == TA_CBOR_MAP ? "{" : "[", 1);
+            }
+        } else {
+            if (writer->flat) flat_line_start(writer);
+            if (!put_leaf(writer, &cbor, &item)) { good = 0; break; }
+            if (writer->flat) put(&writer->out, "\n", 1);
+        }
+        /* The next item: a member's or an element's, past the containers it ends. */
+        int next = 0;
+        while (depth && !next) {
+            result_frame *frame = &frames[depth - 1];
+            writer->path.length = frame->path_length;
+            if (frame->remaining == 0) {
+                if (!writer->flat) put(&writer->out, frame->map ? "}" : "]", 1);
+                --depth;
+                continue;
+            }
+            --frame->remaining;
+            uint64_t index = frame->index++;
+            ta_bytes key = {0};
+            cbor_item name;
+            if (frame->map && (!cbor_next(&cbor, &name) || name.major != TA_CBOR_TEXT || !cbor_payload(&cbor, &name, &key))) {
+                good = 0;
+                break;
+            }
+            if (!cbor_next(&cbor, &item)) { good = 0; break; }
+            /* An undefined property is left out; an undefined element is null. */
+            if (frame->map && item.major == 7 && item.info == 23) continue;
+            if (!writer->flat && frame->written) put(&writer->out, ",", 1);
+            frame->written = 1;
+            if (!writer->flat && frame->map) {
+                put_json_string(&writer->out, key);
+                put(&writer->out, ":", 1);
+            } else if (writer->flat && frame->map && plain_key(key)) {
+                if (writer->path.length) put(&writer->path, ".", 1);
+                put(&writer->path, (const char *)key.data, key.length);
+            } else if (writer->flat && frame->map) {
+                put(&writer->path, "[", 1);
+                put_json_string(&writer->path, key);
+                put(&writer->path, "]", 1);
+            } else if (writer->flat) {
+                char digits[24];
+                snprintf(digits, sizeof digits, "%s%" PRIu64, writer->path.length ? "." : "", index);
+                put_text(&writer->path, digits);
+            }
+            next = 1;
+        }
+        if (!good || !next) break;
+    }
+    free(frames);
+    writer->raw = raw;
+    if (good && !writer->flat) put(&writer->out, "\n", 1);
+    return good && !writer->out.failed && !writer->path.failed && cbor.length == 0;
+}
+
+/* The CBOR of a primitive ta_tinyscript_read_result or read_settled gives, for write_result. */
+static int value_cbor(ta_tinyscript_value value, ta_buffer *cbor)
+{
+    ta_writer writer = {cbor, false};
+    switch (value.kind) {
+        case TA_TINYSCRIPT_STRING_VALUE: {
+            size_t units = value.bytes.length / 2;
+            ta_buffer utf8 = {.capacity = units * 3};
+            if (units > SIZE_MAX / 3 || (utf8.data = malloc(utf8.capacity ? utf8.capacity : 1)) == NULL) return 0;
+            int good = ta_string_utf8(value.bytes, &utf8);
+            if (good) {
+                ta_cbor_head(&writer, TA_CBOR_TEXT, utf8.length);
+                ta_write(&writer, (ta_bytes){utf8.data, utf8.length});
+            }
+            free(utf8.data);
+            if (!good) return 0;
+            break;
+        }
+        case TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE: case TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE:
+            ta_cbor_head(&writer, TA_CBOR_TAG, value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE ?
+                TA_CBOR_NEGATIVE_BIGNUM : TA_CBOR_POSITIVE_BIGNUM);
+            ta_cbor_head(&writer, TA_CBOR_BYTES, value.bytes.length);
+            ta_write(&writer, value.bytes);
+            break;
+        case TA_TINYSCRIPT_I64_VALUE: {
+            uint64_t bits = 0;
+            for (unsigned i = 0; i < 8; ++i) bits |= (uint64_t)value.bytes.data[i] << (8 * i);
+            if (bits >> 63) ta_cbor_head(&writer, TA_CBOR_NEGATIVE, ~bits);
+            else ta_cbor_head(&writer, TA_CBOR_UNSIGNED, bits);
+            break;
+        }
+        case TA_TINYSCRIPT_NULL_VALUE: ta_write_byte(&writer, TA_CBOR_NULL); break;
+        case TA_TINYSCRIPT_UNDEFINED_VALUE: ta_write_byte(&writer, CBOR_UNDEFINED); break;
+        case TA_TINYSCRIPT_BOOLEAN_VALUE: ta_write_byte(&writer, value.number != 0 ? 0xf5 : 0xf4); break;
+        default: {
+            uint64_t bits;
+            memcpy(&bits, &value.number, sizeof bits);
+            ta_write_byte(&writer, TA_CBOR_FLOAT64);
+            for (int shift = 56; shift >= 0; shift -= 8) ta_write_byte(&writer, (uint8_t)(bits >> shift));
+            break;
+        }
+    }
+    return !writer.failed;
+}
+
+/* Prints a result's CBOR in the form the command asked for; 0 when it cannot be written. */
+static int print_cbor_result(const command *options, ta_bytes cbor)
+{
+    result_writer writer = {.raw = options->raw, .flat = options->flat};
+    int good = write_result(&writer, cbor);
+    if (good) good = print_text((ta_bytes){(const uint8_t *)writer.out.data, writer.out.length});
+    else fprintf(stderr, "tinyscript: main's result cannot be written as JSON: %s\n",
+        writer.refusal ? writer.refusal : "malformed data");
+    free(writer.out.data);
+    free(writer.path.data);
+    return good;
+}
+
+/* A primitive result or settlement, printed as print_cbor_result prints any result. */
+static int print_value(const command *options, ta_tinyscript_value value)
+{
+    uint8_t storage[64];
+    ta_buffer small = {storage, sizeof storage, 0};
+    if (value.kind == TA_TINYSCRIPT_UNDEFINED_VALUE) return 1;
+    size_t needed = value.bytes.length / 2 * 3 + 32;
+    ta_buffer cbor = needed <= sizeof storage ? small : (ta_buffer){malloc(needed), needed, 0};
+    int good = cbor.data != NULL && value_cbor(value, &cbor) && print_cbor_result(options, (ta_bytes){cbor.data, cbor.length});
+    if (cbor.data != storage) free(cbor.data);
     return good;
 }
 
@@ -371,14 +701,19 @@ static ta_tinyscript_status read_settled(ta_tinyscript_invocation *invocation, t
  * failures (RESULT_FAILED). Any other object is said, not printed. */
 enum { RESULT_FAILED = 2 };
 
-static int print_promise(ta_tinyscript_invocation *invocation)
+static int print_promise(const command *options, ta_tinyscript_invocation *invocation)
 {
     ta_tinyscript_settled settled;
     ta_buffer storage = {0};
     ta_tinyscript_status status = read_settled(invocation, &storage, &settled);
     int outcome = 1;
-    if (status == TA_TINYSCRIPT_INVALID || (status == TA_TINYSCRIPT_UNSUPPORTED && settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED))
-        outcome = fputs("tinyscript: main returned an object; the CLI prints only primitive results\n", stderr) != EOF;
+    if (status == TA_TINYSCRIPT_INVALID) { /* No promise: a value the value table lacks. */
+        fputs("tinyscript: main's result is not data: it holds a function, a symbol, a class instance's private "
+              "element or a cycle\n", stderr);
+        outcome = RESULT_FAILED;
+    } else if (status == TA_TINYSCRIPT_UNSUPPORTED && settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
+        outcome = fputs("tinyscript: main's promise fulfilled with an object; the CLI prints a promise's primitive "
+                        "values only\n", stderr) != EOF;
     else if (settled.state == TA_TINYSCRIPT_PROMISE_PENDING && status == TA_TINYSCRIPT_OK) {
         fputs("tinyscript: main's promise did not settle\n", stderr);
         outcome = RESULT_FAILED;
@@ -402,13 +737,13 @@ static int print_promise(ta_tinyscript_invocation *invocation)
         }
         fputc('\n', stderr);
         outcome = RESULT_FAILED;
-    } else if (status == TA_TINYSCRIPT_OK) outcome = print_value(settled.value);
+    } else if (status == TA_TINYSCRIPT_OK) outcome = print_value(options, settled.value);
     else outcome = 0;
     free(storage.data);
     return outcome;
 }
 
-static int print_result(ta_tinyscript_invocation *invocation)
+static int print_result(const command *options, ta_tinyscript_invocation *invocation)
 {
     ta_tinyscript_value value;
     ta_buffer storage = {0};
@@ -419,12 +754,25 @@ static int print_result(ta_tinyscript_invocation *invocation)
         if (storage.data == NULL) return 0;
         status = ta_tinyscript_read_result(invocation, &storage, &value);
     }
-    /* An object: a promise's settlement, or said. */
+    /* An object: as the value table's CBOR, or a promise's settlement, or refused. */
     if (status == TA_TINYSCRIPT_UNSUPPORTED) {
         free(storage.data);
-        return print_promise(invocation);
+        ta_buffer cbor = {0}, scratch = {0};
+        size_t size = 64 * 1024;
+        do {
+            free(cbor.data), free(scratch.data);
+            cbor = (ta_buffer){malloc(size), size, 0};
+            scratch = (ta_buffer){malloc(size), size, 0};
+            status = cbor.data && scratch.data ? ta_tinyscript_read_result_cbor(invocation, scratch, &cbor) : TA_TINYSCRIPT_LIMIT;
+            size *= 2;
+        } while (status == TA_TINYSCRIPT_LIMIT && cbor.data && scratch.data && size <= ((size_t)1 << 31));
+        free(scratch.data);
+        int printed = status == TA_TINYSCRIPT_OK ? print_cbor_result(options, (ta_bytes){cbor.data, cbor.length}) :
+            status == TA_TINYSCRIPT_UNSUPPORTED ? print_promise(options, invocation) : 0;
+        free(cbor.data);
+        return printed;
     }
-    int good = status == TA_TINYSCRIPT_OK && print_value(value);
+    int good = status == TA_TINYSCRIPT_OK && print_value(options, value);
     free(storage.data);
     return good;
 }
@@ -575,7 +923,7 @@ static int run_program(const command *options, const program_run *run)
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
         if (status == TA_TINYSCRIPT_DONE) {
-            int printed = outcome.has_result ? print_result(invocation) : 1;
+            int printed = outcome.has_result ? print_result(options, invocation) : 1;
             if (printed == RESULT_FAILED) {
                 ta_tinyscript_close_realm(invocation);
                 free(workspace);
@@ -674,10 +1022,13 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
 
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script] <file|directory|image.wasm> [-- args...]\n"
+    puts("Usage: tinyscript run [--script] [--raw] [--flat] <file|directory|image.wasm> [-- args...]\n"
          "       tinyscript compile [-g] [--script] [--entrypoint file] [--out path] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
-         "       tinyscript help");
+         "       tinyscript help\n"
+         "\n"
+         "run prints main's result as JSON; --raw prints a string result as its text, --flat one\n"
+         "path = value line per leaf (with --raw, strings as their text).");
 }
 
 static int parse_command(command *options, int compiling)
@@ -691,6 +1042,8 @@ static int parse_command(command *options, int compiling)
         }
         if (compiling && strcmp(argument, "-g") == 0) options->debug = 1;
         else if (strcmp(argument, "--script") == 0) options->script = 1;
+        else if (!compiling && strcmp(argument, "--raw") == 0) options->raw = 1;
+        else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
         else if (compiling && strcmp(argument, "--entrypoint") == 0 && index + 1 < options->argument_count)
             options->entry = options->arguments[++index];
         else if (compiling && strcmp(argument, "--out") == 0 && index + 1 < options->argument_count)

@@ -2319,6 +2319,32 @@ ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_invocation *rea
     return realm->executor->current == realm ? ta_executor_write_cbor_slot(realm->executor, request) : ta_swapped_write_cbor_slot(realm, request);
 }
 
+static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor *realm, ta_buffer scratch, ta_buffer *output)
+{
+    if (realm->hot.status != TA_TINYSCRIPT_DONE || !output || (output->capacity && !output->data) ||
+        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    if (realm->result_type == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    ta_buffer packet = {output->data, output->capacity, 0};
+    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){ta_terminal_value(realm), scratch}, &packet);
+    if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
+    return status;
+}
+
+/* The pair of a public call's struct-free arguments, for the swapped path's single pointer. */
+typedef struct { ta_buffer scratch; ta_buffer *output; } ta_result_cbor_read;
+
+static __attribute__((noinline)) ta_tinyscript_status ta_swapped_read_result_cbor(ta_tinyscript_invocation *realm, const ta_result_cbor_read *read)
+{
+    return ta_swap_in(realm) ? ta_executor_read_result_cbor(realm->executor, read->scratch, read->output) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_invocation *invocation, ta_buffer scratch, ta_buffer *output)
+{
+    if (!invocation) return TA_TINYSCRIPT_INVALID;
+    return invocation->executor->current == invocation ? ta_executor_read_result_cbor(invocation->executor, scratch, output) :
+        ta_swapped_read_result_cbor(invocation, &(ta_result_cbor_read){scratch, output});
+}
+
 static __attribute__((noinline)) ta_tinyscript_status ta_swapped_read_cbor_slot(ta_tinyscript_invocation *realm, const ta_tinyscript_cbor_read *request, ta_buffer *output)
 {
     return ta_swap_in(realm) ? ta_executor_read_cbor_slot(realm->executor, request, output) : TA_TINYSCRIPT_LIMIT;
