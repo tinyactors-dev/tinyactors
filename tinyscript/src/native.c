@@ -377,7 +377,16 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
         const ta_prepared_function *wide = state->module->array_visitor ?
             &state->module->functions[state->module->array_visitor - 1] : NULL;
-        if (wide && wide->type->count == TA_WIDE_VISITOR_PARAMETERS) {
+        if (__builtin_expect(!wide || wide->type->count != TA_WIDE_VISITOR_PARAMETERS, 0)) {
+            /* Not linked into this program (a computed key, a value): the library image's visitor runs it,
+             * where the executor compiles at run time; elsewhere the native answers, as it did. */
+            if (state->compile_cache_bytes) {
+                ta_visitor_call call = {.id = id, .frame = frame, .count = count};
+                if (!ta_visitor_route(state, &call)) return false;
+                if (call.route)
+                    return ta_linked_library(state, &call, &(ta_linked_site){.base = base, .truth_result = truth_result});
+            }
+        } else {
             ta_visitor_call call = {.id = id, .frame = frame, .count = count};
             if (!ta_visitor_route(state, &call)) return false;
             if (call.route) {

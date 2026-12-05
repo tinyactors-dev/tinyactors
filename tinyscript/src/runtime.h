@@ -207,6 +207,7 @@ typedef struct {
     uint32_t link_count, link_capacity;
     size_t bytes; /* The entries' blocks, at most the executor's compile_cache_bytes. */
     uint32_t next_base; /* Where the next entry's literal references start; never reused. */
+    ta_linked_entry *library; /* The library image (ta_linked_library), while the cache keeps it. */
     /* The bridge frame's function: it restores the module in its local 0 on return (instruction
      * 2) or rethrows there (3, its catch-all's target). */
     ta_prepared_function bridge;
@@ -432,6 +433,9 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
  * frame, under its count's arguments, its receiver (or new.target) below it at base. */
 typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta_linked_site;
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
+/* A member of the wider visitor called where the running module has none (a computed key, a value):
+ * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
+bool ta_linked_library(ta_tinyscript_executor *state, const ta_visitor_call *call, const ta_linked_site *site);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on
