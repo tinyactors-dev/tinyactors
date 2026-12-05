@@ -211,8 +211,8 @@ order o1: 3 lines 3/4/5 pen,ink,pad
 5 42 2
 5 refund  7 USD refund 9 GBP a+b'
 test "$("$binary" run tests/try-returns.ts)" = '5 -1 2'
-"$binary" compile --out "$scratch/build/" tests/function-source.js
-for program in tests/function-source.js "$scratch/build/function-source.wasm"; do
+"$binary" compile --out "$scratch/build/" tests/function-text.js
+for program in tests/function-text.js "$scratch/build/function-text.wasm"; do
     test "$("$binary" run "$program")" = 'function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
 get size() { return 0; } function () { [native code] }'
 done
@@ -479,7 +479,8 @@ test "$("$binary" run tests/function-properties.js)" = 0
 test "$("$binary" run tests/function-invocation.js)" = 0
 test "$("$binary" run tests/array-visitor-identities.js)" = 0
 test "$("$binary" run tests/array-species.js)" = 0
-test "$("$binary" run tests/function-source.js)" = 10
+# Source text in every image (d-tostring-sources), from source and from an image compiled with -g.
+test "$("$binary" run tests/function-source.js)" = 0
 "$binary" compile -g --out "$scratch/build/" tests/function-source.js
 test "$("$binary" run "$scratch/build/function-source.wasm")" = 0
 # A function compiled at run time reads, calls, constructs, compares and prints as the same function
