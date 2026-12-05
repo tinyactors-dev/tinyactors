@@ -3152,11 +3152,22 @@ static bool ta_tree_new_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 }
 
 /* A template's text between two delimiters, cooked into an image literal (ECMA-262, 13.2.8.6). */
-static uint32_t ta_tree_template_text(ta_tree_lowering *lowering, ta_bytes text)
+/* A template's text between substitutions, cooked. An escape that cooks to nothing (\x0, \u{110000},
+ * \01) is an early error in a template that is not tagged (13.15.1 via 12.9.6). */
+static uint32_t ta_tree_template_text(ta_tree_lowering *lowering, ta_bytes text, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t offset;
-    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_TEMPLATE_CHUNK, .text = text}}, &offset))
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_TEMPLATE_CHUNK, .text = text}}, &offset)) {
+        /* Cooked again into room enough for any text (a source byte gives at most one unit): failing
+         * there too, the escape is invalid; otherwise the workspace was short. */
+        ta_arena *scratch = lowering->program->scratch;
+        size_t used = scratch->used, room = text.length * 2 + 2;
+        uint8_t *units = ta_allocate(scratch, room, 2);
+        bool invalid = units != NULL && !ta_template_decode(text, &(ta_buffer){units, room, 0});
+        scratch->used = used;
+        if (invalid) return (void)ta_tree_early_error(lowering, node, "an invalid escape in a template literal"), 0;
         return 0;
+    }
     return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
 }
 
@@ -3202,7 +3213,7 @@ static bool ta_tree_template(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t start = tinyparse_tree_cursor_start_byte(cursor) - base;
         if (start > text) {
             result = ta_tree_template_append(lowering, (ta_tree_template_part){result,
-                ta_tree_template_text(lowering, (ta_bytes){whole.data + text, start - text}), site});
+                ta_tree_template_text(lowering, (ta_bytes){whole.data + text, start - text}, &frame->node), site});
             if (result == 0) return false;
         }
         if (symbol == TA_GRAMMAR_TOKEN_BACKTICK) break;
@@ -3212,7 +3223,7 @@ static bool ta_tree_template(ta_tree_lowering *lowering, ta_tree_frame *frame)
         text = tinyparse_tree_cursor_end_byte(cursor) - base;
     }
     if (next != values.count) return false;
-    if (result == 0) result = ta_tree_template_text(lowering, (ta_bytes){whole.data + 1, 0});
+    if (result == 0) result = ta_tree_template_text(lowering, (ta_bytes){whole.data + 1, 0}, &frame->node);
     return result != 0 && ta_tree_push(lowering, result);
 }
 

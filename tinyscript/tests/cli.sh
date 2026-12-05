@@ -2038,3 +2038,9 @@ test "$("$binary" run --script "$scratch/implements.ts")" = '1 true true'
 # A class expression with an implements clause and no name (TypeScript): no name, no parent.
 printf 'interface Priced { price(): number }\nconst Order = class implements Priced { price() { return 4; } };\nconst Rush = class Named implements Priced { price() { return 5; } };\nconsole.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype);\n' > "$scratch/class-expression-implements.ts"
 test "$("$binary" run --script "$scratch/class-expression-implements.ts")" = '4 5 true'
+# An invalid escape in a template that is not tagged is a SyntaxError.
+for escape in '\x0' '\u{110000}' '\01' '\u00g0'; do
+    printf 'const quote = `%s`;\n' "$escape" > "$scratch/template-escape.js"
+    if "$binary" run --script "$scratch/template-escape.js" 2> "$scratch/template-escape.err"; then exit 1; fi
+    grep -q 'syntax error: an invalid escape in a template literal' "$scratch/template-escape.err"
+done
