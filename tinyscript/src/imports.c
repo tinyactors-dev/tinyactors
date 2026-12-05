@@ -639,8 +639,15 @@ static bool ta_module_pattern(const ta_module_reader *reader, const ta_syntax_no
 
 /* A one-node initializer's constant: a number (not a bigint), a negated one, a string, null, true
  * or false; TA_DYNAMIC for anything else. */
-static bool ta_module_constant(const ta_module_reader *reader, const ta_syntax_node *value, ta_module_binding *b, uint8_t *kind)
+typedef struct {
+    ta_module_binding *binding; /* Its literal and bits are written. */
+    uint8_t kind; /* Out: the constant's type. */
+} ta_module_constant_result;
+
+static bool ta_module_constant(const ta_module_reader *reader, const ta_syntax_node *value, ta_module_constant_result *result)
 {
+    ta_module_binding *b = result->binding;
+    uint8_t *kind = &result->kind;
     ta_grammar_symbol symbol = ta_node_symbol(value);
     ta_syntax_node number = *value;
     bool negative = false;
@@ -698,7 +705,9 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
     if (ta_node_field(&value, TA_GRAMMAR_FIELD_value)) {
         b->begin = ta_node_start(&value);
         b->end = ta_node_end(&value);
-        if (!ta_module_constant(reader, &value, b, &value_kind)) return false;
+        ta_module_constant_result constant = {b, TA_DYNAMIC};
+        if (!ta_module_constant(reader, &value, &constant)) return false;
+        value_kind = constant.kind;
         if (value_kind == TA_DYNAMIC) p->evaluate_modules = true;
     } else if (!writable) return ta_error(&place, "const requires a module initializer");
     if (annotation && annotation != TA_DYNAMIC && value_kind != TA_DYNAMIC && annotation != value_kind)

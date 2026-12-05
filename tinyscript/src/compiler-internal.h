@@ -302,8 +302,10 @@ bool ta_node_next(ta_syntax_node *node);
 /* Whether the node has a direct child token or keyword spelled so. */
 bool ta_node_has(const ta_source_tree *tree, const ta_syntax_node *node, const char *spelling);
 bool ta_trivia_symbol(ta_grammar_symbol symbol);
-/* The innermost node of the tree that starts at offset and has the symbol: false for none. */
-bool ta_node_at(const ta_syntax *syntax, uint32_t offset, ta_grammar_symbol symbol, ta_syntax_node *node);
+/* A node sought in a tree: where it starts and its symbol. */
+typedef struct { uint32_t offset; ta_grammar_symbol symbol; } ta_node_sought;
+/* The innermost node of the tree that starts at the offset and has the symbol: false for none. */
+bool ta_node_at(const ta_syntax *syntax, ta_node_sought sought, ta_syntax_node *node);
 /* A walk of a node's subtree in document order, trivia included, the node itself first. */
 typedef struct { ta_syntax_node node; uint32_t root_depth; bool started; } ta_node_walk;
 void ta_walk_begin(ta_node_walk *walk, const ta_syntax_node *root);

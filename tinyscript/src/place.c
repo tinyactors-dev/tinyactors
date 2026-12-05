@@ -94,8 +94,10 @@ bool ta_node_has(const ta_source_tree *tree, const ta_syntax_node *node, const c
     return false;
 }
 
-bool ta_node_at(const ta_syntax *syntax, uint32_t offset, ta_grammar_symbol symbol, ta_syntax_node *node)
+bool ta_node_at(const ta_syntax *syntax, ta_node_sought sought, ta_syntax_node *node)
 {
+    uint32_t offset = sought.offset;
+    ta_grammar_symbol symbol = sought.symbol;
     ta_syntax_node at = {syntax, {0}};
     tinyparse_tree_cursor_init(&at.storage, syntax->tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at.storage;

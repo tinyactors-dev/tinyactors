@@ -478,7 +478,7 @@ static ta_literal ta_inferred(const ta_closure_walk *walk, const ta_syntax_node 
         TA_GRAMMAR_identifier, TA_GRAMMAR_private_property_identifier};
     const uint8_t kinds[] = {TA_LITERAL_STRING, TA_LITERAL_NUMBER, TA_WORD, TA_WORD, TA_WORD};
     for (size_t k = 0; k < sizeof symbols / sizeof symbols[0]; ++k)
-        if (ta_node_at(walk->tree->syntax, function.inferred_name, symbols[k], &key))
+        if (ta_node_at(walk->tree->syntax, (ta_node_sought){function.inferred_name, symbols[k]}, &key))
             return (ta_literal){ta_node_text(walk->tree, &key), kinds[k]};
     return (ta_literal){0};
 }
@@ -787,9 +787,9 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
             const ta_class_entry *owner_class = &walk->classes[walk->class_depth - 1];
             bool derived = false;
             ta_syntax_node class_node;
-            if (ta_node_at(walk->tree->syntax, plan->start, TA_GRAMMAR_class_declaration, &class_node) ||
-                ta_node_at(walk->tree->syntax, plan->start, TA_GRAMMAR_class_expression, &class_node) ||
-                ta_node_at(walk->tree->syntax, plan->start, TA_GRAMMAR_abstract_class_declaration, &class_node)) {
+            if (ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_declaration}, &class_node) ||
+                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_expression}, &class_node) ||
+                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_abstract_class_declaration}, &class_node)) {
                 ta_syntax_node heritage = class_node;
                 for (bool more = ta_node_first(&heritage); more; more = ta_node_next(&heritage))
                     if (ta_node_symbol(&heritage) == TA_GRAMMAR_class_heritage) derived = true;
@@ -918,9 +918,12 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
     return true;
 }
 
-static bool ta_walk_closures(const ta_source_tree *tree, ta_source_scan *scan, uint32_t owner, bool first)
+/* The closure walk of the source for the scan's owner at that index: the first one notes the facts. */
+static bool ta_walk_closures(const ta_source_tree *tree, ta_source_scan *scan, uint32_t owner_index)
 {
     ta_program *program = scan->program;
+    uint32_t owner = scan->owners[owner_index];
+    bool first = owner_index == 0;
     const ta_resolved_source *resolved = &tree->facts->tree_facts->resolved;
     ta_closure_walk *walk = ta_allocate(program->scratch, sizeof *walk, _Alignof(ta_closure_walk));
     uint32_t *closure_of = ta_allocate(program->scratch, (size_t)resolved->function_count * sizeof(uint32_t) + 1, _Alignof(uint32_t));
@@ -946,7 +949,7 @@ static bool ta_read_source(const ta_source_tree *tree, ta_source_scan *scan)
     ta_program *program = scan->program;
     tree->facts->closure_first = program->closure_count;
     for (uint32_t k = 0; k < scan->owner_count; ++k)
-        if (!ta_walk_closures(tree, scan, scan->owners[k], k == 0)) return false;
+        if (!ta_walk_closures(tree, scan, k)) return false;
     tree->facts->closure_last = program->closure_count;
     return ta_read_leaves(tree, scan);
 }
@@ -962,10 +965,20 @@ static bool ta_read_script(const ta_source_tree *tree, void *context)
     return ta_read_source(tree, context);
 }
 
-static bool ta_inventory_module(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner, uint32_t index)
+/* A module to inventory: the compilation and program it is read into, the scanner that parses it,
+ * and its source's index. */
+typedef struct {
+    ta_compilation *compilation;
+    ta_program *program;
+    ta_tinyscript_compiler *scanner;
+    uint32_t index;
+} ta_module_inventory;
+
+static bool ta_inventory_module(const ta_module_inventory *module)
 {
-    ta_source_scan scan = {compilation, program, index, {TA_OWNER_MODULE, 0}, 1, 0};
-    return ta_scan(scanner, (ta_scan_request){compilation, program->sources[index], index, ta_read_module, &scan});
+    ta_source_scan scan = {module->compilation, module->program, module->index, {TA_OWNER_MODULE, 0}, 1, 0};
+    return ta_scan(module->scanner, (ta_scan_request){module->compilation, module->program->sources[module->index], module->index,
+        ta_read_module, &scan});
 }
 
 /* ---- Library bodies ---- */
@@ -1010,7 +1023,7 @@ static bool ta_link_library(ta_compilation *compilation, ta_program *program, co
     bool typescript = entry.length >= 3 && ta_equal((ta_bytes){entry.data + entry.length - 3, 3}, ta_text(".ts"));
     compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? link->typescript_name : link->javascript_name), {text, length}};
     ta_include_module(program, index);
-    return ta_inventory_module(compilation, program, link->scanner, index);
+    return ta_inventory_module(&(ta_module_inventory){compilation, program, link->scanner, index});
 }
 
 /* The promise driver is linked when a source names Promise or async, or a module's top level awaits;
@@ -1050,7 +1063,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     /* Namespace modules are written once every other module is read. */
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (!program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
+        if (!program->namespace_target[index] && !ta_inventory_module(&(ta_module_inventory){compilation, program, scanner, index})) return false;
     }
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
@@ -1058,7 +1071,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     }
     for (uint32_t offset = 0; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (program->namespace_target[index] && !ta_inventory_module(compilation, program, scanner, index)) return false;
+        if (program->namespace_target[index] && !ta_inventory_module(&(ta_module_inventory){compilation, program, scanner, index})) return false;
     }
     ta_place linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
