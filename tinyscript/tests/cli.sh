@@ -1852,3 +1852,21 @@ try { delete boom(); } catch (e) { thrown = e.name; }
 console.log(delete foo(), delete o.f(), delete o?.f(), delete o.p, "p" in o, calls, thrown, delete null?.f());
 SOURCE
 test "$("$binary" run --script "$scratch/delete-call.js")" = 'true true true true false 3 RangeError true'
+# c ||= v, &&= v, ??= v of a const throw a TypeError only in the arm that assigns, after v.
+cat > "$scratch/const-logical.js" <<'SOURCE'
+function run() {
+    const fixed = 1, none = null, zero = 0, out = [];
+    let evaluated = 0;
+    const v = () => (++evaluated, 9);
+    const attempt = (label, f) => { try { out.push(label + "=" + f()); } catch (e) { out.push(label + ":" + e.name); } };
+    attempt("or", () => fixed ||= v());
+    attempt("and", () => fixed &&= v());
+    attempt("nullish", () => none ??= v());
+    attempt("set", () => fixed ??= v());
+    attempt("zero", () => zero &&= v());
+    fixed ||= v();
+    return out.join(" ") + " " + evaluated;
+}
+console.log(run());
+SOURCE
+test "$("$binary" run --script "$scratch/const-logical.js")" = 'or=1 and:TypeError nullish:TypeError set=1 zero=0 2'
